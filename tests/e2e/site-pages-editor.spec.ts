@@ -445,7 +445,6 @@ test('an existing top-level blog category saves a new name and description, read
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await page.setViewportSize({ width: 375, height: 812 })
-  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   type Category = { id: string; name: string; slug: string; description: string | null; parent_id: string | null }
   const call = async (toolName: string, args: Record<string, unknown>) => {
     const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: tenant.organizationId, ...args } })
@@ -453,37 +452,40 @@ test('an existing top-level blog category saves a new name and description, read
     return response.json()
   }
   const read = async () => mcpData<{ categories: Category[] }>(await call('list_article_categories', { collection: 'blog' })).categories.find(entry => entry.slug === 'client-guides')!
-  const before = await read()
-  expect(before).toMatchObject({ name: 'Client guides', parent_id: null })
-  const name = `Client guides ${crypto.randomUUID().slice(0, 8)}`
-  const description = 'Answers to the questions clients ask before a consultation.'
-  const guest = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   try {
-    const list = `/dashboard/${tenant.slug}/website/blog/categories`
-    await page.goto(`${list}/${before.id}`)
-    const save = page.getByRole('button', { name: 'Save', exact: true })
-    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(before.name)
-    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
-    await page.getByRole('textbox', { name: 'Description', exact: true }).fill(description)
-    await expect(save).toBeEnabled()
-    await page.screenshot({ path: testInfo.outputPath('website-category-edit-375.png') })
-    const patched = page.waitForResponse(entry => new URL(entry.url()).pathname === `/api/editor/organizations/${tenant.organizationId}/blog/categories/${before.id}` && entry.request().method() === 'PATCH')
-    await save.click()
-    expect((await patched).status()).toBe(200)
-    await expect(page).toHaveURL(new RegExp(`${list}$`))
-    await page.reload()
-    await expect(page.getByText(name, { exact: true })).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('website-category-list-375.png') })
-    expect(await read()).toMatchObject({ id: before.id, slug: before.slug, parent_id: null, name, description })
-    const published = await guest.get(`/blog/category/${before.slug}`)
-    expect(published.status()).toBe(200)
-    const html = await published.text()
-    expect(html).toContain(`>${name}</h1>`)
-    expect(html).toContain(description)
-  } finally {
-    await call('update_article_category', { category_id: before.id, name: before.name, description: before.description })
-    await guest.dispose()
-    await release()
-  }
-  expect(await read()).toMatchObject({ name: before.name, description: before.description, parent_id: null })
+    const before = await read()
+    expect(before).toMatchObject({ name: 'Client guides', parent_id: null })
+    const name = `Client guides ${crypto.randomUUID().slice(0, 8)}`
+    const description = 'Answers to the questions clients ask before a consultation.'
+    const guest = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
+    try {
+      const list = `/dashboard/${tenant.slug}/website/blog/categories`
+      await page.goto(`${list}/${before.id}`)
+      const save = page.getByRole('button', { name: 'Save', exact: true })
+      await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(before.name)
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
+      await page.getByRole('textbox', { name: 'Description', exact: true }).fill(description)
+      await expect(save).toBeEnabled()
+      await page.screenshot({ path: testInfo.outputPath('website-category-edit-375.png') })
+      const patched = page.waitForResponse(entry => new URL(entry.url()).pathname === `/api/editor/organizations/${tenant.organizationId}/blog/categories/${before.id}` && entry.request().method() === 'PATCH')
+      await save.click()
+      expect((await patched).status()).toBe(200)
+      await expect(page).toHaveURL(new RegExp(`${list}\\?collection=blog$`))
+      await page.reload()
+      await expect(page.getByText(name, { exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('website-category-list-375.png') })
+      expect(await read()).toMatchObject({ id: before.id, slug: before.slug, parent_id: null, name, description })
+      const published = await guest.get(`/blog/category/${before.slug}`)
+      expect(published.status()).toBe(200)
+      const html = await published.text()
+      expect(html).toContain(`>${name}</h1>`)
+      expect(html).toContain(description)
+    } finally {
+      try {
+        await call('update_article_category', { category_id: before.id, name: before.name, description: before.description })
+      } finally { await guest.dispose() }
+    }
+    expect(await read()).toMatchObject({ name: before.name, description: before.description, parent_id: null })
+  } finally { await release() }
 })

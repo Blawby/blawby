@@ -16364,7 +16364,6 @@ __metadata:
     "@iconify-json/lucide": "npm:^1.2.147"
     "@iconify/utils": "npm:^3.1.7"
     "@internationalized/date": "npm:^3.12.4"
-    "@intlify/core-base": "npm:11.4.16"
     "@modelcontextprotocol/client": "npm:2.4.0"
     "@modelcontextprotocol/server": "npm:2.4.0"
     "@noble/hashes": "npm:^2.4.0"

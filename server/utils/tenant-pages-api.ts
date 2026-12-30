@@ -5,6 +5,7 @@ import { prepareTenantPageEditorSnapshot } from '~/server/utils/content/pages'
 import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { createPreviewToken, previewSecretOf } from '~/server/utils/preview-token'
+import { isPublicWebsite } from '~/shared/onboarding-flow'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
@@ -21,7 +22,7 @@ export function prepareTenantPageEditor(variantId: string) {
       const snapshot = plan.read(rows)
       if (!snapshot) return null
       const origin = snapshot.publicPath && organization.public_url
-        && organization.status === 'active' && organization.onboarding_status === 'active'
+        && isPublicWebsite(organization)
         ? tenantOrganizationOrigin({
           platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '',
           freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',

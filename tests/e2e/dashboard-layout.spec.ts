@@ -1650,7 +1650,7 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
   const unknown = '/dashboard/missing-e2e-workspace'
-  for (const path of [unknown, unknown + '/calendar', unknown + '/website/domains']) {
+  for (const path of [unknown, unknown + '/calendar', unknown + '/website/preferences/domains']) {
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page).toHaveURL(new URL(path, baseURL).href)
     await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
@@ -1661,6 +1661,13 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(page, testInfo, 'dashboard-missing-business.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+
+  const preferences = `/dashboard/${tenant.slug}/website/preferences`
+  await page.goto(preferences)
+  await page.getByTestId('catalog-domains').click()
+  await expect(page).toHaveURL(new URL(`${preferences}/domains`, baseURL).href)
+  await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('website-preferences-domains-375.png') })
 
   const direct = await page.context().newPage()
   await direct.setViewportSize(EVIDENCE_PHONE)

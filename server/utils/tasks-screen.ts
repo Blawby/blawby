@@ -126,7 +126,7 @@ export function tasksListPane(event: H3Event, slug: string, query: Record<string
   const list = taskFilters(query)
   const origin = historyBack(event, tasksPath(slug), list, query.back)
   const plan = prepareTaskList(list, undefined, applicationLocale(event))
-  const work = prepareTodayWork({ query: `worker.id = ${BATCH_VIEWER.member}` }, requestNow(event))
+  const work = prepareTodayWork({ query: `worker.userId = ${BATCH_VIEWER.user}` }, requestNow(event))
   return { slug, statements: [...plan.queries, work.query], read: async ({ env, organization, rows, session }) => ({ session_id: session.session.id, has_today_work: work.read(rows.at(-1)!).has(organization.id),
     screen: taskList(event, slug, organization, list, await plan.read(rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }) }
 }

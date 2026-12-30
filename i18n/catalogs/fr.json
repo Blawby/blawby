@@ -5805,6 +5805,8 @@
   "vertical.what_guests_say": "Ce que disent nos clients.",
   "cms.setup_needed": "À configurer",
   "cms.setup_website": "{name} : la configuration du site n’est pas terminée",
+  "cms.setup_not_finished": "Configuration non terminée",
+  "cms.finish_setting_up_your_website_before_publishing": "Terminez la configuration de votre site web avant de le publier.",
   "cms.setup_no_menu": "{name} : aucun menu publié",
   "cms.setup_unpriced_dishes": "{name} : {count} plat publié n’a pas de prix | {name} : {count} plats publiés n’ont pas de prix",
   "cms.setup_no_payments": "{name} : les paiements ne sont pas activés",

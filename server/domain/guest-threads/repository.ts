@@ -349,6 +349,7 @@ type ListRow = {
   record_image_url: string | null
   latest_message_id: string | null
   unread: number
+  markable: number
   latest_author_kind: MessageRow['author_kind'] | null
   latest_author_user_id: string | null
   latest_actor_name: string | null
@@ -396,10 +397,13 @@ export async function listConversations(
   return presentConversationList(await queryAll<ListRow>(db, query, params), opts, now)
 }
 
-/** A team conversation is placed by its newest message that is for the viewer: a job post addressed to someone else does not move it. `user` is used once. */
+/**
+ * A team conversation is placed by its newest message that is for the viewer: a job post addressed to someone else does not move it,
+ * and a conversation with nothing for the viewer comes after every one that has something. `user` is used once.
+ */
 const placedAtSql = (user: string) => `CASE WHEN gt.kind = 'team' THEN COALESCE((SELECT placed.occurred_at FROM messages placed WHERE placed.conversation_id = gt.id
-  AND ${addressedToSql('placed', 'gt', user)} ORDER BY placed.sequence DESC LIMIT 1), gt.created_at) ELSE gt.last_message_at END`
-const LIST_ORDER = 'placed_at DESC, gt.id'
+  AND ${addressedToSql('placed', 'gt', user)} ORDER BY placed.sequence DESC LIMIT 1), '') ELSE gt.last_message_at END`
+const LIST_ORDER = 'placed_at DESC, gt.last_message_at DESC, gt.id'
 
 /** The list's first conversation and its booking, by the list's own scope and order: the row a wide screen opens beside the list. */
 function firstListedConversationQuery(organizationId: Parameters<typeof conversationListQuery>[0], opts: Parameters<typeof conversationListQuery>[1], now: Date): BatchQuery {
@@ -416,6 +420,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   const selected = beside === undefined ? undefined : inboxScope(organizationId, { ...options, conversationIds: [beside], mailbox: null }, now.toISOString())
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'page.viewer_is_buyer')}` : ''
   const unread = unreadSql('gt', opts.userId)
+  // Whether Mark as unread has anything to mark: a message from someone else that is for the viewer, read or not.
+  const markable = unreadSql('gt', opts.userId, null)
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
   const candidate = `gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, ${scope.user} AS viewer_user_id, ${placedAtSql(scope.user)} AS placed_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}`
   const viewerParams = typeof opts.userId === 'string' ? [opts.userId] : []
@@ -475,6 +481,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
           channel.product_id)`)}) AS record_image_url,
       latest.id AS latest_message_id,
       ${unread.sql} AS unread,
+      ${markable.sql} AS markable,
       latest.author_kind AS latest_author_kind, latest.author_user_id AS latest_author_user_id,
       -- A host message typed on Airbnb names its sender in the provider's meta.
       -- A session's guest is named as they booked; one who replied by email may have no account.
@@ -500,9 +507,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     ${opts.includeReservation && !opts.buyerAudience ? 'LEFT JOIN member booking_member ON booking_member.organizationId = gt.organization_id AND booking_member.userId = page.viewer_user_id' : ''}
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(json_extract(told_job.payload_json, '$.job.product_id'), op.product_id, ps.product_id, job_task.product_id)
     LEFT JOIN user u ON u.id = latest.author_user_id
-    ORDER BY page.placed_at DESC, gt.id
+    ORDER BY page.placed_at DESC, gt.last_message_at DESC, gt.id
   `, params: [...candidateParams, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0,
-    ...selected ? [...candidateParams, ...selected.params] : [], ...unread.params] })
+    ...selected ? [...candidateParams, ...selected.params] : [], ...unread.params, ...markable.params] })
   return filter ? withCte('opening_filter', filter, statement, true) : statement
 }
 
@@ -561,7 +568,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         preview: work?.preview ?? (message ? [work?.about, messagePreview(message.text, message.photos, locale)].filter(Boolean).join(' · ') : ''),
         preview_from: !message || work?.preview === '' ? null : work?.preview !== undefined ? 'Blawby' : message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby',
         preview_notice: notice || work?.preview !== undefined,
-        ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        ...sent, unread: row.unread === 1, markable: row.markable === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     if (row.kind === 'session') {
@@ -578,7 +585,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         id: row.id, ...opts.includeSortKey && { last_message_at: row.placed_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
         channel: 'direct', home: title, when: booked,
         preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: notice && !opts.buyerAudience ? update(locale) : from, preview_notice: notice,
-        ...sent, unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+        ...sent, unread: row.unread === 1, markable: row.markable === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     // A booking for more than one is "Connor’s group of 2", as Airbnb heads it; a client is named alone.
@@ -610,7 +617,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       // Blawby's own notice is "Blawby update: …" to the business, as Airbnb heads its own; to its guest, it is the business's.
       preview_from: !message ? null : notice && !opts.buyerAudience ? update(locale) : previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }),
       ...sent,
-      unread: row.unread === 1, ...seat, ...(canRestore && { can_restore: true }),
+      unread: row.unread === 1, markable: row.markable === 1, ...seat, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
   })
 }

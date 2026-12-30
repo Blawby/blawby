@@ -320,18 +320,18 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
     const archived = current && !values.q && !thread.can_restore
-    if (scope) row.children!.push({
-      kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
-      accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
-      { label: t(thread.unread ? 'mark_as_read' : 'mark_as_unread'), icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
-        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } },
+    const options: NonNullable<Node['options']> = [
+      // A conversation with nothing from someone else for this reader (a job addressed to its cleaner) has nothing to mark.
+      ...(thread.unread || thread.markable ? [{ label: t(thread.unread ? 'mark_as_read' : 'mark_as_unread'), icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
+        action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } }] : []),
       ...(archived || thread.can_restore ? [{
         label: t(archived ? 'archive' : 'move_to_messages'), icon: archived ? 'i-lucide-archive' : 'i-lucide-folder-input',
         symbol: archived ? 'archivebox' : 'tray.and.arrow.up',
         action: {kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived}, expect:{archived}, failure},
       }] : []),
-      ],
-    })
+    ]
+    if (scope && options.length) row.children!.push({ kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
+      accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options })
     return row
   })
   // Conversations that owe work come first under Priority, then the rest under Recent, as Airbnb's host inbox; a page loaded below the first adds to Recent.

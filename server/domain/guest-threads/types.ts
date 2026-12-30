@@ -80,6 +80,8 @@ export interface InboxRow {
   /** When that was, for the dashboard, which says it in the reader's own zone. */
   sent_at?: string
   unread: boolean
+  /** Mark as unread has a message from someone else to mark. */
+  markable: boolean
   /** When the viewer muted it, for a member's own list; a guest's list has none. */
   muted_at?: string | null
   can_restore?: true

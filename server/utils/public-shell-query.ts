@@ -2,7 +2,7 @@ import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
-import { executeBatch, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
 import { publicReviewAggregateQuery } from '~/server/utils/public-review-aggregate'
 import type { PublicBase } from '~/server/utils/public-base'
@@ -10,7 +10,7 @@ import { projectPublicLocation } from '~/shared/location-sharing'
 import { publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
 import { projectExactLocalizedCollection, type ExactPublicLocalization } from '~/server/utils/public-localization'
 import { PUBLIC_LOCATION_SECTIONS, PUBLIC_SITE_SECTIONS, type PublicLocationSection, type PublicShellPayload, type PublicSiteSection } from '~/utils/public-resource-contracts'
-import { prepareCollectionList, preparePublicProductSelection, preparePublicExperiences, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
+import { listOrganizationProducts, prepareCollectionList, preparePublicProductSelection, preparePublicExperiences, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { productSurfaceOf } from '~/utils/product-presentation'
@@ -133,6 +133,20 @@ export function publicSections(vertical: string | null, catalog: readonly Public
       section === 'menu' || section === 'products' || section === 'experiences' ? offersSurface(section, locationId) : hasContent(section as PublicContentSection, locationId),
     ])) as Record<PublicLocationSection, boolean>,
   }
+}
+
+export async function publicLocationOffersSection(env: CloudflareEnv, db: DbClient, organizationId: string, vertical: string | null,
+  locationId: string, section: PublicLocationSection) {
+  const content = publicContentSectionRows(() => [])
+  let catalog: PublicCatalogRow[] = []
+  if (section === 'menu' || section === 'products') {
+    catalog = await queryAll(db, PUBLIC_CATALOG_SECTIONS_SQL, [organizationId])
+  } else if (section === 'experiences') {
+    catalog = productCatalogRows(await listOrganizationProducts(db, { organizationId, kind: 'experience', publishedOnly: true, env }))
+  } else {
+    content[section] = await queryAll(db, PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])
+  }
+  return publicSections(vertical, catalog, content, false).location(locationId)[section]
 }
 
 type PublicSqlScope = string | { sql: string }

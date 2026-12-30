@@ -611,6 +611,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const aroundEvent = [...custom, { field: 'trigger', values: ['check_in', 'check_out'] }]
   const bookingChoices = offerings.length ? ['received', 'check_in', 'check_out', 'custom'] : []
   const socialChoices = connected.length ? ['comment', 'first_message'] : social ? [social.trigger] : []
+  const socialOnly = [{ field: 'quick_schedule', values: socialChoices }]
+  const bookingReview = [{ field: 'quick_schedule', values: ['none', ...bookingChoices] }]
   const active = [{ field: 'quick_schedule', values: bookingChoices }]
   const commenting = [{ field: 'quick_schedule', values: ['comment'] }]
   const presets = offerings.length ? [
@@ -648,18 +650,20 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
           inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
         })] : []),
         field('schedule.product_ids', choices.scope, 'tags', '', {
-          ...!socialEditor && { hide_label: true }, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
+          hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
           ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
           choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
         }),
         field('schedule.channels', text('booking_channels'), 'tags', '', {
-          ...!socialEditor && { hide_label: true }, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
+          hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
           choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
         }),
       ] : [],
       ...socialEditor ? [
         field('social_account', text('account'), 'radio', connectedSelection ? `${connectedSelection.provider}:${connectedSelection.target_id}` : '', {
-          display_only: true, visible_when: [{ field: 'quick_schedule', values: socialChoices }],
+          display_only: true, visible_when: socialOnly,
+          ...(!connected.length ? { empty_label: text('not_connected') }
+            : social && !connectedSelection ? { description: { '': text('not_connected') } } : {}),
           choices: connected.map(({ provider, target_id, target_name }) => ({ value: `${provider}:${target_id}`, label: `${integrationDefinition(provider, locale).name} · ${target_name}`,
             body: { 'schedule.provider': provider, 'schedule.target_id': target_id } })),
         }),
@@ -688,16 +692,21 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
         { id: 'template', label: text('quick_reply'), step: 'edit', value: { field: 'title' } },
-        ...offerings.length && !socialEditor ? [
+        ...offerings.length ? [
           { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
+            ...socialEditor && { visible_when: bookingReview },
             sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
             fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
           { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
+            ...socialEditor && { visible_when: bookingReview },
             sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
         ] : [],
+        ...social && !connectedSelection ? [{ id: 'account', label: integrationDefinition(social.provider, locale).name,
+          visible_when: [...socialOnly, { field: 'social_account', values: [''] }], value: { field: 'social_account' },
+          fixed: { when: [{ field: 'social_account', values: [''] }], value: text('not_connected') } }] : [],
         { id: 'schedule', label: text('scheduled_for'), value: { sentence },
-          sheet: { title: text('schedule_message'), ...!socialEditor && { note: text(`schedule_${scope}_zone`) },
-            fields: fields.slice(writing.length).map(item => item.key).filter(key => socialEditor || key !== 'schedule.product_ids' && key !== 'schedule.channels') } },
+          sheet: { title: text('schedule_message'), ...offerings.length && { note: text(`schedule_${scope}_zone`), ...socialEditor && { note_when: bookingReview } },
+            fields: fields.slice(writing.length).map(item => item.key).filter(key => key !== 'schedule.product_ids' && key !== 'schedule.channels') } },
       ] } },
   ] })
 }

@@ -27,10 +27,11 @@ export function conversationReplyDeliveries<T extends Pick<HistoryDelivery, 'pur
 }
 
 /** What became of a reply, said once under the newest one as Airbnb says it. */
-export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>[], guestName: string, locale: string = 'en'): string | null {
+export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status' | 'error'>[], guestName: string, locale: string = 'en'): string | null {
   const replies = conversationReplyDeliveries(deliveries)
   if (!replies.length) return null
-  if (conversationDeliveryFailed(replies)) return platformText(locale, 'cms_metadata.messages.not_delivered')
+  if (conversationDeliveryFailed(replies)) return replies.find(delivery => delivery.provider === 'meta' && delivery.purpose === 'scheduled_message' && delivery.status === 'failed')?.error
+    ?? platformText(locale, 'cms_metadata.messages.not_delivered')
   const best = replies.reduce((top, delivery) => RECEIPT_RANK.indexOf(delivery.status as typeof RECEIPT_RANK[number]) > RECEIPT_RANK.indexOf(top.status as typeof RECEIPT_RANK[number]) ? delivery : top)
   // An email that was only logged reached nobody, so nothing is said of its delivery.
   if (best.provider === 'log_only') return null

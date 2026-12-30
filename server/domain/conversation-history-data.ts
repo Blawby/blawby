@@ -48,8 +48,8 @@ export function conversationMessage(input: {
     files: input.files ?? [],
     deliveries: input.deliveries?.map(delivery => {
       const { id, channel, status, updated_at, purpose } = delivery
-      const error = status === 'failed' ? platformText(input.locale, purpose === 'owner_alert'
-        ? teamNotificationFailureKey(delivery) : 'cms_metadata.messages.not_delivered') : null
+      const error = status !== 'failed' ? null : delivery.provider === 'meta' && purpose === 'scheduled_message'
+        ? delivery.error : platformText(input.locale, purpose === 'owner_alert' ? teamNotificationFailureKey(delivery) : 'cms_metadata.messages.not_delivered')
       return { id, channel, status, error, updated_at }
     }) ?? [],
     receipt: null, retryable: false,

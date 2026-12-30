@@ -216,7 +216,7 @@ test('public discovery resolves translations through current publication owners'
     for (const path of ['/locations/hidden', '/locations/foreign', '/locations/missing']) {
       assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...officeInput, pagePath: path }), null, path)
     }
-    for (const path of ['/th/menu', '/th/experiences', '/th/contact', '/th/reservations']) {
+    for (const path of ['/th/menu', '/th/experiences', '/th/contact']) {
       const identity = await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: path })
       assert(identity, path)
       assert.deepEqual(identity, { publicPath: path, sourcePath: path.slice(3), locale: 'th',
@@ -231,7 +231,7 @@ test('public discovery resolves translations through current publication owners'
       assert.deepEqual(await db.prepare("SELECT page_path, payload_json ->> '$.source_path' AS source_path, payload_json ->> '$.locale' AS locale FROM analytics_events WHERE id = ?").bind(eventId).first(),
         { page_path: path, source_path: path.slice(3), locale: 'th' })
     }
-    for (const path of ['/th', '/th/about', '/fr/menu', '/th/experiences/missing', '/th/unpublished']) {
+    for (const path of ['/th', '/th/about', '/fr/menu', '/th/experiences/missing', '/th/unpublished', '/th/reservations']) {
       assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: path }), null, path)
     }
     // The other tenant also has published Thai, so its built-in menu is available

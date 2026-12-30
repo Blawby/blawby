@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:682021f53953a8f239f848aab4dd81fb4575299cc183be1a1939e5d71c4561e0",
-  "documentationFingerprint": "sha256:41ef014964587344cdde993a39f18f9b82ff04d54e5ff91af99a3365db83f789",
+  "documentationFingerprint": "sha256:b043e89d67df4daab761868f8d4e9bf60ee536582d9665a805a2bb51fb1f7363",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -10423,7 +10423,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
                     "properties": {
                       "keywords": {
                         "items": {
@@ -10466,7 +10466,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "Reply to a person’s first Instagram or Facebook direct message. Text can include the person’s name when available.",
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
                     "properties": {
                       "provider": {
                         "enum": [
@@ -10751,7 +10751,7 @@
                       },
                       {
                         "additionalProperties": false,
-                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
                         "properties": {
                           "keywords": {
                             "items": {
@@ -10794,7 +10794,7 @@
                       },
                       {
                         "additionalProperties": false,
-                        "description": "Reply to a person’s first Instagram or Facebook direct message. Text can include the person’s name when available.",
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
                         "properties": {
                           "provider": {
                             "enum": [
@@ -66136,7 +66136,7 @@
                         },
                         {
                           "additionalProperties": false,
-                          "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                          "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
                           "properties": {
                             "keywords": {
                               "items": {
@@ -66179,7 +66179,7 @@
                         },
                         {
                           "additionalProperties": false,
-                          "description": "Reply to a person’s first Instagram or Facebook direct message. Text can include the person’s name when available.",
+                          "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
                           "properties": {
                             "provider": {
                               "enum": [
@@ -105772,7 +105772,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
                     "properties": {
                       "keywords": {
                         "items": {
@@ -105815,7 +105815,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "Reply to a person’s first Instagram or Facebook direct message. Text can include the person’s name when available.",
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
                     "properties": {
                       "provider": {
                         "enum": [
@@ -106110,7 +106110,7 @@
                       },
                       {
                         "additionalProperties": false,
-                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
                         "properties": {
                           "keywords": {
                             "items": {
@@ -106153,7 +106153,7 @@
                       },
                       {
                         "additionalProperties": false,
-                        "description": "Reply to a person’s first Instagram or Facebook direct message. Text can include the person’s name when available.",
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
                         "properties": {
                           "provider": {
                             "enum": [

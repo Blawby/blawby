@@ -308,7 +308,7 @@ function categoriesPane(event: H3Event, slug: string, leaf: ContentLeaf, query: 
       fields: creating ? [{ key: 'name', label: t('name'), kind: 'text', value: '', trim: true }] : [
         { key: 'name', label: t('name'), kind: 'text', value: category!.name, trim: true },
         { key: 'description', label: t('description'), kind: 'textarea', value: category!.description ?? '', trim: true, optional: true, empty_as_null: true },
-        { key: 'parent_id', label: t('parent'), kind: 'select', value: category!.parent_id ?? '', empty_as_null: true,
+        { key: 'parent_id', label: t('parent'), kind: 'select', value: category!.parent_id ?? '', optional: true, empty_as_null: true,
           choices: [{ value: '', label: t('top_level') }, ...categories.filter(row => !excluded.has(row.id)).map(row => ({ value: row.id, label: row.name }))] },
       ],
       require_valid_save: true, save_label: creating ? t('create') : t('save'),

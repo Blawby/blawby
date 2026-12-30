@@ -83,38 +83,9 @@ export async function newsletterDomain(env: ResendEnv, settings: NewsletterSetti
   return domain
 }
 
-/** Resend bills retained contacts, including opt-outs. One paginated segment read, no per-contact calls. */
-export async function newsletterContactCount(env: ResendEnv, settings: Pick<NewsletterSettings, 'segment_id'>): Promise<number | null> {
-  // No audience has been created while the sending domain awaits verification.
-  if (!settings.segment_id) return null
-  const resend = getResendClient(env)
-  let count = 0
-  let after: string | undefined
-  for (;;) {
-    const page = await resendData('contacts.list', () => resend.contacts.list({ segmentId: settings.segment_id!, limit: 100, ...(after ? { after } : {}) }))
-    count += page.data.length
-    if (!page.has_more) return count
-    const last = page.data.at(-1)
-    if (!last) throw new Error('Resend returned an empty contacts page with has_more=true')
-    after = last.id
-  }
-}
-
 export async function readNewsletterScreen(env: CloudflareEnv, organization: NewsletterOrganization) {
   const settings = resolvedNewsletterSettings(env, organization)
-  if (!settings) return { settings: null, domain: null, contacts: await newsletterIndexCount(env, organization) }
-  const [domain, contacts] = await Promise.all([newsletterDomain(env, settings), newsletterContactCount(env, settings)])
-  return { settings, domain, contacts }
-}
-
-export async function newsletterIndexCount(env: ProductNewsEnv, organization: Pick<NewsletterOrganization, 'theme_id' | 'newsletter_json'>) {
-  const settings = resolvedNewsletterSettings(env, organization)
-  if (settings) return newsletterContactCount(env, settings)
-  if (isPlatformSite({ themeId: organization.theme_id })) {
-    if (!env.RESEND_PRODUCT_NEWS_SEGMENT_ID && !env.RESEND_PRODUCT_NEWS_TOPIC_ID) return null
-    return newsletterContactCount(env, { segment_id: productNewsProvider(env).segmentId })
-  }
-  return null
+  return { settings, domain: settings ? await newsletterDomain(env, settings) : null }
 }
 
 /** The domain, audience and consent topic are provider resources; only their explicit selection is saved here. */

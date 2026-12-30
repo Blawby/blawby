@@ -6178,6 +6178,7 @@
   "cms.scheduled_missing_guest_conversation": "La estancia no tiene una conversación con el huésped.",
   "cms.scheduled_job_changed": "La tarea cambió.",
   "cms.scheduled_job_reminder_passed": "Su hora pasó antes de que pudiera enviarse.",
+  "cms.scheduled_rent_reminder_not_needed": "Ya no hace falta este recordatorio del alquiler.",
   "cms.schedule_event": "Evento",
   "cms.quick_schedule_check_in": "1 día antes de la llegada a las {value_1}",
   "cms.quick_schedule_check_out": "1 día antes de la salida a las {value_1}",

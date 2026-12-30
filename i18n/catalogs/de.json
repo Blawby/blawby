@@ -6178,6 +6178,7 @@
   "cms.scheduled_missing_guest_conversation": "Für den Aufenthalt gibt es keinen Gästechat.",
   "cms.scheduled_job_changed": "Die Aufgabe hat sich geändert.",
   "cms.scheduled_job_reminder_passed": "Der Zeitpunkt war vorbei, bevor sie gesendet werden konnte.",
+  "cms.scheduled_rent_reminder_not_needed": "Diese Mieterinnerung ist nicht mehr nötig.",
   "cms.schedule_event": "Ereignis",
   "cms.quick_schedule_check_in": "1 Tag vor dem Check-in um {value_1}",
   "cms.quick_schedule_check_out": "1 Tag vor dem Check-out um {value_1}",

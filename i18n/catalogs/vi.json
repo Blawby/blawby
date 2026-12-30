@@ -6178,6 +6178,7 @@
   "cms.scheduled_missing_guest_conversation": "Không có cuộc trò chuyện với khách để gửi tin.",
   "cms.scheduled_job_changed": "Công việc đã thay đổi.",
   "cms.scheduled_job_reminder_passed": "Đã quá thời gian trước khi có thể gửi.",
+  "cms.scheduled_rent_reminder_not_needed": "Lời nhắc thanh toán tiền thuê này không còn cần thiết.",
   "cms.schedule_event": "Sự kiện",
   "cms.quick_schedule_check_in": "1 ngày trước khi nhận phòng lúc {value_1}",
   "cms.quick_schedule_check_out": "1 ngày trước khi trả phòng lúc {value_1}",

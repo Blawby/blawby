@@ -209,7 +209,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const threads = await teamThreads(cleaner)
     assert.deepEqual(threads.map(item => item.booking_id).sort(), [dee.id, lee.id].sort())
     const thread = threads.find(item => item.booking_id === dee.id)!
-    // Blawby's post is a message from someone else: unread until read, for everyone in the conversation.
+    // Blawby's post is addressed to the cleaner: unread to them until read.
     assert.deepEqual([thread.name, thread.booking_id, thread.participants.map(person => person.id).sort(), await isUnread(db, cleaner, thread.id)], [null, dee.id, ['admin', 'cleaner', 'owner'], true])
     const [job] = await automatic(thread.id)
     assert.equal(job!.key, jobKey(turnover))
@@ -236,8 +236,8 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([japanese!.title, (await listConversations(db, ORG, { userId: 'cleaner', locale: 'ja', q: japanese!.title })).map(item => item.id)], ['Deeさんのグループ2名の退室後に清掃', [thread.id]])
     const messages = (await conversationPageFor(db, env, cleaner, thread.id)).entries.filter(entry => entry.type === 'message').reverse()
     assert.deepEqual([messages[0]!.automatic, messages[0]!.author_user_id], [true, null])
-    // The hosts read along, and it is unread for them too until they do.
-    assert.equal(await isUnread(db, owner, thread.id), true)
+    // The hosts read along in the conversation; a job addressed to its cleaner is not unread to them.
+    assert.equal(await isUnread(db, owner, thread.id), false)
     // Messages email is on, but the assigned cleaner turned off Tasks email.
     const alerted = async (messageId: string) => (await db.prepare(`SELECT json_extract(email_json, '$.message.to') AS recipient
       FROM guest_thread_deliveries WHERE message_id = ? AND purpose = 'owner_alert' AND channel = 'email'
@@ -436,7 +436,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await setNotificationPreference(db, env, cook.userId, 'tasks', cookAlerts)
 
     // A cancelled stay cancels its job in the conversation at once.
-    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: mayThread.id, userId })
+    await markConversationRead(db, { organizationId: ORG, conversationId: mayThread.id, userId: 'cook' })
     await cancelStay(db, env, manager, may.id, { version: may.version, reason: 'Guest asked', financial_writes_allowed: false })
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:05'))
     // The job's change is delivered again: the cancellation is still one notice.
@@ -448,7 +448,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     // The owner who cancelled the stay is not shown their own cancellation as unread; the cleaner is.
     assert.equal(await isUnread(db, owner, mayThread.id), false)
     assert.equal(await isUnread(db, cook, mayThread.id), true)
-    // The owner edits a stay and Blawby later cancels it (its payment failed): nobody made that cancellation in Blawby, so it is unread for the owner too.
+    // The owner edits a stay and Blawby later cancels it (its payment failed): its notice is addressed to the cleaner, so it is not unread for the owner.
     const june = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'june', check_in_date: day(9), check_out_date: day(11), adults: 1, guest_name: 'June', guest_email: 'june@example.test', total_minor: 30_000 })
     const juneWake = queue.pending.find(({ body }) => body.type === 'stay.changed' && body.booking_id === june.id)
     assert.ok(juneWake)
@@ -464,7 +464,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual((await juneReceipts.all()).results, acceptedJune, 'redelivery preserves the accepted send')
     const renamed = await updateStay(db, env, manager, june.id, { version: june.version, guest_name: 'June Park' }, 'en')
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:11'))
-    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: juneThread.id, userId })
+    await markConversationRead(db, { organizationId: ORG, conversationId: juneThread.id, userId: 'cook' })
     // Posted before posts carried their job: its notice has the post's words alone, and the row reads them.
     await db.prepare("UPDATE messages SET payload_json = json_remove(payload_json, '$.job') WHERE conversation_id = ?").bind(juneThread.id).run()
     await cancelFailedCheckoutStay(db, env, { organizationId: ORG, bookingId: june.id, reason: 'The payment failed.', now: new Date().toISOString(),
@@ -475,7 +475,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const juneNotice = await db.prepare("SELECT body, json_type(payload_json, '$.job') AS job FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(juneThread.id, `cancelled:${juneTask.id}`).first()
     assert.deepEqual(juneNotice, { body: `Cancelled: Clean Cabin after June checks out, ${weekday(day(11))}, 10:00 AM.`, job: null })
     assert.deepEqual((await jobRow(juneThread.id)).slice(0, 4), ['Clean up after June', 'Cabin', juneNotice!.body, true])
-    assert.equal(await isUnread(db, owner, juneThread.id), true)
+    assert.equal(await isUnread(db, owner, juneThread.id), false)
     assert.equal(await isUnread(db, cook, juneThread.id), true)
 
     // A job the owner takes for themselves stays in its one conversation: it says so there, the job is posted for them and its morning reminder follows, once.
@@ -522,7 +522,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const kit = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'kit', check_in_date: day(14), check_out_date: kitCheckout, adults: 1, guest_name: 'Kit', guest_email: 'kit@example.test', total_minor: 30_000 })
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:20'))
     const kitThread = (await teamThreads(cook)).find(item => item.booking_id === kit.id)!
-    for (const userId of ['owner', 'cook']) await markConversationRead(db, { organizationId: ORG, conversationId: kitThread.id, userId })
+    await markConversationRead(db, { organizationId: ORG, conversationId: kitThread.id, userId: 'cook' })
     await moveStay(db, env, manager, kit.id, { version: kit.version, product_id: studio.id }, 'en')
     await runOrganizationJobs(queue, env, db, ORG, at(day(3), '14:21'))
     const kitTask = (await taskRow(`turnover:${kit.id}`))!

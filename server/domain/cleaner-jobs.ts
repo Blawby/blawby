@@ -179,7 +179,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   // The person whose change to the stay or job this event records already knows it: every notice it posts is read for them and alerts only the others.
   const post = async (task: TaskRow, job: JobFacts | undefined, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; memberId?: string; seating?: BatchQuery[]; leavingUserIds?: readonly string[] }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds.filter(userId => userId !== actorUserId),
-      senderName: organization.name, threadId, job, ...delivery, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
+      addressedUserIds: alertUserIds.filter(userId => !hostUsers.includes(userId)), senderName: organization.name, threadId, job, ...delivery, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, { id: result.messageId, job, body }))
     return result
   }
@@ -375,6 +375,7 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
   const posted = await postAutomaticTeamMessage(env, db, { organizationId: row.organization_id, subject: conversation, seatMemberIds: [], body: send.body,
     ...(card?.key.startsWith(`job:${row.task_id}:`) ? { reminder: { day: reminder.kind === 'evening' ? 'tomorrow' as const : 'today' as const, at: send.kind === 'turnover' ? send.starts_at : null, timezone: send.timezone } } : {}),
     idempotencyKey: row.id, alertUserIds: reminder.kind === 'warning' ? hosts : doing,
+    addressedUserIds: reminder.kind === 'warning' ? hosts : doing.filter(userId => !hosts.includes(userId)),
     senderName: organization.name, threadId: send.conversation_id })
   await finish('sent', posted.messageId)
   return 'sent'

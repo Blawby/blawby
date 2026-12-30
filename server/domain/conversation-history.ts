@@ -43,7 +43,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
 
 type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
@@ -129,6 +129,12 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   return projected
 }
 
+/** What became of a team message, under the sender's newest one: sent, then who has read it. */
+function teamReceipt(sequence: number, userId: string, readers: readonly { user_id: string; name: string; sequence: number }[], locale: string): string {
+  const read = readers.filter(reader => reader.user_id !== userId && reader.sequence >= sequence).map(reader => firstName(reader.name))
+  return read.length ? platformText(locale, 'cms_metadata.messages.read_by_guest', { guest: read.join(', ') }) : platformText(locale, 'cms_metadata.messages.sent')
+}
+
 /** Settle the optimistic send from the same projection used by history. */
 export async function projectSentConversationMessage(
   db: DbClient,
@@ -146,12 +152,14 @@ export async function projectSentConversationMessage(
     queryFirst(db, `SELECT 1 FROM conversations c WHERE c.id = ? AND ${guard.sql}`, [conversation.id, ...guard.params]),
   ])
   if (!authorized) conversationAccessDenied()
-  return presentMessage(message, photosAndDeliveries, {
+  const projected = presentMessage(message, photosAndDeliveries, {
     author: message.author_user_id === userId ? platformText(locale, 'cms.you_08b041') : senderName, viewerRole: role,
     guestName: conversation.kind === 'session' ? platformText(locale, 'cms_metadata.messages.guests') : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
     authorUserId: message.author_user_id, body: message.body, side: message.author_kind === 'guest' ? 'guest' : 'business',
     sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team',
   }, locale)
+  if (conversation.kind === 'team' && message.author_user_id === userId) projected.receipt = teamReceipt(message.sequence, userId, [], locale)
+  return projected
 }
 
 function presentEntries(
@@ -162,6 +170,7 @@ function presentEntries(
 ): ConversationEntry[] {
   const { conversation, userId, role } = viewer
   const { guestName, airbnb, contactAnswers } = context
+  const readers = conversation.kind === 'team' && context.readers !== null ? JSON.parse(context.readers) as { user_id: string; name: string; sequence: number }[] : null
   const guestViewer = role === 'guest'
   const items: Exclude<ConversationEntry, { type: 'day' }>[] = []
   let newestBusiness: ConversationMessage | undefined
@@ -233,6 +242,7 @@ function presentEntries(
     const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
     if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
     if (payload.links) projected.links = payload.links as MessageLink[]
+    if (readers && mine) projected.receipt = teamReceipt(message.sequence, userId, readers, locale)
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
       newestBusiness = projected
@@ -279,6 +289,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         l.title AS location_title,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
           FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query, 'o.vertical', 'b.product_id')}) p)` : 'NULL'} AS roster,
+        -- How far each person in a team conversation has read, for the receipt under the viewer's newest message.
+        ${head ? `CASE WHEN c.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', seat.user_id, 'name', reader.name, 'sequence', read_message.sequence))
+          FROM conversation_participants seat JOIN messages read_message ON read_message.id = seat.last_read_message_id JOIN user reader ON reader.id = seat.user_id
+          WHERE seat.conversation_id = c.id AND seat.role = 'member') END` : 'NULL'} AS readers,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
         ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p

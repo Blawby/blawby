@@ -462,7 +462,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
-    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'featured', slot: 'gallery', productsHeroOnly: true },
+    gallery: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.product_image_1d9518'), translatable: false, section: 'image', slot: 'gallery', productsHeroOnly: true },
     cta_label: text(platformText(locale, 'cms.button_label'), { section: 'button', pairedWith: 'cta_url' }),
     cta_url: link(platformText(locale, 'cms.button_url'), { pairedWith: 'cta_label' }),
     // A second button, which eight platform heroes already carry and no list

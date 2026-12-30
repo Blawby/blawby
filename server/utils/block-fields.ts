@@ -24,7 +24,7 @@ export interface BlockFieldOptions {
 /** The heading over each group of a section's fields, by the registry's `section`. A group without one joins the group before it. */
 const GROUP_HEADINGS: Record<string, string> = {
   headline: 'cms.headline', copy: 'cms_metadata.registry.page_copy_section', content: 'cms_metadata.registry.content_47bd29', image: 'cms.image',
-  featured: 'cms_metadata.registry.product_image_1d9518', video: 'cms_metadata.registry.video_d534be', button: 'cms.button', second_button: 'cms.second_button',
+  video: 'cms_metadata.registry.video_d534be', button: 'cms.button', second_button: 'cms.second_button',
   buttons: 'cms_metadata.registry.buttons_d45258', materials: 'cms_metadata.registry.tools_and_supplies_d12e05', calculator: 'cms_metadata.registry.calculator_668b80',
   link: 'cms.link', icon: 'cms.icon', search: 'cms_metadata.registry.search_results_e978b0', settings: 'cms.settings',
 }

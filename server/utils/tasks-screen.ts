@@ -278,7 +278,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
       const people = task.kind === 'maintenance' ? maintenanceAssignees(members, userId, locale) : taskAssignees(members, userId, locale)
       // A job is always someone's.
       const required = isJobTask(task)
-      fields.push({ key: 'assigned_member_id', label: t('assigned'), kind: 'select', value: task.assignee?.id ?? '', empty_as_null: true,
+      fields.push({ key: 'assigned_member_id', label: t('assigned'), kind: 'select', value: task.assignee?.id ?? '', optional: !required, empty_as_null: true,
         choices: [...required ? [] : [{ value: '', label: t('unassigned') }], ...people.map(person => ({ value: person.id, label: person.name }))] })
     }
     return form(t('edit_task'), t('save'), fields, 'PATCH', api, { version: task.version })

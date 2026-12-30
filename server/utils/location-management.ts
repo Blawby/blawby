@@ -143,7 +143,7 @@ function locationValidationFailure(error: unknown, field: string) {
 function readSubmittedPhone(value: string | null | undefined): { ok: true; phone: string | null } | { ok: false; status: 400; data: { error: string; code: string; field: string } } {
   if (!value?.trim()) return { ok: true, phone: null };
   const phone = toE164(value);
-  if (!phone) return { ok: false, status: 400, data: { error: "phone must be an international number with its country calling code, such as +66812345678.", code: "INVALID_LOCATION_FIELD", field: "phone" } };
+  if (!phone) return { ok: false, status: 400, data: { error: "Enter a valid phone number with its country code, such as +66812345678.", code: "INVALID_LOCATION_FIELD", field: "phone" } };
   return { ok: true, phone };
 }
 

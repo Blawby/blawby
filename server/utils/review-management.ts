@@ -90,13 +90,19 @@ const savedGuestReviewSchema = z.strictObject({
   is_reviewee_recommended: z.boolean(),
 })
 const guestReviewSchema = savedGuestReviewSchema.extend({
-  public_review: z.string().trim().min(1, 'Write a public review').max(GUEST_REVIEW_TEXT_LIMIT),
-  private_review: z.string().trim().max(GUEST_REVIEW_TEXT_LIMIT).optional(),
+  public_review: z.string().trim().pipe(z.string().min(1, 'Write a public review').max(GUEST_REVIEW_TEXT_LIMIT))
+    .describe(`Public review, 1 to ${GUEST_REVIEW_TEXT_LIMIT} characters after trimming.`),
+  private_review: z.string().trim().pipe(z.string().max(GUEST_REVIEW_TEXT_LIMIT))
+    .describe(`Private note, up to ${GUEST_REVIEW_TEXT_LIMIT} characters after trimming.`).optional(),
+  tags: savedGuestReviewSchema.shape.tags.describe(
+    'Choose each tag once. Positive tags require a rating of 4 or 5 in their category, and negative tags require a rating of 1 to 3.',
+  ).meta({ uniqueItems: true }),
 }).refine(review => !review.tags || (new Set(review.tags).size === review.tags.length && review.tags.every(value => {
   const tag = guestReviewTagChoices.find(choice => choice.value === value)!
   return tag.ratings.includes(String(review.scores.find(score => score.category === tag.category)?.rating))
 })), { path: ['tags'], message: 'Choose tags that match your ratings' })
-export const guestReviewInput = z.toJSONSchema(guestReviewSchema, { unrepresentable: 'any' })
+export const guestReviewInput = z.toJSONSchema(guestReviewSchema, { io: 'input' })
+export const guestReviewOutput = z.toJSONSchema(guestReviewSchema)
 
 const reviewRef = z.object({ id: z.string().min(1) })
 const reviewDetails = z.object({
@@ -145,7 +151,7 @@ function reviewResource(value: unknown, propertyId: string) {
   const review = reviewDetails.parse(item.attributes)
   const links = reviewRelationships.parse(item.relationships)
   if (links.property.data.id !== propertyId) throw new Error('Airbnb returned a review for a different property.')
-  const version = providerReviewTime(review.updated_at, 'updated_at')
+  const version = providerTimestamp(review.updated_at, 'review', 'updated_at')
   const expiry = review.submission_expires_at ? providerReviewTime(review.submission_expires_at, 'submission_expires_at') : null
   const identity = { ...review, id: item.id, version, expiry, bookingId: links.booking?.data?.id ?? null }
   if (review.is_hidden === true || review.overall_score === 0) return { ...identity, rated: null, invalidRating: null }
@@ -265,7 +271,7 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
           WHERE b.id = ? AND b.organization_id = ? AND b.channel = 'airbnb' AND b.provider = 'channex'
             AND b.external_booking_id = ? AND COALESCE(b.booked_product_id, b.product_id) = ?
             AND (channex_review_id IS NULL OR channex_review_id = ?)
-            AND (channex_review_updated_at IS NULL OR channex_review_updated_at <= ?)
+            AND (channex_review_updated_at IS NULL OR julianday(channex_review_updated_at) <= julianday(?))
             AND EXISTS (SELECT 1 FROM product_channel_mappings m WHERE ${reviewScope})`,
         params: [review.id, review.version, home.property_id, review.is_submitted === true ? at : null, home.property_id, at, expires,
           match.booking_id, home.organization_id, review.bookingId, home.product_id, review.id, review.version, ...reviewHomeParams(home)],
@@ -275,8 +281,10 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
       unchanged = false
       continue
     }
-    if (match.saved_version && match.saved_version > review.version) continue
-    if (match.saved_version === review.version && (!match.booking_id || match.saved_booking === match.booking_id)) continue
+    const savedVersion = match.saved_version && providerInstant(match.saved_version)
+    const incomingVersion = providerInstant(review.version)
+    if (savedVersion && savedVersion > incomingVersion) continue
+    if (savedVersion === incomingVersion && (!match.booking_id || match.saved_booking === match.booking_id)) continue
     unchanged = false
     const rated = review.rated
     const guest = rated.name || match.guest_name?.trim().split(/\s+/)[0]
@@ -553,14 +561,6 @@ export function guestReviewState(row: GuestReviewRow | undefined, now: Date) {
   return { ...row, guest_review, days_left, expired, expiresAt: expires }
 }
 
-function parseDraft(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch (cause) {
-    throw new HTTPError({ status: 502, message: 'The suggested draft could not be read', cause })
-  }
-}
-
 export async function prepareGuestReviewDraft(db: DbClient, principal: MemberAccessPrincipal, bookingId: string, body: unknown, now: Date) {
   const input = z.strictObject({
     draft: z.enum(['suggest', 'write']),
@@ -590,8 +590,13 @@ export async function prepareGuestReviewDraft(db: DbClient, principal: MemberAcc
     role: 'user',
     content: JSON.stringify({ stay: { starts_at: state.starts_at, ends_at: state.ends_at }, context, observations }),
   }], { maxTokens: 200, temperature: 0.1 })
-  const result = z.strictObject({ public_review: z.string().trim().max(GUEST_REVIEW_TEXT_LIMIT) })
-    .safeParse(parseDraft(draft.text))
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(draft.text)
+  } catch (cause) {
+    throw new HTTPError({ status: 502, message: 'The suggested draft could not be read', cause })
+  }
+  const result = z.strictObject({ public_review: z.string().trim().max(GUEST_REVIEW_TEXT_LIMIT) }).safeParse(parsed)
   if (!result.success) throw reviewError(502, 'INVALID_GUEST_REVIEW_DRAFT', 'The suggested draft could not be read', 'public_review')
   return { next: 'review', ...result.data }
 }
@@ -625,7 +630,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
     UPDATE bookings SET guest_review = ?, guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?)
     WHERE id = ? AND organization_id = ? AND channex_review_id = ? AND external_booking_id = ?
       AND channex_review_property_id = ? AND guest_review IS NULL RETURNING id`,
-  [JSON.stringify(guest_review), new Date().toISOString(), bookingId, principal.organizationId, state.channex_review_id,
+  [JSON.stringify(guest_review), now.toISOString(), bookingId, principal.organizationId, state.channex_review_id,
     state.external_booking_id, state.property_id])
   if (!stored) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'Channex accepted the review but the submission could not be recorded')
   await publishBusinessInvalidation(principal.env, principal.organizationId)

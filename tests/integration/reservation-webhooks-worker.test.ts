@@ -6,7 +6,7 @@ import test from 'node:test'
 import { setTimeout } from 'node:timers/promises'
 import { Miniflare } from 'miniflare'
 import type { DomainEvent } from '../../server/events.ts'
-import { createReservationWebhook, type ReservationWebhookDelivery } from '../../server/domain/reservation-webhooks.ts'
+import { createReservationWebhook, enqueueReservationWebhooks, type ReservationWebhookDelivery } from '../../server/domain/reservation-webhooks.ts'
 import { applySchema } from './support/schema.ts'
 
 test('the built Worker delivers signed reservation events and Cloudflare retries failed deliveries', { timeout: 60_000 }, async () => {
@@ -84,9 +84,11 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
     const events = await runtime.getQueueProducer<DomainEvent>('EVENTS')
     await events.send({ type: 'calendar.changed', organization_id: 'alpha', booking_id: 'alpha-booking' })
     await events.send({ type: 'calendar.changed', organization_id: 'bravo', booking_id: 'bravo-booking' })
+    const enqueuedCount = db.prepare('SELECT COUNT(*) FROM activity_entries WHERE webhook_enqueued_at IS NOT NULL')
     const limit = Date.now() + 25_000
-    while (received.length < 5 && Date.now() < limit) await setTimeout(100)
+    while (Date.now() < limit && (received.length < 5 || await enqueuedCount.first<number>('COUNT(*)') !== 4)) await setTimeout(100)
     assert.equal(received.length, 5)
+    assert.equal(await enqueuedCount.first<number>('COUNT(*)'), 4)
     const parsed = received.map(item => {
       const event = JSON.parse(item.body)
       const endpoint = item.path === '/alpha' ? alpha : bravo
@@ -108,10 +110,7 @@ test('the built Worker delivers signed reservation events and Cloudflare retries
     const updates = parsed.filter(event => event.type === 'reservation.updated')
     assert.deepEqual(updates[0], updates[1])
     const queue = await runtime.getQueueProducer<ReservationWebhookDelivery>('RESERVATION_WEBHOOKS')
-    await queue.send({ type: 'reservation.webhook', activity_id: updates[0].event_id, endpoint_id: bravo.id })
-    await events.send({ type: 'calendar.changed', organization_id: 'alpha', booking_id: 'alpha-booking' })
-    await setTimeout(500)
-    assert.equal(received.length, 5)
+    assert.equal(await enqueueReservationWebhooks({ DB: db, RESERVATION_WEBHOOKS: queue }, 'alpha'), 0)
   } finally {
     await runtime.dispose()
   }

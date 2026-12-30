@@ -21,6 +21,7 @@ type Document = {
   published_at: string
   updated_at: string
   actor_user_id: string | null
+  schedule_created_at: string | null
   schedule: string
   prepare: number
 }
@@ -29,12 +30,17 @@ const schedulePath = '$.publication_schedule'
 const statusSql = `json_extract(metadata_json, '${schedulePath}.status')`
 const instantSql = `CASE kind WHEN 'article' THEN published_at ELSE json_extract(metadata_json, '${schedulePath}.published_at') END`
 export const scheduledPublicationSql = `row_role = 'root' AND ${statusSql} = 'scheduled'`
-const columns = `id, kind, title, ${instantSql} AS published_at, updated_at, json_extract(metadata_json, '${schedulePath}.actor_user_id') AS actor_user_id, json_extract(metadata_json, '${schedulePath}') AS schedule`
+const columns = `id, kind, title, ${instantSql} AS published_at, updated_at, json_extract(metadata_json, '${schedulePath}.actor_user_id') AS actor_user_id,
+  json_extract(metadata_json, '${schedulePath}.created_at') AS schedule_created_at, json_extract(metadata_json, '${schedulePath}') AS schedule`
 const preparationSql = `CASE WHEN kind = 'social_post'
   AND EXISTS (SELECT 1 FROM json_each(d.metadata_json, '${schedulePath}.targets') WHERE json_extract(value, '$.channel') = 'instagram')
   AND NOT EXISTS (SELECT 1 FROM json_each(d.metadata_json, '${schedulePath}.outcomes') WHERE json_extract(value, '$.channel') = 'instagram')
-  THEN COALESCE((SELECT CASE WHEN state = 'preparing' AND json_type(provider_handles_json, '$.container_id') IS NULL THEN 5 ELSE 0 END
-    FROM post_publications WHERE organization_id = d.organization_id AND post_id = d.id AND channel = 'instagram'), 10)
+  THEN COALESCE((SELECT CASE WHEN state = 'preparing' AND json_type(provider_handles_json, '$.container_id') IS NULL
+    AND json_type(provider_handles_json, '$.check_at_publish') IS NULL
+    THEN MIN(5, MAX(0, (unixepoch(json_extract(d.metadata_json, '${schedulePath}.published_at'), 'subsec') - unixepoch(created_at, 'subsec')) / 120.0))
+    ELSE 0 END
+    FROM post_publications WHERE organization_id = d.organization_id AND post_id = d.id AND channel = 'instagram'
+      AND (state <> 'failed' OR error_code = 'provider_unreachable')), 10)
   ELSE 0 END`
 const wakeSql = `strftime('%Y-%m-%dT%H:%M:%fZ', published_at, '-' || prepare || ' minutes')`
 
@@ -42,7 +48,7 @@ const wakeSql = `strftime('%Y-%m-%dT%H:%M:%fZ', published_at, '-' || prepare || 
 // from its website publication, independently of the time set for delivery.
 export function publicationSchedule(raw: string | null, publishedAt?: string | null): PublicationSchedule | null {
   if (raw === null) return null
-  const { actor_user_id: _actor, ...schedule } = JSON.parse(raw) as PublicationSchedule & { actor_user_id?: string | null }
+  const { actor_user_id: _actor, created_at: _created, ...schedule } = JSON.parse(raw) as PublicationSchedule & { actor_user_id?: string | null; created_at?: string }
   if (schedule.published_at !== undefined) return schedule
   if (publishedAt == null) throw new Error('A publication schedule has no publish date')
   return { ...schedule, published_at: publishedAt }
@@ -87,7 +93,8 @@ export function publicationInProgress(): never {
 export async function schedulePostPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, publishedAt: string, targets: PublishTarget[], actorId: string | null) {
   requireFuturePublication(publishedAt)
   const [saved] = await executeBatch(env.DB, [{
-    query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}', json(?)), updated_by = ?,
+    query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}',
+        json_set(json(?), '$.created_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))), updated_by = ?,
         updated_at = MAX(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
       WHERE organization_id = ? AND id = ? AND kind = 'social_post' AND row_role = 'root' AND updated_at = ?
         AND (${statusSql} IS NOT 'scheduled' OR ${instantSql} > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -154,17 +161,20 @@ export async function runScheduledPublications(env: CloudflareEnv, organizationI
     if (document.published_at > cutoff) {
       const instagram = plan.targets?.find(target => target.channel === 'instagram')
       if (!instagram || instagram.channel !== 'instagram') throw new Error('The preparation deadline has no Instagram destination')
-      let failure: PublishOutcome | null
+      let preparation: Awaited<ReturnType<typeof import('~/server/utils/social-publication').prepareScheduledInstagram>>
       try {
         const { prepareScheduledInstagram } = await import('~/server/utils/social-publication')
-        failure = await prepareScheduledInstagram(env, organizationId, document.id, document.updated_at, document.published_at, instagram)
+        preparation = await prepareScheduledInstagram(env, organizationId, document.id, document.updated_at, document.published_at, instagram)
       } catch (error) {
-        failure = { channel: 'instagram', target_id: instagram.target_id, status: 'failed', message: describeFailure(error) }
+        preparation = { channel: 'instagram', target_id: instagram.target_id, status: 'failed', message: describeFailure(error) }
       }
-      if (failure) await queryFirst(env.DB, `
+      if (preparation === 'prepared' || preparation === 'changed') continue
+      // A cancellation or newer revision supersedes this preparation result.
+      await executeBatch(env.DB, [{ query: `
         UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}.outcomes', json(?))
-        WHERE organization_id = ? AND id = ? AND updated_at = ? AND ${scheduledPublicationSql} AND ${instantSql} = ? RETURNING id`,
-      [JSON.stringify([failure]), organizationId, document.id, document.updated_at, document.published_at])
+        WHERE organization_id = ? AND id = ? AND updated_at = ? AND ${scheduledPublicationSql} AND ${instantSql} = ?`,
+      params: [JSON.stringify([preparation]), organizationId, document.id, document.updated_at, document.published_at],
+      }, discardInstagramPreparation(organizationId, document.id)])
       continue
     }
     let outcomes: PublishOutcome[]
@@ -176,10 +186,11 @@ export async function runScheduledPublications(env: CloudflareEnv, organizationI
       }
       const { publishPost } = await import('~/server/utils/social-publication')
       if (!plan.targets?.length) throw new Error('The scheduled post has no destinations')
+      if (!document.schedule_created_at) throw new Error('The scheduled post has no creation time')
       const earlier = plan.outcomes ?? []
       const targets = plan.targets.filter(target => !earlier.some(outcome => outcome.channel === target.channel))
       const result = targets.length ? await publishPost(env, organizationId, document.id, {
-        expectedUpdatedAt: document.updated_at, targets, scheduled: true,
+        expectedUpdatedAt: document.updated_at, targets, schedule_created_at: document.schedule_created_at,
       }, document.actor_user_id) : null
       outcomes = [...earlier, ...result?.outcomes ?? []]
     } catch (error) {

@@ -73,8 +73,12 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   if (editSchedule) {
     if (!post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
     const here = `${list}/${encodeURIComponent(post.id)}`
-    const available = Object.values(targets).filter(target => target.channel === 'organization'
-      ? post.status !== 'published' : !post.publications.some(publication => publication.channel === target.channel && publication.state === 'published'))
+    const available = Object.values(targets).filter(target => {
+      if (target.channel === 'organization') return post.status !== 'published'
+      const existing = post.publications.find(publication => publication.channel === target.channel)
+      return !existing || (existing.target_id === target.target_id && (existing.state === 'preparing'
+        || (existing.state === 'failed' && existing.code !== 'provider_unreachable')))
+    })
     if (pending) {
       for (const target of scheduled.targets ?? []) {
         if (!available.some(choice => choice.channel === target.channel)) available.push(target)

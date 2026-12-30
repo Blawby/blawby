@@ -253,42 +253,43 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       return wake && wake.at <= now ? [{ kind, ...wake }] : []
     })
     for (const wake of due) this.activeWakes.set(wake.kind, wake.revision)
-    try {
-      await Promise.all(due.map(async wake => {
-        let next: number | null
-        let failure: string | null = null
-        try {
-          next = await this.runWake(organizationId, wake.kind, now)
-        } catch (cause) {
-          failure = describeFailure(cause)
-          next = cause instanceof BusinessWakeFailure && cause.next !== null && cause.next > now ? cause.next : null
-          // #2871: a failed alarm used to strand saved deadlines. A publication
-          // wake can throw while reading or saving D1. Destination failures are
-          // recorded on the post; replaying local work reads the saved receipts.
-          if (wake.kind === 'publications') next = now + 60_000
-        }
-        await this.ctx.storage.transaction(async storage => {
-          const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
-          if (!pending) throw new Error('The business alarm lost its scheduled work')
-          const current = pending[wake.kind]
-          if (current?.revision === wake.revision || (next !== null && current && next < current.at)) {
-            pending[wake.kind] = next === null ? null : { at: next, revision: crypto.randomUUID() }
-            await storage.put(BUSINESS_WAKES, pending)
-          }
-          if (failure) await storage.put(`jobs:failure:${wake.kind}`, { at: now, message: failure })
-          else await storage.delete(`jobs:failure:${wake.kind}`)
-        })
-        if (failure) console.error('[NITRO_SERVER_ERROR]', { organizationId, kind: wake.kind, message: failure })
-      }))
-    } finally {
-      this.activeWakes.clear()
+    const results = await Promise.allSettled(due.map(async wake => {
+      let next: number | null
+      let failure: Error | null = null
+      try {
+        next = await this.runWake(organizationId, wake.kind, now)
+      } catch (cause) {
+        failure = new Error(`${wake.kind} wake for ${organizationId}`, { cause })
+        next = cause instanceof BusinessWakeFailure && cause.next !== null && cause.next > now ? cause.next : null
+        // #2871: preserve local deadlines after a store failure. Publication
+        // replay reads saved destination receipts before it can send again.
+        if (wake.kind === 'publications' || wake.kind === 'delivery_expiry' || wake.kind === 'retention'
+          || (wake.kind === 'outbox' && !(cause instanceof BusinessWakeFailure))) next = now + 60_000
+      }
       await this.ctx.storage.transaction(async storage => {
         const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
         if (!pending) throw new Error('The business alarm lost its scheduled work')
-        const times = BUSINESS_WAKE_KINDS.flatMap(kind => pending[kind]?.at ?? [])
-        if (times.length) await storage.setAlarm(Math.min(...times))
+        const current = pending[wake.kind]
+        if (current?.revision === wake.revision || (next !== null && current && next < current.at)) {
+          pending[wake.kind] = next === null ? null : { at: next, revision: crypto.randomUUID() }
+          await storage.put(BUSINESS_WAKES, pending)
+        }
       })
-    }
+      return failure
+    }))
+    this.activeWakes.clear()
+    await this.ctx.storage.transaction(async storage => {
+      const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
+      if (!pending) throw new Error('The business alarm lost its scheduled work')
+      const times = BUSINESS_WAKE_KINDS.flatMap(kind => pending[kind]?.at ?? [])
+      if (times.length) await storage.setAlarm(Math.min(...times))
+    })
+    const failures = results.flatMap((result, index) => {
+      if (result.status === 'fulfilled') return result.value ? [result.value] : []
+      return [new Error(`Could not persist the ${due[index]!.kind} wake for ${organizationId}`, { cause: result.reason })]
+    })
+    // Cloudflare reports the failure after the completed revisions have advanced.
+    if (failures.length) throw new AggregateError(failures, `[NITRO_SERVER_ERROR] ${failures.map(error => describeFailure(error)).join(' | ')}`)
   }
 
   override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {

@@ -127,7 +127,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_blog_post',
-      description: 'Edit, publish, schedule or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.',
+      description: 'Edit, publish, schedule or place an article. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {
@@ -141,13 +141,13 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
         blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares; null removes, omit keeps.' },
-        updated_at: { type: 'string', description: 'Required with blocks; from get_blog_post.' },
+        updated_at: { type: 'string', description: 'Required with blocks, status or published_at. Get it from get_blog_post.' },
         slug: { type: 'string', description: 'Old addresses redirect.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
         status: { type: 'string', enum: ['published'], description: 'Publishes a draft; it needs a category. A published article stays published.' },
         sort_order: { type: 'integer', minimum: 0, description: 'Its place in its collection, 0 first; the others move along.' },
         anyOf: BLOG_UPDATE_FIELDS.map(field => ({ required: [field] })),
-        allOf: [{ if: { required: ['blocks'] }, then: { required: ['updated_at'] } }, { if: { required: ['status'] }, then: { required: ['updated_at'] } }],
+        allOf: [{ if: { anyOf: ['blocks', 'status', 'published_at'].map(field => ({ required: [field] })) }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
       outputSchema: {

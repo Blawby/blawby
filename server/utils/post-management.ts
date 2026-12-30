@@ -54,7 +54,7 @@ export interface PostPublicationSummary {
   id: string
   channel: 'facebook' | 'instagram' | 'discord'
   target_id: string
-  state: 'published' | 'failed' | 'removed'
+  state: 'preparing' | 'publishing' | 'published' | 'failed' | 'unknown' | 'removed'
   provider_post_id: string | null
   /** The provider's link: a public permalink for Meta, the message's place in Discord for people who can open that channel. */
   public_url: string | null

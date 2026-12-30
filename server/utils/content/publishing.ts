@@ -52,6 +52,7 @@ import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
 import { badRequest, notFound } from '~/server/utils/api-response'
 import { publicationInProgress, publicationInstant, publicationSchedule, refreshPublicationWake, requireFuturePublication } from '~/server/domain/scheduled-publications'
+import { hasArticleBody } from '~/shared/article-blocks'
 
 const BLOG_TITLE_MAX = 200
 const BLOG_EXCERPT_MAX = 500
@@ -801,6 +802,7 @@ export async function createBlogPost(
   if (scheduling) {
     requireFuturePublication(publishedAt)
     if (!article.category_id) badRequest('Choose a category before scheduling (category_id)')
+    if (!hasArticleBody(canonicalBlocks)) badRequest('Add content before scheduling the article')
   }
   const slugBase = customSlug ?? normalizeSlugFromTitle(article.title, 'post')
   const canonicalBody = renderCanonicalBlogBody(canonicalBlocks)
@@ -886,9 +888,10 @@ function articlePublishedEvent(organizationId: string, article: ApiRecord, actor
 }
 
 async function publishArticle(db: D1Database, snapshot: ReturnType<typeof readBlogSnapshot>, expected: string, actorId: string | null): Promise<PlatformBlogLifecycleState> {
-  const { article, document } = snapshot
+  const { article, document, blocks } = snapshot
   if (article.updated_at !== expected) throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   if (!article.category_id) badRequest('Choose a category before publishing.')
+  if (!hasArticleBody(blocks)) badRequest('Add content before publishing the article')
   const now = new Date().toISOString()
   const publishedAt = article.published_at ?? now
   const { updated_at } = await updateContentDocument(db, document, {
@@ -927,6 +930,7 @@ export async function updateBlogPost(
   if (!nextSlug) badRequest('slug cannot be blank')
   if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
   if (input.status !== undefined && !input.updated_at) badRequest('updated_at is required with status')
+  if (input.published_at !== undefined && !input.updated_at) badRequest('updated_at is required with published_at')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
@@ -975,7 +979,8 @@ export async function updateBlogPost(
   if (coverQueries.length) changedFields.push('cover_asset_id')
   const publishedAt = input.published_at === undefined ? current.published_at as string | null
     : input.published_at === null ? null : publicationInstant(input.published_at)
-  const pending = publicationSchedule(current.schedule as string | null, current.published_at)?.status === 'scheduled'
+  const schedule = publicationSchedule(current.schedule as string | null, current.published_at)
+  const pending = schedule?.status === 'scheduled'
   const publicationRequested = input.published_at !== undefined || input.status !== undefined
   if (publicationRequested && pending && Date.parse(current.published_at) <= Date.parse(now)) publicationInProgress()
   const scheduling = publicationRequested && publishedAt !== null && publishedAt > now
@@ -985,10 +990,12 @@ export async function updateBlogPost(
     if (!env) throw new Error('Scheduling requires the business alarm')
   }
   if ((publishing || scheduling) && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
+  if ((publishing || scheduling) && !hasArticleBody(normalizedBlocks ?? blocks)) badRequest('Add content before publishing the article')
   const date = publishing || current.status === 'published' ? publishedAt ?? current.published_at ?? now : publishedAt
   if (date !== current.published_at) {
     changes.published_at = date
     changedFields.push('published_at')
+    if (!scheduling && schedule?.status === 'failed') metadata.publication_schedule = schedule
   }
   if (scheduling && (!pending || date !== current.published_at)) {
     changes.status = 'draft'

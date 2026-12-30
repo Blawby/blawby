@@ -17,6 +17,8 @@ export const publicationInstructions = {
   media_required: 'post_add_media',
   media_too_large: 'post_smaller_media',
   not_published: 'try_again',
+  provider_preparation_failed: 'try_again',
+  provider_processing: 'post_try_later',
   provider_processing_failed: 'post_replace_media',
   provider_rejected: 'post_check_content',
   provider_unreachable: 'refresh_status',

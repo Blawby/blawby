@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:29a8cbb607c39991773d2ce24683968a04836f11e59cef869625fc7363629c33",
-  "documentationFingerprint": "sha256:6d1ae2aed03b5f1e70cd7417cb620de282237f24d6cba6757eb6d5d46da78571",
+  "fingerprint": "sha256:119f47c89b35c9f17b9b9d1028ac18ddc50036ddc927eb1c463ce8fe1c1904ef",
+  "documentationFingerprint": "sha256:a43f1a37d10ae1cf689e79c68bae2c6485240fb8e8ca497bda52c1f564fa42f3",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -95448,7 +95448,7 @@
     {
       "name": "update_blog_post",
       "title": "Update blog post",
-      "description": "Edit, publish, schedule or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.",
+      "description": "Edit, publish, schedule or place an article. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -96160,20 +96160,22 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "blocks"
-              ]
-            },
-            "then": {
-              "required": [
-                "updated_at"
-              ]
-            }
-          },
-          {
-            "if": {
-              "required": [
-                "status"
+              "anyOf": [
+                {
+                  "required": [
+                    "blocks"
+                  ]
+                },
+                {
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "required": [
+                    "published_at"
+                  ]
+                }
               ]
             },
             "then": {
@@ -97140,7 +97142,7 @@
             "type": "string"
           },
           "updated_at": {
-            "description": "Required with blocks; from get_blog_post.",
+            "description": "Required with blocks, status or published_at. Get it from get_blog_post.",
             "type": "string"
           },
           "visibility": {

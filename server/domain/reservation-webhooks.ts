@@ -73,16 +73,28 @@ export async function enqueueReservationWebhooks(env: Pick<CloudflareEnv, 'DB' |
   if (!events.length) return 0
   const queue = env.RESERVATION_WEBHOOKS
   if (!queue) throw new Error('RESERVATION_WEBHOOKS queue is not bound')
-  const messages = events.flatMap(event => (JSON.parse(event.endpoint_ids) as string[]).map(endpoint_id => ({
-    body: { type: 'reservation.webhook' as const, activity_id: event.id, endpoint_id },
-  })))
-  for (let offset = 0; offset < messages.length; offset += 100) {
-    await queue.sendBatch(messages.slice(offset, offset + 100))
-  }
-  await execute(env.DB, `
+  const emptyEvents: string[] = []
+  const messages = events.flatMap(event => {
+    const endpoints = JSON.parse(event.endpoint_ids) as string[]
+    if (!endpoints.length) emptyEvents.push(event.id)
+    return endpoints.map((endpoint_id, index) => ({
+      body: { type: 'reservation.webhook' as const, activity_id: event.id, endpoint_id },
+      completed: index === endpoints.length - 1,
+    }))
+  })
+  async function markEnqueued(ids: string[]) {
+    if (!ids.length) return
+    await execute(env.DB, `
       UPDATE activity_entries SET webhook_enqueued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id IN (SELECT value FROM json_each(?)) AND webhook_enqueued_at IS NULL
-  `, [JSON.stringify(events.map(event => event.id))])
+    `, [JSON.stringify(ids)])
+  }
+  for (let offset = 0; offset < messages.length; offset += 100) {
+    const batch = messages.slice(offset, offset + 100)
+    await queue.sendBatch(batch.map(({ body }) => ({ body })))
+    await markEnqueued(batch.flatMap(message => message.completed ? [message.body.activity_id] : []))
+  }
+  await markEnqueued(emptyEvents)
   return messages.length
 }
 

@@ -86,7 +86,8 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
   drawn.current = document?.path
   const { subscribeRefresh } = host
   const retry = useCallback(() => setAttempt(n => n + 1), [])
-  useEffect(() => subscribeRefresh(retry), [subscribeRefresh, retry])
+  // One home's change is read by the grid; anything else reads the calendar again.
+  useEffect(() => subscribeRefresh((reason) => { if (typeof reason !== 'object') retry() }), [subscribeRefresh, retry])
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -474,7 +475,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const data = useHomeCalendar({ scope, operation: viewport, todayByTimezone: document.today_by_timezone, viewport: refreshing || scrolling || searchPending ? null : window, read, say, revision, first: firstDates, search: searchQuery, initialSearch: document.search ?? '' })
   const gridLoading = searchPending || data.loading
   // Dates read again on a pull or a refresh. A failed read is the grid's to show.
-  const { reread } = data
+  const { reread, rereadHome } = data
   // The document carries the first page's opening dates: the ones on screen are read with it, and the pull ends once both are drawn.
   const [pull, setPull] = useState<'document' | 'grid'>()
   const drawn = useRef({ window, pages: data.pages })
@@ -487,7 +488,9 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   const gridRead = !scrolling && !data.rereading && !gridLoading
   useEffect(() => { if (pull === 'grid' && gridRead) setPull(undefined) }, [pull, gridRead])
   const { subscribeRefresh } = host
-  useEffect(() => reload && subscribeRefresh(() => {
+  useEffect(() => subscribeRefresh((reason) => { if (typeof reason === 'object') rereadHome(reason.home) }), [subscribeRefresh, rereadHome])
+  useEffect(() => reload && subscribeRefresh((reason) => {
+    if (typeof reason === 'object') return
     const { window: dates, pages } = drawn.current
     if (dates && firstDates && (pages > 1 || dates.from < firstDates.from || dates.to > firstDates.to)) reread(dates)
   }), [reload, subscribeRefresh, reread, firstDates])

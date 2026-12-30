@@ -4,7 +4,7 @@ import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { CHANNEX_WEBHOOK_CALLER, validateInternalRequest } from '~/server/utils/internal-secret'
 import { applyBookingRevision } from '~/server/integrations/channex/booking-revisions'
-import { ChannexError, productionAccount } from '~/server/integrations/channex/client'
+import { ChannexError } from '~/server/integrations/channex/client'
 import { ChannexDataError } from '~/server/integrations/channex/data'
 import { CHANNEL_WEBHOOK_EVENTS, CHANNEX_WEBHOOK_EVENTS } from '~/server/integrations/channex/webhooks'
 import { mirrorChannexMessageEvent } from '~/server/domain/guest-threads/channel-messages'
@@ -22,19 +22,10 @@ import { takeAlterationRequestEvent } from '~/server/domain/guest-threads/stay-c
  */
 export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
-  const production = productionAccount(env)
-  const primary = await validateInternalRequest(event, env, CHANNEX_WEBHOOK_CALLER)
-  if (!primary.ok && !production) return jsonResponse({ error: primary.error }, { status: primary.status })
-  if (production && (!env.CHANNEX_WEBHOOK_SECRET?.trim() || production.webhook_secret === env.CHANNEX_WEBHOOK_SECRET.trim())) throw new Error('Channex webhook secrets must be distinct')
-  if (!primary.ok && production) {
-    const secondary = await validateInternalRequest(event, { CHANNEX_WEBHOOK_SECRET: production.webhook_secret }, CHANNEX_WEBHOOK_CALLER)
-    if (!secondary.ok) return jsonResponse({ error: secondary.error }, { status: secondary.status })
-  }
+  const caller = await validateInternalRequest(event, env, CHANNEX_WEBHOOK_CALLER)
+  if (!caller.ok) return jsonResponse({ error: caller.error }, { status: caller.status })
   const body = await readBody<{ event?: unknown; property_id?: unknown; payload?: { revision_id?: unknown; booking_revision_id?: unknown; live_feed_event_id?: unknown } }>(event)
   const propertyId = body?.property_id
-  if (production && typeof propertyId === 'string' && production.transfers.some(transfer => transfer.property_ids.includes(propertyId)) === primary.ok) {
-    return jsonResponse({ error: 'Webhook property belongs to a different account' }, { status: 403 })
-  }
   const name = CHANNEX_WEBHOOK_EVENTS.find(candidate => candidate === body?.event)
   if (!name) return jsonResponse({ status: 'ignored', reason: 'unsupported_event' })
   console.info('channex_webhook', { event: name })

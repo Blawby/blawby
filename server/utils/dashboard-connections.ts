@@ -6,7 +6,6 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { HTTPError, type H3Event } from 'nitro'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, STARTER_PLAN_ID } from '~/shared/billing-model'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { vrboEnabled } from '~/server/integrations/channex/hosted-channel'
 import { INTEGRATIONS, type IntegrationKey } from '~/shared/integrations'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { integrationsListEndpoint } from '~/shared/catalog-routes'
@@ -49,7 +48,7 @@ function target(summary: Summary, integration: IntegrationKey) {
 }
 
 export async function connectionRows(
-  { env, organization }: Pick<MemberResources, 'env' | 'organization'>, summary: Summary,
+  { organization }: Pick<MemberResources, 'organization'>, summary: Summary,
   { effective_plan, features, locale }: { effective_plan: Parameters<typeof getPlanEntitlements>[0]; features: readonly string[]; locale: string },
 ): Promise<ConnectionRow[]> {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
@@ -57,8 +56,7 @@ export async function connectionRows(
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/integrations`
   const maps = summary.google_maps
   const mapped = maps.filter(location => location.google_place_id).length
-  const rows = INTEGRATIONS(locale).filter(item => (!item.feature || features.includes(item.feature))
-    && (item.key !== 'vrbo' || vrboEnabled(env))).map((item): ConnectionRow => {
+  const rows = INTEGRATIONS(locale).filter(item => !item.feature || features.includes(item.feature)).map((item): ConnectionRow => {
     const state = target(summary, item.key)
     const plan = item.entitlement ? planIncluding(item.entitlement) : STARTER_PLAN_ID
     const locked = item.entitlement && allowed[item.entitlement] !== true

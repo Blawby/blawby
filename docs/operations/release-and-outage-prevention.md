@@ -149,34 +149,43 @@ takes precedence only when the global webhook has the same callback URL.
 With [different callbacks](https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api),
 the same event can reach both staging and production. Check the target account,
 each connected property and the callback before applying a change.
-The release operator runs one command per environment and account, with the key of the Channex
-account and the secret of the Worker it calls in the environment:
+The release operator uses the key for the account named by `CHANNEX_BASE_URL`
+and the webhook secret for that Worker:
 
 ```sh
 CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<staging Worker secret> \
   corepack yarn channex:webhook --env staging --apply
-CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<production Worker secret> \
+CHANNEX_API_KEY=<app.channex.io key> CHANNEX_WEBHOOK_SECRET=<production Worker secret> \
   corepack yarn channex:webhook --env production --apply
-CHANNEX_API_KEY=<CHANNEX_PRODUCTION_ROUTE api_key> CHANNEX_WEBHOOK_SECRET=<CHANNEX_PRODUCTION_ROUTE webhook_secret> \
-  corepack yarn channex:webhook --env production --account transfer --apply
 ```
 
-- `--env staging`: staging shares the staging.channex.io account with
-  production, so each Channex property connected in staging's database gets
-  its own webhook to staging. If a property is missing from the account,
-  check its connection and any transfer before changing registrations.
-- `--env production`: the global webhook of the staging.channex.io account,
-  including any property also connected in staging.
-- `--env production --account transfer`: the global webhook of the
-  app.channex.io account, where `CHANNEX_PRODUCTION_ROUTE`'s transferred
-  properties live. Production's connected homes are there, so this is the one
-  hosts depend on.
+Each environment registers a global webhook in its account so newly connected
+homes can receive their first booking. The command also reconciles active
+property webhooks with the same callback URL. Production CI supplies the production
+account's API key and webhook secret with the Worker build that sets the
+account URL. Keep the existing production callback secret when moving it to
+the new binding so Channex can deliver throughout the cutover.
 
 Run each again without `--apply` and verify that every scope reports `unchanged`.
 List each account's webhooks (`GET /webhooks`) and confirm that they are active.
 Identify any property webhook with no corresponding connection before retiring it.
 Check a delivery in Channex and the resulting reservation, message, review or
 listing status in the intended workspace.
+
+Before switching the production account, verify every enabled home's property,
+room and rate, every connected channel and listing mapping, and every stored
+group against the destination account. Give each workspace an exclusive group,
+including any property provisioned before it was mapped in Blawby, and store
+that group's ID in `channex_groups`. Re-create disabled inventory from the old
+account and update its mapping while preserving local homes and conversations.
+Retire expired sign-ins that still name inventory in the old account.
+
+Check existing reply addresses in the destination account. Before the switch,
+use the same Airbnb thread ID, a verified property and its enabled channel to
+associate each open inquiry with the destination `channel_threads.external_thread_id`.
+Record the prior address in `moved_from_thread_id` and preserve the conversation
+ID and its messages. Follow the operator's scoped cutover commands and release
+only after the provider and D1 readbacks agree.
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first

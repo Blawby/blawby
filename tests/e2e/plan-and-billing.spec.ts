@@ -67,7 +67,7 @@ test.describe('Plan and billing', () => {
     }
   })
 
-  test('Starter connection plan locks lead the owner to Growth', async ({ page }) => {
+  test('Starter connection plan locks lead the owner to the required plan', async ({ page }, info) => {
     const tenant = seededTenant('lodging')
     const base = `/dashboard/${tenant.slug}`
     const connections = `${base}/integrations`
@@ -116,6 +116,17 @@ test.describe('Plan and billing', () => {
     const location = page.locator(`#dashboard-panel-integration-google-maps-${cove.slug}`)
     await expect(location.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
     await expect(location.getByText('Find this location on Google Maps', { exact: true })).toHaveCount(0)
+
+    await open(page, connections)
+    const vrboRow = page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Vrbo sync/ })
+    await vrboRow.scrollIntoViewIfNeeded()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('vrbo-connections-800.png') })
+    await vrboRow.click()
+    await expect(page).toHaveURL(new URL(`${connections}/vrbo`, page.url()).href)
+    const vrbo = page.locator('#dashboard-panel-integration-vrbo')
+    await expect(vrbo.getByRole('heading', { name: 'Vrbo sync', exact: true })).toBeVisible()
+    await expect(vrbo.getByRole('link', { name: 'Upgrade to Business' })).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('vrbo-connection-800.png') })
 
     await open(page, `${connections}/facebook`)
     const facebook = page.locator('#dashboard-panel-integration-facebook')

@@ -13,7 +13,7 @@ import { organizationPublicUrl } from '~/server/utils/domains'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { metaInboxSubscribed } from '~/server/domain/guest-threads/meta-messages'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
-import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
+import { prepareVrboHomes, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -373,8 +373,7 @@ function prepareVrboLeaf(event: H3Event, slug: string) {
   const homes = prepareVrboHomes({ sql: BATCH_VIEWER.organization })
   return {
     statements: [plan.query, ...homes.queries],
-    read({ env, organization, rows }: MemberResources) {
-      if (!vrboEnabled(env)) throw new HTTPError({ statusCode: 404, message: 'Vrbo setup is unavailable', data: { code: 'VRBO_UNAVAILABLE' } })
+    read({ organization, rows }: MemberResources) {
       const locale = applicationLocale(event)
       const entitled = getPlanEntitlements(plan.read(rows[0]!, organization.id)).channel_sync === true
       const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)

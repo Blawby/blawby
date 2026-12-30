@@ -88,7 +88,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const db = await runtime.getD1Database('DB')
     await applySchema(db)
     const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'org-wide-proof-secret-long-enough', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, NUXT_PUBLIC_HELP_URL: `${BASE}/help`,
-      STRIPE_SECRET_KEY: 'sk_test_org_wide_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', CHANNEX_VRBO_ENABLED: 'true' } as unknown as CloudflareEnv
+      STRIPE_SECRET_KEY: 'sk_test_org_wide_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only' } as unknown as CloudflareEnv
     const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
     await run("INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone, vertical) VALUES ('org-a', 'Org A', 'org-a', 'org-a', 'active', 'active', 'USD', 'UTC', 'lodging')")
     await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('org-a-en', 'org-a', 'en', 1, 'published')")

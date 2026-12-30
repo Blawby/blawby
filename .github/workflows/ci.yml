@@ -252,6 +252,7 @@ jobs:
             test-results/**/listing-editor-pricing-*-1280.png
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
+            test-results/**/vrbo-*-800.png
             test-results/**/home-price-and-fees.png
             test-results/**/stay-rate-choice-375.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
@@ -534,6 +535,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BLAWBY_ZARAZ_RUNTIME_API_TOKEN: ${{ secrets.BLAWBY_ZARAZ_RUNTIME_API_TOKEN }}
+          CHANNEX_API_KEY: ${{ secrets.CHANNEX_API_KEY_PRODUCTION }}
+          CHANNEX_WEBHOOK_SECRET: ${{ secrets.CHANNEX_WEBHOOK_SECRET_PRODUCTION }}
           OPENAI_APPS_CHALLENGE_BLAWBY_B64: ${{ secrets.OPENAI_APPS_CHALLENGE_BLAWBY_B64 }}
         shell: bash
         run: |
@@ -544,8 +547,11 @@ jobs:
           jq -en '
             env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN as $zaraz |
             env.OPENAI_APPS_CHALLENGE_BLAWBY_B64 as $challenge |
-            select(($zaraz | length) > 0 and ($challenge | length) > 0) |
-            {CLOUDFLARE_API_TOKEN: $zaraz, OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge}
+            env.CHANNEX_API_KEY as $channex_key |
+            env.CHANNEX_WEBHOOK_SECRET as $channex_webhook |
+            select([$zaraz, $challenge, $channex_key, $channex_webhook] | all(. != null and test("\\S"))) |
+            {CLOUDFLARE_API_TOKEN: $zaraz, OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge,
+             CHANNEX_API_KEY: $channex_key, CHANNEX_WEBHOOK_SECRET: $channex_webhook}
           ' > "$binding_file"
           node -e '
             const b64 = process.env.OPENAI_APPS_CHALLENGE_BLAWBY_B64;

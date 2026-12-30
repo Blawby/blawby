@@ -40,13 +40,11 @@ permissions either way.
 - Law firms take consultation requests, booked against each attorney's working
   hours and Google Calendar busy times.
 - Lodging hosts manage listings, nightly availability and prices, stays and guest
-  conversations. Airbnb connects through Channex (requires Business plan). Vrbo is
-  not available in production: its Channex connection is switched off
-  (`CHANNEX_VRBO_ENABLED`) and no calendar-link import exists. Do not claim Vrbo
-  until that flag is on.
+  conversations. Airbnb and Vrbo connect through Channex on the Business plan.
+  Vrbo Support must release listings still connected to a previous channel manager.
 - Agencies, studios, consultants and creators get pages, a blog, case studies,
   video and a contact form, with no bookings.
-- Connections, from `shared/integrations.ts`: Google Calendar and Airbnb
+- Connections, from `shared/integrations.ts`: Google Calendar, Airbnb and Vrbo
   (Business); Google Maps import, Facebook, Instagram, Discord and YouTube
   (Growth or Business); Google Analytics, Search Console, Google Ads and Meta Ads
   on any plan to read, with creating or changing ad campaigns on Business.

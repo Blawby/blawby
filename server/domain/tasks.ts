@@ -949,7 +949,7 @@ function taskContextParts(): BatchQuery[] {
       WHERE s.organization_id = ${org} AND s.product_session_id IS NULL`),
     query(`SELECT id, json_extract(payload_json, '$.guest.name') AS guest_name, json_extract(payload_json, '$.participant.title') AS participant
       FROM conversations WHERE organization_id = ${org} AND kind = 'booking' AND booking_id IN ${bookingIds}`),
-    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
+    query(`SELECT p.id, p.kind, COALESCE(c.internal_name, p.name) AS name, ${checklistColumnsSql('c')}
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (${productIds})`),
     pictures,
@@ -1410,7 +1410,7 @@ function taskSearch(q: string, locale: string) {
     notes: taskCardNotesSql('m.id'),
     template_title: 'message.template_title',
     order_number: 'CAST(o.number AS TEXT)',
-    place_name: "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)",
+    place_name: 'COALESCE(home.internal_name, p.name, place.title)',
     guest_name: guest,
     participant_name: `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
       OR (t.kind = 'message_delivery' AND b.product_session_id IS NOT NULL)

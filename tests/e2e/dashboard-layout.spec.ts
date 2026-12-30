@@ -1650,7 +1650,7 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
   const unknown = '/dashboard/missing-e2e-workspace'
-  for (const path of [unknown, unknown + '/calendar', unknown + '/website/domains']) {
+  for (const path of [unknown, unknown + '/calendar', unknown + '/website/preferences/domains']) {
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page).toHaveURL(new URL(path, baseURL).href)
     await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()

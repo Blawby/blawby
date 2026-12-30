@@ -367,7 +367,8 @@ belongs to the blocks declared in `utils/tenant-page-blocks.ts`; the Pages
 section screen draws the fields the registry declares for the page
 (`server/utils/block-fields.ts`). On Blawby's products heroes, Pages stores
 product images in the ordered `gallery` slot and the background in `media`.
-The hero shows the first usable gallery picture on pages that use CMS artwork.
+The hero shows the first usable gallery picture; the page carries no other
+source for it.
 
 ### Places to stay
 

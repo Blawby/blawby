@@ -73,14 +73,16 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
 const receiptFields = HISTORY_DELIVERY_FIELDS.map(field => `'${field}', d.${field}`).join(', ')
 
 /**
- * The display window uses the conversation sequence index and fetches one extra row for the cursor. With `authorized`, the
- * page reads the `authorized` conversation as `a`: joined once beside the index, since D1 plans a CTE again at every reference.
+ * The display window uses the conversation sequence index and fetches one extra row for the cursor. With `conversation`, the alias of the
+ * authorized conversation row of the statement it is a column of, the page is that conversation's, read as its viewer: the header and its
+ * history are one statement, since D1 plans a CTE again at every reference.
  */
 export function conversationHistorySql(
   window: ConversationWindow,
   scope: BatchQuery,
-  authorized = false,
+  conversation?: string,
 ): BatchQuery {
+  const authorized = conversation !== undefined
   const visibleAuthors = authorized ? "AND (m.viewer_role = 'member' OR m.author_kind = 'guest')" : ''
   const photos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id", '', ', ma.mime_type')
   const files = messageFileRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
@@ -93,21 +95,11 @@ export function conversationHistorySql(
         ELSE d.purpose IN ('member_reply', 'scheduled_message') END
       ORDER BY d.created_at, d.id) d
   ) END` : 'NULL'
-  return { query: `WITH page AS MATERIALIZED (
-      SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
-        m.event_name, m.occurred_at, m.body, m.payload_json, m.dedupe_key${authorized ? ', a.viewer_role, a.kind' : ''}
-      FROM messages m${authorized ? ' CROSS JOIN authorized a ON a.id = m.conversation_id WHERE m.conversation_id = (SELECT id FROM authorized) AND' : ' WHERE'} ${scope.query}
-        ${window.before === null ? '' : 'AND m.sequence < ?'}
-      ORDER BY m.sequence DESC LIMIT ?
-    ), display AS MATERIALIZED (
-      SELECT page.*, sequence <> min(sequence) OVER () OR count(*) OVER () <= ? AS enrich FROM page
-    ), authors AS MATERIALIZED (
-      SELECT u.id, u.name, u."isAnonymous" AS anonymous FROM user u WHERE u.id IN (
-        SELECT m.author_user_id FROM display m WHERE m.enrich AND m.author_user_id IS NOT NULL ${visibleAuthors}
-      )
-    )
+  return { query: `
     -- An anonymous author on a conversation is its guest, named by what they typed (the guest snapshot), not the "Anonymous" Better Auth names the account.
-    SELECT m.*, CASE WHEN a.anonymous = 1 THEN COALESCE((SELECT c.payload_json ->> '$.guest.name' FROM conversations c WHERE c.id = m.conversation_id), a.name) ELSE a.name END AS author_name,
+    SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id, m.event_name, m.occurred_at, m.body,
+      m.payload_json, m.dedupe_key${authorized ? ', m.viewer_role, m.kind' : ''}, m.enrich,
+      CASE WHEN a."isAnonymous" = 1 THEN COALESCE((SELECT c.payload_json ->> '$.guest.name' FROM conversations c WHERE c.id = m.conversation_id), a.name) ELSE a.name END AS author_name,
       CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', p.owner_id, 'id', p.id, 'kind', p.kind, 'provider', p.provider,
         'cloudflare_image_id', p.cloudflare_image_id, 'public_url', p.public_url, 'thumbnail_url', p.thumbnail_url, 'alt_text', p.alt_text,
         'width', p.width, 'height', p.height, 'mime_type', p.mime_type)) FROM (${photos}) p) END AS photo_rows,
@@ -139,11 +131,20 @@ export function conversationHistorySql(
           FROM tasks t WHERE t.organization_id = m.organization_id
           AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))
         END AS job_confirmation
-    FROM display m LEFT JOIN authors a ON a.id = m.author_user_id ${visibleAuthors}
+    FROM (
+      SELECT page.*, sequence <> min(sequence) OVER () OR count(*) OVER () <= ? AS enrich FROM (
+        SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
+          m.event_name, m.occurred_at, m.body, m.payload_json, m.dedupe_key${authorized ? `, ${conversation}.viewer_role, ${conversation}.kind` : ''}
+        FROM messages m WHERE ${authorized ? `m.conversation_id = ${conversation}.id AND ` : ''}${scope.query}
+          ${window.before === null ? '' : 'AND m.sequence < ?'}
+        ORDER BY m.sequence DESC LIMIT ?
+      ) page
+    ) m
+    LEFT JOIN user a ON m.enrich AND a.id = m.author_user_id ${visibleAuthors}
     LEFT JOIN tasks checklist_task ON m.enrich AND checklist_task.organization_id = m.organization_id
       AND checklist_task.id = json_extract(m.payload_json, '$.checklist.task_id')
     ORDER BY m.sequence`,
-  params: [...(scope.params ?? []), ...(window.before === null ? [] : [window.before]), window.limit + 1, window.limit] }
+  params: [window.limit, ...(scope.params ?? []), ...(window.before === null ? [] : [window.before]), window.limit + 1] }
 }
 
 /** A notification quote uses the same bounded page as the transcript. */

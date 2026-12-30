@@ -180,14 +180,15 @@ function taskControls(slug: string, vertical: string | null, locale: string, lis
   const hasStays = offerings.includes('stay')
   const hasBookings = offerings.some(kind => kind !== 'dish' && kind !== 'item')
   const hasOrders = offerings.includes('dish') || offerings.includes('item')
+  const hasRepairFilter = offerings.some(kind => kind === 'stay' || kind === 'experience' || kind === 'dish' || kind === 'table')
   const kinds = [
     { value: 'all', label: 'all', members: [], available: true },
     { value: 'turnover', label: 'cleans', members: ['turnover'], available: hasStays },
-    { value: 'maintenance', label: 'repairs', members: ['maintenance'], available: hasStays },
+    { value: 'maintenance', label: 'repairs', members: ['maintenance'], available: hasRepairFilter },
     { value: 'message_delivery', label: 'messages_that_didn_t_send', members: ['message_delivery'], available: true },
     { value: 'booking_change', label: 'change_requests', members: ['booking_change'], available: hasBookings },
     { value: 'order_fulfillment', label: 'insights_orders', members: ['order_fulfillment'], available: hasOrders },
-    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', ...hasStays ? [] : ['maintenance']], available: true },
+    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', ...hasRepairFilter ? [] : ['maintenance']], available: true },
   ].filter(kind => kind.available)
   const kind = list.kind
   const selectedKinds = kind ? kind.split(',') : []

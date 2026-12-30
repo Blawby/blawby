@@ -14,7 +14,7 @@ test('demo website and language writes return readable coded refusals without ch
     const languagesPath = `/api/editor/organizations/${tenant.organizationId}/locales`
     const settingsRead = await request.get(settingsPath)
     expect(settingsRead.status(), await settingsRead.text()).toBe(200)
-    const settings = await settingsRead.json()
+    const settings = await settingsRead.json() as { settings: { brand_description: string | null } }
     const languagesRead = await request.get(languagesPath)
     expect(languagesRead.status(), await languagesRead.text()).toBe(200)
     const languages = await languagesRead.json() as { languages: { locale: string; is_source: number }[] }
@@ -26,6 +26,7 @@ test('demo website and language writes return readable coded refusals without ch
     expect(editor?.status()).toBe(200)
     const description = page.locator('#dashboard-panel-organization-description')
     await expect(description.getByRole('heading', { name: 'Description', exact: true })).toBeVisible()
+    await expect(description.getByText(settings.settings.brand_description || 'Not set', { exact: true })).toBeVisible()
     await expect(description.getByRole('textbox', { name: 'Description', exact: true })).toHaveCount(0)
     await expect(description.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('legal-walk-demo-description.png') })

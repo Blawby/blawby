@@ -101,7 +101,7 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
     if (product.kind === 'stay') return { unit: 'nights' as const, ...stayRead.calendar(results.slice(slots.length)) }
     if (!product.active || !product.published) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     const identity = { id: product.id, name: product.name, slug: product.slug }
-    if (product.order_url || (product.kind === 'service' && !acceptsPublicConsultationBookings(product.consultation_settings_json))) {
+    if ((product.kind === 'service' && !acceptsPublicConsultationBookings(product.consultation_settings_json)) || product.order_url) {
       return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
     }
     const calendar = slotCalendars(read, results.slice(0, slots.length)).get(product.id)
@@ -122,12 +122,12 @@ export async function readPublicBookingSessions(db: DbClient, organizationId: st
     throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
   }
   const identity = { id: product.id, name: product.name, slug: product.slug }
-  if (product.order_url) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
+  const needsConsultationMode = product.kind === 'service'
+  if (product.order_url && !needsConsultationMode) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
   const now = new Date()
   const request = availabilityRequest(input, now)
   const read = slotRead(organizationId, { query: 'SELECT ?', params: [product.id] }, request, now, preview ? 'editor' : 'bookable')
   const queries = slotReadQueries(read)
-  const needsConsultationMode = product.kind === 'service'
   if (needsConsultationMode) queries.push({
     query: 'SELECT consultation_settings_json FROM organization WHERE id=?', params: [organizationId],
   })
@@ -135,7 +135,7 @@ export async function readPublicBookingSessions(db: DbClient, organizationId: st
   if (needsConsultationMode) {
     const organization = rows.pop()!.results[0] as { consultation_settings_json: string | null } | undefined
     if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
-    if (!acceptsPublicConsultationBookings(organization.consultation_settings_json)) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
+    if (!acceptsPublicConsultationBookings(organization.consultation_settings_json) || product.order_url) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
   }
   const calendar = slotCalendars(read, rows).get(product.id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
@@ -146,8 +146,9 @@ export async function listPublicOnlineProducts(db: DbClient, organizationId: str
   const organization = await queryFirst<{ default_currency: string; consultation_settings_json: string | null }>(db, `SELECT default_currency, consultation_settings_json FROM organization WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)}`, [organizationId])
   if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
   if (!isCurrencyCode(organization.default_currency)) throw new HTTPError({ statusCode: 409, statusMessage: 'Configure the organization currency before offering consultations' })
-  const nativeConsultations = acceptsPublicConsultationBookings(organization.consultation_settings_json)
   const products = (await listOrganizationProducts(db, { organizationId, publishedOnly: true, env })).filter(product =>
-    product.active && (product.booking?.held_online || product.order_url) && (product.kind !== 'service' || nativeConsultations))
-  return { products, locations: [], currency: organization.default_currency }
+    product.active && (product.booking?.held_online || product.order_url))
+  const onlineProducts = products.some(product => product.kind === 'service') && !acceptsPublicConsultationBookings(organization.consultation_settings_json)
+    ? products.filter(product => product.kind !== 'service') : products
+  return { products: onlineProducts, locations: [], currency: organization.default_currency }
 }

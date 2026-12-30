@@ -89,13 +89,18 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const consultations = inquiryPage.getByRole('region', { name: 'Choose your consultation' })
     const listedConsultation = consultations.locator('article').filter({ has: inquiryPage.getByRole('heading', { name: product.name, exact: true }) })
     await expect(listedConsultation.getByText('1 client max', { exact: true })).toBeVisible()
-    await captureWholePage(inquiryPage, testInfo.outputPath('legal-walk-schedule-capacity.png'))
+    await listedConsultation.screenshot({ path: testInfo.outputPath('legal-walk-schedule-capacity.png') })
     await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: 'native_disabled' } }), 200)
     expect(await consultationMode()).toBe('native_disabled')
     expect(await body(await request.get(availabilityPath, { headers, params: availabilityParams }), 200)).toMatchObject({ sessions: [] })
     expect(await body(await request.get(`/api/public/products/${product.slug}/quote`, {
       headers, params: { product_session_id: session.id, party_size: 1 },
     }), 409)).toMatchObject({ message: 'Contact the office to request a consultation.' })
+    const bookingPath = `/api/public/products/${product.slug}/book`
+    expect(await body(await request.post(bookingPath, { headers, data: {
+      product_session_id: session.id, party_size: 1, guest_name: guestName,
+      guest_email: `inquiries-only-${Date.now()}@playwright.example`, idempotency_key: `inquiries-only-${session.id}`,
+    } }), 409)).toEqual({ error: 'Contact the office to request a consultation.' })
     await inquiryPage.reload()
     await expect(consultations).toHaveCount(0)
     practiceAreaURL.searchParams.set('book', '1')
@@ -122,7 +127,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await requestDialog.screenshot({ path: testInfo.outputPath('legal-walk-optional-phone.png') })
     await requestDialog.getByLabel('Full name', { exact: true }).fill(guestName)
     await requestDialog.getByLabel('Email address', { exact: true }).fill(`today-assigned-${Date.now()}@playwright.example`)
-    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${product!.slug}/book` && response.request().method() === 'POST')
+    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === bookingPath && response.request().method() === 'POST')
     await requestDialog.getByRole('button', { name: 'Request Consultation', exact: true }).click()
     const submission = await submitted
     expect(submission.request().postDataJSON()).toMatchObject({ product_session_id: session.id, guest_name: guestName })

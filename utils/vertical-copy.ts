@@ -147,7 +147,6 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     pageEmptyReason: "vertical.restaurant.page_empty",
     visitLocationCta: "vertical.restaurant.visit_location",
     locationLabel: "vertical.restaurant.location",
-    reviewHeading: "vertical.restaurant.what_diners_say",
   },
   experience,
   // Lodging lists homes at /stays; business address records are not properties.
@@ -181,7 +180,7 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     experiencesPageTitle: "vertical.service.practice_areas",
     productCollectionLabel: "vertical.service.practice_areas",
     productCollectionHeading: "vertical.service.practice_areas",
-    bookingConfirmedLabel: "vertical.service.consultation_confirmed",
+    bookingConfirmedLabel: "cms_metadata.messages.the_consultation_is_confirmed",
     locationGroupLine: "vertical.service.location_group",
     otherLocationsHeading: "vertical.service.other_locations",
     seoReservationDescription: "vertical.service.seo_description",

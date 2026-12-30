@@ -28,6 +28,22 @@ import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 import { canWriteDemoOrganization } from '~/server/utils/platform-admin-users'
 import { hasPlatformAdminPermission } from '~/server/utils/platform-admin-access'
 
+/** A refused settings form can still show the saved values. */
+export function readOnlySettingsForm(document: CatalogScreenDocument, locale: string, summary?: string): CatalogScreenDocument {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const { fields, commit, logo_edit, save_label, cancel_label, desktop_cancel, allow_unchanged, require_valid_save, ...view } = document
+  const values = fields.flatMap((field): CatalogRow[] => {
+    if (field.kind === 'palette' || field.kind === 'navigation' || field.kind === 'records') return []
+    const value = field.kind === 'toggle' ? t(field.value === 'true' ? 'on' : 'off_ca7981')
+      : field.choices?.find(choice => choice.value === field.value)?.label ?? field.value
+    return [{ id: field.key, label: field.label, ...(field.kind === 'upload'
+      ? { image: field.display_url ?? undefined, summary: field.display_url ? undefined : t('not_set') }
+      : { summary: value || t('not_set') }) }]
+  })
+  const logos = logo_edit?.logos.map(logo => ({ id: logo.slot, label: logo.title, image: logo.preview_url ?? undefined, summary: logo.preview_url ? undefined : t('not_set') })) ?? []
+  const lead = summary ?? (values.length === 1 && values[0]!.label === document.title && !values[0]!.image ? values[0]!.summary : undefined)
+  return { ...view, fields: [], back_to: document.back_to ?? (commit && 'return_to' in commit ? commit.return_to : undefined), lead, rows: [...view.rows.filter(row => !row.action && !row.menu), ...(!lead ? values : []), ...logos] }
+}
 
 /**
  * A website settings screen as a pane: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one
@@ -55,10 +71,14 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
     const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
-      const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
+    const canWriteSettings = canWriteDemoOrganization(organization, hasPlatformAdminPermission(session.user.role))
+    const settingsDocument = (document: CatalogScreenDocument, summary?: string): CatalogScreenDocument =>
+      !canWriteSettings && ((document.commit && 'path' in document.commit && document.commit.path === settingsPath) || document.logo_edit?.path === settingsPath)
+        ? readOnlySettingsForm(document, locale, summary) : document
+    const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, summary?: string): CatalogScreenDocument => settingsDocument({
       title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
       commit: { ...settingsCommit, return_to: to }, ...extra,
-    })
+    }, summary)
     const field = (key: string, label: string, value: string | null | undefined, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField =>
       ({ key, label, value: value ?? '', kind, ...extra })
     const text = (key: string, label: string, value: string | null | undefined, extra: Partial<CatalogField> = {}) => field(key, label, value, 'text', { trim: true, ...extra })
@@ -74,9 +94,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const item = settings.media.find(entry => entry.slot === slot)
       const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES),
         choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
-      return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
+      return settingsDocument({ title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
         fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
-        commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } }
+        commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } })
     }
     const preferences = `${website}/preferences`
     const announcementPath = `${brand}/announcement`
@@ -152,11 +172,11 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
       return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
         // Translating the brand is a row of this list; the sheet it opens names the words that can be translated.
-        localization: { ...translationControl(locale, slug), organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
+        ...canWriteSettings && { localization: { ...translationControl(locale, slug), organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
           fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
-            ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
+            ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] } },
         // The logo leads at a size the owner can inspect, and says plainly that it opens its editor.
-        rows: [{ ...brandHeader(`${brand}/logo`), label: t('logo'), summary: settings.name ?? '', avatar: undefined, image: settings.media.find(item => item.slot === 'logo')?.public_url ?? null, icon: 'i-lucide-image-plus', image_size: 96, image_fit: 'contain', value_detail: t('edit') },
+        rows: [{ ...brandHeader(`${brand}/logo`), label: t('logo'), summary: settings.name ?? '', avatar: undefined, image: settings.media.find(item => item.slot === 'logo')?.public_url ?? null, icon: 'i-lucide-image-plus', image_size: 96, image_fit: 'contain', value_detail: canWriteSettings ? t('edit') : undefined },
         link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
         link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
         link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
@@ -166,7 +186,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
         link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
         { ...link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, cardsFailed ?? (settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set')), 'i-lucide-share-2'), ...(cardsFailed && { status: 'error' as const }) },
-        { id: 'translations', label: t('translations'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
+        ...canWriteSettings ? [{ id: 'translations', label: t('translations'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] : []] }
     }
     if (screen === 'preferences') {
       const display = websiteSettingsDisplay(settings, locale)
@@ -185,12 +205,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     }
     switch (screen) {
       case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: socialCardsPath, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
-      case 'brand/description': {
-        if (!canWriteDemoOrganization(organization, hasPlatformAdminPermission(session.user.role))) {
-          return { title: t('description'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, lead: settings.brand_description || t('not_set') }
-        }
-        return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
-      }
+      case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
       case 'brand/contact': return form(t('contact_details'), brand, [field('contact_email', t('contact_email'), settings.contact_email, 'email', { optional: true, trim: true })])
       case 'brand/color': {
         if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
@@ -203,7 +218,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
             below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
           ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: settingsPath } } : {}),
-        } })])
+        } })], {}, t(settings.palette_source === 'custom' ? 'your_colors' : 'default_colors'))
       }
       case 'brand/navigation': {
         const labels = Object.fromEntries(['header_links', 'add_link', 'add_dropdown', 'use_automatic_links', 'dropdown_name', 'link_text', 'add_a_link_to_this_dropdown', 'header_button', 'button_text', 'contact_us', 'use_automatic_button',
@@ -211,12 +226,16 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           .map(key => [key, t(key)]).concat([['path_placeholder', t('blog_8caafe')], ['url_placeholder', t('https_66dfee')], ['url', t('another_website')]]))
         return form(t('navigation'), brand, [field('navigation', t('navigation'), settings.navigation ? JSON.stringify(settings.navigation) : '', 'navigation', { optional: true, empty_as_null: true,
           navigation: { pages: sitePages.map(page => ({ id: page.page_id, title: page.title, path: page.path })), limits: { header: 8, children: 12, columns: 4, links: 12 }, labels } })],
-        { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
+        { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } },
+        siteNavigationLabels(settings.navigation ?? null).join(' · ') || t('automatic'))
       }
       case 'brand/favicon': return image(t('favicon'), brand, 'favicon', t('select_favicon'))
-      case 'brand/sharing-image': return { ...image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image')),
-        ...(cards && cardsFailed && { rows: [{ id: 'social-cards', label: cardsFailed, status: 'error',
-          action: { kind: 'request', label: t('retry_social_cards'), requests: [{ path: socialCardsPath, method: 'POST', body: { refresh_id: cards.id } }] } }] }) }
+      case 'brand/sharing-image': {
+        const sharingImage = image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
+        if (!cards || !cardsFailed) return sharingImage
+        return { ...sharingImage, rows: [...sharingImage.rows, { id: 'social-cards', label: cardsFailed, status: 'error',
+          action: { kind: 'request', label: t('retry_social_cards'), requests: [{ path: socialCardsPath, method: 'POST', body: { refresh_id: cards.id } }] } }] }
+      }
       case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
       case 'brand/logo': {
         const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])
@@ -225,8 +244,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           const item = settings.media.find(entry => entry.slot === slot)
           return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
         }
-        return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES)},
-          logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
+        return settingsDocument({ title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', ...uploadLimit(locale, MAX_IMAGE_BYTES)},
+          logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } })
       }
       case 'preferences/reviews': return form(t('review_settings'), preferences, [
         field('automatic_review_requests', t('automatic_review_requests'), String(settings.automatic_review_requests), 'toggle'),
@@ -291,6 +310,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       case 'preferences/localization': {
         const state = languages!
         const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/locales`
+        if (!canWriteSettings) return { title: t('languages'), presentation: dashboardPresentation, fields: [], back_to: preferences,
+          rows: state.languages.map(language => ({ id: `language-${language.locale}`, label: language.is_source ? t('value_1_default', { value_1: language.label }) : language.label,
+            summary: language.is_source ? undefined : t(language.status === 'published' ? 'published' : 'draft') })) }
         const source = state.languages.find(language => language.is_source)
         const labelOf = new Map(state.languages.map(language => [language.locale, language.label]))
         const tasks = (state.progress ?? []).flatMap(progress => progress.opportunities.filter(item => item.total - item.completed > 0).map(item => ({ id: `${progress.locale}-${item.id}`, label: item.label, language: labelOf.get(progress.locale) ?? progress.locale, left: item.total - item.completed, to: item.path })))
@@ -346,12 +368,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         if (settings.status === 'suspended') return { ...base, title: t('status'), lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') }
         const published = settings.status === 'active'
         if (published && from === 'today') return { ...base, title: t('website'), redirect_to: back }
-        return { ...base,
-          title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'),
+        return settingsDocument({ ...base,
+          title: t(canWriteSettings ? published ? 'take_your_website_offline' : 'ready_to_publish_your_website' : 'status'),
           lead: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'),
           save_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel'), allow_unchanged: true,
           commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { status: published ? 'inactive' : 'active' }, return_to: back },
-        }
+        }, published ? t('published') : t('draft'))
       }
       case 'preferences/currency': {
         const names = new Intl.DisplayNames([locale], { type: 'currency' })

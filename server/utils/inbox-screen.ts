@@ -20,7 +20,7 @@ import { defaultInboxFilter, openingFilterQuery, prepareInboxRead } from '~/serv
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
-import { BATCH_VIEWER, memberAccessPrincipal, withViewer } from '~/server/utils/member-access'
+import { BATCH_VIEWER, bookingOperationsScope, memberAccessPrincipal, withViewer } from '~/server/utils/member-access'
 import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
@@ -91,7 +91,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
-      screen: settings === '1' ? messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search }))
+      screen: settings === '1' ? messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search }), await bookingOperationsScope(organization) !== null)
         : suggestedRepliesSetting(organization.vertical, applicationLocale(event)), session_id: session.session.id,
     }) }
     return { pane }
@@ -188,7 +188,7 @@ const styles: DashboardLayout['styles'] = {
 const settingsBackTo = (slug: string, inbox?: string | null) => dashboardBackTo(slug, messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox ?? ''))).to)
 
 /** `inbox` is the inbox's filters behind the panel, which each page it opens gives back. */
-function messagingSettings(slug: string, vertical: string | null, locale: string, inbox: string): LayoutScreen {
+function messagingSettings(slug: string, vertical: string | null, locale: string, inbox: string, canReadScheduled: boolean): LayoutScreen {
   const t = words(locale)
   const title = t('messaging_settings')
   // Each place the settings open is a row with its picture and a chevron, as Airbnb's Messaging settings.
@@ -198,10 +198,10 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
     { kind: 'icon', id: 'messaging-chevron-' + id, style: 'chevron', icon: 'i-lucide-chevron-right', symbol: 'chevron.right' },
   ]), accessibility_label: text, action })
   const links: Node[] = [
-    entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
+    ...canReadScheduled ? [entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) })] : [],
     entry('suggestions', t('suggested_replies'), 'i-lucide-sparkles', 'sparkles', { kind: 'route', presentation: 'page', ...messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox)), 'suggested-replies') }),
     entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: inbox }) }),
-    entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages')),
+    ...canReadScheduled ? [entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages'))] : [],
     entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
       { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked', from_settings: inbox }) }),
   ]

@@ -597,10 +597,12 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false })
     return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations } = await workspaces.read(results)
+      const personal = organizations.length === 0 ? personalWorkspace(locale) : undefined
       return {
         title: text('your_businesses'), presentation: dashboardPresentation, fields: [],
         groups: [{ id: 'organizations', label: '' }], image_size: 48, empty_group: 'organizations', empty_title: text('this_account_belongs_to_no_organization_yet'),
         empty_illustration: '/images/empty-states/homes.webp', empty_image_size: 112,
+        ...(personal ? { primary_action: { id: 'personal', label: personal.label, to: personal.sections[0]!.to } } : {}),
         rows: organizations.map((organization): CatalogRow => ({
           id: organization.id, group: 'organizations', label: organization.name, image: organization.image_url, image_fit: 'contain', avatar: true,
           action: { kind: 'enter_organization', label: organization.name, organization_id: organization.id, ...plan ? { plan } : {}, ...redirect ? { redirect } : {} },

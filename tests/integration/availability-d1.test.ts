@@ -69,9 +69,10 @@ async function boot() {
   await db.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('class-host', ?, 'class-host-user', 'member')").bind(ORG).run()
   await db.prepare(`INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, assigned_member_id, created_by, updated_by)
     VALUES (?, ?, 'slot', 120, 10, 'business', 'class-host', ?, ?)`).bind(PRODUCT, ORG, ACTOR, ACTOR).run()
-  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
+  const events = captureEvents()
+  const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: events.binding, BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
     STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
-  return { runtime, db, env }
+  return { runtime, db, env, events }
 }
 
 /** A saved session with its places left, as the operator's session read returns it. */
@@ -542,7 +543,7 @@ test('a schedule change after selection rolls back the first claim', { timeout: 
 // Named invariants: one provider's online offerings exclude each other's overlapping
 // pending requests; confirmation/rejection and replay never allocate a second seat.
 test('one provider\'s online offerings exclude overlapping pending requests and review retries release once', { timeout: 120_000 }, async () => {
-  const { runtime, db, env } = await boot()
+  const { runtime, db, env, events } = await boot()
   try {
     // Two providers whose hours cover the day; each holds their own online offerings.
     for (const provider of ['provider-x', 'provider-y']) {
@@ -596,6 +597,10 @@ test('one provider\'s online offerings exclude overlapping pending requests and 
     assert.equal((await executeGuestThreadOperation(db, confirm)).ok, true)
     assert.equal((await executeGuestThreadOperation(db, confirm)).ok, true)
     assert.equal((await getThreadOperationalRecord(db, winner.requestId))?.status, 'confirmed')
+    await events.runNext(confirm.env, 'booking.status_changed')
+    assert.equal(await db.prepare(`SELECT payload_json ->> '$.properties.member_id' AS member_id FROM analytics_events
+      WHERE organization_id = ? AND payload_json ->> '$.event_name' = 'booking_confirmed' AND payload_json ->> '$.entity_id' = ?`)
+      .bind(ORG, record!.id).first('member_id'), 'provider-x')
     const guestReply = await appendMessage(db, { conversationId: winner.requestId, authorKind: 'guest', authorUserId: null, channel: 'web', body: 'One more question', dedupeKey: 'question-after-confirmation' })
     assert.equal((await executeGuestThreadOperation(db, confirm)).ok, true)
     assert.equal(await db.prepare('SELECT id FROM messages WHERE conversation_id = ? ORDER BY sequence DESC LIMIT 1').bind(winner.requestId).first('id'), guestReply.id,
@@ -651,6 +656,22 @@ test('one provider\'s online offerings exclude overlapping pending requests and 
     assert.equal((await executeGuestThreadOperation(db, { ...confirm, threadId: questionRequest })).ok, true)
     assert.equal((await getThreadOperationalRecord(db, questionRequest))?.status, 'confirmed')
     assert.equal(await db.prepare('SELECT body FROM messages WHERE id = ? AND conversation_id = ?').bind(question.id, questionRequest).first('body'), 'Can I bring my notes?')
+
+    const originalBookingId = (await getThreadOperationalRecord(db, questionRequest))!.id
+    await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'provider-y', default_capacity = 2 WHERE product_id = ?").bind(winner.productId).run()
+    const zone = 'America/New_York'
+    const day = addLocalDays(localNow(zone).date, 4)
+    const laterRange = { env, organizationId: ORG, productId: winner.productId, locationId: null,
+      now: new Date().toISOString(), fromInstant: localDateTimeToInstant(day, '10:00', zone).toISOString(), toInstant: localDateTimeToInstant(day, '11:00', zone).toISOString() }
+    const [destination] = await listBookableSessions(db, laterRange, 'editor')
+    assert(destination?.source_occurrence_key?.startsWith('hours:provider-y:'))
+    const destinationInput = { ...winner, ...laterRange, sessionId: destination.id, websiteSource: null }
+    await claimSessionCapacity(db, destinationInput)
+    const resolved = await resolveBookingSession(db, { ...destinationInput, actorId: ACTOR, replacingBookingId: originalBookingId }, 'editor')
+    const moveToSavedTime = await sessionMoveQuery(db, { ...destinationInput, fromProductId: winner.productId, bookingId: originalBookingId, resolved })
+    assert.equal((await db.prepare(moveToSavedTime.query).bind(...moveToSavedTime.params!).run()).meta.changes, 1)
+    assert.deepEqual(await db.prepare('SELECT product_session_id, assigned_member_id FROM bookings WHERE id = ?').bind(originalBookingId).first(),
+      { product_session_id: destination.id, assigned_member_id: 'provider-x' })
   } finally { await runtime.dispose() }
 })
 

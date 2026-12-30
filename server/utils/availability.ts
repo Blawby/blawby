@@ -1010,7 +1010,7 @@ function mergeOpenings(input: SlotRange, schedule: SlotSchedule, projected: Sche
   const byInstant = new Map(stored.map(row => [instantKey(row), row]))
   const selected = new Map<string, ScheduledOpening>()
   const refreshed = new Set<string>()
-  const projectedKeys = new Set(projected.map(opening => opening.session.source_occurrence_key))
+  const projectedInstants = new Set(projected.map(opening => instantKey(opening.session)))
   for (const opening of projected) {
     const slot = opening.session
     const existing = byOccurrence.get(slot.source_occurrence_key) ?? byInstant.get(instantKey(slot))
@@ -1042,7 +1042,7 @@ function mergeOpenings(input: SlotRange, schedule: SlotSchedule, projected: Sche
     if (row.location_id === null && !schedule.config.held_online) continue
     if (schedule.config.seating_interval_minutes !== null) continue
     if (row.location_id === null && row.source_occurrence_key?.startsWith('hours:') &&
-        row.source_occurrence_key.endsWith(row.starts_at) && !projectedKeys.has(row.source_occurrence_key)) continue
+        row.source_occurrence_key.endsWith(row.starts_at) && !projectedInstants.has(instantKey(row))) continue
     selected.set(instantKey(row), { session: savedSession(row) })
   }
   return [...selected.values()].sort((a, b) => a.session.starts_at.localeCompare(b.session.starts_at) || a.session.id.localeCompare(b.session.id))

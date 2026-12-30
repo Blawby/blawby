@@ -7,13 +7,14 @@ import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { planTemplateMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { guestThreadMessagingContext, type MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
 import { receiveGuestEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { claimSessionCapacity } from '../../server/utils/availability.ts'
 import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { archiveConversation, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, conversationTaskQueries, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { joinedMemberPrincipal, listOrganizationNotificationMembers, withViewer } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
@@ -249,7 +250,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
       userId, policyJson: policy, websiteSource: null,
       following: bookingId => requestInsertQueries({ id: `${userId}-booking-conversation`, kind: 'booking', organization_id: ORG, location_id: 'loc', booking_id: bookingId, user_id: userId,
         payload: threadPayloadForGuest({ name, email: `${userId}@guest.example` }), created_at: NOW }, { query: 'SELECT 1 FROM bookings WHERE id = ?', params: [bookingId] }, { opening: 'Pizza Night for 1', note: null }) })
-    await book(ANA, 'Ana Booked')
+    const { bookingId: anaBooking } = await book(ANA, 'Ana Booked')
     const { bookingId: benBooking } = await book(BEN, 'Ben Booked')
     const sessions = (await db.prepare("SELECT * FROM conversations WHERE kind = 'session'").all<ConversationRow>()).results
     assert.equal(sessions.length, 1, 'one conversation for the date, however many book it')
@@ -289,6 +290,16 @@ test('a class date is one conversation: the host writes once to everyone booked,
       assert.equal((await read('class-host')).viewer_role, 'member')
       await assert.rejects(read('next-host'), { statusCode: 404 })
     }
+    const bookingConversationId = `${ANA}-booking-conversation`
+    await appendMessage(db, { conversationId: bookingConversationId, authorKind: 'guest', authorUserId: ANA,
+      eventName: 'booking_change.requested', body: 'Can we change the time?' }, conversationTaskQueries(bookingConversationId, NOW))
+    const changeTasks = async (memberId: string, userId: string) => {
+      const viewer = await taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId, userId, role: 'member' }, { env }))
+      const { sections } = await listTasks(db, viewer, parseTaskListQuery({ kind: 'booking_change' }), new Date(NOW))
+      return sections.flatMap(section => section.tasks.map(task => task.booking_id))
+    }
+    assert.deepEqual(await changeTasks('m-host', 'class-host'), [anaBooking])
+    assert.deepEqual(await changeTasks('m-next', 'next-host'), [])
 
     // Suggested replies and MCP read the date as what the conversation is about.
     const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
@@ -331,6 +342,9 @@ test('a class date is one conversation: the host writes once to everyone booked,
     assert.equal((await mailboxes(db, BEN)).badge_count, 0, 'the cancelled booking no longer gives access to the unread session')
     const later = await write({ userId: OWNER, role: 'member', body: 'Doors open at 5:45', key: 'session-note-2' })
     assert.deepEqual((await receipts(later.id)).map(row => row.to), [`${ANA}@guest.example`])
+    await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?").bind(NOW, anaBooking).run()
+    const closedSession = await loadConversationPage(db, env, { userId: 'next-host', conversationId: session.id }, { before: null, limit: 40 })
+    assert(closedSession.entries.some(entry => entry.type === 'message' && entry.body === 'Bring an apron'))
   } finally {
     await runtime.dispose()
   }

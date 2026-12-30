@@ -124,7 +124,7 @@ test('consultations, classes and table bookings are sent their automatic message
     // Saved before anything is booked: what each business sends, in its own words.
     const received = await saveMessageTemplate(db, env, law, null, { title: 'Request received', body: 'We have your consultation request.',
       schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [consultation] } })
-    const prepare = await saveMessageTemplate(db, env, law, null, { title: 'Before we meet', body: 'Please bring your lease and any notices.',
+    const prepare = await saveMessageTemplate(db, env, law, null, { title: 'Before we meet', body: '{{attorney_name}} asks you to bring your lease and any notices.',
       schedule: { trigger: 'check_in', offset_hours: -2, product_ids: [consultation] } })
     const reminder = await saveMessageTemplate(db, env, studio, null, { title: 'Class tomorrow', body: 'Wear clothes you can get clay on.',
       schedule: { trigger: 'check_in', offset_days: -1, local_time: '09:00', product_ids: [wheel] } })
@@ -362,6 +362,7 @@ test('consultations, classes and table bookings are sent their automatic message
     ].map(row => row.join(':')).sort())
 
     // Ten days on, every due message has gone out, once, into its own conversation.
+    await db.prepare('UPDATE product_booking_configs SET assigned_member_id = ? WHERE product_id = ?').bind(`${law.organizationId}-owner`, consultation).run()
     const later = hourOn(10, 0)
     for (const [organizationId, expected] of [[law.organizationId, 2], [studio.organizationId, 1], [bistro.organizationId, 1]] as const) {
       assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: expected, failed: 0, next: null })
@@ -369,7 +370,7 @@ test('consultations, classes and table bookings are sent their automatic message
     }
     const conversation = async (organizationId: string, requestId: string) => (await db.prepare(`SELECT body FROM messages
       WHERE organization_id = ? AND conversation_id = ? AND event_name = 'thread.scheduled_message' ORDER BY sequence`).bind(organizationId, requestId).all<{ body: string }>()).results.map(row => row.body)
-    assert.deepEqual((await conversation(law.organizationId, ana.requestId)).sort(), ['Please bring your lease and any notices.', 'We have your consultation request.'])
+    assert.deepEqual((await conversation(law.organizationId, ana.requestId)).sort(), ['Rowan asks you to bring your lease and any notices.', 'We have your consultation request.'])
     assert.deepEqual(await conversation(law.organizationId, ben.requestId), [])
     assert.deepEqual(await conversation(studio.organizationId, cy.requestId), [])
     assert.deepEqual(await conversation(studio.organizationId, (await classConversation('clay-2'))!), ['Wear clothes you can get clay on.'])
@@ -395,13 +396,13 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.partialDeepStrictEqual(stored, { type: 'message', body: expected })
     })
 
-    await t.test('a quick reply that needs an unassigned attorney offers no insertion', async () => {
+    await t.test('a quick reply that needs a departed booked attorney offers no insertion', async () => {
       const removed = await createAuth(env).api.removeMember({
         headers: new Headers({ authorization: `Bearer ${token}` }),
         body: { organizationId: law.organizationId, memberIdOrEmail: attorney },
       })
       assert.equal(removed.member.id, attorney)
-      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ?').bind(consultation).first(), { assigned_member_id: null })
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ?').bind(consultation).first(), { assigned_member_id: `${law.organizationId}-owner` })
       const template = await createQuickReply('Assigned attorney', 'You will speak with {{attorney_name}}.')
       const row = await pickerRow(ana.requestId, template.id)
       assert.equal(row.action, undefined)

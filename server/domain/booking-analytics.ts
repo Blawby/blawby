@@ -1,6 +1,7 @@
 import { queryFirst, type DbClient } from '~/server/db'
 import { conversionSnapshotAttribution, recordOrganizationConversionEvent, websiteSourceOf, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { AUTHORIZATION_WINDOW_SECONDS, type Payment } from '~/server/domain/payments'
 import type { AttributionChannel, AttributionTouch } from '~/utils/analytics-attribution'
 import type { DomainEvent } from '~/server/events'
@@ -127,7 +128,7 @@ export async function recordPaymentRefunded(db: DbClient, payment: Payment, refu
 interface BookingSubject { product_id: string; product_variant_id: string | null; assigned_member_id: string | null; location_id: string | null; created_at: string }
 
 async function bookingSubject(db: DbClient, organizationId: string, bookingId: string): Promise<BookingSubject> {
-  const booking = await queryFirst<BookingSubject>(db, `SELECT b.product_id, b.product_variant_id, c.assigned_member_id, s.location_id, b.created_at
+  const booking = await queryFirst<BookingSubject>(db, `SELECT b.product_id, b.product_variant_id, ${bookingAssignedMemberSql('b', 'c.assigned_member_id')} AS assigned_member_id, s.location_id, b.created_at
     FROM bookings b JOIN product_sessions s ON s.id=b.product_session_id AND s.organization_id=b.organization_id
     JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id WHERE b.id=? AND b.organization_id=?`, [bookingId, organizationId])
   if (!booking) throw new Error(`Booking ${bookingId} is not in organization ${organizationId}`)

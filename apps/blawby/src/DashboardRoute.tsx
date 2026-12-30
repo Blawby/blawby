@@ -175,7 +175,7 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
     shell.loaded(document)
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
   } }), [org, routed?.id, user?.id, writing, router])
-  const insets = useSafeAreaInsets()
+  const insets = useSafeAreaInsets(Platform.OS === 'ios' && Platform.isPad ? { cornerAdaptation: 'vertical' } : undefined)
   const words = useMemo(appWords, [])
   const account = useMemo(() => user ? { name: user.name || user.email, image: user.image ?? null } : undefined, [user?.name, user?.email, user?.image])
   const visits = state.routes.filter(route => !route.isPreloaded)

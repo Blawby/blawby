@@ -21,11 +21,10 @@ fallthrough = false
 
 # Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
 # Cloudflare moves a primary, so read `served_by_colo` before changing this. Production's
-# is in SJC (2026-12-24); aws:us-west-1 is Northern California. From aws:us-west-2 (served
-# from SEA) a round trip cost a median 41 ms beyond its SQL.
+# is in LAX (2026-12-30); gcp:us-west2 is Los Angeles.
 [placement]
 mode = "targeted"
-region = "aws:us-west-1"
+region = "gcp:us-west2"
 
 [assets]
 directory = ".output/public"
@@ -127,8 +126,8 @@ MCP_DIAGNOSTICS_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 
@@ -258,8 +257,8 @@ WHATSAPP_DELIVERY_MODE = "provider"
 
 [[env.dev.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 
@@ -627,8 +626,8 @@ WHATSAPP_DELIVERY_MODE = "log_only"
 
 [[env.e2e.d1_databases]]
 binding = "DB"
-database_name = "blawby-production-v31"
-database_id = "f968c2cf-2a2a-4ecd-9e92-94658b94c722"
+database_name = "blawby-rehearsal-v32r-d"
+database_id = "8d266f9d-71b5-4f71-b16c-696de7cdb391"
 migrations_dir = "migrations"
 remote = false
 

@@ -6179,6 +6179,7 @@
   "cms.scheduled_missing_guest_conversation": "ゲストに送信できる会話がありません。",
   "cms.scheduled_job_changed": "作業が変更されました。",
   "cms.scheduled_job_reminder_passed": "送信される前に予定時刻を過ぎました。",
+  "cms.scheduled_rent_reminder_not_needed": "この家賃のリマインダーは不要になりました。",
   "cms.schedule_event": "イベント",
   "cms.quick_schedule_check_in": "チェックインの1日前の{value_1}",
   "cms.quick_schedule_check_out": "チェックアウトの1日前の{value_1}",

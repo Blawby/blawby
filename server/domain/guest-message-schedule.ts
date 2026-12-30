@@ -45,6 +45,7 @@ export const SCHEDULED_CANCELLATION_REASONS = {
   missing_guest_conversation: 'scheduled_missing_guest_conversation',
   job_changed: 'scheduled_job_changed',
   job_reminder_passed: 'scheduled_job_reminder_passed',
+  rent_reminder_not_needed: 'scheduled_rent_reminder_not_needed',
 } as const
 export type ScheduledCancellationCode = keyof typeof SCHEDULED_CANCELLATION_REASONS
 /**

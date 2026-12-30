@@ -58,6 +58,7 @@ import { paymentDisplay, paymentDisplayLines, paymentRefundsDisplay } from '../.
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
 import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
+import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
@@ -1515,6 +1516,16 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   const unsubscribe = new URL(body!.split('Turn off rent reminders:\n')[1]!)
   await unsubscribeRentReminders(db, env, ORG, bookingId, unsubscribe.searchParams.get('rentToken')!)
   assert.deepEqual((await pending()).results, [])
+  const outbox = prepareScheduledGuestMessageList({ limit: 25, offset: 0 }, 'lease-conversation', null,
+    { organizationId: ORG, actorId: 'host', manage: true })
+  const readOutbox = async () => (await db.prepare(outbox.statement.query).bind(...outbox.statement.params).all<ScheduledGuestMessageRow>()).results
+  const stopped = await readOutbox()
+  const stoppedRow = stopped.find(row => row.id === next.id)
+  assert.equal(stoppedRow?.status, 'cancelled')
+  assert.equal(stoppedRow.error_code, 'rent_reminder_not_needed')
+  assert.equal(stoppedRow.reason, null)
+  const stoppedMessage = outbox.read(stopped, 'en').messages.find(row => row.id === next.id)
+  assert.equal(stoppedMessage?.reason, 'This rent reminder is no longer needed.')
   assert.equal(await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at), null)
 
   const scheduled: Array<{ invoice: string; due_at: string | null }> = []
@@ -1622,6 +1633,8 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   await configureRentReminders(db, env, ORG, bookingId, true)
   const upcoming = (await pending()).results.find(reminder => reminder.id.includes(day(2)))
   assert.ok(upcoming)
+  assert.ok(stopped.some(row => row.id === upcoming.id && row.status === 'cancelled'))
+  assert.equal((await readOutbox()).find(row => row.id === upcoming.id)?.error_code, null)
   for (let attempt = 0; attempt < 2; attempt++) {
     const paymentRequest = await rentReminderMessage(db, env, ORG, bookingId, upcoming.id, upcoming.due_at)
     assert.ok(paymentRequest?.body.includes(hostedRentUrl))

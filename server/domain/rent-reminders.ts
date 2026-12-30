@@ -65,7 +65,7 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
   // The outbox owns scheduling and delivery history. Keep sent rows and allow a
   // still-future reminder that was disabled to be restored on explicit re-enable.
   await executeBatch(db, [
-    { query: `UPDATE scheduled_guest_messages SET status='cancelled', reason='Rent reminder is no longer needed', updated_at=?
+    { query: `UPDATE scheduled_guest_messages SET status='cancelled', error_code='rent_reminder_not_needed', reason=NULL, updated_at=?
       WHERE organization_id=? AND booking_id=? AND substr(id,1,length(?))=? AND status='pending'
       AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.id')=scheduled_guest_messages.id
         AND (json_extract(value,'$.due_at')=scheduled_guest_messages.due_at OR json_extract(value,'$.due_at')>?))`,
@@ -74,7 +74,7 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
       query: `INSERT INTO scheduled_guest_messages (id,organization_id,product_id,booking_id,template_title,template_version,body,due_at,timezone,status,created_at,updated_at)
         SELECT json_extract(value,'$.id'),?,?,?,?,1,?,json_extract(value,'$.due_at'),?,'pending',?,? FROM json_each(?)
         WHERE json_extract(value,'$.due_at') > ?
-        ON CONFLICT(id) DO UPDATE SET status='pending', reason=NULL, updated_at=excluded.updated_at, due_at=excluded.due_at, timezone=excluded.timezone
+        ON CONFLICT(id) DO UPDATE SET status='pending', error_code=NULL, reason=NULL, updated_at=excluded.updated_at, due_at=excluded.due_at, timezone=excluded.timezone
         WHERE scheduled_guest_messages.status IN ('cancelled','pending')`,
       params: [organizationId, state.stay.product_id, bookingId, TITLE, TITLE, state.stay.timezone, now, now, JSON.stringify(reminders), now],
     }] : []),

@@ -20,8 +20,8 @@
         <button v-if="isStay" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value || t('stay.add_dates') }}</button>
       </div>
       <TenantButton v-if="canOrderExternally" class="shrink-0" :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
-      <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiryPath">
-        {{ t('site.experience_detail.enquire') }}
+      <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiry.to">
+        {{ enquiry.label }}
       </TenantButton>
       <TenantButton v-else class="shrink-0" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
         {{ bookingLabel }}
@@ -361,8 +361,8 @@
 
             <div v-if="!cardListsSessions" class="pt-1">
               <TenantButton v-if="canOrderExternally" block :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
-              <TenantButton v-else-if="canEnquire" block :to="enquiryPath">
-                {{ t('site.experience_detail.enquire') }}
+              <TenantButton v-else-if="canEnquire" block :to="enquiry.to">
+                {{ enquiry.label }}
               </TenantButton>
               <TenantButton v-else-if="canBook" block size="lg" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
                 {{ bookingLabel }}
@@ -414,7 +414,7 @@
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
             <div v-if="product.kind !== 'item' || product.order_url" class="mt-8 flex flex-wrap items-center gap-5">
-              <TenantButton v-if="canEnquire" :to="enquiryPath">{{ t('site.experience_detail.enquire') }}</TenantButton>
+              <TenantButton v-if="canEnquire" :to="enquiry.to">{{ enquiry.label }}</TenantButton>
               <TenantButton
                 v-if="canOrderExternally"
                 :href="product.order_url!"
@@ -722,9 +722,9 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
-const enquiryPath = computed(() => nativeConsultationDisabled.value && consultation.value?.mode === 'external_url'
-  ? localePath(consultation.value.schedule_path)
-  : `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
+const enquiry = computed(() => nativeConsultationDisabled.value && consultation.value?.mode === 'external_url'
+  ? { to: localePath(consultation.value.schedule_path), label: consultation.value.cta_label }
+  : { to: `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`, label: t('site.experience_detail.enquire') })
 
 const compareAtLabel = computed(() => {
   const price = offer.value

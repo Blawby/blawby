@@ -41,8 +41,10 @@ function offsetNames(unit: 'day' | 'hour', locale: string) {
   }
 }
 
-/** When a scheduled message is sent, as Airbnb says it: "1 day before check-in at 10:00 AM", "Day of checkout at 12:00 PM", "Immediately after a guest books". */
+/** When a scheduled message is sent, as Airbnb says it: "1 day before check-in at 10:00 AM", "Day of checkout at 12:00 PM", "Immediately after a guest books"; or what an Instagram or Facebook reply answers. */
 export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null, locale: string): string {
+  if (schedule.trigger === 'comment') return platformText(locale, 'cms.comment_reply_schedule', { value_1: new Intl.ListFormat(locale, { type: 'disjunction' }).format(schedule.keywords) })
+  if (schedule.trigger === 'first_message') return platformText(locale, 'cms.first_message_reply_schedule')
   const words = scheduleVocabulary(vertical, locale)
   if (schedule.trigger === 'booking_received') return words.received(schedule.delay_minutes)
   const offset = 'offset_hours' in schedule ? offsetNames('hour', locale)(schedule.offset_hours) : offsetNames('day', locale)(schedule.offset_days)

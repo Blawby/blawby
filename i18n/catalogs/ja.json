@@ -6314,5 +6314,11 @@
   "cms_metadata.messages.inquiry": "問い合わせ",
   "cms_metadata.messages.paid": "支払い済み",
   "cms.recent": "最近",
-  "cms.only_visible_to_you": "あなたにのみ表示されます"
+  "cms.only_visible_to_you": "あなたにのみ表示されます",
+  "cms.reply_to_comments": "InstagramかFacebookでコメントがあったとき",
+  "cms.reply_to_first_messages": "InstagramかFacebookで初めてメッセージが届いたとき",
+  "cms.comment_reply_words": "コメントに含まれる言葉",
+  "cms.comment_public_reply": "公開返信",
+  "cms.comment_reply_schedule": "コメントに「{value_1}」が含まれるとき",
+  "cms.first_message_reply_schedule": "初めてメッセージが届いたとき"
 }

@@ -6314,5 +6314,11 @@
   "cms_metadata.messages.inquiry": "สอบถาม",
   "cms_metadata.messages.paid": "ชำระแล้ว",
   "cms.recent": "ล่าสุด",
-  "cms.only_visible_to_you": "มองเห็นได้เฉพาะคุณ"
+  "cms.only_visible_to_you": "มองเห็นได้เฉพาะคุณ",
+  "cms.reply_to_comments": "เมื่อมีคนแสดงความคิดเห็นบน Instagram หรือ Facebook",
+  "cms.reply_to_first_messages": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรกบน Instagram หรือ Facebook",
+  "cms.comment_reply_words": "คำในความคิดเห็น",
+  "cms.comment_public_reply": "ตอบกลับแบบสาธารณะ",
+  "cms.comment_reply_schedule": "เมื่อความคิดเห็นมีคำว่า {value_1}",
+  "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก"
 }

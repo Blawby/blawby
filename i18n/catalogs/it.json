@@ -6314,5 +6314,11 @@
   "cms_metadata.messages.inquiry": "Richiesta di informazioni",
   "cms_metadata.messages.paid": "Pagato",
   "cms.recent": "Recenti",
-  "cms.only_visible_to_you": "Visibile solo a te"
+  "cms.only_visible_to_you": "Visibile solo a te",
+  "cms.reply_to_comments": "Quando qualcuno commenta su Instagram o Facebook",
+  "cms.reply_to_first_messages": "Quando qualcuno ti scrive per la prima volta su Instagram o Facebook",
+  "cms.comment_reply_words": "Parole nel commento",
+  "cms.comment_public_reply": "Risposta pubblica",
+  "cms.comment_reply_schedule": "Quando un commento dice {value_1}",
+  "cms.first_message_reply_schedule": "Quando qualcuno ti scrive per la prima volta"
 }

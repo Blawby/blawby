@@ -3348,6 +3348,7 @@
   "cms.search_tasks": "タスクを検索",
   "cms.invalid_task_return": "このタスクを閉じた後に戻る先を選んでください。",
   "cms.task_conversation_unavailable": "このタスクの会話を開けません。",
+  "cms.job_conversation_pending": "会話を準備しています",
   "cms.view_all": "すべて表示",
   "cms.search_by_guest_or_confirmation_code": "ゲストまたは確認コードで検索",
   "cms.service_fee": "サービス料",

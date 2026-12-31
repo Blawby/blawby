@@ -3313,6 +3313,7 @@
   "cms.search_tasks": "搜尋任務",
   "cms.invalid_task_return": "請選擇離開這項任務後要返回的頁面。",
   "cms.task_conversation_unavailable": "無法開啟這項任務的對話。",
+  "cms.job_conversation_pending": "正在建立對話",
   "cms.view_all": "查看全部",
   "cms.search_by_guest_or_confirmation_code": "依房客或確認碼搜尋",
   "cms.service_fee": "服務費",

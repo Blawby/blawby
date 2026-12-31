@@ -2522,6 +2522,7 @@ export default {
     "search_tasks": "Search tasks",
     "invalid_task_return": "Choose where to return from this task.",
     "task_conversation_unavailable": "The job conversation isn’t available.",
+    "job_conversation_pending": "Conversation is being set up",
     "only_visible_to_you": "Only visible to you",
     "recent": "Recent",
     "payment_fees_deducted": "Fees deducted at capture",

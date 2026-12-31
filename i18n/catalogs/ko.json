@@ -3313,6 +3313,7 @@
   "cms.search_tasks": "작업 검색",
   "cms.invalid_task_return": "이 작업을 닫은 뒤 돌아갈 화면을 선택하세요.",
   "cms.task_conversation_unavailable": "이 작업의 대화를 열 수 없습니다.",
+  "cms.job_conversation_pending": "대화를 준비하는 중입니다",
   "cms.view_all": "모두 보기",
   "cms.search_by_guest_or_confirmation_code": "게스트 또는 예약 번호로 검색",
   "cms.service_fee": "서비스 수수료",

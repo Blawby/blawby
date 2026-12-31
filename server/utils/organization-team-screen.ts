@@ -5,7 +5,7 @@ import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashbo
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
 import { accountAvailabilityScreen, availabilityOpens, memberProfilePlan } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { assertRoleAllows, BATCH_VIEWER, bookingSuccessorSql, roleAllows, upcomingPersonalBookingSql } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, bookingSuccessorSql, roleAllows, takesBookingsOfSql, upcomingPersonalBookingSql } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint, teamScreenEndpoint, type TeamLeaf } from '~/shared/catalog-routes'
@@ -25,7 +25,7 @@ const AUTH = '/api/auth/organization'
 export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const memberId = String(query.member_id ?? '')
-  if (leaf === 'member' && typeof query.section === 'string' && query.section !== 'homes') {
+  if (leaf === 'member' && typeof query.section === 'string' && query.section !== 'homes' && query.section !== 'remove') {
     const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
     const concern = typeof query.concern === 'string' ? query.concern : undefined
     const profile = query.section === 'profile' ? memberProfilePlan({ sql: BATCH_VIEWER.organization }, memberId, locale) : null
@@ -57,15 +57,20 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   const identities = { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
     WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] }
   // Removing a member says how many of their upcoming bookings move, and to whom (reconcileResponsibilities moves them).
-  const handovers = { query: `SELECT b.assigned_member_id AS member_id, ${bookingSuccessorSql('b')} AS successor_id, COUNT(*) AS count FROM bookings b
+  const handovers = { query: `SELECT b.assigned_member_id AS member_id, ${bookingSuccessorSql('b')} AS successor_id, COUNT(*) AS count, COUNT(DISTINCT b.product_id) AS offerings FROM bookings b
     WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.assigned_member_id IS NOT NULL AND ${upcomingPersonalBookingSql('b')} GROUP BY 1, 2 ORDER BY 3 DESC, 2`, params: [] }
+  // Who can take every upcoming booking of the member being removed, by the rule each booking's person is held to.
+  const takers = leaf === 'member' && query.section === 'remove' ? { query: `SELECT m.id FROM member m JOIN user u ON u.id = m.userId
+    LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+    WHERE m.organizationId = ${BATCH_VIEWER.organization} AND ${takesBookingsOfSql('?')}`, params: [memberId, memberId] } : undefined
   const at = team.queries.length
-  return { slug, statements: [...team.queries, identities, handovers, ...settings ? [settings.query] : [], ...homes ? [homes] : []], read: async ({ env, organization, userId, rows }) => {
+  return { slug, statements: [...team.queries, identities, handovers, ...takers ? [takers] : settings ? [settings.query] : [], ...homes ? [homes] : []], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows, locale)
     const published: PublishedMembers = new Map((rows[at]!.results as Array<{ member_id: string; public_name: string; public_photo_url: string | null }>).map(row => [row.member_id, row]))
     const moving: Handovers = new Map()
-    for (const row of rows[at + 1]!.results as Array<{ member_id: string; successor_id: string | null; count: number }>) moving.set(row.member_id, [...moving.get(row.member_id) ?? [], row])
+    for (const row of rows[at + 1]!.results as Array<{ member_id: string; successor_id: string | null; count: number; offerings: number }>) moving.set(row.member_id, [...moving.get(row.member_id) ?? [], row])
     if (leaf === 'index') return teamIndexDocument(locale, slug, organization, data, published, moving)
+    if (takers) return removalDocument(locale, slug, organization, data, published, moving.get(memberId) ?? [], memberId, new Set((rows[at + 2]!.results as Array<{ id: string }>).map(row => row.id)))
     const screen = await teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[at + 2]!) : undefined, published, moving)
     if (!homes) return screen
     const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
@@ -87,7 +92,8 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
 
 type PublishedMembers = Map<string, { public_name: string; public_photo_url: string | null }>
 /** A member's upcoming bookings by the member each goes to when they are removed. */
-type Handovers = Map<string, Array<{ successor_id: string | null; count: number }>>
+type Handovers = Map<string, Handover[]>
+type Handover = { successor_id: string | null; count: number; offerings: number }
 
 /** How a member is named on every Team screen: their approved public name, then their account's. */
 const memberName = (member: TeamData['members'][number], publicName?: string | null) => publicName?.trim() || member.user.name || member.user.email
@@ -112,7 +118,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
       ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role'), summary: member.roleLabel, ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
-      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member, name, handoverLines(t, data, published, moving.get(member.id))) }] : [],
+      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), ...removeMember(t, slug, organization.id, member, name, moving.get(member.id)) }] : [],
     ]
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
     const own = member.userId === userId
@@ -136,20 +142,42 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
   throw new HTTPError({ statusCode: 404, message: 'Not found' })
 }
 
-/** Each count of a member's upcoming bookings and the member it moves to. */
-function handoverLines(t: (key: string, values?: Record<string, string | number>) => string, data: TeamData, published: PublishedMembers, moving: Array<{ successor_id: string | null; count: number }> = []) {
-  return moving.map(({ successor_id, count }) => {
-    const successor = data.members.find(row => row.id === successor_id)
-    if (!successor) throw new Error('A member\'s upcoming bookings have no current member to move to')
-    return t('count_upcoming_booking_moves_to_value_1_count_upcoming_bookings_move_to_value_1', { count, value_1: memberName(successor, published.get(successor.id)?.public_name) })
-  })
+/**
+ * Removing a member, asked first: they lose the workspace and its team conversations. One with upcoming bookings is removed from a form
+ * that also says who takes them; Better Auth removes the member, and the departure moves the bookings in the same batch that releases the rest.
+ */
+function removeMember(t: (key: string, values?: Record<string, string | number>) => string, slug: string, organizationId: string, member: TeamData['members'][number], name: string, handovers: Handover[] = []) {
+  const base = `/dashboard/${encodeURIComponent(slug)}/team`
+  if (handovers.length) return { to: `${base}/${encodeURIComponent(member.id)}/remove`, document: { kind: 'catalog_screen' as const, endpoint: teamScreenEndpoint(slug, 'member', { member_id: member.id, section: 'remove' }) } }
+  return { action: { kind: 'request' as const, label: t('remove_member'), return_to: base,
+    confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: t('they_lose_access_to_this_workspace_and_its_team_conversations'), confirm_label: t('remove_member'), cancel_label: t('cancel') },
+    requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: member.id, organizationId } }] } }
 }
 
-/** Removing a member, asked first: they lose the workspace and its team conversations, and their upcoming bookings move. */
-function removeMember(t: (key: string, values?: Record<string, string | number>) => string, base: string, organizationId: string, member: TeamData['members'][number], name: string, handovers: string[]) {
-  return { kind: 'request' as const, label: t('remove_member'), return_to: base,
-    confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: [t('they_lose_access_to_this_workspace_and_its_team_conversations'), ...handovers].join(' '), confirm_label: t('remove_member'), cancel_label: t('cancel') },
-    requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: member.id, organizationId } }] }
+/** The removal of a member with upcoming bookings: how many, and who takes them — each offering's person by default, or one member for all. */
+function removalDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: PublishedMembers, handovers: Handover[], memberId: string, takers: Set<string>): CatalogScreenDocument {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const base = `/dashboard/${encodeURIComponent(slug)}/team`
+  const member = data.members.find(row => row.id === memberId)
+  if (!member?.canRemove) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
+  const named = (id: string | null) => {
+    const found = data.members.find(row => row.id === id)
+    if (!found) throw new Error('A member\'s upcoming bookings have no current member to move to')
+    return memberName(found, published.get(found.id)?.public_name)
+  }
+  const count = handovers.reduce((sum, row) => sum + row.count, 0)
+  const offerings = handovers.reduce((sum, row) => sum + row.offerings, 0)
+  const onlySuccessor = handovers.length === 1 ? handovers[0]!.successor_id : undefined
+  const choices = [
+    { value: 'default', label: onlySuccessor !== undefined ? named(onlySuccessor) : t('each_offering_s_person'), body: {} },
+    ...data.members.filter(row => takers.has(row.id) && row.id !== onlySuccessor).map(row => ({ value: row.id, label: memberName(row, published.get(row.id)?.public_name), body: { assigned_member_id: row.id } })),
+  ]
+  return { title: t('remove_value_1_bfc45b', { value_1: memberName(member, published.get(member.id)?.public_name) }), presentation: dashboardPresentation, rows: [],
+    back_to: `${base}/${encodeURIComponent(memberId)}`, lead: t('they_lose_access_to_this_workspace_and_its_team_conversations'),
+    fields: [{ key: 'handover', label: t('move_count_upcoming_booking_to_move_count_upcoming_bookings_to', { count }), kind: 'radio', value: 'default', choices,
+      ...(offerings > 1 ? { hint: t('these_are_on_value_1_offerings_each_goes_to_its_offering_s_person_unless_one_person_is_chosen_for_all', { value_1: offerings }) } : {}) }],
+    save_label: t('remove_member'), cancel_label: t('cancel'), allow_unchanged: true,
+    commit: { kind: 'submit_request', path: `${AUTH}/remove-member`, method: 'POST', base: { memberIdOrEmail: member.id, organizationId: organization.id }, return_to: base } }
 }
 
 /** The list: members, then the invitations still open. */
@@ -166,7 +194,7 @@ function teamIndexDocument(locale: string, slug: string, organization: Dashboard
     image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, lines: [member.roleLabel],
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: name }),
-      menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member, name, handoverLines(t, data, published, moving.get(member.id))) }] } : {},
+      menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', ...removeMember(t, slug, organizationId, member, name, moving.get(member.id)) }] } : {},
   } })
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, label_lines: 1, status: invitation.delivery.failed ? 'error' : 'neutral',

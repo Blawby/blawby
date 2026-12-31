@@ -87,7 +87,7 @@ function bookingPersonPane(event: H3Event, slug: string, bookingId: string): Mem
     JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
     JOIN member m ON m.organizationId = b.organization_id JOIN user u ON u.id = m.userId
     LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-    WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ? AND ${BOOKABLE_PERSON_SQL('p.kind')} ORDER BY lower(name), m.id`, params: [bookingId] }
+    WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ? AND ${BOOKABLE_PERSON_SQL('p.kind')} ORDER BY lower(${MEMBER_NAME_SQL}), m.id`, params: [bookingId] }
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => {
     const locale = applicationLocale(event)
     const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)

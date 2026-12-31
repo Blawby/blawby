@@ -1,6 +1,7 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
+import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
@@ -122,6 +123,10 @@ export const organizationOwnerSql = (organizationSql: string, except?: string) =
 export const upcomingPersonalBookingSql = (booking: string) => `(${booking}.product_session_id IS NOT NULL AND ${booking}.status IN ('pending', 'confirmed')
   AND ${booking}.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
   AND EXISTS (SELECT 1 FROM products p WHERE p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id AND p.kind IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')})))`
+
+/** Member `m` (joined to user `u` and member_scheduling `ms`) can hold every upcoming booking of the member `leaving`, as BOOKABLE_PERSON_SQL decides for each. */
+export const takesBookingsOfSql = (leaving: string) => `(m.id IS NOT ${leaving} AND NOT EXISTS (SELECT 1 FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+  WHERE b.organization_id = m.organizationId AND b.assigned_member_id = ${leaving} AND ${upcomingPersonalBookingSql('b')} AND NOT ${BOOKABLE_PERSON_SQL('p.kind')}))`
 
 /** Who an upcoming booking goes to when its person leaves: the offering's current person, or the workspace owner when that is the person leaving. */
 export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assigned_member_id FROM product_booking_configs c
@@ -462,23 +467,26 @@ export async function assertResponsibleMember(db: DbClient, organizationId: stri
 }
 
 /**
- * Release a departed member's current responsibilities, in one batch: their upcoming bookings go to bookingSuccessorSql,
- * their offerings to nobody, their open jobs to the owner. Bookings that are over, and closed tasks, keep who did them.
+ * Release a departed member's current responsibilities, in one batch: their upcoming bookings go to the member the removal chose
+ * (`handover`), or else to bookingSuccessorSql; their offerings to nobody; their open jobs to the owner. Bookings that are over,
+ * and closed tasks, keep who did them.
  */
-export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, input: { organizationId: string }): Promise<void> {
+export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, input: { organizationId: string; handover?: { from: string; to: string } }): Promise<void> {
   const now = new Date().toISOString()
   let changed = false
   // A repair also leaves someone whose role no longer does maintenance.
   const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
   const targets = [
     // The successor is read before the offering is released, in the same batch.
-    { table: 'bookings', key: 'id', scope: ` AND ${upcomingPersonalBookingSql('bookings')}`, released: bookingSuccessorSql('bookings'), stamp: ', version = version + 1' },
-    { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', stamp: ", updated_by = 'system'" },
+    { table: 'bookings', key: 'id', scope: ` AND ${upcomingPersonalBookingSql('bookings')}`, stamp: ', version = version + 1',
+      released: `CASE WHEN bookings.assigned_member_id IS ? AND EXISTS (SELECT 1 FROM member m WHERE m.id = ? AND m.organizationId = bookings.organization_id) THEN ? ELSE ${bookingSuccessorSql('bookings')} END`,
+      releasedParams: [input.handover?.from ?? null, input.handover?.to ?? null, input.handover?.to ?? null] },
+    { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', releasedParams: [], stamp: ", updated_by = 'system'" },
     // A job always has someone: it goes to the owner; a task someone added is left with nobody.
-    { table: 'tasks', key: 'id', scope: " AND status = 'open'", released: `CASE WHEN kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`, stamp: ', version = version + 1' },
+    { table: 'tasks', key: 'id', scope: " AND status = 'open'", released: `CASE WHEN kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`, releasedParams: [], stamp: ', version = version + 1' },
   ] as const
   const writes: BatchQuery[] = []
-  for (const { table, key, scope, released, stamp } of targets) {
+  for (const { table, key, scope, released, releasedParams, stamp } of targets) {
     const memberMissing = `${table}.assigned_member_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM member m WHERE m.id = ${table}.assigned_member_id AND m.organizationId = ${table}.organization_id${table === 'tasks' ? ` AND (${table}.kind <> 'maintenance' OR ${repairer})` : ''})`
     const rows = await queryAll<{ resource_id: string; assigned_member_id: string }>(db,
       `SELECT ${key} AS resource_id, assigned_member_id FROM ${table} WHERE organization_id = ?${scope} AND ${memberMissing}`,
@@ -487,7 +495,7 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
       query: `UPDATE ${table} SET assigned_member_id = ${released}, updated_at = ?${stamp}
         WHERE organization_id = ? AND ${key} = ? AND assigned_member_id = ?${scope} AND ${memberMissing}
         ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : ''}`,
-      params: [now, input.organizationId, row.resource_id, row.assigned_member_id],
+      params: [...releasedParams, now, input.organizationId, row.resource_id, row.assigned_member_id],
     }, organizationEventQuery({ organizationId: input.organizationId, actorType: 'system', eventType: 'member.access_scope_revoked', entityType: table, entityId: row.resource_id,
       beforeState: { assigned_member_id: row.assigned_member_id },
       afterStateQuery: {

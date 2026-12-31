@@ -119,14 +119,27 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       await tour(`upcoming-${person}`, experiences[person]!, `m-${person}`, upcoming)
       await tour(`past-${person}`, experiences[person]!, `m-${person}`, '2026-01-10T17:00:00.000Z')
     }
-    await tour('upcoming-removed-for-deleter', experiences.deleter!, 'm-removed', upcoming)
+    await tour('upcoming-removed-for-deleter', experiences.deleter!, 'm-removed', new Date(Date.parse(upcoming) + 86_400_000).toISOString())
     const bookedWith = async (id: string) => (await db.prepare('SELECT assigned_member_id FROM bookings WHERE organization_id = ? AND id = ?').bind(ORG, id).first<{ assigned_member_id: string | null }>())?.assigned_member_id
 
     const departures: Array<[string, () => Promise<Response>]> = [
-      ['removed', () => post('/organization/remove-member', tokens.owner!, { organizationId: ORG, memberIdOrEmail: 'm-removed' })],
+      // The owner chooses who takes the removed member's upcoming tours.
+      ['removed', () => post('/organization/remove-member', tokens.owner!, { organizationId: ORG, memberIdOrEmail: 'm-removed', assigned_member_id: 'm-leaver' })],
       ['leaver', () => post('/organization/leave', tokens.leaver!, { organizationId: ORG })],
       ['deleter', () => post('/delete-user', tokens.deleter!, { password: PASSWORD })],
     ]
+    // Someone who is not a current member cannot take them, and the member stays.
+    const refused = await post('/organization/remove-member', tokens.owner!, { organizationId: ORG, memberIdOrEmail: 'm-removed', assigned_member_id: 'm-nobody' })
+    assert.equal(refused.status, 400, await refused.clone().text())
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM member WHERE id = 'm-removed'").first('n'), 1)
+    assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
+    // Where each upcoming tour is after each departure.
+    const expected: Record<string, Record<string, string>> = {
+      removed: { 'upcoming-removed': 'm-leaver', 'upcoming-removed-for-deleter': 'm-leaver' },
+      // The leaver's own tour and the removed member's go to the owner, their experiences having nobody; the deleter's experience goes to the deleter.
+      leaver: { 'upcoming-leaver': 'm-owner', 'upcoming-removed': 'm-owner', 'upcoming-removed-for-deleter': 'm-deleter' },
+      deleter: { 'upcoming-deleter': 'm-owner', 'upcoming-removed-for-deleter': 'm-owner' },
+    }
     for (const [person, depart] of departures) {
       const before = await accessChanges()
       const response = await depart()
@@ -147,17 +160,14 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
         userId: person, operation: person === 'removed' ? 'removed' : person === 'leaver' ? 'left' : 'account_deleted',
       })
       assert.ok(await accessChanges() > before, `${person}'s departure publishes access.changed`)
-      // Their upcoming tour goes to the owner, as their experience has nobody now; the tour that is over keeps who hosted it.
-      assert.equal(await bookedWith(`upcoming-${person}`), 'm-owner', `${person}'s upcoming tour moves to the owner`)
+      for (const [booking, member] of Object.entries(expected[person]!)) assert.equal(await bookedWith(booking), member, `${booking} after ${person} leaves`)
+      // The tour that is over keeps who hosted it.
       assert.equal(await bookedWith(`past-${person}`), `m-${person}`, `${person}'s past tour keeps its host`)
-      // A tour of an experience someone still hosts goes to that host.
-      if (person === 'removed') assert.equal(await bookedWith('upcoming-removed-for-deleter'), 'm-deleter')
     }
-    assert.equal(await bookedWith('upcoming-removed-for-deleter'), 'm-owner', 'the tour moves on again when its new host leaves')
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user WHERE id = 'deleter'").first('n'), 0)
 
-    // Three homes, three experiences and five upcoming tour moves.
-    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 11)
+    // Three homes, three experiences and seven upcoming tour moves.
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 13)
 
     // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
     const organization = { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }

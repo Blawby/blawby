@@ -17,7 +17,7 @@ import deleteTemplateRoute from '../../server/api/dashboard/message-templates/[t
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
-import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
+import type { LayoutScreen } from '../../shared/dashboard-layout.ts'
 import { guestThreadMessagingContext, messageOfferingsQuery, readMessageOfferings, saveMessageTemplate, type MessageOfferingRow } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal, resolveMembership } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -396,19 +396,16 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.partialDeepStrictEqual(stored, { type: 'message', body: expected })
     })
 
-    await t.test('a quick reply that needs a departed booked attorney offers no insertion', async () => {
+    await t.test('a removed attorney\'s upcoming consultation goes to the practice area\'s attorney, whom a quick reply names', async () => {
       const removed = await createAuth(env).api.removeMember({
         headers: new Headers({ authorization: `Bearer ${token}` }),
         body: { organizationId: law.organizationId, memberIdOrEmail: attorney },
       })
       assert.equal(removed.member.id, attorney)
-      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ?').bind(consultation).first(), { assigned_member_id: `${law.organizationId}-owner` })
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: `${law.organizationId}-owner` })
       const template = await createQuickReply('Assigned attorney', 'You will speak with {{attorney_name}}.')
       const row = await pickerRow(ana.requestId, template.id)
-      assert.equal(row.action, undefined)
-      assert.deepEqual(row.children?.map(({ text }: DashboardLayoutNode) => text), [
-        'Assigned attorney', 'This conversation is missing some of the details this reply needs.',
-      ])
+      assert.equal(row.action?.draft, 'You will speak with Owner.')
     })
   } finally {
     await runtime.dispose()

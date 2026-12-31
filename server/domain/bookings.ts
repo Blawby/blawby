@@ -3,9 +3,10 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } fr
 import { isRecord } from '~/server/utils/type-guards'
 import { assertRoleAllows, upcomingPersonalBookingSql, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
+import { jobBookingIdSql } from '~/server/domain/tasks'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { Payment } from '~/server/domain/payments'
-import { publishEvent } from '~/server/events'
+import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
 import { revokeReviewRequestQuery } from '~/server/utils/review-requests'
 import type { CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price } from '~/shared/prices'
@@ -116,22 +117,35 @@ export async function updateTimedBooking(db: DbClient, env: CloudflareEnv, scope
   const holder = `EXISTS (SELECT 1 FROM member m JOIN user u ON u.id = m.userId JOIN products p ON p.id = bookings.product_id AND p.organization_id = bookings.organization_id
     LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
     WHERE m.id = ? AND m.organizationId = bookings.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
+  let bookedBefore: string | null = null
   if (person !== undefined) {
     await assertRoleAllows({ ...scope.principal, permissions: { operations: ['update'] } })
-    const target = await queryFirst<{ upcoming: number; holder: number }>(db, `SELECT ${upcomingPersonalBookingSql('bookings')} AS upcoming, ${holder} AS holder
+    const target = await queryFirst<{ upcoming: number; holder: number; assigned_member_id: string | null }>(db, `SELECT ${upcomingPersonalBookingSql('bookings')} AS upcoming, ${holder} AS holder, assigned_member_id
       FROM bookings WHERE organization_id = ? AND id = ?`, [person, scope.organizationId, scope.bookingId])
     if (!target) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
     if (!target.upcoming) throw new HTTPError({ statusCode: 409, message: 'Only an upcoming consultation or experience can be given to someone else', data: { code: 'BOOKING_NOT_REASSIGNABLE', field: 'assigned_member_id' } })
     if (!target.holder) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace. An attorney needs a verified account and an approved public profile.', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
+    bookedBefore = target.assigned_member_id
   }
-  const saved = await queryFirst<{ booking_id: string; private_notes: string | null; assigned_member_id: string | null; version: number }>(db, `
+  const now = new Date().toISOString()
+  const writes = await executeBatch(db, [{ query: `
     UPDATE bookings SET private_notes = CASE WHEN ? THEN ? ELSE private_notes END, assigned_member_id = COALESCE(?, assigned_member_id), version = version + 1, updated_at = ?
     WHERE organization_id = ? AND id = ? AND version = ?${person === undefined ? '' : ` AND ${upcomingPersonalBookingSql('bookings')} AND ${holder}`}
     RETURNING id AS booking_id, private_notes, assigned_member_id, version`,
-  [note === undefined ? 0 : 1, note || null, person ?? null, new Date().toISOString(), scope.organizationId, scope.bookingId, body.version, ...person === undefined ? [] : [person]])
+  params: [note === undefined ? 0 : 1, note || null, person ?? null, now, scope.organizationId, scope.bookingId, body.version, ...person === undefined ? [] : [person]] },
+  // Its open work held by the person it was with goes with it; work a manager handed to someone else stays with them.
+  ...person === undefined ? [] : [{ query: `UPDATE tasks SET assigned_member_id = ?, version = version + 1, updated_at = ?
+    WHERE organization_id = ? AND status = 'open' AND ${jobBookingIdSql('tasks')} = ? AND assigned_member_id IS ? AND assigned_member_id IS NOT ?
+      AND EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = tasks.organization_id AND b.id = ? AND b.assigned_member_id = ? AND b.version = ?)
+    RETURNING id AS changed_task_id`, params: [person, now, scope.organizationId, scope.bookingId, bookedBefore, person, scope.bookingId, person, body.version + 1] }]],
+  { operation: 'Update a timed booking' })
+  const saved = writes[0]!.results[0] as { booking_id: string; private_notes: string | null; assigned_member_id: string | null; version: number } | undefined
   if (!saved) throw new HTTPError({ statusCode: 409, message: 'This booking changed since you opened it. Reload and try again.' })
-  // The calendar event follows the booking to its new person.
-  if (person !== undefined) await publishEvent(env, { type: 'calendar.changed', organization_id: scope.organizationId, booking_id: scope.bookingId })
+  if (person !== undefined) {
+    // The calendar event and the moved work follow the booking to its new person.
+    await publishEvent(env, { type: 'calendar.changed', organization_id: scope.organizationId, booking_id: scope.bookingId })
+    await publishChangedJobs(env, scope.organizationId, changedTaskIds(writes))
+  }
   return saved
 }
 

@@ -26,7 +26,7 @@ const PALETTE_COLORS_SCHEMA = {
   additionalProperties: false,
 } as const
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
-import { NOT_HANDLED, assertDomainSuccess, mutationContextPayload, requiredString, workspaceContextPayload } from './execution'
+import { NOT_HANDLED, assertDomainSuccess, mutationContextPayload, optionalString, requiredString, workspaceContextPayload } from './execution'
 
 const ORGANIZATION_MEDIA_ITEM_SCHEMA = {
   type: 'object',
@@ -237,8 +237,8 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'remove_organization_member', description: 'Remove a teammate from this business.',
-    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' } }, required: ['member_id'],
+    name: 'remove_organization_member', description: 'Remove a teammate from this business. Their upcoming consultations and experiences go to assigned_member_id, or else each to its offering’s person or the owner.',
+    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' }, assigned_member_id: { type: 'string', description: 'A current member who takes all their upcoming bookings. A consultation needs a verified attorney with an approved public profile.' } }, required: ['member_id'],
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
@@ -412,7 +412,9 @@ export async function handleOrganizationsTools(ctx: McpExecutorContext): Promise
     }
     case 'remove_organization_member': {
       const { api, headers } = await requireMcpOrganizationApi(ctx.event, organization)
-      const result = await api.removeMember({ headers, body: { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id') } })
+      // Better Auth's removal carries who takes the upcoming bookings; its beforeRemoveMember hook checks them.
+      const body = { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id'), assigned_member_id: optionalString(args, 'assigned_member_id') ?? undefined }
+      const result = await api.removeMember({ headers, body })
       return { member: result.member }
     }
     case 'cancel_organization_invitation': {

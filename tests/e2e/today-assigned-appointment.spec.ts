@@ -419,15 +419,19 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await body(await page.request.patch(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG }, data: { version: handedOver.booking.version, assigned_member_id: actor.id } }), 200)
     expect((await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).booking.assigned_member_id).toBe(actor.id)
 
-    // Removing the attorney is asked first, and says where their upcoming consultations go: the owner keeps them here.
+    // Removing the attorney opens one form: how many upcoming bookings move, to the practice area's attorney by default or to whoever is chosen.
     await page.goto(`${DASHBOARD}/team`)
     await page.getByRole('button', { name: 'Options for Assigned attorney', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Remove member', exact: true }).click()
-    const removal = page.getByRole('dialog', { name: 'Remove Assigned attorney?', exact: true })
-    await expect(removal).toContainText(/\d+ upcoming bookings? moves? to Dana Brooks, Esq\./)
+    await expect(page).toHaveURL(new URL(`${DASHBOARD}/team/${actor.id}/remove`, baseURL!).toString())
+    const removal = page.locator('#dashboard-panel-team-member-remove')
+    await expect(removal.getByRole('heading', { name: 'Remove Assigned attorney?', exact: true })).toBeVisible()
+    const moveTo = removal.getByRole('radiogroup', { name: /^Move \d+ upcoming bookings? to$/ })
+    await expect(moveTo.getByRole('radio', { name: 'Dana Brooks, Esq.', exact: true })).toHaveAttribute('aria-checked', 'true')
     await removal.screenshot({ path: testInfo.outputPath('member-removal-moves-bookings.png') })
     await removal.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(removal).toBeHidden()
+    await expect(page).not.toHaveURL(/\/remove$/)
+    expect((await body<{ members: Array<{ id: string }> }>(await page.request.get('/api/dashboard/members', { params: { org: SLUG } }), 200)).members.some(member => member.id === actor.id)).toBe(true)
 
     // A client writes to the office that its door sticks. The owner makes a maintenance job of that message, prefilled with the office,
     // for this member, who now does maintenance; their Today has the job, and Done with a note closes it in the job's conversation.

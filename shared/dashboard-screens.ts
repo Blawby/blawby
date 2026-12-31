@@ -168,6 +168,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   member('hours/:concern', 'hours'),
   member('profile', 'profile', { index: true, blank: true }),
   member('profile/:concern', 'profile'),
+  member('remove', 'remove'),
   member('time-off', 'time-off'),
 
   website('booking', 'organization-website-booking'),

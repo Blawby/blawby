@@ -117,6 +117,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const sameWorkspace = level?.org === current?.org
     // Native pushes a new visit to reveal the reservation already read beside this conversation.
     if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
+    // On desktop, an explicit paired address can use the reservation read ahead from the current page.
+    if (web && sameWorkspace && level?.beside && level.thirdPane && widthNow('lg')) store.openBeside(level.documentPath)
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
     const openingLayout = (level?.id === 'today' || level?.id === 'organization-messages') && level.documentPath !== current?.documentPath

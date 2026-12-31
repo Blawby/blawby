@@ -1104,7 +1104,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const focusedFigure = singleField && main[0]!.figure
   const review = step?.review
   const footAction = step?.footer_action ?? doc.footer_action
-  const met = (rules: { field: string; values: string[] }[]) => rules.every(rule => rule.values.includes(draft[rule.field] ?? ''))
+  const met = (rules: { field: string; values: string[] }[]) => rules.every(rule => (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value)))
   const answer = ({ value, fixed }: NonNullable<typeof review>['rows'][number]) => {
     if (fixed && met(fixed.when)) return fixed.value
     if (value.sentence) {

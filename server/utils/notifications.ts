@@ -63,7 +63,7 @@ import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, composeOwnerThr
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
-import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
+import { supersededDeliverySql, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
 import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -2109,7 +2109,7 @@ export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClie
         m.organization_id, m.conversation_id, NULL AS booking_id
       FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id
       LEFT JOIN scheduled_guest_messages s ON s.organization_id = m.organization_id AND s.message_id = m.id
-      WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed'
+      WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed' AND NOT ${supersededDeliverySql('d')}
       ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`}) f
     JOIN conversations c ON c.organization_id = f.organization_id
       AND (c.id = f.conversation_id OR (f.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = f.booking_id))

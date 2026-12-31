@@ -110,10 +110,10 @@ export async function deliverSessionReply(db: DbClient, input: {
     if (!delivery) continue
     if (delivery.message_id !== message.id) throw new Error('Session reply receipt does not match its message')
     if (input.retryMessageId) {
-      // Try again reaches only those whose delivery failed.
+      // Try again reaches those it did not reach: a failed send, and one a thrown failure stopped before it was tried.
       const latest = await latestEmailAttempt(db, delivery)
       if (latest.status === 'pending' && latest.error) inFlight++
-      if (latest.status !== 'failed') continue
+      if (latest.status !== 'failed' && !(latest.status === 'pending' && !latest.error)) continue
       retried++
     } else if (isDeliverySent(delivery) && !delivery.error) continue
     const email = await renderMemberReply(env, db, conversation.organization_id, fromName, message, recipient.locale ?? undefined, photoCount, recipient.conversation_id)

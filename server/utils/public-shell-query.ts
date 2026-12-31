@@ -2,7 +2,7 @@ import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
-import { executeBatch, mergeStatements, queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
 import { publicReviewAggregateQuery } from '~/server/utils/public-review-aggregate'
 import type { PublicBase } from '~/server/utils/public-base'
@@ -265,13 +265,14 @@ export function publicDocumentCollectionKind(path: string): PublicDocumentCollec
 
 export function preparePublicCollectionRows(organizationId: string, kind: PublicDocumentCollectionKind, previewMenu: boolean, locationId?: string) {
   const products = preparePublicProductSelection(organizationId, kind, kind !== 'dish' || !previewMenu, locationId)
-  const merged = mergeStatements(products.ids, products.queries)
+  // Each part is its own statement, so no one row grows with the menu.
+  const parts = products.queries(products.ids)
   const sections = prepareCollectionList({ organizationId })
   return {
-    queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), merged.query, ...sections.queries],
-    read([media, productRows, ...rows]: D1Result[]) {
-      return { media: media!.results, products: products.read(merged.read(productRows!)),
-        collections: sections.read(rows).filter(row => !locationId || row.location_id === null || row.location_id === locationId) }
+    queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), ...parts, ...sections.queries],
+    read([media, ...rows]: D1Result[]) {
+      return { media: media!.results, products: products.read(rows.slice(0, parts.length)),
+        collections: sections.read(rows.slice(parts.length)).filter(row => !locationId || row.location_id === null || row.location_id === locationId) }
     },
   }
 }

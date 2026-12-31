@@ -50,6 +50,7 @@
             :edit-label="t('site.experience_detail.change')"
             @edit="bookingStep = 1"
           />
+          <DepositTerms v-if="depositAmount" :kind="productKind" :amount="depositAmount" class="mb-4" />
           <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
           <BookingContactForm
             v-model="contactForm"
@@ -67,6 +68,7 @@
 </template>
 <script setup lang="ts">
 import BookingRecap from '~/components/booking/BookingRecap.vue'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import BookingContactForm from '~/components/booking/BookingContactForm.vue'
 import BookingTimeStep from '~/components/booking/BookingTimeStep.vue'
@@ -75,7 +77,7 @@ import type { SessionBookingController } from '~/composables/useSessionBooking'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
 // A paid booking is not confirmed in the dialog: the guest goes on to pay, so the button says so.
 const props = defineProps<{ controller: SessionBookingController; submitText: string; phoneRequired?: boolean }>()
-const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, sessionsPending,
+const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, depositAmount, productKind, sessionsPending,
   availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, timeSelection, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, guestsMin, guestsMax, bookingError, bookingTaken, loadSessions, submitting, timedQuote, quotePending, reviewSelection, submitBooking } = props.controller
 const { t, locale } = useI18n()
 const variantGroup = useId()

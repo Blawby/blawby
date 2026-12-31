@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
 import { conversationDestination, conversationReservationPath } from '~/shared/messages-contract'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
-import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { integrationDefinition } from '~/shared/integrations'
@@ -358,11 +358,9 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       document: scope?.beside ? { kind: 'layout', endpoint: conversationListEndpoint(scope.slug, scope.beside, next) } : inboxScreenLink(slug,next).document}})
   }
   if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
-  const first = threads[0]?.children?.[0]?.action
-  const read_ahead = [...blocked ? [] : [search.to], ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
-    const action = thread.children?.[0]?.action
-    return action?.kind === 'route' ? [action.to] : []
-  })]
+  const first = listed.find(row => row.role === 'listitem')?.children?.[0]?.action
+  // The first visible conversation is the reader's likely next screen.
+  const read_ahead = first?.kind === 'route' ? [first.to] : []
   return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },
     // Blocked is opened from Messaging settings alone; Past also from the inbox's foot, whose Back is its route's.
     ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',pushed ? header.slice(0, 1) : header),body:group('column','inbox-body','body',pushed ? [...header.slice(1), ...body] : body)} }

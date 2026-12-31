@@ -464,8 +464,9 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
         const messagesDocument = new URL(resolveDashboardLevels(`${todayPath}/messages`).at(-1)!.documentPath, baseURL).href
         editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'), page => {
           let preload: Response | undefined
-          if (!phone) page.on('response', response => {
-            if (response.url() === messagesDocument && response.request().method() === 'GET') preload ??= response
+          // The source page's idle read of Messages is cancelled when the tap leaves it; the read that finished is the one Today holds.
+          if (!phone) page.on('requestfinished', request => {
+            if (request.url() === messagesDocument && request.method() === 'GET') void request.response().then(response => { preload ??= response ?? undefined })
           })
           return async () => {
             await expect(page).toHaveURL(new URL(todayPath, baseURL).href)

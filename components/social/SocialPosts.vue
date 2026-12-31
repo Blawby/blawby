@@ -11,12 +11,11 @@
       </div>
 
       <UCarousel v-if="block" :items="view.posts" loop dots align="start" :ui="{ item: 'basis-[85%] ps-6 sm:basis-1/2 lg:basis-1/3', container: '-ms-6 items-start', dots: 'gap-2', dot: 'gallery-dot' }">
-        <template #default="{ item }"><SocialPostCard :post="item" @open="openPost(item.id)" /></template>
+        <template #default="{ item }"><SocialPostCard :post="item" /></template>
       </UCarousel>
       <div v-else class="mx-auto flex max-w-2xl flex-col gap-10 sm:gap-12">
-        <SocialPostCard v-for="post in view.posts" :key="post.id" :post="post" @open="openPost(post.id)" />
+        <SocialPostCard v-for="post in view.posts" :key="post.id" :post="post" />
       </div>
-      <MediaLightbox v-model:open="viewerOpen" v-model:index="viewerIndex" :items="gallery" />
       <p v-if="!block && !view.posts.length" class="rounded-[calc(var(--ui-radius)*2)] border border-dashed border-default p-10 text-center text-muted">{{ t('social_posts.empty') }}</p>
     </div>
   </section>
@@ -39,27 +38,6 @@ const props = defineProps<{
 }>()
 const { t, localePath } = useI18n()
 const view = computed(() => props.block ? socialPostsBlockView(props.block) : { title: null, description: null, callToAction: null, posts: props.posts ?? [] })
-const gallery = computed(() => view.value.posts.flatMap(post => post.media.map(media => ({ url: media.public_url, kind: media.kind, alt: media.alt_text ?? '', poster: media.thumbnail_url ?? undefined, description: post.body ?? undefined }))))
-const viewerOpen = ref(false)
-provideMediaPreviews(viewerOpen)
-const viewerIndex = ref(0)
-function openPost(postId: string) {
-  const post = view.value.posts.find(item => item.id === postId)
-  if (!post) return
-  if (!post.media.length) {
-    void navigateTo(localePath(`/posts/${post.slug}`))
-    return
-  }
-  viewerIndex.value = galleryIndex(postId)
-  viewerOpen.value = true
-}
-function galleryIndex(postId: string) {
-  let index = 0
-  for (const post of view.value.posts) {
-    if (post.id === postId) return index
-    index += post.media.length
-  }
-  return 0
-}
+provideMediaPreviews(ref(false))
 function route(url: string) { return isInternalRoute(url) ? localePath(url) : siteHref(url) }
 </script>

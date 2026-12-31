@@ -574,8 +574,6 @@ export default {
     "posted_on_instagram": "Posted on Instagram",
     "share": "Share",
     "link_copied": "Link copied",
-    "share_unavailable": "Sharing isn't supported on this browser",
-    "share_failed": "Couldn't share this post",
     "load_more": "Show more updates",
     "load_failed": "More updates could not be loaded. Try again."
   },

@@ -4,7 +4,7 @@ import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
-import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, planTurnoverClockChange, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, planTurnoverClockChange, jobLineText, taskPresentationForUser, turnoverStartDay, type JobLine, type JobSubject, type ReportQuote, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -49,24 +49,25 @@ function rosterFor(task: TaskRow, members: Member[]): Roster | null {
   const cleaner = members.find(member => member.id === task.assigned_member_id)
   if (!cleaner) return null
   return {
-    acceptance: task.accepted_member_id === cleaner.id ? acceptedCleanLine(firstName(cleaner.name)) : null,
+    acceptance: task.accepted_member_id === cleaner.id ? firstName(cleaner.name) : null,
     seats: [...new Set([cleaner, ...hosts].map(member => member.id))].sort(),
     cleaners: [cleaner.userId],
     hosts: [...new Set(hosts.map(member => member.userId))],
   }
 }
 
-function lines(view: TaskView, acceptance: string | null): string {
-  // A clean says itself in one sentence; a repair names its place, what is wrong and when it is due; other jobs name their kind, place and day.
-  const head = view.kind === 'turnover' ? [view.detail]
-    : view.kind === 'maintenance' ? [`${jobPhrase(view, 'at', '')}.`.replace(/^./, letter => letter.toUpperCase()), view.sheet.date ? `Due ${view.sheet.date}` : null, view.detail]
-      : [`${view.sheet.heading}: ${view.sheet.title}`, view.sheet.date, view.when, view.detail]
-  // A clean handed on: who could not do it, and why (#2091).
-  const declined = (view.confirmation?.declined ?? []).map(decline => `${decline.name} can’t do it${decline.reason ? `: ${decline.reason}` : ''}.`)
-  const post = (history: string[]) => [...head, view.notes, ...history, acceptance].filter((line): line is string => Boolean(line)).join('\n')
-  const body = post(declined)
+/** An assignment's post: the facts it is read from, and its English. */
+function jobCard(task: TaskRow & { party: number | null }, facts: JobFacts, view: TaskView, quote: ReportQuote | null, acceptance: string | null): { line: JobLine; body: string } {
+  const shared = { notes: view.notes, declined: view.confirmation?.declined ?? [], earlier_declines_omitted: false, accepted: acceptance }
+  if (task.kind === 'maintenance' && !view.place) throw new Error(`Repair ${task.id} has no place`)
+  const line: JobLine = task.kind === 'turnover'
+    ? { ...shared, said: 'clean', home: view.sheet.title, guest: facts.guest, day: facts.date!, starts_at: task.starts_at, due_at: task.due_at, timezone: task.timezone }
+    : { ...shared, said: 'repair', place: view.place!, title: view.title, due_at: task.due_at, timezone: task.timezone, quote }
+  const body = jobLineText(line, '', 'en').trim()
+  if (!line.declined.length || body.length <= MAX_BODY) return { line, body }
   // The job keeps the full history. Never crowd instructions or the new cleaner’s answer out of the post.
-  return declined.length && body.length > MAX_BODY ? post(['See job details for earlier declines.']) : body
+  const omitted: JobLine = { ...line, declined: [], earlier_declines_omitted: true }
+  return { line: omitted, body: jobLineText(omitted, '', 'en').trim() }
 }
 
 /** How a post names the job in a sentence: "maintenance at Ocean Avenue Studio: AC not cooling", "clean at Cabin 63". */
@@ -201,7 +202,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   }
   const hostUsers = members.filter(member => isOrganizationWideRole(member.role)).map(member => member.userId)
   // The person whose change to the stay or job this event records already knows it: every notice it posts is read for them and alerts only the others.
-  const post = async (task: TaskRow, job: JobFacts | undefined, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; memberId?: string; seating?: BatchQuery[]; leavingUserIds?: readonly string[] }) => {
+  const post = async (task: TaskRow, job: JobFacts | undefined, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; memberId?: string; seating?: BatchQuery[]; leavingUserIds?: readonly string[]; line?: JobLine }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds.filter(userId => userId !== actorUserId),
       addressedUserIds: alertUserIds.filter(userId => !hostUsers.includes(userId)), senderName: organization.name, threadId, job, ...delivery, alertLater, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, { id: result.messageId, job, body }))
@@ -248,7 +249,8 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         await executeBatch(db, plannedSendQueries(organizationId, [{ ...task, plan: task.status === 'open' ? startAlert(task) : [] }], stamp), { operation: 'Store task start alert' })
         continue
       }
-      const view = roster || task.status === 'open' ? await taskViewForUser(db, env, organizationId, task.id, roster?.cleaners[0] ?? hostUsers[0] ?? null, now) : null
+      const presented = roster || task.status === 'open' ? await taskPresentationForUser(db, env, organizationId, task.id, roster?.cleaners[0] ?? hostUsers[0] ?? null, now) : null
+      const view = presented?.view ?? null
       // A booking may have changed while loading the card. Re-read on the
       // next queue delivery instead of using a new client's card in an old thread.
       if (view && view.version !== task.version) throw new Error(`Task ${task.id} changed while its job was being posted`)
@@ -306,9 +308,9 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       const postedForAssignment = last && (last[0] === baseKey || last[0].startsWith(`${baseKey}:after:`))
       let replay: { threadId: string; messageId: string; body: string } | undefined
       if (!postedForAssignment) {
-        const body = lines(view, roster.acceptance).trim()
+        const { line, body } = jobCard(task, facts, view, presented!.quote, roster.acceptance)
         const result = await post(task, facts, subject, roster.seats, jobKey(task, last?.[1].id), body, roster.cleaners, heldIn ?? undefined, {
-          photoAssetIds: JSON.parse(task.report_photo_ids) as string[], memberId: task.assigned_member_id,
+          photoAssetIds: JSON.parse(task.report_photo_ids) as string[], memberId: task.assigned_member_id, line,
         })
         threads.set(result.threadId, { subject_id: subject.id, participants_key: targetKey! })
         heldIn = result.threadId

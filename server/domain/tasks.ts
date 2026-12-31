@@ -16,7 +16,7 @@ import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBoo
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
-import { firstName, jobTitle, type JobLine } from '~/server/domain/guest-threads/presentation'
+import { firstName, jobTitle } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
@@ -101,6 +101,48 @@ export const jobKey = (task: Pick<TaskRow, 'id' | 'product_id'>, after?: string)
 export interface JobReminder { day: 'today' | 'tomorrow'; at: string | null; timezone: string }
 export const jobReminderText = (reminder: JobReminder, locale: string) => platformText(locale, 'cms.reminder_value_1', {
   value_1: [platformText(locale, `cms_metadata.today.${reminder.day}`), reminder.at && formatTimestampWithZone(reminder.at, locale, reminder.timezone, { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(', ') })
+/**
+ * What Blawby wrote in a job's conversation, stored with the message (messages.payload_json $.line) so each reader reads it in their own
+ * language. The body is its English, for alerts and search.
+ */
+export type JobLine =
+  | { said: 'done' }
+  | { said: 'skipped' }
+  | { said: 'done_without_checklist' }
+  | { said: 'not_ready'; home: string; arrives_at: string; timezone: string }
+  | { said: 'accepted'; name: string }
+  | { said: 'declined'; name: string; reason: string | null }
+  | ({ notes: string | null; declined: Array<{ name: string; reason: string | null }>; earlier_declines_omitted: boolean; accepted: string | null } & (
+    | { said: 'clean'; home: string; guest: string | null; day: string; starts_at: string | null; due_at: string | null; timezone: string }
+    | { said: 'repair'; place: string; title: string; due_at: string | null; timezone: string; quote: ReportQuote | null }))
+
+/** A guest's words as their repair quotes them; `name` is null when nothing names who reported it. */
+export interface ReportQuote { name: string | null; words: string; service: boolean }
+
+const capital = (text: string) => text.replace(/^./, letter => letter.toUpperCase())
+const quoteText = (quote: ReportQuote, locale: string) => platformText(locale, 'cms.task_name_wrote_words', {
+  name: quote.name ?? capital(platformText(locale, `cms_metadata.today.${quote.service ? 'the_client' : 'the_guest'}`)), words: quote.words })
+const declinedText = ({ name, reason }: { name: string; reason: string | null }, locale: string) => reason
+  ? platformText(locale, 'cms.value_1_cant_do_it_value_2', { value_1: name, value_2: reason }) : platformText(locale, 'cms.value_1_cant_do_it', { value_1: name })
+const acceptedText = (name: string, locale: string) => platformText(locale, 'cms.value_1_accepted_this_clean', { value_1: name })
+
+export function jobLineText(line: JobLine, body: string, locale: string): string {
+  if (line.said === 'not_ready') return platformText(locale, 'cms.value_1_is_not_marked_done_and_the_next_guests_arrive_at_value_2', { value_1: line.home, value_2: formatTimestampWithZone(line.arrives_at, locale, line.timezone, { hour: 'numeric', minute: '2-digit' }) })
+  if (line.said === 'done') return platformText(locale, 'cms.done')
+  if (line.said === 'skipped') return platformText(locale, 'cms.skipped')
+  // What the person who closed it added follows on its own lines, in their words.
+  if (line.said === 'done_without_checklist') return [platformText(locale, 'cms.done_without_the_checklist'), ...body.split('\n').slice(1)].join('\n')
+  if (line.said === 'accepted') return acceptedText(line.name, locale)
+  if (line.said === 'declined') return declinedText(line, locale)
+  const head = line.said === 'clean'
+    ? [turnoverDetail(turnoverWindow(line, line.day, locale), line.home, line.guest ?? platformText(locale, 'cms.guest'), locale)]
+    : [platformText(locale, 'cms.maintenance_at_value_1_value_2', { value_1: line.place, value_2: line.title }),
+        line.due_at && platformText(locale, 'cms.due_value_1', { value_1: formatTimestamp(line.due_at, locale, line.timezone, { weekday: 'short', month: 'short', day: 'numeric' }) }),
+        line.quote && quoteText(line.quote, locale)]
+  const history = line.earlier_declines_omitted ? [platformText(locale, 'cms.see_job_details_for_earlier_declines')] : line.declined.map(decline => declinedText(decline, locale))
+  return [...head, line.notes, ...history, line.accepted && acceptedText(line.accepted, locale)].filter((part): part is string => Boolean(part)).join('\n')
+}
+
 /** An assignment post still carries the job only while no later release ended it. */
 export function jobPostMatchSql(task: string, message: string): string {
   const key = `json_extract(${message}.payload_json, '$.key')`
@@ -1191,7 +1233,7 @@ const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
 
 type TaskPresentationRow = TaskRow & { awaiting_first_post?: number | null }
 
-function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context, now: Date, locale = 'en'): { view: TaskView; late: boolean } {
+function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context, now: Date, locale = 'en'): { view: TaskView; late: boolean; quote: ReportQuote | null } {
   const zone = row.timezone
   const tx = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -1218,6 +1260,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   const conversation = (conversation_id: string | null) => conversation_id ? guestConversationPath(context.slug, conversation_id) : null
   const bookingPath = (bookingId: string) => bookingEditorPath(context.slug, bookingId)
   const who = (name: string | null) => name ? firstName(name) : service ? platformText(locale, 'cms_metadata.stay.client') : ct('guest')
+  let quote: ReportQuote | null = null
   let status_line: string | null = null, title = '', when: string | null = null, detail: string | null = null, error: string | null = null, path: string | null = null
   let booking_id = row.subject_type === 'booking' ? row.subject_id : null
   let conversation_id: string | null = null
@@ -1315,7 +1358,8 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
       // What the guest said, by first name: the job's people read it without the guest's conversation.
       if (report?.body) {
         const words = report.body.length > REPORT_QUOTE_MAX ? `${report.body.slice(0, REPORT_QUOTE_MAX - 1).trimEnd()}…` : report.body
-        detail = ct('task_name_wrote_words', { name: report.guest_name ? firstName(report.guest_name) : report.participant ?? capital(tx(service ? 'the_client' : 'the_guest')), words })
+        quote = { name: report.guest_name ? firstName(report.guest_name) : report.participant ?? null, words, service }
+        detail = quoteText(quote, locale)
       }
       // The guest's conversation opens for the people who manage the business.
       conversation_id = viewer.manage && report ? report.conversation_id : null
@@ -1429,7 +1473,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
     path, product_id: row.product_id, location_id: row.location_id, booking_id, conversation_id, can,
     dismiss: can.skip ? { label: PERSON_WORK.has(row.kind) ? 'Skip' : 'Dismiss' } : null,
   }
-  return { view, late: carryover?.late ?? false }
+  return { view, late: carryover?.late ?? false, quote }
 }
 
 // ---------------------------------------------------------------------------
@@ -1934,13 +1978,18 @@ export async function describeTaskForAlert(db: DbClient, env: MediaLinkEnv, orga
 
 /** A task as one member sees it, from a server path with no caller: the member projection, with no guest's full name or contact. */
 export async function taskViewForUser(db: DbClient, env: MediaLinkEnv, organizationId: string, taskId: string, userId: string | null, now = new Date()): Promise<TaskView> {
+  return (await taskPresentationForUser(db, env, organizationId, taskId, userId, now)).view
+}
+
+/** The same view, with the guest's words its repair quotes. */
+export async function taskPresentationForUser(db: DbClient, env: MediaLinkEnv, organizationId: string, taskId: string, userId: string | null, now = new Date()): Promise<{ view: TaskView; quote: ReportQuote | null }> {
   const row = await queryFirst<TaskRow>(db, `SELECT * FROM tasks WHERE organization_id = ? AND id = ? AND ${supportedTaskSql('tasks', '?')}`, [organizationId, taskId, SUPPORTED_TASK_KINDS])
   if (!row) throw new Error(`Task ${taskId} is not in organization ${organizationId}`)
   // The recipient's own membership answers what they may read; a view for nobody (a job with no people yet) reads as a member with no role.
   const member = userId === null ? null : await queryFirst<{ id: string; role: string }>(db, 'SELECT id, role FROM member WHERE organizationId = ? AND userId = ?', [organizationId, userId])
   if (userId !== null && !member) throw new Error(`User ${userId} is not a member of organization ${organizationId}`)
   const viewer = { principal: { env, organizationId, userId: userId ?? '', role: member?.role ?? '' } as MemberAccessPrincipal, manage: false, memberId: member?.id ?? '' }
-  return present(row, viewer, await loadContext(db, viewer, [row]), now).view
+  return present(row, viewer, await loadContext(db, viewer, [row]), now)
 }
 
 export async function getTask(db: DbClient, viewer: TaskViewer, taskId: string, now = new Date()): Promise<TaskView> {
@@ -2051,11 +2100,11 @@ async function afterWrite(db: DbClient, viewer: TaskViewer, taskId: string, assi
     // An assigned job's conversation is opened by the write that assigns it: its screen needs it to be done. The queued delivery sends the alert.
     if (job) {
       const { postJobs } = await import('~/server/domain/cleaner-jobs')
-      await postJobs(env, db, viewer.principal.organizationId, [taskId], false, null, undefined, true)
+      await postJobs(env, db, viewer.principal.organizationId, [taskId], false, viewer.principal.userId, undefined, true)
     }
   } finally {
     // Announced after that post, so the delivery finds it and sends its pending alert; a failed post is made by it.
-    await publishChangedJobs(env, viewer.principal.organizationId, [taskId])
+    await publishChangedJobs(env, viewer.principal.organizationId, [taskId], viewer.principal.userId)
   }
   await publishBusinessInvalidation(env, viewer.principal.organizationId)
   return getTask(db, viewer, taskId)
@@ -2168,7 +2217,7 @@ async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, versi
   }
   const now = new Date().toISOString()
   const entry = offered && current.assigned_member_id === viewer.memberId
-    ? await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now, { allowUnposted: true })
+    ? await jobEntryQueries(db, viewer, current, { said: 'accepted', name: await memberFirstName(db, viewer) }, { task_response: 'accepted' }, now, { allowUnposted: true })
     : []
   const [result] = await executeBatch(db, [{
     query: `UPDATE tasks AS t SET assigned_member_id = ?, ${offered ? 'accepted_member_id = ?, accepted_at = ?, claim_role = NULL, ' : ''}version = version + 1, updated_at = ?
@@ -2332,7 +2381,6 @@ export async function reopenTask(db: DbClient, viewer: TaskViewer, taskId: strin
 
 const DECLINE_REASON_MAX = 500
 
-export const acceptedCleanLine = (name: string) => `${name} accepted this clean.`
 
 function jobConversationPending(viewer: TaskViewer): never {
   const { event } = viewer.principal
@@ -2350,7 +2398,7 @@ async function memberFirstName(db: DbClient, viewer: TaskViewer): Promise<string
  * changes the task, addressed to everyone else in it. Direct answers require a posted assignment. An offer claimed before its
  * assignment is posted is announced by that first post.
  */
-async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, body: string, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
+async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, line: JobLine, payload: Record<string, unknown>, now: string, { allowUnposted = false } = {}): Promise<BatchQuery[]> {
   const { organizationId, userId } = viewer.principal
   const reader = { booking: jobBookingIdSql('t'), user: '?', requireCurrentPost: true }
   const conversation: BatchQuery = {
@@ -2363,9 +2411,9 @@ async function jobEntryQueries(db: DbClient, viewer: TaskViewer, task: TaskRow, 
     if (!thread?.id) jobConversationPending(viewer)
     conversationId = thread.id
   }
-  const entry = messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body,
+  const entry = messageQueries({ conversationId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body: jobLineText(line, '', 'en'),
     dedupeKey: `task-response:${task.id}:${task.version + 1}`, occurredAt: now,
-    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, ...payload } })
+    payload: { key: `response:${task.id}:${task.version + 1}`, task_id: task.id, member_id: viewer.memberId, line, ...payload } })
   // Addressed in the same batch: an offer's conversation is only named once the batch runs.
   return [...entry.queries, {
     query: `UPDATE messages SET payload_json = json_set(payload_json, '$.to', json((SELECT json_group_array(seat.user_id) FROM conversation_participants seat
@@ -2385,7 +2433,7 @@ export async function acceptTask(db: DbClient, viewer: TaskViewer, taskId: strin
   if (current.accepted_member_id === viewer.memberId) return getTask(db, viewer, taskId)
   if (!present(current, viewer, await loadContext(db, viewer, [current]), new Date()).view.can.accept) fail(403, 'TASK_SCOPE_DENIED', 'This clean is not yours to accept', 'task_id')
   const now = new Date().toISOString()
-  const entry = await jobEntryQueries(db, viewer, current, acceptedCleanLine(await memberFirstName(db, viewer)), { task_response: 'accepted' }, now)
+  const entry = await jobEntryQueries(db, viewer, current, { said: 'accepted', name: await memberFirstName(db, viewer) }, { task_response: 'accepted' }, now)
   await executeBatch(db, [{
     query: `UPDATE tasks SET accepted_member_id = ?, accepted_at = ?, claim_role = NULL, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open' AND assigned_member_id = ?`,
@@ -2433,7 +2481,7 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   const now = new Date().toISOString()
   const who = await memberFirstName(db, viewer)
   // Who has it now is the job's next notice in the same conversation.
-  const entry = await jobEntryQueries(db, viewer, current, `${who} can’t do it${reason ? `: ${reason}` : ''}.`, { task_response: 'declined', reason, name: who }, now)
+  const entry = await jobEntryQueries(db, viewer, current, { said: 'declined', name: who, reason }, { task_response: 'declined', reason, name: who }, now)
   await executeBatch(db, [{
     query: `UPDATE tasks SET assigned_member_id = ?, accepted_member_id = NULL, accepted_at = NULL, claim_role = ?, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND status = 'open' AND assigned_member_id = ? RETURNING id AS changed_task_id`,
@@ -2442,7 +2490,7 @@ export async function declineTask(db: DbClient, viewer: TaskViewer, taskId: stri
   taskEventQuery(viewer, current, 'task.assigned', { before: { assigned_member_id: viewer.memberId }, after: { assigned_member_id: next.member_id, declined: reason } }, false),
   ...entry], { operation: 'Hand on task' }).catch(versionConflict)
   const env = viewer.principal.env as CloudflareEnv
-  await publishChangedJobs(env, organizationId, [taskId])
+  await publishChangedJobs(env, organizationId, [taskId], viewer.principal.userId)
   await publishBusinessInvalidation(env, organizationId)
   // It is no longer theirs to read through their scope: they get it as it now stands, held by someone else.
   return taskViewForUser(db, env, organizationId, taskId, viewer.principal.userId)

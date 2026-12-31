@@ -24,14 +24,14 @@ import {
   isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, sendFailureSentence, conversationGuestName } from './guest-threads/inbox'
-import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen, jobLineText, type JobLine } from './guest-threads/presentation'
+import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { ONGOING_RENT_SQL } from './payments'
 import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingConfirmedAtSql, bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
-import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, jobReminderText, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
+import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, jobLineText, type JobLine, jobReminderText, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 

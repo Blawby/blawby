@@ -236,11 +236,12 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
         label: t('connect_value_1', { value_1: CHANNEL_NAMES[channel.channel] }), external_url: channel.connect_url })
     }
   }
-  // A draft or scheduled post can be removed here; the delete operation is the owners' and admins'.
+  // A draft or scheduled post can be removed here; the delete operation is the owners' and admins'. It leaves what a channel already shows.
+  const publishedOn = post?.publications.filter(publication => publication.state === 'published').map(publication => CHANNEL_NAMES[publication.channel]) ?? []
   const remove: CatalogRow[] = post && post.status !== 'published' && isOrganizationWideRole(organization.role)
     ? [{ id: 'delete', group: 'publish', label: t('delete_post'), action: { kind: 'request', label: t('delete_post'), return_to: `${list}${tail}`,
       requests: [{ path: `${api}/${encodeURIComponent(post.id)}`, method: 'DELETE' }],
-      confirm: { title: t('delete_this_post'), detail: t('this_cannot_be_undone'), confirm_label: t('delete_post'), cancel_label: t('keep_post') } } }]
+      confirm: { title: t('delete_this_post'), detail: publishedOn.length ? `${t('post_delete_stays_published_on_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(publishedOn) })} ${t('this_cannot_be_undone')}` : t('this_cannot_be_undone'), confirm_label: t('delete_post'), cancel_label: t('keep_post') } } }]
     : []
   const view = post ? post.status === 'published' ? post.canonical_url : post.preview_url : null
 

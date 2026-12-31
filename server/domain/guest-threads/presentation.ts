@@ -23,7 +23,7 @@ import type { TaskStatus } from '~/server/domain/tasks'
 */
 
 import type { MessageDayWords } from '~/shared/message-times'
-import { dateTimeFormat, localDateAt, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
+import { dateTimeFormat, localDateAt, formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 
 /** The words message times are said with. */
 export const messageDayWords = (locale: string): MessageDayWords => ({ today: platformText(locale, 'cms.today'), yesterday: platformText(locale, 'cms_metadata.messages.yesterday') })
@@ -53,21 +53,6 @@ export interface JobFacts {
   date: string | null
   /** On the notice that it left whoever had it: the first name of who has it now, null while it is offered to the home's cleaners. */
   given_to?: string | null
-}
-
-/**
- * A line Blawby writes into a job's conversation, stored as the event it reports
- * (messages.payload_json $.line) so each reader reads it in their own language.
- * The message's body is the English it was sent as.
- */
-export type JobLine = { said: 'done' | 'skipped' | 'done_without_checklist' } | { said: 'not_ready'; home: string; arrives_at: string; timezone: string }
-
-export function jobLineText(line: JobLine, body: string, locale: string): string {
-  if (line.said === 'not_ready') return platformText(locale, 'cms.value_1_is_not_marked_done_and_the_next_guests_arrive_at_value_2', { value_1: line.home, value_2: formatTimestampWithZone(line.arrives_at, locale, line.timezone, { hour: 'numeric', minute: '2-digit' }) })
-  if (line.said === 'done') return platformText(locale, 'cms.done')
-  if (line.said === 'skipped') return platformText(locale, 'cms.skipped')
-  // What the person who closed it added follows on its own lines, in their words.
-  return [platformText(locale, 'cms.done_without_the_checklist'), ...body.split('\n').slice(1)].join('\n')
 }
 
 /** A job named as Today's card names it: "Clean up after Nadia's group of 2", or a repair's title. */

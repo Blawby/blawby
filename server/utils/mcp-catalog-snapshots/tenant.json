@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:31ecc9809786ece72c8d8e35982077781617b3fb6c8c70af2dcd6496a95e74d9",
-  "documentationFingerprint": "sha256:c1f8bff546073112d95b8cd8593e8922ec9cfd223b0d73d0b67b0e84c752b76d",
+  "documentationFingerprint": "sha256:8373507d55a77e750e880eb6bd9ba92f69f74e723f1f74fc79a898002df96b5b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -50035,6 +50035,19 @@
                     "description": "Net after refunds: the amount paid less what was refunded.",
                     "type": "integer"
                   },
+                  "payment_status": {
+                    "enum": [
+                      "unpaid",
+                      "partial",
+                      "paid",
+                      "overpaid",
+                      null
+                    ],
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "payments": {
                     "description": "Money recorded outside Stripe toward the balance; ids for delete_stay_payment.",
                     "items": {
@@ -50086,6 +50099,7 @@
                   "paid_minor",
                   "refunded_minor",
                   "owed_minor",
+                  "payment_status",
                   "payments"
                 ],
                 "type": [
@@ -126296,7 +126310,7 @@
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_product_booking": "sha256:182953cd694dbdac96aae08ed21b58c18ebf04a0dc501c5dafed18460b6c84a0",
+        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",

@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverCarryover, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -501,17 +501,18 @@ async function presentToday(
       continue
     }
     if (excludedAssignee) continue
-    // A clean left from an earlier day is still today's work, labelled overdue and listed with the other overdue work.
-    const lateClean = range === 'today' && day < today(work.timezone)
+    const carryover = range === 'today' && day < today(work.timezone)
+      ? turnoverCarryover(work.due_at, now, formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }), locale)
+      : null
     const window = turnoverWindow(work, day, locale)
     const cleanTime = window.deadline ? window.when : work.starts_at ? time(work.starts_at, work.timezone) : null
     const cleanOrder: Card['order'] = [0, work.starts_at ?? day]
-    const cleanWhen = lateClean
-      ? [platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(day, locale, { month: 'short', day: 'numeric' }) }), window.deadline && window.when].filter(Boolean).join(' · ')
+    const cleanWhen = carryover
+      ? [carryover.label, window.deadline && window.when].filter(Boolean).join(' · ')
       : [range === 'upcoming' ? window.date : null, cleanTime].filter(Boolean).join(' · ') || platformText(locale, 'cms.today')
     const group = guestGroup(work.party_size === null ? null : work.guest_name, work.party_size ?? 1, locale, legal)
     if (claimable) {
-      add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
+      add({ id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: carryover?.late,
         image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: platformText(locale, 'cms_metadata.today.clean_up_after_group', { group }), line: work.product_name,
         action: clean(true), to: taskDetail(work.id), draft: null,
         claim: { path: taskUpdatePath(viewer.organization_id, work.id), version: work.version, label: platformText(locale, 'cms.accept') } })
@@ -520,7 +521,7 @@ async function presentToday(
     const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
     const team = work.team_conversation_id
     add({
-      id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: lateClean,
+      id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: carryover?.late,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
       action: clean(false, !input.document || Boolean(team)),
@@ -738,7 +739,7 @@ async function presentToday(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
       context.editorHomes, refreshSeconds, { released, category, categoryLinks,
         tasksUrl: category ? undefined : webEditor(tasksPath(viewer.slug) + (range === 'upcoming' ? '?range=upcoming' : '')),
-        taskControls: taskCount && taskCountControls(viewer.slug, locale, taskCount, released ? webEditor : undefined),
+        taskControls: taskCount && taskCountControls(viewer.slug, viewer.vertical, locale, taskCount, released ? webEditor : undefined),
       },
     ),
     has_today_work: unlistedHomes.length > 0 || (context.readTodayWork

@@ -17,7 +17,7 @@ import deleteTemplateRoute from '../../server/api/dashboard/message-templates/[t
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
-import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
+import type { LayoutScreen } from '../../shared/dashboard-layout.ts'
 import { guestThreadMessagingContext, messageOfferingsQuery, readMessageOfferings, saveMessageTemplate, type MessageOfferingRow } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal, resolveMembership } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -124,7 +124,7 @@ test('consultations, classes and table bookings are sent their automatic message
     // Saved before anything is booked: what each business sends, in its own words.
     const received = await saveMessageTemplate(db, env, law, null, { title: 'Request received', body: 'We have your consultation request.',
       schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [consultation] } })
-    const prepare = await saveMessageTemplate(db, env, law, null, { title: 'Before we meet', body: 'Please bring your lease and any notices.',
+    const prepare = await saveMessageTemplate(db, env, law, null, { title: 'Before we meet', body: '{{attorney_name}} asks you to bring your lease and any notices.',
       schedule: { trigger: 'check_in', offset_hours: -2, product_ids: [consultation] } })
     const reminder = await saveMessageTemplate(db, env, studio, null, { title: 'Class tomorrow', body: 'Wear clothes you can get clay on.',
       schedule: { trigger: 'check_in', offset_days: -1, local_time: '09:00', product_ids: [wheel] } })
@@ -362,6 +362,7 @@ test('consultations, classes and table bookings are sent their automatic message
     ].map(row => row.join(':')).sort())
 
     // Ten days on, every due message has gone out, once, into its own conversation.
+    await db.prepare('UPDATE product_booking_configs SET assigned_member_id = ? WHERE product_id = ?').bind(`${law.organizationId}-owner`, consultation).run()
     const later = hourOn(10, 0)
     for (const [organizationId, expected] of [[law.organizationId, 2], [studio.organizationId, 1], [bistro.organizationId, 1]] as const) {
       assert.deepEqual(await sendDueOutbox(db, env, organizationId, later), { sent: expected, failed: 0, next: null })
@@ -369,7 +370,7 @@ test('consultations, classes and table bookings are sent their automatic message
     }
     const conversation = async (organizationId: string, requestId: string) => (await db.prepare(`SELECT body FROM messages
       WHERE organization_id = ? AND conversation_id = ? AND event_name = 'thread.scheduled_message' ORDER BY sequence`).bind(organizationId, requestId).all<{ body: string }>()).results.map(row => row.body)
-    assert.deepEqual((await conversation(law.organizationId, ana.requestId)).sort(), ['Please bring your lease and any notices.', 'We have your consultation request.'])
+    assert.deepEqual((await conversation(law.organizationId, ana.requestId)).sort(), ['Rowan asks you to bring your lease and any notices.', 'We have your consultation request.'])
     assert.deepEqual(await conversation(law.organizationId, ben.requestId), [])
     assert.deepEqual(await conversation(studio.organizationId, cy.requestId), [])
     assert.deepEqual(await conversation(studio.organizationId, (await classConversation('clay-2'))!), ['Wear clothes you can get clay on.'])
@@ -395,19 +396,26 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.partialDeepStrictEqual(stored, { type: 'message', body: expected })
     })
 
-    await t.test('a quick reply that needs an unassigned attorney offers no insertion', async () => {
-      const removed = await createAuth(env).api.removeMember({
+    await t.test('a removed attorney\'s upcoming consultation goes to the practice area\'s attorney, whom a quick reply names', async () => {
+      const removeAttorney = (assigned_member_id?: string) => createAuth(env).api.removeMember({
         headers: new Headers({ authorization: `Bearer ${token}` }),
-        body: { organizationId: law.organizationId, memberIdOrEmail: attorney },
+        body: { organizationId: law.organizationId, memberIdOrEmail: attorney, assigned_member_id },
       })
+      await assert.rejects(removeAttorney(`${law.organizationId}-owner`), (error: { status: string; body: { code: string; message: string } }) => {
+        assert.equal(error.status, 'BAD_REQUEST'); assert.equal(error.body.code, 'INVALID_RESPONSIBILITY')
+        assert.match(error.body.message, /^These can’t move to the person taking them, who is away, busy or can’t hold them: Initial consultation on .+ \(to Owner\)/)
+        return true
+      })
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: attorney })
+      // The owner takes it once they have an approved profile and working hours that cover it, as a new consultation with them would need.
+      await db.prepare("INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by) VALUES (?,?,'UTC',?,'[]','Attorney Owner',1,?,?)")
+        .bind(`${law.organizationId}-owner`, law.organizationId, JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, start: '00:00', end: '23:59' }))), NOW, OWNER).run()
+      const removed = await removeAttorney()
       assert.equal(removed.member.id, attorney)
-      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ?').bind(consultation).first(), { assigned_member_id: null })
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: `${law.organizationId}-owner` })
       const template = await createQuickReply('Assigned attorney', 'You will speak with {{attorney_name}}.')
       const row = await pickerRow(ana.requestId, template.id)
-      assert.equal(row.action, undefined)
-      assert.deepEqual(row.children?.map(({ text }: DashboardLayoutNode) => text), [
-        'Assigned attorney', 'This conversation is missing some of the details this reply needs.',
-      ])
+      assert.equal(row.action?.draft, 'You will speak with Owner.')
     })
   } finally {
     await runtime.dispose()

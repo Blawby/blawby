@@ -1,7 +1,7 @@
 <template>
   <div class="min-h-screen bg-default text-default">
     <header class="tenant-container pt-16 pb-12">
-      <p class="tenant-kicker mb-6">{{ t('site.reviews.title') }}</p>
+      <p class="tenant-kicker mb-6">{{ reviewHeading }}</p>
       <h1 class="tenant-display-md text-default">
         <template v-if="aggregate">
           <span class="flex flex-wrap items-center gap-4">
@@ -65,10 +65,13 @@
 </template>
 
 <script setup>
+import { getVerticalCopy } from '~/utils/vertical-copy'
+
 definePageMeta({ layout: 'tenant' })
 
 const { organization } = useTenantOrganization()
 const { locale, localePath, t } = useI18n()
+const reviewHeading = computed(() => getVerticalCopy(organization.vertical, locale.value).reviewHeading)
 
 const { global_reviews: allReviews, reviews_aggregate: aggregate, locations, sections } = await usePublicPageData()
 // A section with nothing on it is not a page; the navigation hides it by the same flag.

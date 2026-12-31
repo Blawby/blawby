@@ -1110,7 +1110,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const focusedFigure = singleField && main[0]!.figure
   const review = step?.review
   const footAction = step?.footer_action ?? doc.footer_action
-  const met = (rules: { field: string; values: string[] }[]) => rules.every(rule => rule.values.includes(draft[rule.field] ?? ''))
+  const met = (rules: { field: string; values: string[] }[]) => rules.every(rule => (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value)))
   const answer = ({ value, fixed }: NonNullable<typeof review>['rows'][number]) => {
     if (fixed && met(fixed.when)) return fixed.value
     if (value.sentence) {
@@ -1340,7 +1340,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   }
   // Beside the step it reviews, the answers are read at the wide screen's sizes.
   const answerType = beside ? { fontSize: 16, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
-  const reviewRows = review?.rows.filter(row => !beside || !row.step) ?? []
+  const reviewRows = review?.rows.filter(row => (!beside || !row.step) && (!row.visible_when || met(row.visible_when))) ?? []
   const addDetails = canvasTokens ? <Pressable accessibilityRole="button" accessibilityLabel={canvasTokens.insertions!.add_label} disabled={busy} onPress={() => setAddingTo(canvasTokens.key)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
       <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}><Plus size={18} color={ink.text} /></View>
@@ -1382,12 +1382,12 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           compact_below: 768, max_width: 560, corner_radius: 20 }} ink={ink}
           busy={busy} dismiss={cancelFieldSheet} footer={() => <View style={{ paddingHorizontal: 24 }}>
             <SaveBar ink={ink} save={<Button ink={ink} primary label={review.apply_label}
-              disabled={sheetFields.some(field => !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
+              disabled={sheetFields.some(field => shown(field) && !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
               <TextStep ink={ink} label={review.cancel_label} onPress={cancelFieldSheet} />
             </SaveBar>
           </View>}>
           {() => <View style={{ width: '100%', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24, gap: 24 }}>
-            {row.sheet!.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{row.sheet!.note}</Text> : null}
+            {row.sheet!.note && (!row.sheet!.note_when || met(row.sheet!.note_when)) ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{row.sheet!.note}</Text> : null}
             {sheetFields.map(renderField)}
           </View>}
         </DocumentSheet> : null}

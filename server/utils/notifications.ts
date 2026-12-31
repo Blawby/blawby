@@ -15,6 +15,7 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { getWhatsAppDeliveryMode } from '~/server/utils/whatsapp-delivery'
 import { buildReplyToAddress, type ReplyAs } from '~/server/utils/reply-address'
 import { assignedMemberSql, listOrganizationNotificationMembers } from '~/server/utils/member-access'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { resolveNotificationPreference } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
 import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
@@ -969,7 +970,7 @@ export async function notifyOwner(
 
   // Owners and admins hear about every booking; the member it is assigned to hears about theirs.
   const assigned = opts.memberIds === undefined && opts.submissionType === 'booking' && bookingRecordId
-    ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+    ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT ${bookingAssignedMemberSql('b')} AS assigned_member_id FROM bookings b
       WHERE b.organization_id = ? AND b.id = ?`, [opts.organizationId, bookingRecordId])
     : null
   const recipients = await resolveOwnerRecipients(env, db, {
@@ -1797,8 +1798,6 @@ export async function notifyBookingChangeOwner(
     submissionType: 'booking' | 'stay'
     submissionId: string
     bookingId: string
-    /** The change's message in the conversation. */
-    messageId: string
     locationId: string | null
     vertical?: string | null
     /** A booking's assignment before and after, which decides the members told; a stay's members are its home's. */
@@ -1806,7 +1805,12 @@ export async function notifyBookingChangeOwner(
     /** The stay changed, for its home's responsible members, who read the change without money and open the stay. */
     stay?: { id: string; product_id: string }
     change: Omit<BookingChangeEventInput, 'replyUrl' | 'organizationName' | 'counterpartyLabel' | 'partyLabel'>
-  },
+  } & (
+    /** The change's message in the conversation. */
+    | { messageId: string; eventKey?: never }
+    /** A change the business made with no message of its own, such as giving the booking to someone else: its alert is recorded on its own event. */
+    | { eventKey: string; messageId?: never }
+  ),
 ) {
   const { submissionType, change } = opts
   // A stay's members read its changes without money; the projection needs the stay.
@@ -1827,9 +1831,10 @@ export async function notifyBookingChangeOwner(
   if (opts.stay && !stay) throw new HTTPError({ statusCode: 500, message: 'The changed stay is not at its home', data: { code: 'STAY_REQUIRED', field: 'stay', conversation_id: opts.threadId } })
   const audience = stay ? await stayTurnoverAudience(env, db, opts.organizationId, stay, stay.check_in_time) : null
   const assignment = opts.assignment
+  const confirmed = change.status === 'accepted' || change.status === 'changed'
   await notifyOwner(env, db, {
     organizationId: opts.organizationId, organizationName: opts.organizationName, locationId: opts.locationId,
-    ...(submissionType === 'stay' ? {} : { submissionType, submissionId: opts.submissionId }),
+    ...(submissionType === 'stay' || opts.eventKey ? {} : { submissionType, submissionId: opts.submissionId }),
     bookingRecordId: opts.bookingId,
     template: `${change.recordKind}.change_${change.status}`,
     title: ownerMessage.title,
@@ -1840,12 +1845,13 @@ export async function notifyBookingChangeOwner(
       status: change.status,
       deep_link: replyUrl,
     },
-    source: { conversationId: opts.threadId, messageId: opts.messageId },
+    ...opts.messageId ? { source: { conversationId: opts.threadId, messageId: opts.messageId } }
+      : { idempotencyKey: opts.eventKey, entity: { type: 'booking', id: opts.bookingId }, bookingConversationId: opts.threadId },
     message: ownerMessage,
     memberIds: audience ? audience.memberIds
-      : assignment ? [...new Set([assignment.beforeMemberId, ...(change.status === 'accepted' ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
+      : assignment ? [...new Set([assignment.beforeMemberId, ...(confirmed ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
         : submissionType === 'booking' ? [] : undefined,
-    formerAssigneeMemberId: submissionType === 'booking' && change.status === 'accepted' && assignment?.beforeMemberId
+    formerAssigneeMemberId: submissionType === 'booking' && confirmed && assignment?.beforeMemberId
       && assignment.beforeMemberId !== assignment.afterMemberId ? assignment.beforeMemberId : undefined,
     memberAlert: audience && opts.stay ? { message: bookingChangeMessage(bookingChangeWithoutMoney(input, audience.stayUrl, memberGuestName({ name: change.guestName }))), stayId: opts.stay.id } : undefined,
     whatsappTemplate: 'booking_change_update',

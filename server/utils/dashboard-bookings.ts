@@ -27,6 +27,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
+import { TIMED_BOOKING_FIELDS } from '~/server/domain/bookings'
 import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
@@ -72,7 +73,7 @@ export function dashboardCalendarNight({ minimum_gap: gap, sibling_closure: sibl
 }
 
 function bookingPatchChangesStay(body: Record<string, unknown>) {
-  return Object.keys(body).some(field => field !== 'version' && field !== 'private_notes')
+  return Object.keys(body).some(field => !TIMED_BOOKING_FIELDS.includes(field))
 }
 
 export async function dashboardBookingContext(event: H3Event, action: 'read' | 'update' = 'read', readPatch?: true) {
@@ -91,7 +92,7 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   const organization = organizationFrom(memberResult?.results[0])
   const { principal, access, booking } = await bookingAccessFrom(event, env, organization, bookingResult, action, readPatch && !changesStay)
   if (patch && 'error' in patch) throw patch.error
-  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0], nights: nightResults } : undefined
+  const stayEdit = changesStay ? { current: stayResult?.results[0], homes: homeResult?.results ?? [], nights: nightResults } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 

@@ -46,7 +46,7 @@ const task = { type: 'object', properties: {
   id: text, kind: { type: 'string', enum: [...TASK_KINDS] }, status: { type: 'string', enum: ['open', 'done', 'skipped', 'cancelled'] }, version: { type: 'integer' },
   image_url: nullableText,
   status_line: { ...nullableText, description: 'The state beside the place, e.g. "Arriving today", "Waiting for your approval", "Done at 11:48 AM"; the place is in `place`.' }, title: text, place: nullableText, when: nullableText,
-  overdue: { ...nullableText, description: 'Open work whose day has passed, e.g. "Overdue since Thu, Dec 17": a clean by its checkout day, other work by its due day; null otherwise.' }, detail: nullableText, error: nullableText,
+  overdue: { ...nullableText, description: 'Carryover label for open work from an earlier day. "Cleaning pending since Thu, Dec 17" means a clean is waiting after checkout and its deadline is still ahead. "Overdue since Thu, Dec 17" identifies late work. Null when there is no carryover.' }, detail: nullableText, error: nullableText,
   person: { anyOf: [person, { type: 'null' }] }, assignee: { anyOf: [person, { type: 'null' }] },
   sheet: { type: 'object', properties: { heading: text, title: text, date: nullableText }, required: ['heading', 'title', 'date'] },
   starts_at: nullableText, due_at: nullableText, timezone: text, notes: nullableText,

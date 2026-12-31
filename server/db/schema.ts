@@ -11,6 +11,7 @@ import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "../../shared
 import { stayAmenities, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
 import { stayPhotoRoomTypes, type StayPhotoRoomType } from "../../shared/stay-photos"
 import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
+import { PERSONAL_BOOKING_KINDS } from '../../shared/product-kinds'
 
 export const account = sqliteTable("account", {
 	id: text().primaryKey(),
@@ -1217,6 +1218,10 @@ export const bookings = sqliteTable("bookings", {
 	product_variant_id: text().notNull(),
 	// Slot kinds only; a nights booking has no session.
 	product_session_id: text(),
+	// The Better Auth member booked for a consultation or experience. One that
+	// is over keeps who did it; an upcoming one moves on when they leave
+	// (reconcileResponsibilities).
+	assigned_member_id: text(),
 	location_id: text(),
 	starts_at: text().notNull(),
 	ends_at: text().notNull(),
@@ -1323,6 +1328,21 @@ export const bookings = sqliteTable("bookings", {
 	index("bookings_org_created_idx").on(table.created_at),
 	index("bookings_org_user_idx").on(table.organization_id, table.user_id),
 ]);
+
+// Keep the insert atomic across booking paths, including the Worker still
+// serving during a schema-first deploy. A later offering edit has no trigger.
+export const bookingAssignedMemberTrigger = `
+CREATE TRIGGER bookings_assign_member AFTER INSERT ON bookings
+WHEN NEW.product_session_id IS NOT NULL AND NEW.assigned_member_id IS NULL
+BEGIN
+  UPDATE bookings
+  SET assigned_member_id = c.assigned_member_id
+  FROM product_booking_configs c
+  JOIN products p ON p.id = c.product_id AND p.organization_id = c.organization_id
+  WHERE bookings.id = NEW.id AND bookings.organization_id = NEW.organization_id
+    AND c.product_id = NEW.product_id AND c.organization_id = NEW.organization_id
+    AND c.assigned_member_id IS NOT NULL AND p.kind IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')});
+END;`.trim()
 
 // ---------------------------------------------------------------------------
 // Places to stay.
@@ -1491,7 +1511,9 @@ export const product_stay_accessibility = sqliteTable("product_stay_accessibilit
 // reservation by its location. check_in and check_out
 // are the start and end of whatever was booked: a stay's nights, a session, a
 // table. offset_days/local_time anchors to that day in its own clock;
-// offset_hours to the instant itself.
+// offset_hours to the instant itself. A `comment` or `first_message` schedule
+// names no offerings: it answers an Instagram account or Facebook Page (`provider`, `target_id`), a comment
+// holding one of its `keywords` or a person's first direct message.
 // A schedule's activation time is a local receipt baseline, never a provider
 // creation timestamp. Edits increase version so stale planners cannot win.
 export const message_templates = sqliteTable("message_templates", {
@@ -1509,7 +1531,39 @@ export const message_templates = sqliteTable("message_templates", {
 	index("message_templates_org_updated_idx").on(table.organization_id, table.updated_at, table.id),
 	check("message_templates_text_check", sql`length(trim(title)) BETWEEN 1 AND 100 AND length(trim(body)) BETWEEN 1 AND 5000`),
 	check("message_templates_version_check", sql`version >= 1`),
-	check("message_templates_schedule_check", sql`(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json) AND json_type(schedule_json) IS 'object' AND json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND ((json_extract(schedule_json, '$.trigger') = 'booking_received' AND json_type(schedule_json, '$.delay_minutes') IN ('integer', 'real') AND json_extract(schedule_json, '$.delay_minutes') IN (0, 1, 5) AND json_type(schedule_json, '$.send_if_booked_late') IS NULL) OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out') AND (json_type(schedule_json, '$.send_if_booked_late') IS NULL OR (json_extract(schedule_json, '$.trigger') = 'check_in' AND json_type(schedule_json, '$.send_if_booked_late') IS 'true')) AND ((json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer' AND json_extract(schedule_json, '$.offset_days') BETWEEN -365 AND 365 AND (json_type(schedule_json, '$.local_time') IS NULL OR (json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00'))) OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72))))) IS TRUE`),
+	check("message_templates_schedule_check", sql`
+		(schedule_json IS NULL AND schedule_enabled_at IS NULL) OR (
+			schedule_json IS NOT NULL AND schedule_enabled_at IS NOT NULL AND json_valid(schedule_json)
+			AND json_type(schedule_json) IS 'object' AND (
+				(json_type(schedule_json, '$.product_ids') IS 'array' AND json_array_length(schedule_json, '$.product_ids') BETWEEN 1 AND 100 AND (
+					(json_extract(schedule_json, '$.trigger') = 'booking_received'
+						AND json_type(schedule_json, '$.delay_minutes') IN ('integer', 'real')
+						AND json_extract(schedule_json, '$.delay_minutes') IN (0, 1, 5)
+						AND json_type(schedule_json, '$.send_if_booked_late') IS NULL)
+					OR (json_extract(schedule_json, '$.trigger') IN ('check_in', 'check_out')
+						AND (json_type(schedule_json, '$.send_if_booked_late') IS NULL OR (
+							json_extract(schedule_json, '$.trigger') = 'check_in' AND json_type(schedule_json, '$.send_if_booked_late') IS 'true'))
+						AND (
+							(json_type(schedule_json, '$.offset_hours') IS NULL AND json_type(schedule_json, '$.offset_days') IS 'integer'
+								AND json_extract(schedule_json, '$.offset_days') BETWEEN -365 AND 365 AND (
+									json_type(schedule_json, '$.local_time') IS NULL OR (
+										json_extract(schedule_json, '$.local_time') GLOB '[0-2][0-9]:[0-5][0-9]' AND json_extract(schedule_json, '$.local_time') < '24:00')))
+							OR (json_type(schedule_json, '$.offset_days') IS NULL AND json_type(schedule_json, '$.local_time') IS NULL
+								AND json_type(schedule_json, '$.offset_hours') IS 'integer' AND json_extract(schedule_json, '$.offset_hours') BETWEEN -72 AND 72)
+						))
+				)) OR (json_type(schedule_json, '$.product_ids') IS NULL
+					AND json_extract(schedule_json, '$.provider') IN ('instagram', 'facebook')
+					AND json_type(schedule_json, '$.target_id') IS 'text' AND length(trim(json_extract(schedule_json, '$.target_id'))) > 0
+					AND (
+						(json_extract(schedule_json, '$.trigger') = 'first_message' AND json_type(schedule_json, '$.keywords') IS NULL
+							AND json_type(schedule_json, '$.public_reply') IS NULL)
+						OR (json_extract(schedule_json, '$.trigger') = 'comment' AND json_type(schedule_json, '$.keywords') IS 'array'
+							AND json_array_length(schedule_json, '$.keywords') BETWEEN 1 AND 50
+							AND (json_type(schedule_json, '$.public_reply') IS NULL OR json_type(schedule_json, '$.public_reply') IS 'text'))
+					)
+				)
+			)
+		) IS TRUE`),
 	check("message_templates_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at AND (schedule_enabled_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', schedule_enabled_at, '+0 days') IS schedule_enabled_at)`),
 ]);
 

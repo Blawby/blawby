@@ -120,7 +120,13 @@ test('listing pricing separates discount types and opens help from the price doc
         }
         if (section === 'early-bird') {
           const requests: string[] = []
-          const onRequest = (request: { url(): string }) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()) }
+          // Help comes from the price document. The other tabs' documents can be read ahead while the page is idle.
+          const tabReads = new Set((await page.getByTestId('dashboard-nav').getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))))
+            .flatMap(to => { const level = to ? resolveDashboardRoute(to) : undefined; return level ? [new URL(level.documentPath, page.url()).href] : [] }))
+          const onRequest = (request: { url(): string; method(): string }) => {
+            const url = request.url()
+            if (new URL(url).pathname.startsWith('/api/') && !(request.method() === 'GET' && tabReads.has(url))) requests.push(url)
+          }
           page.on('request', onRequest)
           await page.getByTestId('catalog-learn-more').click()
           await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')
@@ -1830,6 +1836,17 @@ test('a member refused a dashboard page returns to that business’s Today', asy
       await forbidden.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
       await expect(page.getByTestId('today-title')).toBeVisible()
+
+      await changeRole('member')
+      const team = `/dashboard/${tenant.slug}/team`
+      expect((await page.goto(team))?.status()).toBe(200)
+      const otherMember = tenant.memberIds['user-e2e-demo-owner']!
+      const otherRow = page.getByTestId(`catalog-${otherMember}`)
+      await expect(otherRow).toBeVisible()
+      await expect(otherRow.and(page.getByRole('link'))).toHaveCount(0)
+      await saveDashboardFixesEvidence(page, testInfo, 'team-staff-directory-375.png')
+      await page.getByTestId(`catalog-${memberId}`).click()
+      await expect(page).toHaveURL(`${team}/${memberId}`)
     } finally {
       await changeRole('owner')
     }
@@ -4236,6 +4253,20 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(section.getByRole('link').filter({ hasText: 'Pepperoni' })).toBeVisible()
     expect(catalogReads).toEqual([])
     await testInfo.attach('menu-navigation-timing', { body: JSON.stringify({ viewport: PHONE, elapsed_ms: Date.now() - started, catalog_reads: catalogReads }), contentType: 'application/json' })
+
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    try {
+      await page.setViewportSize(WIDE)
+      const brooklyn = tenant.locations.brooklyn!
+      const west = tenant.locations['west-village']!
+      const catalog = `/dashboard/${tenant.slug}/products`
+      await open(page, catalog)
+      const card = page.getByTestId(`selector-item-menu-${brooklyn.id}`)
+      await expect(card).toContainText('3 sections')
+      await open(page, `${catalog}/menu?location_id=${west.id}`)
+      await expect(card).toContainText('3 sections')
+      await captureWholePage(page, testInfo.outputPath('menu-parity-scoped-section-count-1280.png'))
+    } finally { await release() }
   })
 
   test('a phone moves a dish through the initially opened Move dialog', async ({ page }, testInfo) => {
@@ -5469,6 +5500,7 @@ test.describe('dashboard pane hierarchy', () => {
       const tasksPanel = page.locator('#dashboard-panel-organization-tasks')
       const tasksBody = tasksPanel.getByTestId('tasks-body')
       await expect(tasksBody.getByTestId(`today-item:task:${id}`)).toBeVisible()
+      await expect(page).toHaveTitle(`Tasks · ${tenant.name}`)
       const fullTasksHeader = tasksPanel.getByTestId('tasks-header')
       const fullBack = tasksPanel.getByTestId('dashboard-navbar-back').filter({ visible: true })
       const strip = tasksPanel.getByTestId('task-kinds')

@@ -609,9 +609,9 @@ const fieldRulesSchema = z.array(z.object({ field: z.string(), values: z.array(z
 const catalogReviewSchema = z.object({
   edit_label: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
   rows: z.array(z.object({
-    id: z.string(), label: z.string(),
+    id: z.string(), label: z.string(), visible_when: z.optional(fieldRulesSchema),
     step: z.optional(z.string()),
-    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), fields: z.array(z.string()).check(z.minLength(1)) })),
+    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), note_when: z.optional(fieldRulesSchema), fields: z.array(z.string()).check(z.minLength(1)) })),
     value: z.object({ field: z.optional(z.string()), count: z.optional(z.string()), empty: z.optional(z.string()),
       sentence: z.optional(z.object({ fields: z.array(z.string()), template: z.string(), locale: z.string(),
         templates: z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() })) })) }),

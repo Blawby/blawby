@@ -493,6 +493,15 @@ test('Today shows every booking type as one card for its own business, with the 
     const swiftAction = reservationLink(todayScreenResponseSchema.parse(swiftDocument).screen.layout)
     assert.equal(swiftAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(swiftAction.draft?.includes(directions))
+    // Build 76 draws a row of separate texts, so each count is its words over a rule in the heading's ink, never the accent.
+    const swiftScreen = todayScreenResponseSchema.parse(swiftDocument).screen.layout
+    const swiftHeading = swiftScreen.body.children?.find(node => node.id === 'today-title')
+    assert.deepEqual(swiftHeading?.children?.map(part => [part.kind, part.style, part.text ?? part.children?.map(child => child.text ?? child.style)]), [
+      ['text', 'count_literal', 'You have '], ['column', 'count_link', ['1 upcoming reservation', 'count_rule']],
+      ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming home to clean', 'count_rule']]])
+    assert.deepEqual(swiftHeading.children.flatMap(part => part.action?.kind === 'route' ? [part.action.to] : []),
+      ['/dashboard/inn?range=upcoming&category=reservation', '/dashboard/inn?range=upcoming&category=clean'])
+    assert.deepEqual([swiftScreen.styles.count_literal?.foreground, swiftScreen.styles.count_rule?.background], ['text', 'text'])
     const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
     const upcomingTasks = tasksEntry(upcomingLayout)
@@ -912,8 +921,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(controls?.[0]?.text, 'Tasks')
     const strip = changeList.filtered.find(node => node.id === 'task-kinds')
     assert.deepEqual(strip?.children?.map(node => node.id), [
-      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-turnover', 'task-kind-maintenance',
-      'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-order_fulfillment', 'task-kind-other',
+      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-other',
     ])
     assert.deepEqual(strip?.children?.[0]?.children?.map(node => node.id), ['task-filter-today', 'task-filter-upcoming', 'task-filter-history'])
     const fullTasksLink = controls?.find(node => node.id === 'today-full-tasks')

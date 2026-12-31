@@ -46,6 +46,13 @@ test('every conversation kind shows its home, dates and recency, then its title,
   const styles = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, page, 'en').layout.styles
   const shrinks = (id: string) => { const { grow, shrink } = styles[find(body, id)!.style!]!; return { grow, shrink } }
   assert.deepEqual([shrinks('inbox-home:g'), shrinks('inbox-when:g'), shrinks('inbox-time:g')], [{ grow: undefined, shrink: true }, { grow: false, shrink: undefined }, { grow: false, shrink: undefined }])
+  const reordered = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, {
+    ...page, threads: [page.threads[0]!, { ...page.threads[1]!, owed: 'Needs a reply' }, ...page.threads.slice(2)],
+  }, 'en')
+  const priority = find(reordered.layout.body, 'inbox-open:t')?.action
+  assert.ok(priority?.kind === 'route')
+  assert.deepEqual(reordered.read_ahead, [priority.to])
+  assert.equal(reordered.auto_open, priority.to)
 })
 
 test('a chosen filter with no conversations says so for that filter, not the empty-inbox copy', () => {

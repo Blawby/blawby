@@ -24,6 +24,51 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('appointment migration preserves existing responsibility and captures new assignments with the previous Worker insert', () => {
+  const database = new Database(':memory:')
+  database.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
+    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_booked_member'))
+    assert(migration > 0)
+    const apply = ({ tag }: { tag: string }) => database.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, migration).forEach(apply)
+    database.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Workplace', 'workplace', 'USD', 'UTC');
+      INSERT INTO user (id, name, email) VALUES ('original', 'Original', 'original@example.test'), ('replacement', 'Replacement', 'replacement@example.test');
+      INSERT INTO member (id, organizationId, userId, role) VALUES ('booked-member', 'org', 'original', 'member'), ('future-member', 'org', 'replacement', 'member');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('consultation', 'org', 'service', 'Legal consultation', 'consultation', 'original', 'original'),
+        ('class', 'org', 'experience', 'Class', 'class', 'original', 'original'),
+        ('table', 'org', 'table', 'Table', 'table', 'original', 'original');
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, scheduling_mode, assigned_member_id, created_by, updated_by)
+        SELECT id, organization_id, 'slot', 30, CASE WHEN kind = 'service' THEN 'provider' ELSE 'business' END, 'booked-member', 'original', 'original' FROM products;
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by)
+        SELECT id || '-variant', organization_id, id, name, 'original', 'original' FROM products;
+      INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, created_by, updated_by)
+        SELECT id || '-slot', organization_id, id, 'UTC', '2099-01-01T09:00:00.000Z', '2099-01-01T09:30:00.000Z', 'original', 'original' FROM products;
+    `)
+    const claim = database.prepare(`INSERT INTO bookings
+      (id, organization_id, product_id, product_variant_id, product_session_id, starts_at, ends_at, timezone, party_size, policy_json)
+      SELECT product_id || ?, organization_id, product_id, product_id || '-variant', id, starts_at, ends_at, timezone, 1, '{}'
+      FROM product_sessions`)
+    claim.run('-before')
+    journal.entries.slice(migration).forEach(apply)
+    database.exec("UPDATE product_booking_configs SET assigned_member_id = 'future-member'")
+    claim.run('-after')
+    assert.deepEqual(database.prepare('SELECT id, assigned_member_id FROM bookings ORDER BY id').all(), [
+      { id: 'class-after', assigned_member_id: 'future-member' },
+      { id: 'class-before', assigned_member_id: 'booked-member' },
+      { id: 'consultation-after', assigned_member_id: 'future-member' },
+      { id: 'consultation-before', assigned_member_id: 'booked-member' },
+      { id: 'table-after', assigned_member_id: null },
+      { id: 'table-before', assigned_member_id: null },
+    ])
+  } finally {
+    database.close()
+  }
+})
+
 test('weekend prices migrate to signed two-decimal adjustments against the current scoped base', () => {
   const database = new Database(':memory:')
   try {

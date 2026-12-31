@@ -3,8 +3,24 @@ import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganiza
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
+import { contentScreenEndpoint, websiteScreenEndpoint } from '../../shared/catalog-routes'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen'
 
-test('demo website and language writes return readable coded refusals without changing saved state', async ({ request, baseURL }, testInfo) => {
+test('the demo owner sees the newsletter sending limit as text', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+  await page.goto(`/dashboard/${tenant.slug}/website/newsletter`)
+  const notice = 'Newsletter sending is not available on demo businesses.'
+  const pane = page.locator('#dashboard-panel-newsletter')
+  const message = pane.getByText(notice, { exact: true })
+  await expect(message).toBeVisible()
+  expect(await message.evaluate(element => element.closest('a[href], button, [role="button"], [role="link"]')?.tagName ?? null)).toBeNull()
+  await expect(pane.getByRole('textbox', { name: 'Sender email' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('newsletter-demo-owner.png') })
+})
+
+test('demo website and language writes return readable coded refusals without changing saved state', async ({ page, baseURL }, testInfo) => {
+  const { request } = page
   const tenant = seededTenant('restaurant')
   await loginAs(request, baseURL!, 'user-e2e-demo-owner')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -13,7 +29,7 @@ test('demo website and language writes return readable coded refusals without ch
     const languagesPath = `/api/editor/organizations/${tenant.organizationId}/locales`
     const settingsRead = await request.get(settingsPath)
     expect(settingsRead.status(), await settingsRead.text()).toBe(200)
-    const settings = await settingsRead.json()
+    const settings = await settingsRead.json() as { settings: { brand_description: string | null; announcement: { headline: string } | null } }
     const languagesRead = await request.get(languagesPath)
     expect(languagesRead.status(), await languagesRead.text()).toBe(200)
     const languages = await languagesRead.json() as { languages: { locale: string; is_source: number }[] }
@@ -21,7 +37,47 @@ test('demo website and language writes return readable coded refusals without ch
     expect(source).toBeDefined()
     if (!source) throw new Error('The seeded demo has no saved source language')
 
-    const settingsWrite = await request.patch(settingsPath, { data: { default_currency: settings.settings.default_currency } })
+    const editor = await page.goto(`/dashboard/${tenant.slug}/website/brand/description`)
+    expect(editor?.status()).toBe(200)
+    const description = page.locator('#dashboard-panel-organization-description')
+    await expect(description.getByRole('heading', { name: 'Description', exact: true })).toBeVisible()
+    await expect(description.getByText(settings.settings.brand_description || 'Not set', { exact: true })).toBeVisible()
+    await expect(description.getByRole('textbox', { name: 'Description', exact: true })).toHaveCount(0)
+    await expect(description.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('legal-walk-demo-description.png') })
+    const readOnlyScreens = [
+      'brand/name', 'brand/description', 'brand/contact', 'brand/color', 'brand/font', 'brand/navigation',
+      'brand/logo', 'brand/favicon', 'brand/sharing-image', 'brand/announcement/visibility', 'brand/announcement/headline',
+      'brand/announcement/description', 'brand/announcement/button', 'brand/announcement/image',
+      'preferences/status', 'preferences/currency', 'preferences/reviews',
+    ]
+    for (const screen of readOnlyScreens) {
+      const response = await request.get(websiteScreenEndpoint(tenant.slug, screen))
+      expect(response.status(), screen).toBe(200)
+      const document = await response.json() as CatalogScreenDocument
+      expect(document.fields, screen).toEqual([])
+      expect(document.commit, screen).toBeUndefined()
+      expect(document.logo_edit, screen).toBeUndefined()
+      expect(document.save_label, screen).toBeUndefined()
+    }
+    const inquiry = await request.get(contentScreenEndpoint(tenant.slug, 'questions', { owner: 'inquiry' }))
+    expect(inquiry.status()).toBe(200)
+    const inquiryForm = await inquiry.json() as CatalogScreenDocument
+    expect(inquiryForm.header_actions).toBeUndefined()
+    expect(inquiryForm.rows.every(row => row.group === 'main')).toBe(true)
+    const announcement = await page.goto(`/dashboard/${tenant.slug}/website/brand/announcement/headline`)
+    expect(announcement?.status()).toBe(200)
+    const headline = page.locator('#dashboard-panel-organization-announcement-headline')
+    await expect(headline.getByRole('heading', { name: 'Headline', exact: true })).toBeVisible()
+    await expect(headline.getByText(settings.settings.announcement?.headline || 'Not set', { exact: true })).toBeVisible()
+    await expect(headline.getByRole('textbox')).toHaveCount(0)
+    await expect(headline.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await headline.screenshot({ path: testInfo.outputPath('legal-walk-demo-announcement.png') })
+    const announcementWrite = await request.patch(settingsPath, { data: { announcement: { headline: 'A refused headline' } } })
+    expect(announcementWrite.status()).toBe(403)
+    expect(await announcementWrite.json()).toEqual({ error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
+
+    const settingsWrite = await request.patch(settingsPath, { data: { brand_description: settings.settings.brand_description } })
     expect(settingsWrite.status(), await settingsWrite.text()).toBe(403)
     expect(await settingsWrite.json()).toEqual({ error: 'Demo organization is read-only', code: 'DEMO_ORGANIZATION_READ_ONLY' })
 

@@ -10,6 +10,8 @@
   "cms.settlement_currency": "Đơn vị tiền tệ quyết toán",
   "cms.processing_fees_billed_separately": "Phí xử lý được tính riêng",
   "cms.open_stripe_dashboard": "Mở trang tổng quan Stripe",
+  "cms.previous_stripe_account": "Mở Trang tổng quan Stripe trước đây",
+  "cms.previous_stripe_account_detail": "Dành cho hoàn tiền, tranh chấp và khoản chi trả của tài khoản bạn dùng trước khi phương thức tính phí thanh toán thay đổi vào ngày {value_1}.",
   "cms.payments_not_offered": "Blawby Payments dành cho doanh nghiệp nhận đặt chỗ hoặc bán hàng trên trang web của mình.",
   "cms.payment_terms_not_yet_published": "Bạn có thể thiết lập thanh toán sau khi các điều khoản cập nhật được công bố.",
   "cms.payment_fee_method": "Cách thu phí thanh toán",

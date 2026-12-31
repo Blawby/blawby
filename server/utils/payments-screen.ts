@@ -19,7 +19,7 @@ import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import { connectStatus } from '~/server/utils/stripe-connect'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
-import { formatCalendarDate } from '~/utils/timezone'
+import { formatCalendarDate, localDateAt } from '~/utils/timezone'
 
 export type PaymentsLeaf = 'index' | 'payout-method' | 'surcharge' | 'unpaid'
 export const PAYMENTS_LEAVES: readonly PaymentsLeaf[] = ['index', 'payout-method', 'surcharge', 'unpaid']
@@ -40,18 +40,25 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
   }
 }
 
-/** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. */
-export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
-  const label = platformText(locale, 'cms.open_stripe_dashboard')
-  return { id: 'stripe-dashboard', label, icon: 'i-lucide-credit-card',
-    action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST' }], open_response_url: 'url' } }
+/** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. An account the business used before is named by its ID. */
+export function stripeDashboardRow(locale: string, slug: string, stripeAccountId?: string): CatalogRow {
+  const label = platformText(locale, stripeAccountId ? 'cms.previous_stripe_account' : 'cms.open_stripe_dashboard')
+  return { id: stripeAccountId ? `stripe-dashboard-${stripeAccountId}` : 'stripe-dashboard', label, icon: 'i-lucide-credit-card',
+    action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST', ...(stripeAccountId ? { body: { stripe_account_id: stripeAccountId } } : {}) }], open_response_url: 'url' } }
 }
+
+/** The accounts payments were taken on before the fee method changed, each with its own balance, refunds and payouts at Stripe. */
+export const previousStripeDashboardRows = (locale: string, slug: string, timezone: string, accounts: Array<{ stripe_account_id: string; retained_at: string }>) => accounts.map(account => ({
+  ...stripeDashboardRow(locale, slug, account.stripe_account_id),
+  summary: platformText(locale, 'cms.previous_stripe_account_detail', { value_1: formatCalendarDate(localDateAt(new Date(account.retained_at), timezone), locale, { month: 'long', day: 'numeric', year: 'numeric' }) }),
+}))
 
 /** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone in the screen's batch. */
 export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, opened: Record<string, unknown> = {}): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
-  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery, prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).query]
+  const detail = leaf === 'payout-method' ? [publishedPaymentTermsQuery, prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }).query,
+    { query: `SELECT stripe_account_id, retained_at FROM payment_servicing_tenants WHERE organization_id = ${BATCH_VIEWER.organization} ORDER BY retained_at DESC`, params: [] }]
     : leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization }, undefined, BATCH_VIEWER)] : []
   return { slug, statements: [...connect.queries, ...detail], read: resources => paymentsScreen(event, slug, leaf, resources, connect, opened),
     // Payments opens how the business gets paid beside it, its first row.
@@ -125,6 +132,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
       ...(ready ? { status: 'success' as const } : state === 'action_required' || state === 'restricted' ? { status: 'error' as const } : {}) })
     if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
+    if (canManage) rows.push(...previousStripeDashboardRows(locale, slug, resources.organization.timezone, resources.rows[connect.queries.length + 2]!.results as Array<{ stripe_account_id: string; retained_at: string }>))
     const disclosures = canManage && entitled && !account
       ? {
         link_cards_before_fields: true as const,

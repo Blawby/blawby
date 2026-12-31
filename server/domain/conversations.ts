@@ -53,14 +53,16 @@ function sessionGuestSeatsFrom(conversation: string): string {
  * seated as one on a contact or booking conversation, or a guest of a
  * session's (`sessionGuestSeatsFrom`). The one statement of a guest's place.
  */
-export function guestSeatSql(conversation: string, user: string, kind?: 'booking'): string {
+export function guestSeatSql(conversation: string, user: string, kind?: 'booking' | 'session'): string {
   const seated = `EXISTS (SELECT 1 FROM conversation_participants guest_seat WHERE guest_seat.conversation_id = ${conversation}.id
       AND guest_seat.organization_id = ${conversation}.organization_id AND guest_seat.user_id = ${user} AND guest_seat.role = 'guest')`
   // A booking's own conversation seats its guests; the statement that already knows the kind is not given the other kinds' cases to plan.
   if (kind === 'booking') return seated
+  const booked = `EXISTS (SELECT 1 FROM ${sessionGuestSeatsFrom(conversation)} AND booked_seat.user_id = ${user})`
+  if (kind === 'session') return booked
   return `(CASE ${conversation}.kind
     WHEN 'team' THEN 0
-    WHEN 'session' THEN EXISTS (SELECT 1 FROM ${sessionGuestSeatsFrom(conversation)} AND booked_seat.user_id = ${user})
+    WHEN 'session' THEN ${booked}
     ELSE ${seated} END)`
 }
 
@@ -214,9 +216,11 @@ function viewerMessageVisibility(message: string, conversation: string, user = '
  * position. An automatic post in a team conversation (a job, a reminder) counts
  * for the people it is addressed to; every other message counts for everyone who
  * can see it. A guest counts only what they can see. Every list row, the Unread filter, the
- * filter counts, the nav count, the app badge and MCP read this.
+ * filter counts, the nav count, the app badge and MCP read this. A statement
+ * that itself refuses the conversation's guests reads it `as` a member, without
+ * asking of each message whether the viewer is one.
  */
-export function unreadSql(conversation: string, viewer: string | { sql: string }, readThrough?: number | null): { sql: string; params: (string | number)[] } {
+export function unreadSql(conversation: string, viewer: string | { sql: string }, readThrough?: number | null, as?: 'member'): { sql: string; params: (string | number)[] } {
   const user = typeof viewer === 'string' ? '?' : viewer.sql
   const parameters = typeof viewer === 'string' ? [viewer] : []
   const sequence = readThrough === undefined
@@ -228,20 +232,22 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
     sql: `EXISTS (SELECT 1 FROM messages unread_message
       WHERE unread_message.conversation_id = ${conversation}.id
         AND unread_message.author_user_id IS NOT ${user}
-        AND ${viewerMessageVisibility('unread_message', conversation, user)}
-        AND ${newsToViewerSql('unread_message', conversation, user)}
+        AND ${as === 'member' ? `${newsToMemberSql('unread_message')} AND ${addressedToSql('unread_message', conversation, user)}`
+          : `${viewerMessageVisibility('unread_message', conversation, user)}
+        AND ${newsToViewerSql('unread_message', conversation, user)}`}
         AND unread_message.sequence > ${sequence.sql})`,
-    params: [...parameters, ...parameters, ...parameters, ...parameters, ...sequence.params],
+    params: [...parameters, ...as === 'member' ? parameters : [...parameters, ...parameters, ...parameters], ...sequence.params],
   }
 }
+
+const newsToMemberSql = (message: string) => `(${message}.event_name IS NULL OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}'))`
 
 /**
  * What the business sent its guest (an automatic message, a review invitation)
  * is never unread to its members, like their own reply. A guest's unread is
  * still what they can see of it. `user` is used twice.
  */
-const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${message}.event_name IS NULL
-  OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}')
+const newsToViewerSql = (message: string, conversation: string, user = '?') => `(${newsToMemberSql(message)}
   OR EXISTS (SELECT 1 FROM (SELECT ${user} AS user_id) audience WHERE ${guestSeatSql(conversation, 'audience.user_id')}))
   AND ${addressedToSql(message, conversation, user)}`
 
@@ -613,12 +619,14 @@ export const guestConversationSql = (alias: string) => `${alias}.kind IN ('conta
 export type ParticipantRole = 'guest' | 'member'
 
 /** The current booking product, a session's own, or the channel's home for a guest who has not booked. */
-export function conversationProductSql(conversation: string, kind?: 'booking'): string {
+export function conversationProductSql(conversation: string, kind?: 'booking' | 'session'): string {
   const booked = `(SELECT b.product_id FROM bookings b WHERE b.organization_id = ${conversation}.organization_id AND b.id = ${conversation}.booking_id)`
   if (kind === 'booking') return booked
+  const session = `(SELECT s.product_id FROM product_sessions s WHERE s.organization_id = ${conversation}.organization_id AND s.id = ${conversation}.product_session_id)`
+  if (kind === 'session') return session
   return `COALESCE(
     ${booked},
-    (SELECT s.product_id FROM product_sessions s WHERE s.organization_id = ${conversation}.organization_id AND s.id = ${conversation}.product_session_id),
+    ${session},
     (SELECT t.product_id FROM channel_threads t WHERE t.organization_id = ${conversation}.organization_id
       AND t.conversation_id = ${conversation}.id AND ${conversation}.booking_id IS NULL)
   )`
@@ -628,17 +636,18 @@ export function conversationProductSql(conversation: string, kind?: 'booking'): 
  * Staff access to guest conversations follows current membership and responsibility or a listing grant. `guest` is whether the member
  * is the conversation's guest, when the statement has already read it.
  */
-export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`), kind?: 'booking'): string {
+export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`), kind?: 'booking' | 'session'): string {
   const product = conversationProductSql(conversation, kind)
   const booked = `EXISTS (SELECT 1 FROM bookings b WHERE b.id = ${conversation}.booking_id AND b.organization_id = ${conversation}.organization_id
     AND ${bookingAssignedMemberSql('b')} = ${member}.id)`
   const offering = `EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
     AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}.id)`
-  const assigned = kind === 'booking' ? booked : `(CASE
-    WHEN ${conversation}.kind = 'booking' AND ${conversation}.booking_id IS NOT NULL THEN ${booked}
-    ELSE COALESCE((SELECT MAX(b.assigned_member_id IS ${member}.id) FROM bookings b
+  const session = `COALESCE((SELECT MAX(b.assigned_member_id IS ${member}.id) FROM bookings b
       WHERE b.organization_id = ${conversation}.organization_id AND b.product_session_id = ${conversation}.product_session_id
-        AND ${conversation}.kind = 'session' AND b.status IN ('pending', 'confirmed')), ${offering}) END)`
+        AND ${conversation}.kind = 'session' AND b.status IN ('pending', 'confirmed')), ${offering})`
+  const assigned = kind === 'booking' ? booked : kind === 'session' ? session : `(CASE
+    WHEN ${conversation}.kind = 'booking' AND ${conversation}.booking_id IS NOT NULL THEN ${booked}
+    ELSE ${session} END)`
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
     AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}
@@ -647,9 +656,9 @@ export function guestConversationMemberSql(conversation: string, member: string,
 }
 
 /** Workspace access for a trusted SQL expression naming the authenticated user. `kind` is the conversation's, when the statement reads only that kind. */
-export function conversationMemberSql(conversation: string, userExpression: string, kind?: 'team' | 'booking'): string {
-  if (kind === 'booking') return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
-    AND ${guestConversationMemberSql(conversation, 'staff', guestSeatSql(conversation, 'staff.userId', 'booking'), 'booking')})`
+export function conversationMemberSql(conversation: string, userExpression: string, kind?: 'team' | 'booking' | 'session'): string {
+  if (kind === 'booking' || kind === 'session') return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
+    AND ${guestConversationMemberSql(conversation, 'staff', guestSeatSql(conversation, 'staff.userId', kind), kind)})`
   return `EXISTS (SELECT 1 FROM member staff WHERE staff.organizationId = ${conversation}.organization_id AND staff.userId = ${userExpression}
     AND (${kind === 'team' ? '' : guestConversationMemberSql(conversation, 'staff') + ' OR '}(${conversation}.kind = 'team'
       AND EXISTS (SELECT 1 FROM conversation_participants seat

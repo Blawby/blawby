@@ -28,7 +28,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeCore } from '~/server/domain/stays'
+import { prepareStayEditorHomes, prepareStayHomesDocument, stayHomesPresenceQuery, staySegmentsFrom, type StayHome, type StayHomeCore, type StayOnlinePayment, type StayPayment } from '~/server/domain/stays'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
@@ -588,10 +588,10 @@ async function presentToday(
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,
       line: [place, rentPeriod && oldest.period_end ? formatCalendarRange(rentPeriod, due.findLast(entry => entry.reason === 'rent')!.period_end!, locale) : amount].filter(Boolean).join(' · '),
       action: { ...opens && guest ? message(platformText(locale, 'cms_metadata.today.message_guest', { guest })) : opened, ...(rentPeriod ? { detail: toCollect(amount) } : {}) },
-      to: recordPath(bookingId, row.conversation_id, row.viewer_seated, row.viewer_can_read_booking), draft: null, ...collect })
+      to: recordPath(bookingId, row.conversation_id, row.viewer_seated, 1), draft: null, ...collect })
   }
 
-  const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone)])
+  const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone), ...[...owing.values()].map(row => row.timezone)])
   let staleAt = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(today(zone), 1), '00:00', zone, 'compatible').getTime()))
   // A clean becomes overdue at its due time, and a proposed change expires at its start.
   for (const work of works) {
@@ -825,12 +825,18 @@ function money(record: BookedRecordInRange, locale: string, now: Date): string |
     return formatMinorAmount(amount, record.currency, locale, whole ? 0 : undefined)
   }
   if (record.status === 'pending') return record.total_minor === null ? null : format(record.total_minor)
-  let { total_minor: total, paid_minor: paid } = record
-  // Whether the guest still owes is the stay's own ledger: a refund the host sent is money given back, not a balance.
-  let owes = total !== null && paid < total
-  if (total !== null && record.offline_payments_json && record.online_payments_json) {
+  const { offline_payments_json, online_payments_json } = record
+  if (!offline_payments_json || !online_payments_json) return null
+  let total = record.total_minor
+  let paid: number
+  let owes = false
+  if (total === null) {
+    paid = (JSON.parse(offline_payments_json) as StayPayment[]).reduce((sum, payment) => sum + payment.amount_minor, 0)
+      + (JSON.parse(online_payments_json) as StayOnlinePayment[]).reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
+  } else {
+    // Whether the guest still owes is the stay's own ledger: a refund the host sent is money given back, not a balance.
     const amounts = stayMoney(ledgerStay(record), {
-      offline_payments_json: record.offline_payments_json, online_payments_json: record.online_payments_json,
+      offline_payments_json, online_payments_json,
       rent_schedule_json: record.rent_schedule_json, rent_due_day: record.rent_due_day, installments_json: record.installments_json ?? null,
     }, now)
     paid = amounts.paid_minor

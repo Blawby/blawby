@@ -1,11 +1,11 @@
 import { HTTPError } from 'nitro'
 import { NOT_HANDLED, type McpExecutorContext } from './execution'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
-import { getStripeConnectedAccount } from '~/server/utils/stripe-connect'
+import { servicedStripeAccountsQuery, type ServicedStripeAccount } from '~/server/utils/stripe-connect'
 import { paymentPayouts, paymentTransactions } from '~/server/domain/payments/earnings'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { isRecord } from '~/server/utils/type-guards'
-import { queryFirst } from '~/server/db'
+import { queryAll, queryFirst } from '~/server/db'
 import { hasPayments } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
@@ -100,7 +100,8 @@ export async function handlePaymentsTools(ctx: McpExecutorContext): Promise<unkn
       }
     }
     case 'get_payment_payouts': {
-      const result = await paymentPayouts(env, principal, await getStripeConnectedAccount(db, organizationId), typeof args.after === 'string' ? args.after : undefined)
+      const accounts = servicedStripeAccountsQuery(organizationId)
+      const result = await paymentPayouts(env, principal, await queryAll<ServicedStripeAccount>(db, accounts.query, accounts.params), typeof args.after === 'string' ? args.after : undefined)
       return {
         organization_id: organizationId, configured: result.configured, source: result.source, refreshed_at: result.refreshed_at, next_cursor: result.next_cursor,
         dashboard_url: dashboard('/payments/payout-method'),

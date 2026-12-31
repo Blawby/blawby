@@ -1413,17 +1413,16 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText(left, { exact: true })).toBeVisible()
     page.off('request', observeJourney)
-    const bookingId = reservationPath.split('/').at(-1)
-    // The observer starts at the tap, after Today's read-ahead. Entering the
-    // paired visit reads the detail once at either width. Revealing it on the
-    // phone must reuse that response, as checked separately above.
-    expect(journeyRequests.filter(path => {
-      const query = new URLSearchParams(path.split('?')[1])
-      return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
-    })).toHaveLength(1)
-    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
+    // Today can read the detail before the tap on desktop. Count from the
+    // start of this page visit, including any read-ahead.
+    const detailPath = resolveDashboardRoute(reservationPath)!.documentPath
+    const detailReads = await page.evaluate(path => performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name))
+      .map(url => url.pathname + url.search)
+      .filter(url => url === path), detailPath)
+    expect(detailReads).toEqual([detailPath])
+    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify({ detailReads, journeyRequests }, null, 2))
 
-    await expect(record.getByText(left, { exact: true })).toBeVisible()
     // Check-in and checkout name the home's zone as Today does, never its offset.
     await expect(record.getByText(/\d{1,2}:\d{2}\s[AP]M Thailand Time$/)).toHaveCount(2)
     await expect(record.getByText(/GMT[+\u2212-]\d/)).toHaveCount(0)

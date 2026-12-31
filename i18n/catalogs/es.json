@@ -227,6 +227,7 @@
   "booking_policy.reservation_heading": "Políticas de reserva",
   "checkout_state.back_to": "Volver a {business}",
   "checkout_state.booking_confirmed": "Tu reserva está confirmada",
+  "checkout_state.load_failed": "No se pudo cargar el formulario de pago.",
   "checkout_state.keep_open": "Mantén esta página abierta.",
   "checkout_state.membership_active": "Tu membresía está activa",
   "checkout_state.membership_ended": "Esta membresía ha finalizado",

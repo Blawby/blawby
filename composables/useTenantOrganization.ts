@@ -4,6 +4,7 @@ import type { SitePalette } from '~/shared/site-palette'
 import type { SiteLogo } from '~/shared/media-placement-contract'
 import type { PublicSiteDefinition } from '~/utils/site-routing'
 import type { SiteRecipe } from '~/shared/site-recipe'
+import type { PaymentAccount } from '~/utils/stripe-client'
 
 export type { SiteRecipe }
 
@@ -21,7 +22,8 @@ export interface TenantOrganizationInfo {
   vertical: string
   /** The year where the business is, as the server rendered it: a browser elsewhere must not work out its own. */
   copyright_year: number
-  has_payment_account?: boolean
+  /** The Stripe account the business is paid on, once it can take payments. */
+  payments: PaymentAccount | null
   source_locale: string
   /** Translated languages the site publishes. */
   published_locales: string[]

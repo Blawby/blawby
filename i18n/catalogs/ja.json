@@ -384,6 +384,7 @@
   "booking_policy.reservation_heading": "予約ポリシー",
   "checkout_state.back_to": "{business} に戻る",
   "checkout_state.booking_confirmed": "ご予約が確定しました",
+  "checkout_state.load_failed": "お支払いフォームを読み込めませんでした。",
   "checkout_state.keep_open": "このページを開いたままにしてください。",
   "checkout_state.membership_active": "メンバーシップが有効になりました",
   "checkout_state.membership_ended": "このメンバーシップは終了しました",

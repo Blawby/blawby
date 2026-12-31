@@ -227,6 +227,7 @@
   "booking_policy.reservation_heading": "예약 정책",
   "checkout_state.back_to": "{business}(으)로 돌아가기",
   "checkout_state.booking_confirmed": "예약이 확정되었습니다",
+  "checkout_state.load_failed": "결제 양식을 불러오지 못했습니다.",
   "checkout_state.keep_open": "이 페이지를 열어 두세요.",
   "checkout_state.membership_active": "멤버십이 활성화되었습니다",
   "checkout_state.membership_ended": "이 멤버십은 종료되었습니다",

@@ -7,6 +7,7 @@ import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questio
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { firstName } from '~/server/domain/guest-threads/presentation'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, isLogOnlyEmailProviderId, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
@@ -47,6 +48,7 @@ import { orderPlacedMessage, orderCancelledMessage,
   contactReceivedMessage,
   inquiryReceivedMessage,
   messageReceived,
+  messageNotDeliveredMessage,
   reviewReceivedMessage,
   stayBookedMessage,
   stayCancelledMessage,
@@ -61,7 +63,7 @@ import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, composeOwnerThr
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
-import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
+import { supersededDeliverySql, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
 import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -973,6 +975,7 @@ export async function notifyOwner(
     ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT ${bookingAssignedMemberSql('b')} AS assigned_member_id FROM bookings b
       WHERE b.organization_id = ? AND b.id = ?`, [opts.organizationId, bookingRecordId])
     : null
+  const responsibleConversationId = threadContext?.conversationId ?? opts.responsibleRequestId
   const recipients = await resolveOwnerRecipients(env, db, {
     organizationId: opts.organizationId,
     category: opts.message.category,
@@ -982,10 +985,10 @@ export async function notifyOwner(
     memberIds: opts.memberIds ?? [],
     recipientUserIds: opts.recipientUserIds,
     formerAssigneeMemberId: opts.formerAssigneeMemberId,
-    requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
+    requestId: responsibleConversationId,
     guestMessage: opts.message.category === 'messages',
     schedule,
-    ...opts.message.category === 'messages' && threadContext?.conversationId ? { messageConversationId: threadContext.conversationId } : {},
+    ...opts.message.category === 'messages' && responsibleConversationId ? { messageConversationId: responsibleConversationId } : {},
   })
 
   // The owner reads mail sent for their business, framed by its own mark.
@@ -2088,6 +2091,48 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
     source: { conversationId: thread.id, messageId: input.messageId }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
+  })
+}
+
+/** Tell the conversation’s responsible members when an automatic send fails. */
+export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClient, organizationId: string, failure:
+  { scheduledMessageId: string } | { messageId: string }) {
+  const scheduled = 'scheduledMessageId' in failure
+  const id = scheduled ? failure.scheduledMessageId : failure.messageId
+  const row = await queryFirst<{ title: string; message_id: string | null; failed_at: string; conversation_id: string; location_id: string | null; blocked_at: string | null; guest_name: string | null; organization_name: string | null }>(db, `
+    SELECT f.title, f.message_id, f.failed_at, c.id AS conversation_id, c.location_id, c.blocked_at,
+      json_extract(c.payload_json, '$.guest.name') AS guest_name, o.name AS organization_name
+    FROM (${scheduled ? `
+      SELECT m.template_title AS title, m.message_id, m.updated_at AS failed_at, m.organization_id, m.conversation_id, m.booking_id
+      FROM scheduled_guest_messages m WHERE m.organization_id = ? AND m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL` : `
+      SELECT COALESCE(s.template_title, SUBSTR(m.body, 1, 80)) AS title, m.id AS message_id, d.updated_at AS failed_at,
+        m.organization_id, m.conversation_id, NULL AS booking_id
+      FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id
+      LEFT JOIN scheduled_guest_messages s ON s.organization_id = m.organization_id AND s.message_id = m.id
+      WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed' AND NOT ${supersededDeliverySql('d')}
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`}) f
+    JOIN conversations c ON c.organization_id = f.organization_id
+      AND (c.id = f.conversation_id OR (f.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = f.booking_id))
+    JOIN organization o ON o.id = c.organization_id`, [organizationId, id])
+  // Try again can take the failure back before it is read here: there is nothing left to tell.
+  if (!row && await queryFirst(db, scheduled
+    ? "SELECT 1 FROM scheduled_guest_messages WHERE organization_id = ? AND id = ? AND status <> 'failed'"
+    : "SELECT 1 FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status <> 'failed'",
+  [organizationId, id])) return
+  if (!row?.title) throw new Error(`Failed automatic message ${id} has no title or conversation to open`)
+  if (row.blocked_at !== null) return
+  const conversationUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: row.location_id, threadId: row.conversation_id })
+  const message = messageNotDeliveredMessage({
+    messageTitle: row.title, guest: row.guest_name ? firstName(row.guest_name) : null,
+    organizationName: organizationName({ organizationId, organizationName: row.organization_name }), conversationUrl,
+  })
+  const event = `message_not_delivered:${id}:${row.failed_at}`
+  await notifyOwner(env, db, {
+    organizationId, organizationName: message.organizationName, locationId: row.location_id,
+    template: 'message_not_delivered', title: message.title, payload: { request_id: row.conversation_id, deep_link: conversationUrl }, message,
+    ...(row.message_id
+      ? { source: { conversationId: row.conversation_id, messageId: row.message_id }, deliveryEventKey: event }
+      : { idempotencyKey: event, entity: { type: 'scheduled_guest_message', id }, responsibleRequestId: row.conversation_id }),
   })
 }
 

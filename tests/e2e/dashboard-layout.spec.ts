@@ -6202,6 +6202,97 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
   }
 })
 
+test('a failed automatic message is marked in Messages, dismissed from its row and sent again', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const params = { org: tenant.slug }
+  const home = tenant.products['cabin-02']!
+  const locationApi = `/api/dashboard/locations/${tenant.locations.cove!.id}`
+  let phone: string | undefined
+  let template: { id: string; version: number } | undefined
+  let bookingId: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
+    await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+    const location = await page.request.get(locationApi, { params })
+    expect(location.status(), await location.text()).toBe(200)
+    phone = (await location.json()).location.phone as string
+    expect(phone).toBeTruthy()
+    const saved = await page.request.post('/api/dashboard/message-templates', { params, data: {
+      title: `Arrival phone ${Date.now()}`, body: 'Call {{contact_phone}} when you arrive.', schedule: { trigger: 'booking_received', delay_minutes: 0, product_ids: [home.id] },
+    } })
+    expect(saved.status(), await saved.text()).toBe(201)
+    template = (await saved.json()).template
+    const title = (await saved.json()).template.title as string
+    // With no phone to give, the message cannot be filled when it falls due.
+    const cleared = await page.request.patch(locationApi, { params, data: { phone: null } })
+    expect(cleared.status(), await cleared.text()).toBe(200)
+    const arrival = addLocalDays(localDateAt(new Date(), tenant.timezone), 20)
+    const created = await page.request.post('/api/dashboard/bookings', { params, data: {
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Nora Quinn', guest_email: 'nora.quinn@playwright.example',
+      adults: 1, children: 0, infants: 0, total_minor: 10_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(created.status(), await created.text()).toBe(201)
+    bookingId = (await created.json()).booking.booking_id
+    const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })
+    expect(read.status()).toBe(200)
+    const conversationId = (await read.json()).booking.conversation_id as string
+    const status = async () => {
+      const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { ...params, product_id: home.id, limit: 100, offset: 0 } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
+      return messages.find(item => item.booking_id === bookingId && item.template_title === title)?.status
+    }
+    await expect.poll(status, { timeout: 30_000 }).toBe('failed')
+    const messagesPath = `/dashboard/${tenant.slug}/messages`
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${messagesPath}?q=Nora`)
+      await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-inbox-${width}.png`) })
+      await page.getByTestId(`inbox-open:${conversationId}`).click()
+      await expect(page.getByTestId('conversation-not-delivered')).toContainText('Not delivered')
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-conversation-${width}.png`) })
+    }
+    await page.goto(`${messagesPath}?q=Nora`)
+    await page.getByTestId(`inbox-actions:${conversationId}`).click()
+    await page.getByRole('menuitem', { name: 'Dismiss', exact: true }).click()
+    await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId(`inbox-open:${conversationId}`)).toBeVisible()
+    await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
+    const restored = await page.request.patch(locationApi, { params, data: { phone } })
+    expect(restored.status(), await restored.text()).toBe(200)
+    await page.goto(`${messagesPath}/${conversationId}`)
+    await page.getByTestId('conversation-not-delivered').getByRole('button').click()
+    await page.getByTestId('conversation-try-again').click()
+    await expect.poll(status, { timeout: 30_000 }).toBe('sent')
+    await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
+  } finally {
+    try {
+      if (phone) {
+        expect((await page.request.patch(locationApi, { params, data: { phone } })).status()).toBe(200)
+        expect((await (await page.request.get(locationApi, { params })).json()).location.phone).toBe(phone)
+      }
+      if (template) {
+        const removed = await page.request.delete(`/api/dashboard/message-templates/${template.id}`, { params, data: { version: template.version } })
+        expect(removed.status(), await removed.text()).toBe(200)
+        expect((await page.request.get(`/api/dashboard/message-templates/${template.id}`, { params })).status()).toBe(404)
+      }
+      if (bookingId) {
+        const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })
+        expect(read.status()).toBe(200)
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${bookingId}/cancel`, { params, data: { version: (await read.json()).booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+        expect((await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })).json()).booking.status).toBe('cancelled')
+      }
+    } finally { await release() }
+  }
+})
+
 
 test('the five phone tabs open directly, recover from a missing page and share browser history', async ({ page, baseURL }, info) => {
   test.setTimeout(120_000)

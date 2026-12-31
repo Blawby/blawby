@@ -1,13 +1,13 @@
 import { HTTPError } from 'nitro'
 import { createTeamThread, listTeamMembers, operateTeamGroup } from '~/server/domain/team-messages'
-import { assertConversationAccess, conversationAccessSql, markConversationRead, markConversationUnread } from '~/server/domain/conversations'
-import { archiveConversation, readWorkspaceInbox, setConversationSeat } from '~/server/domain/guest-threads/repository'
+import { conversationAccessDenied, assertConversationAccess, conversationAccessSql, markConversationRead, markConversationUnread } from '~/server/domain/conversations'
+import { archiveConversation, dismissNotDelivered, readWorkspaceInbox, setConversationSeat } from '~/server/domain/guest-threads/repository'
 import { loadConversationPage } from '~/server/domain/conversation-history'
 import { sendConversationMessage } from '~/server/domain/send-conversation-message'
 import { queryFirst } from '~/server/db'
 import { INBOX_FILTERS, inboxFilterKind } from '~/server/utils/dashboard-guest-threads'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
-import { publishConversationAck } from '~/server/cloudflare/guest-inbox-events'
+import { publishConversationAck, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { fileInput, organizationTool, pageInfoObject, paginationInputSchema, type McpToolDefinition } from './shared'
@@ -23,6 +23,7 @@ import { NOT_HANDLED, optionalString, requiredString, resolveUserUploadedMediaFi
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
 const conversationId = { type: 'string', minLength: 1, description: 'From list_conversations or a booking.' }
 const participant = { type: 'object', properties: { id: text, member_id: text, name: text, image: nullableText }, required: ['id', 'member_id', 'name', 'image'] }
+const notDelivered = { type: 'boolean', description: 'A message here was not delivered, the "!" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.' }
 const listRow = { type: 'object', properties: {
   conversation_id: text,
   kind: { type: 'string', enum: ['guest', 'support', 'team'], description: 'guest: a contact or a booking’s guest; support: an Airbnb Support case, or one sent from Blawby’s help page; team: members of this business, a job’s conversation included.' },
@@ -31,9 +32,14 @@ const listRow = { type: 'object', properties: {
   home: nullableText, when: nullableText, preview: text, preview_from: nullableText, time: text,
   unread: { type: 'boolean', description: 'A message from someone else you have not read, as Messages shows it.' },
   muted_at: { ...nullableText, description: 'When you muted it: you get no message alerts from it. Null when it is not muted.' },
-}, required: ['conversation_id', 'kind', 'title', 'channel', 'home', 'when', 'preview', 'preview_from', 'time', 'unread', 'muted_at'], additionalProperties: false }
+  not_delivered: notDelivered,
+}, required: ['conversation_id', 'kind', 'title', 'channel', 'home', 'when', 'preview', 'preview_from', 'time', 'unread', 'muted_at', 'not_delivered'], additionalProperties: false }
 const cursor = { type: ['integer', 'null'], minimum: 1 }
-const messageEntries = { type: 'array', items: { type: 'object', properties: { id: text, type: { type: 'string', enum: ['message', 'day', 'event'] } }, required: ['id', 'type'] } }
+const messageEntries = { type: 'array', items: { type: 'object', properties: { id: text, type: { type: 'string', enum: ['message', 'day', 'event'] },
+  receipt: { ...nullableText, description: 'What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.' },
+  not_delivered: { type: 'boolean', description: 'A delivery of this message failed and is neither sent again nor dismissed: the "!" under it.' },
+  retryable: { type: 'boolean', description: 'It can be sent again as it was written, to those it did not reach: Try again in Messages.' },
+}, required: ['id', 'type'] } }
 const messageWindow = { type: 'object', properties: { before: cursor, oldest: cursor, newest: cursor, read_through: cursor }, required: ['before', 'oldest', 'newest', 'read_through'] }
 const capabilities = { type: 'object', properties: {
   can_manage_participants: { type: 'boolean' }, can_invite_guest: { type: 'boolean' }, can_leave: { type: 'boolean' },
@@ -53,9 +59,12 @@ const messagePage = { type: 'object', properties: {
   page: messageWindow,
   viewer_role: { const: 'member' },
   capabilities,
-}, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities'] }
+  not_delivered: notDelivered,
+  failed_sends: { type: 'array', description: 'Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.',
+    items: { type: 'object', properties: { id: text, title: text, reason: text, sent_at: text, body: text, not_delivered: { type: 'boolean' } }, required: ['id', 'title', 'reason', 'sent_at'] } },
+}, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities', 'not_delivered'] }
 const earlierPage = { type: 'object', properties: { conversation_id: text, entries: messageEntries, page: messageWindow }, required: ['conversation_id', 'entries', 'page'] }
-const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted']
+const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted', 'dismiss_not_delivered']
 
 export const CONVERSATION_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_conversations', domain: 'conversations', minimumRole: 'member', description: 'List your conversations, newest first: guests, support, team and jobs. Read one with get_conversation.',
@@ -76,13 +85,13 @@ export const CONVERSATION_TOOLS: McpToolDefinition[] = [
     inputSchema: { conversation_id: conversationId, message: { ...text, minLength: 1, maxLength: 5000, pattern: '^[\\s\\S]*\\S[\\s\\S]*$' }, file: { ...fileInput, description: 'A photo.' }, idempotency_key: { ...text, minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' }, anyOf: [{ required: ['message'] }, { required: ['file'] }] }, required: ['conversation_id', 'idempotency_key'], fileParams: ['file'],
     outputSchema: { type: 'object', properties: { conversation_id: text, message: { type: 'object', properties: { id: text, sequence: { type: 'integer', minimum: 1 } }, required: ['id', 'sequence'] } }, required: ['conversation_id', 'message'] },
   }),
-  organizationTool({ name: 'set_conversation_state', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).',
+  organizationTool({ name: 'set_conversation_state', domain: 'conversations', minimumRole: 'member', description: 'Mark a conversation read or unread, archive or restore it, or mute it, for yourself only, or dismiss its "not delivered" mark for everyone: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK). dismiss_not_delivered clears a guest conversation’s "!" without sending the message; the messages stay recorded as not delivered.',
     inputSchema: { conversation_id: conversationId, state: { type: 'string', enum: CONVERSATION_STATES },
       message_id: { ...text, minLength: 1, description: 'With read: the newest message you saw.' },
       allOf: [{ if: { required: ['message_id'] }, then: { properties: { state: { const: 'read' } } } }] },
     required: ['conversation_id', 'state'],
     outputSchema: { type: 'object', properties: { conversation_id: text, unread: { type: 'boolean' }, last_read_message_id: nullableText, archived: { type: 'boolean' },
-      muted_at: { ...nullableText, description: 'When you muted it; null when it is not muted.' } }, required: ['conversation_id'], additionalProperties: false },
+      muted_at: { ...nullableText, description: 'When you muted it; null when it is not muted.' }, not_delivered: { type: 'boolean' } }, required: ['conversation_id'], additionalProperties: false },
   }),
   organizationTool({ name: 'list_conversation_recipients', domain: 'conversations', minimumRole: 'member', description: 'List the teammates you can start a conversation with.',
     outputSchema: { type: 'object', properties: { current_user_id: text, members: { type: 'array', items: { ...participant, properties: { ...participant.properties, email: text, role: text }, required: [...participant.required, 'email', 'role'] } } }, required: ['current_user_id', 'members'] },
@@ -115,7 +124,7 @@ export async function handleConversationTools(ctx: McpExecutorContext): Promise<
       const window = mcpPageWindow(args, resource)
       const options = { ...filter, userId, limit: window.limit + 1, offset: window.offset }
       const { threads: rows, has_unread } = await readWorkspaceInbox(db, organizationId, options)
-      const conversations = rows.slice(0, window.limit).map(row => ({ conversation_id: row.id, kind: row.kind, title: row.title, channel: row.channel, home: row.home, when: row.when, preview: row.preview, preview_from: row.preview_from, time: row.time, unread: row.unread, muted_at: row.muted_at ?? null }))
+      const conversations = rows.slice(0, window.limit).map(row => ({ conversation_id: row.id, kind: row.kind, title: row.title, channel: row.channel, home: row.home, when: row.when, preview: row.preview, preview_from: row.preview_from, time: row.time, unread: row.unread, muted_at: row.muted_at ?? null, not_delivered: row.not_delivered === true }))
       return { conversations, has_unread, page_info: mcpPageInfo(window, conversations.length, rows.length > window.limit, resource) }
     }
     case 'list_conversation_recipients': return { current_user_id: userId, members: await listTeamMembers(env, principal) }
@@ -153,6 +162,11 @@ export async function handleConversationTools(ctx: McpExecutorContext): Promise<
         case 'unmuted':
           saved = await setConversationSeat(db, { ...scope, muted_at: args.state === 'muted' })
           break
+        case 'dismiss_not_delivered':
+          if (conversation.kind === 'team') conversationAccessDenied()
+          saved = await dismissNotDelivered(db, { ...scope, guard: await conversationAccessSql('c', principal) })
+          await publishConversationEvent(env, db, { conversationId: conversation.id, type: 'MESSAGE_UPDATE', chat: true })
+          return { conversation_id: conversation.id, ...saved }
         default: throw new HTTPError({ statusCode: 400, message: `state must be one of ${CONVERSATION_STATES.join(', ')}`, data: { code: 'VALIDATION_ERROR', field: 'state' } })
       }
       await publishConversationAck(env, { organizationId, conversationId: conversation.id, targetUserId: userId })

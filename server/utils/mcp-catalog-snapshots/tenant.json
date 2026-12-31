@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:7e7c986af17b589fc88eccd8f9dd6a0587d40f2a95485ab17952e6c772f0eb34",
-  "documentationFingerprint": "sha256:e54ba8bc7719fd4c484273ef8b455741069f985ae9d56bbbbaf3e8116d0b657c",
+  "fingerprint": "sha256:31ecc9809786ece72c8d8e35982077781617b3fb6c8c70af2dcd6496a95e74d9",
+  "documentationFingerprint": "sha256:e88c57a08789cb91ce330a851d628cfa402b393f4f79e7ad5fd0ffaea2b3b73d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -38095,6 +38095,21 @@
                     "id": {
                       "type": "string"
                     },
+                    "not_delivered": {
+                      "description": "A delivery of this message failed and is neither sent again nor dismissed: the \"!\" under it.",
+                      "type": "boolean"
+                    },
+                    "receipt": {
+                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "retryable": {
+                      "description": "It can be sent again as it was written, to those it did not reach: Try again in Messages.",
+                      "type": "boolean"
+                    },
                     "type": {
                       "enum": [
                         "message",
@@ -38111,6 +38126,43 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "failed_sends": {
+                "description": "Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.",
+                "items": {
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "not_delivered": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "sent_at": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "reason",
+                    "sent_at"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "not_delivered": {
+                "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
+                "type": "boolean"
               },
               "page": {
                 "properties": {
@@ -38160,7 +38212,8 @@
               "entries",
               "page",
               "viewer_role",
-              "capabilities"
+              "capabilities",
+              "not_delivered"
             ],
             "type": "object"
           },
@@ -38174,6 +38227,21 @@
                   "properties": {
                     "id": {
                       "type": "string"
+                    },
+                    "not_delivered": {
+                      "description": "A delivery of this message failed and is neither sent again nor dismissed: the \"!\" under it.",
+                      "type": "boolean"
+                    },
+                    "receipt": {
+                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "retryable": {
+                      "description": "It can be sent again as it was written, to those it did not reach: Try again in Messages.",
+                      "type": "boolean"
                     },
                     "type": {
                       "enum": [
@@ -65231,6 +65299,10 @@
                     "null"
                   ]
                 },
+                "not_delivered": {
+                  "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
+                  "type": "boolean"
+                },
                 "preview": {
                   "type": "string"
                 },
@@ -65269,7 +65341,8 @@
                 "preview_from",
                 "time",
                 "unread",
-                "muted_at"
+                "muted_at",
+                "not_delivered"
               ],
               "type": "object"
             },
@@ -88883,7 +88956,7 @@
     {
       "name": "set_conversation_state",
       "title": "Set conversation state",
-      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
+      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only, or dismiss its \"not delivered\" mark for everyone: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK). dismiss_not_delivered clears a guest conversation’s \"!\" without sending the message; the messages stay recorded as not delivered.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -88926,7 +88999,8 @@
               "archived",
               "restored",
               "muted",
-              "unmuted"
+              "unmuted",
+              "dismiss_not_delivered"
             ],
             "type": "string"
           }
@@ -88960,6 +89034,9 @@
               "string",
               "null"
             ]
+          },
+          "not_delivered": {
+            "type": "boolean"
           },
           "unread": {
             "type": "boolean"
@@ -126212,17 +126289,17 @@
       "toolContracts": {
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
-        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
+        "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
         "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "set_conversation_state": "sha256:a65569fddcf8f5d1807a78c706c843fa28a4b7fd12fbb34a94168cab14f71117",
+        "set_conversation_state": "sha256:0daba18329e5477b6ae25f5d57af5c991271d42216d82d5f29649dfc23c63c97",
         "start_conversation": "sha256:ae4c3e18b7e3bd0cc24d2beae81e276bbf9ad6ddf2a17a54e1ad9532750a1b62",
         "update_conversation_group": "sha256:981d20a49217600e4c8b164a7a6df1eacfe951d2cbfecb23f6674e8b3eb86f05"
       }
@@ -126334,11 +126411,11 @@
       },
       "toolContracts": {
         "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
-        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
+        "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7",

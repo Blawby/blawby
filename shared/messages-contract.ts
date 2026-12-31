@@ -82,9 +82,9 @@ export interface ConversationDelivery {
   updated_at: string
 }
 
-/** All selected delivery attempts failed or were skipped; derived from recorded provider states. */
+/** A delivery to someone failed, or every one was skipped; derived from recorded provider states. */
 export function conversationDeliveryFailed(deliveries: readonly Pick<ConversationDelivery, 'status'>[]): boolean {
-  return deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')
+  return deliveries.some(delivery => delivery.status === 'failed') || (deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'skipped'))
 }
 
 /** A message. `checklist` is a turnover checklist submitted with Done, each item as required and answered, flagged first, its photo one of
@@ -119,6 +119,8 @@ interface ConversationMessageFields {
   unshown_files: number
   receipt: string | null
   retryable: boolean
+  /** A delivery of this message failed and still waits on the business: the "!" under it. */
+  not_delivered?: true
   deliveries: ConversationDelivery[]
   actions?: DashboardLayoutNode['options']
 }
@@ -185,6 +187,8 @@ export interface ConversationEntriesPage {
 export interface ConversationPage extends Omit<ConversationEntriesPage, 'conversation_id'> {
   conversation: ConversationHeader
   viewer_role: ConversationViewerRole
+  /** The Inbox shows a delivery failure until it is sent again or dismissed. */
+  not_delivered: boolean
   capabilities: {
     can_manage_participants: boolean
     can_invite_guest: boolean
@@ -205,7 +209,9 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go. Each can be sent again. */
   failed_sends?: Array<{ id: string; title: string; reason: string; sent_at: string
     /** The message as its guest would have received it; absent when its booking cannot fill it. */
-    body?: string }>
+    body?: string
+    /** Absent once someone dismissed the failure. */
+    not_delivered?: true }>
   /** When more failed than failed_sends shows: the line that opens the outbox, which lists them all. */
   failed_sends_outbox?: { label: string; to: string }
 }

@@ -25,6 +25,8 @@ test('unknown sites render an unbranded 404 while resolved tenant errors retain 
   expect(missing?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: practice.name, exact: true })).toBeVisible()
+  // The error page links in the site's own language, which arrives with the error.
+  await expect(page.locator('[data-public-consent] a')).toHaveAttribute('href', /\/policies\/privacy$/)
   const unsupported = await page.goto(`${seededSiteURL('legal')}/templates`)
   expect(unsupported?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
@@ -120,6 +122,12 @@ test('the platform publishes its localized homepage and includes its canonical U
       await expect(page.locator(`link[rel="alternate"][hreflang="${alternate}"]`)).toHaveAttribute('href', new URL(`/${alternate}`, baseURL).href)
     }
     expect(xml).toContain(`<loc>${canonical}</loc>`)
+    // A collection index is a published page in every language, so a visit to it is counted.
+    const visit = await request.post('/api/analytics/track', {
+      headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140 Safari/537.36' },
+      data: { event_id: crypto.randomUUID(), event_type: 'pageview', page_path: `/${locale}/docs` },
+    })
+    expect(visit.status()).toBe(200)
   }
   expect(xml).not.toContain(`<loc>${new URL('/zz', baseURL).href}</loc>`)
   const unknown = await request.get('/zz/')

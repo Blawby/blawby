@@ -929,6 +929,25 @@ export default {
       "toast_cancel_failed": "Failed to cancel reservation",
       "toast_refund_failed": "Could not retry your deposit refund. Please try again."
     },
+    "consultation_cancel": {
+      "title": "Cancel consultation",
+      "checking": "Checking consultation details...",
+      "cancel_visit": "Cancel your consultation?",
+      "booking_for": "Consultation for:",
+      "date": "Date:",
+      "time": "Time:",
+      "confirm": "Confirm Cancellation",
+      "keep": "Keep Consultation",
+      "cancelled_title": "Consultation Cancelled",
+      "cancelled_desc": "Your consultation on {date} has been cancelled. You can request a new time whenever you're ready.",
+      "back_home": "Back to Home",
+      "invalid_link": "Invalid Link",
+      "invalid_link_desc": "We could not find a consultation matching this link. It may already have been cancelled or expired.",
+      "make_new": "View practice areas",
+      "toast_cancel_failed": "Failed to cancel consultation",
+      "retry_refund": "Retry refund",
+      "toast_refund_failed": "Could not retry your refund. Please try again."
+    },
     "experience_cancel": {
       "title": "Cancel booking",
       "checking": "Checking booking details...",

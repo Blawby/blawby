@@ -1,4 +1,5 @@
 import { paymentMoney } from '~/shared/payment-display'
+import { isLegalPractice } from '~/utils/site-routing'
 import { formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 
 /**
@@ -31,4 +32,10 @@ export function bookingMoneyRows(paid: { captured_amount: number; refunded_amoun
     ...(paid.refunded_amount > 0 ? [row('cms.refunded', paid.refunded_amount)] : []),
     ...(paid.refunding_amount > 0 ? [row('cms.refund_on_its_way', paid.refunding_amount)] : []),
   ]
+}
+
+/** The words a booking's cancellation is described in: a table's reservation, a law practice's consultation, otherwise a booking. */
+export function cancelCopyPrefix(productKind: string | null | undefined, vertical: string | null | undefined): 'reservation_cancel' | 'consultation_cancel' | 'experience_cancel' {
+  if (productKind === 'table') return 'reservation_cancel'
+  return isLegalPractice(vertical) ? 'consultation_cancel' : 'experience_cancel'
 }

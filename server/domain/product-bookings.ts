@@ -168,7 +168,10 @@ function timedBookingPriceTerms<T extends Pick<ResolvedBookingSession, 'session'
   const price = timedBookingPriceFrom(prices, { variantId: variant.id, currency: input.currency, locationId: resolved.session.location_id, now: input.now })
   if (!price) return { failure: creationResult({ error: 'A current one-time price is required for this offering', code: 'price_unavailable' }, { status: 409 }) }
   const requiresPayment = partyPaysOnline(config, partySize) && price.unit_amount > 0
-  return { resolved, config, variant, price, requiresPayment, policy: bookingPolicy(config, price) }
+  const policy = bookingPolicy(config, price)
+  // Paid online, the payment holds the price; otherwise the frozen terms are the only place it is kept.
+  if (!requiresPayment && price.unit_amount > 0) policy.price = { unit_amount: price.unit_amount, currency: price.currency, basis: config.payment_basis }
+  return { resolved, config, variant, price, requiresPayment, policy }
 }
 
 function throwQuoteFailure(failure: ReturnType<typeof creationResult>): never {

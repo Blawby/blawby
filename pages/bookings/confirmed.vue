@@ -37,7 +37,7 @@
           {{ copy.callUsLabel(formatPhone(confirmation.contactPhone)) }}
         </TenantButton>
         <TenantButton v-if="confirmation.cancelUrl" :to="confirmation.cancelUrl" color="error" variant="ghost">
-          {{ t(confirmation.retryRefund ? 'site.experience_cancel.retry_refund' : 'site.experience_cancel.title') }}
+          {{ t(`site.${cancelPrefix}.${confirmation.retryRefund ? 'retry_refund' : 'title'}`) }}
         </TenantButton>
         <p v-if="confirmation.manageUrl" class="w-full text-sm text-muted">{{ t('booking.manage_account_help') }}</p>
       </template>
@@ -57,7 +57,7 @@
 import { formatPhone } from '~/utils/phone'
 import { loadBookingConfirmation, readGuestTimezone, usePaidBookingReceipt, type BookingConfirmation as BookingConfirmationData } from '~/composables/useBookingHandoff'
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
-import { appointmentTime, bookingMoneyRows } from '~/utils/booking-receipt'
+import { appointmentTime, bookingMoneyRows, cancelCopyPrefix } from '~/utils/booking-receipt'
 import { paymentMoney } from '~/shared/payment-display'
 import { presentationForProduct, resolveProductPresentation } from '~/utils/product-presentation'
 import type { FormattedBookingPolicySummaryItem } from '~/server/utils/booking-policy-summary'
@@ -97,14 +97,15 @@ const browseLabel = computed(() => confirmation.value?.productKind === 'experien
     ? t('site_pages.schedule')
     : copy.value.reservationExploreLabel)
 // The kind's own word, as its emails say it: a table is a reservation.
-const cancelledTitleKey = computed(() => isTable.value ? 'site.reservation_cancel.cancelled_title' : 'site.experience_cancel.cancelled_title')
+const cancelPrefix = computed(() => cancelCopyPrefix(confirmation.value?.productKind, organization.vertical))
+const cancelledTitleKey = computed(() => `site.${cancelPrefix.value}.cancelled_title`)
 const receiptTitle = computed(() => {
   if (confirmation.value?.status === 'cancelled') return t(cancelledTitleKey.value)
   if (confirmation.value?.status === 'pending') return t('booking.request_received')
   return isTable.value ? t('reservations.confirmed') : copy.value.bookingConfirmedLabel
 })
 const receiptDescription = computed(() => confirmation.value?.status === 'cancelled'
-  ? t('site.experience_cancel.cancelled_desc', { date: when.value.date })
+  ? t(`site.${cancelPrefix.value}.cancelled_desc`, { date: when.value.date })
   : t(confirmation.value?.status === 'pending' ? 'booking.pending_message' : 'booking.confirmed_message'))
 
 // The link's fragment is its signature, not an anchor: the router finds nothing to scroll to and would keep the last page's offset.
@@ -141,14 +142,14 @@ const receiptRows = computed(() => {
   rows.push({ label: copy.value.dateLabel, value: when.value.date })
   rows.push({ label: copy.value.timeLabel, value: when.value.time })
   if (confirmation.value.locationAddress) rows.push({ label: t('site.location.address'), value: confirmation.value.locationAddress, wide: true })
-  if ((organization as { vertical?: string | null } | null)?.vertical !== 'service') {
+  if (!isLegalPractice(organization.vertical)) {
     rows.push({ label: copy.value.guestsLabel, value: String(confirmation.value.guests) })
   }
   if (isTable.value) rows.push({ label: copy.value.nameLabel, value: confirmation.value.guestName })
   if (confirmation.value.requests) rows.push({ label: copy.value.specialRequestsLabel, value: confirmation.value.requests, wide: true })
   rows.push(...bookingMoneyRows(confirmation.value.paid, t, locale.value))
   const due = confirmation.value.status === 'cancelled' ? null : confirmation.value.priceDue
-  if (due) rows.push({ label: t('payment.total'), wide: true, value: `${paymentMoney(due.amount, due.currency, locale.value)}\n${confirmation.value.locationId ? t('booking.due_at_venue') : t('booking.due_to_business', { business: organizationName })}` })
+  if (due) rows.push({ label: t(due.per_guest ? 'cms.price' : 'payment.total'), wide: true, value: `${paymentMoney(due.amount, due.currency, locale.value)}${due.per_guest ? ` ${t('site.experience_detail.per_person')}` : ''}\n${confirmation.value.locationId ? t('booking.due_at_venue') : t('booking.due_to_business', { business: organizationName })}` })
   return rows
 })
 

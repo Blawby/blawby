@@ -23,7 +23,7 @@
             <p v-if="booking.product_name"><strong>{{ booking.product_name }}</strong></p>
             <p><strong>{{ copy('date') }}</strong> {{ when.date }}</p>
             <p class="whitespace-pre-line"><strong>{{ copy('time') }}</strong> {{ when.time }}</p>
-            <p><strong>{{ copy('guests') }}</strong> {{ booking.guests }}</p>
+            <p v-if="!isLegalPractice(organization.vertical)"><strong>{{ copy('guests') }}</strong> {{ booking.guests }}</p>
             <p v-for="row in moneyRows" :key="row.label"><strong>{{ row.label }}:</strong> {{ row.value }}</p>
           </div>
           <p v-if="cancellationClosed" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_closed', { window: noticeDuration(booking.advance_notice_minutes!, locale) }) }}</p>
@@ -69,7 +69,8 @@
 
 <script setup lang="ts">
 import { $fetch } from 'ofetch'
-import { appointmentTime, bookingMoneyRows } from '~/utils/booking-receipt'
+import { appointmentTime, bookingMoneyRows, cancelCopyPrefix } from '~/utils/booking-receipt'
+import { isLegalPractice } from '~/utils/site-routing'
 import { readGuestTimezone } from '~/composables/useBookingHandoff'
 import type { GuestBookingReceipt } from '~/server/utils/guest-booking-receipt'
 import { presentationForProduct } from '~/utils/product-presentation'
@@ -98,7 +99,8 @@ const { data, pending, refresh } = await useAsyncData<{ success: true; booking: 
 
 const booking = computed(() => data.value?.booking ?? null)
 const isTable = computed(() => booking.value?.product_kind === 'table')
-const keyPrefix = computed(() => isTable.value ? 'reservation_cancel' : 'experience_cancel')
+const { organization } = useTenantOrganization()
+const keyPrefix = computed(() => cancelCopyPrefix(booking.value?.product_kind, organization.vertical))
 const copy = (key: string) => t(`site.${keyPrefix.value}.${key}`)
 useSocialMetadata(() => ({
   path: route.path,
@@ -110,7 +112,6 @@ useSocialMetadata(() => ({
 
 const presentation = computed(() => booking.value?.product_kind ? presentationForProduct({ kind: booking.value.product_kind }) : null)
 // At a place the guest reads its clock; online, their own first.
-const { organization } = useTenantOrganization()
 const when = computed(() => booking.value
   ? appointmentTime({ startsAt: booking.value.starts_at, timezone: booking.value.timezone, locale: locale.value, businessName: organization.name,
       guestTimezone: booking.value.location_id || !import.meta.client ? null : readGuestTimezone() })

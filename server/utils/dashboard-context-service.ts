@@ -45,8 +45,8 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
     WHERE workspace.id = ${organization.query}`
   const scopeParams = [...user.params, ...organization.params ?? []]
   const query: BatchQuery = { query: `SELECT json_object('can_open', ${opens}, 'manages', ${manages},
-      'has_homes', ${hasHomes}, 'defaults_to_homes', ${defaultsToHomes},
-      'has_sessions', (${catalog} AND ${places.offerings}), 'has_places', (${places.locations} OR ${places.offerings})) AS calendar_json
+      'lodging', workspace.vertical = 'lodging', 'reads_catalog', ${catalog},
+      'has_homes', ${hasHomes}, 'has_offerings', ${places.offerings}, 'has_locations', ${places.locations}) AS calendar_json
     ${scope}`, params: scopeParams }
   const homesDefault: BatchQuery = { query: `SELECT 1 ${scope} AND ${defaultsToHomes}`, params: scopeParams }
   return { query, homesDefault, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) },
@@ -54,12 +54,12 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
 
   function readRow(json: unknown) {
     if (typeof json !== 'string') throw new HTTPError({ statusCode: 404, message: 'Calendar workspace not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'calendar' } })
-    return JSON.parse(json) as { can_open: number; manages: number; defaults_to_homes: number; has_homes: number; has_sessions: number; has_places: number }
+    return JSON.parse(json) as { can_open: number; manages: number; lodging: number; reads_catalog: number; has_homes: number; has_offerings: number; has_locations: number }
   }
 
   function defaultMode(row: ReturnType<typeof readRow>): CalendarCapabilities['default_mode'] {
     if (row.can_open !== 1) return null
-    return row.defaults_to_homes === 1 ? 'all_homes' : 'bookings'
+    return row.has_homes === 1 || (row.lodging === 1 && row.manages === 1) ? 'all_homes' : 'bookings'
   }
 
   function decode(json: unknown): CalendarCapabilities {
@@ -70,14 +70,14 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
       const language = typeof locale === 'string' ? locale : locale()
       const text = (key: string) => platformText(language, key)
       modes.push({ id: 'bookings', label: text('cms_metadata.stay.bookings'), symbol: 'calendar', search_prompt: text('cms.search_bookings') })
-      if (row.has_sessions === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
+      if (row.reads_catalog === 1 && row.has_offerings === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
       if (default_mode === 'all_homes') modes.push(
         { id: 'all_homes', label: text('cms.all_homes'), symbol: 'calendar.day.timeline.leading', search_prompt: text('cms.search_listings') },
         { id: 'homes', label: text('cms.homes'), symbol: 'list.bullet', search_prompt: text('cms.search_homes_or_bookings') },
       )
     }
     return { modes, default_mode,
-      can_create_stay: row.manages === 1 && row.has_homes === 1, has_homes: row.has_homes === 1, has_places: row.has_places === 1 }
+      can_create_stay: row.manages === 1 && row.has_homes === 1, has_homes: row.has_homes === 1, has_places: row.has_locations === 1 || row.has_offerings === 1 }
   }
 }
 

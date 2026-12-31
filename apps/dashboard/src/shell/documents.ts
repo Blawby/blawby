@@ -228,9 +228,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         flight?.discard()
       }
     },
-    /** What a document shows has just changed elsewhere: a read of it already on the wire may not have it, so everyone waiting gets one that starts now. */
-    outdated(path: string) {
-      if (reading.has(path)) startOver(path)
+    /** A message changed the inbox and one of its conversations: a read of either that began before it may not have it, so whoever waits or opens one next gets a read that starts now. */
+    messaged(inbox: string) {
+      for (const path of new Set([...reading.keys(), ...together?.ready ?? []])) {
+        if (path !== inbox && !/^\/api\/messages\/[^/]+\/screen\?/.test(path)) continue
+        together?.ready.delete(path)
+        startOver(path)
+      }
     },
     changed(scope: DocumentChange, returnTo?: string) {
       const paired = selectedNightsRefresh(scope, returnTo)

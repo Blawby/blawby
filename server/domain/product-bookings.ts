@@ -50,6 +50,9 @@ import { assertCanOperateBookingProduct, assignedMemberSql, BATCH_VIEWER, member
 import type { dashboardMemberQuery } from '~/server/utils/dashboard-context'
 import { conversationMemberSql, CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
+import { acceptsPublicConsultationBookings } from '~/server/utils/professional-services'
+
+const CONSULTATION_BOOKING_UNAVAILABLE = 'Contact the office to request a consultation.'
 
 export interface BookingCreationContext {
   organizationId: string
@@ -182,7 +185,7 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
   const now = new Date()
   const billing = prepareOrganizationPlan({ sql: '(SELECT organization_id FROM viewer)' }, now)
   const viewer: BatchQuery = {
-    query: `SELECT o.id AS organization_id, o.default_currency, p.* FROM organization o CROSS JOIN (${offering.query}) p
+    query: `SELECT o.id AS organization_id, o.default_currency, o.consultation_settings_json, p.* FROM organization o CROSS JOIN (${offering.query}) p
       WHERE o.id = ${organization.query} AND o.status = 'active'`,
     params: [...offering.params ?? [], ...organization.params ?? []],
   }
@@ -197,11 +200,14 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
   return { queries, read }
 
   async function read(env: CloudflareEnv, organizationId: string, [offeringRows, subscription, ...rows]: D1Result[]) {
-    const offering = offeringRows?.results[0] as (BookingOffering & { organization_id: string; default_currency: string }) | undefined
+    const offering = offeringRows?.results[0] as (BookingOffering & { organization_id: string; default_currency: string; consultation_settings_json: string | null }) | undefined
     if (!offering || offering.organization_id !== organizationId) throw new HTTPError({ statusCode: 404, message: 'Product not found' })
     if (offering.kind === 'stay') return { unit: 'nights' as const, productId: offering.id }
     if (selection.failure) throwQuoteFailure(selection.failure)
     if (offering.unit !== 'slot' || offering.on_sale !== 1) throw new HTTPError({ statusCode: 404, message: 'Product not found' })
+    if (offering.kind === 'service' && !acceptsPublicConsultationBookings(offering.consultation_settings_json)) {
+      throw new HTTPError({ statusCode: 409, message: CONSULTATION_BOOKING_UNAVAILABLE })
+    }
     if (offering.order_url) throw new HTTPError({ statusCode: 409, message: 'Book this product on its configured external website.', data: { external_url: offering.order_url } })
     const facts = timedBookingFrom(rows.slice(0, 3))
     const time = now.toISOString()
@@ -284,7 +290,7 @@ export async function notifyProductBookingCreated(env: CloudflareEnv, db: DbClie
 }
 
 type BookingOrganization = { id: string; slug: string; default_currency: string; vertical: string | null; source_locale: string | null;
-  locale_status: string | null }
+  locale_status: string | null; consultation_settings_json: string | null }
 
 type BookingReplay = { id: string; status: string; fingerprint: string | null; completed: number | null; creation_status: string | null; product_session_id: string; product_variant_id: string; party_size: number }
 
@@ -307,7 +313,7 @@ export function prepareBookingCreation(organization: BatchQuery, input: {
 }, membership: BatchQuery | null, includeStayHome: boolean) {
   const offeringQuery = bookingOfferingQuery(organization, input)
   const organizationQuery: BatchQuery = { query: `
-    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status
+    SELECT o.id, o.slug, o.default_currency, o.vertical, o.consultation_settings_json, source.locale AS source_locale, source.status AS locale_status
     FROM organization o LEFT JOIN organization_locales source ON source.organization_id=o.id AND source.is_source=1
     WHERE o.id=${organization.query} AND o.status='active'`, params: organization.params }
   const selection = readTimedSelection(input.body)
@@ -491,6 +497,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   const translatedLocale = usesSourceLocale || (await assertPublicOrganizationLanguage(db, organizationId, locale)).source ? null : locale
   const product = offering
   if (!product || product.unit !== 'slot' || product.on_sale !== 1) return creationResult({ error: 'Product not found' }, { status: 404 })
+  if (!operator && product.kind === 'service' && !acceptsPublicConsultationBookings(organization.consultation_settings_json)) {
+    return creationResult({ error: CONSULTATION_BOOKING_UNAVAILABLE }, { status: 409 })
+  }
   if (!operator && product.order_url) return creationResult({ error: 'Book this product on its configured external website.', external_url: product.order_url }, { status: 409 })
   // A restaurant calls a table's guest when plans change, so a table booking needs a phone number.
   if (product.kind === 'table' && !normalizedGuestPhone) return creationResult({ error: 'Please enter your phone number.' }, { status: 400 })

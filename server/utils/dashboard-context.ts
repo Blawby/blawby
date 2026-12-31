@@ -335,10 +335,11 @@ export async function getDashboardLocationContext(event: H3Event, locationId: st
 }
 
 export async function readOrganizationLocationIndex<T>(organization: DashboardOrganizationRow, locations: T[]) {
-  if (!await roleAllows({ ...organization, permissions: { products: ['read'] } })) {
+  const assignedOnly = !await roleAllows({ ...organization, permissions: { products: ['read'] } })
+  if (assignedOnly) {
     await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
   }
-  return organizationLocationIndex(organization, locations)
+  return { index: organizationLocationIndex(organization, locations), assignedOnly }
 }
 
 /** The organization location list uses the same catalog scope on every surface. */

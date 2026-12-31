@@ -16,7 +16,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { conversationBookingDetailsSql, conversationGroupCapabilities, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
+import { bookingOperationsScope, conversationBookingDetailsSql, conversationGroupCapabilities, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL,
@@ -497,7 +497,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
       ...(reportsMaintenance ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(participantName) } } : {}),
       ...(failedSends.length ? { failed_sends: failedSends } : {}),
-      ...(failedRows.length > FAILED_SENDS_SHOWN ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
+      ...(failedRows.length > FAILED_SENDS_SHOWN && membership && await bookingOperationsScope(membership) !== null
+        ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
     }
   }
 }

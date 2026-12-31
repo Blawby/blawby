@@ -418,6 +418,8 @@ async function reviewMethod() {
   actionError.value = ''
   try {
     const submitted = await elements.submit()
+    // Stripe shows a field it refuses beside the field, such as Link's mobile number, so the buyer corrects it in the form.
+    if (submitted.error?.type === 'validation_error') return
     if (submitted.error) throw new Error(submitted.error.message ?? t('payment.unavailable'))
     // Stripe can hide contact fields for cards. Include the booking contact when creating the method so Radar receives it before authorization.
     // The contact only: the billing address is what the buyer gave the Payment Element, which started from the shipping country.

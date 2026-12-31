@@ -293,6 +293,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   const timedQuote = ref<{ payment_required: boolean } | null>(null)
   const quotePending = ref(false)
   watch([timeSelection, selectedVariantId, partySize], () => { timedQuote.value = null })
+  usePayPagePreload(() => timedQuote.value?.payment_required === true)
 
   async function reviewSelection() {
     const session = selectedSession.value

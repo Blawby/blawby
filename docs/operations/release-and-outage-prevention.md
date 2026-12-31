@@ -482,7 +482,7 @@ The live INSERT triggers have these effects during the final pass:
 | Trigger | Effect |
 | --- | --- |
 | `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
-| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert, removal of that generated event and the booking's own source events share one D1 batch, so cron cannot see the generated event and a refused booking leaves no event naming it. The source events carry their original delivery state. |
+| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert, removal of that generated event and the booking's own source events share one D1 batch, so the post-commit delivery cannot see the generated event and a refused booking leaves no event naming it. The source events carry their original delivery state. |
 | `apply_invited_listing_access` | The invite trigger creates listing grants with a fresh `created_at`. Its corresponding source grants are refused on the existing key. Take no action on these invite-created grant refusals. |
 
 Apply the reviewed changes and deletes **before the earliest pending due time

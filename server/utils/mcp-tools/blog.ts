@@ -53,6 +53,7 @@ const siteAuthorSchema = {
 } as const
 
 // An article is edited, published and placed in one call; publishing and placing are the article's own fields.
+const publishDate = { type: ['string', 'null'], description: 'ISO 8601 date and time with an offset. A future time schedules the article. Publication dates order articles within the same sort_order.' }
 const BLOG_UPDATE_FIELDS = [...BLOG_UPDATE_MUTATION_FIELDS, 'status', 'sort_order'] as const
 
 export const BLOG_TOOLS: McpToolDefinition[] = [
@@ -78,7 +79,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
       description: 'List articles in the blog or documentation, drafts included. Short posts are in list_posts.',
       domain: 'blog',
       minimumRole: 'admin',
-      inputSchema: { status: { type: 'string', enum: ['draft', 'published'] }, collection: { type: 'string', enum: ['blog', 'docs'] }, ...paginationInputSchema },
+      inputSchema: { status: { type: 'string', enum: ['draft', 'published', 'scheduled'] }, collection: { type: 'string', enum: ['blog', 'docs'] }, ...paginationInputSchema },
       outputSchema: {
         type: 'object',
         properties: { posts: { type: 'array', items: blogPostSummaryObject }, page_info: pageInfoObject },
@@ -104,7 +105,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'create_blog_post',
-      description: 'Create a draft blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.',
+      description: 'Create a draft or schedule a blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {
@@ -112,6 +113,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         title: { type: 'string' },
         slug: { type: 'string', minLength: 1, maxLength: 200, description: 'Omit to derive from the title; set it to keep a moved article’s address. Fixed afterwards.' },
         excerpt: { type: 'string' },
+        published_at: publishDate,
         seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'Omit to keep; null clears.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Defaults to the blog.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors. Omitted or null: no author.' },
@@ -125,26 +127,27 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_blog_post',
-      description: 'Edit, publish or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.',
+      description: 'Edit, publish, schedule or place an article. A published article stays live. Only a draft can take a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {
         post_id: { type: 'string', description: 'Post id or slug.' },
         title: { type: 'string' },
         excerpt: { type: 'string' },
+        published_at: publishDate,
         seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'Omit to keep; null clears.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: 'Moves it. Omit to keep.' },
         site_author_id: { type: ['string', 'null'], description: 'From list_blog_authors; null: none. Omit to keep.' },
         category_id: { type: 'string', description: 'From list_article_categories; publishing needs one.' },
         blocks: { type: 'array', minItems: 1, description: 'Replaces every block; keep each id.', items: blogContentBlockSchema },
         cover_asset_id: { type: ['string', 'null'], description: 'Cover from list_media_assets, above the text and on cards and shares; null removes, omit keeps.' },
-        updated_at: { type: 'string', description: 'Required with blocks; from get_blog_post.' },
+        updated_at: { type: 'string', description: 'Required with blocks, status or published_at. Get it from get_blog_post.' },
         slug: { type: 'string', description: 'Old addresses redirect.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        status: { type: 'string', enum: ['published'], description: 'Publishes a draft; it needs a category. A published article stays published.' },
+        status: { type: 'string', enum: ['published'], description: 'Publishes a draft or scheduled article now when published_at is omitted. The article needs a category.' },
         sort_order: { type: 'integer', minimum: 0, description: 'Its place in its collection, 0 first; the others move along.' },
         anyOf: BLOG_UPDATE_FIELDS.map(field => ({ required: [field] })),
-        allOf: [{ if: { required: ['blocks'] }, then: { required: ['updated_at'] } }, { if: { required: ['status'] }, then: { required: ['updated_at'] } }],
+        allOf: [{ if: { anyOf: ['blocks', 'status', 'published_at'].map(field => ({ required: [field] })) }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
       outputSchema: {
@@ -257,7 +260,7 @@ function optionalArticleCollection(args: Record<string, unknown>): ArticleCollec
 
 const BLOG_CONTENT_BLOCK_TYPES = new Set<string>(contentBlockTypes())
 
-const BLOG_POST_STATUSES = new Set(['draft', 'published'])
+const BLOG_POST_STATUSES = new Set(['draft', 'published', 'scheduled'])
 const BLOG_VISIBILITIES = new Set(['listed', 'unlisted'])
 
 function hasAnyField(args: Record<string, unknown>, fields: readonly string[]) {
@@ -388,6 +391,7 @@ function toBlogPostSummary(post: Record<string, unknown>, organization: McpExecu
     author_name: responseNullableString(post.author_name, 'post.author_name'),
     published: responseBoolean(post.published, 'post.published'),
     published_at: responseNullableString(post.published_at, 'post.published_at'),
+    publication_schedule: post.publication_schedule ?? null,
     status: responseEnumString(post.status, 'post.status', BLOG_POST_STATUSES),
     visibility: responseEnumString(post.visibility, 'post.visibility', BLOG_VISIBILITIES),
     created_at: responseString(post.created_at, 'post.created_at'),
@@ -451,7 +455,7 @@ export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown>
         { post },
         post.status === 'published'
           ? withMcpLink(`Blog article "${post.title}" is already published.`, 'View article', post.public_url)
-          : withMcpLink(`Saved draft blog article "${post.title}".`, 'Preview article', post.preview_url),
+          : withMcpLink(post.status === 'scheduled' ? `Scheduled blog article "${post.title}" for ${post.published_at}.` : `Saved draft blog article "${post.title}".`, 'Preview article', post.preview_url),
       )
     }
     case "update_blog_post": {

@@ -50,7 +50,8 @@ export function bookingGuestReviewPane(event: H3Event, slug: string, bookingId: 
     const categoryLabel = (category: string) => t(`airbnb_guest_review_${category}`)
     const stars = (rating: number) => `${new Intl.NumberFormat(locale).format(rating)} ★`
     const heading = { id: 'stay', group: 'summary', heading: true as const, label: state.home_name, summary }
-    const base = { title, presentation: dashboardPresentation, back_to: back }
+    const base = { title, presentation: dashboardPresentation, back_to: back,
+      ...state.expiresAt && !state.expired && state.days_left !== null ? { stale_at: new Date(state.expiresAt.getTime() - (state.days_left - 1) * 86_400_000).toISOString() } : {} }
     const sent = state.guest_review
     if (sent) return { ...base, fields: [], rows: [
       heading,

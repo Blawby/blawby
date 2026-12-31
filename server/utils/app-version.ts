@@ -26,6 +26,15 @@ export const releasedApp = (event: H3Event) => {
   return version !== undefined && compareAppVersions(version, [2, 0, 0, 0, 0, 0]) < 0
 }
 
+export function appUsesBearerSession(event: H3Event) {
+  return !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
+}
+
+/** The frozen Android host uses bearer sessions and sends no app-platform header. */
+export function releasedAndroidApp(event: H3Event) {
+  return appUsesBearerSession(event) && !event.req.headers.has('x-blawby-app-platform') && !releasedApp(event)
+}
+
 /** Older iOS decoders require availability to equal the inverse of occupancy and manual closure. */
 export function calendarShowsBookingWindow(event: H3Event): boolean {
   const version = event.context.iosAppVersion as number[] | undefined

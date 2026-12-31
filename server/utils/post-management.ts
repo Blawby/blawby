@@ -1,7 +1,9 @@
+import { publicationSchedule, type PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
 import { HTTPError } from 'nitro'
+import { platformText } from '~/shared/platform-locales'
 import { createContentDocumentWithBlocks, documentOfRootSql, prepareContentDocumentDeletion, updateContentDocument, type ContentDocumentChanges, type ContentDocumentRow } from '~/server/utils/content/documents'
 import { parsePostInput, PostValidationError, type PostCallToAction, type PostMediaRef, type PostMutation } from '~/shared/posts'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -53,7 +55,7 @@ export interface PostPublicationSummary {
   id: string
   channel: 'facebook' | 'instagram' | 'discord'
   target_id: string
-  state: 'published' | 'failed' | 'removed'
+  state: 'preparing' | 'publishing' | 'published' | 'failed' | 'unknown' | 'removed'
   provider_post_id: string | null
   /** The provider's link: a public permalink for Meta, the message's place in Discord for people who can open that channel. */
   public_url: string | null
@@ -82,6 +84,7 @@ export interface Post {
   media: PostMedia[]
   social_image: SocialImageSource | null
   publications: PostPublicationSummary[]
+  publication_schedule: PublicationSchedule | null
   author_id?: string | null
   author_name?: string | null
   created_by: string | null
@@ -95,6 +98,7 @@ interface PostRow extends ContentDocumentRow {
   title: string | null
   body: string | null
   metadata_json: string
+  schedule: string | null
   status: Post['status']
   visibility: Post['visibility']
   published_at: string | null
@@ -105,7 +109,7 @@ interface PostRow extends ContentDocumentRow {
   updated_at: string
 }
 
-const POST_COLUMNS = `p.id, p.organization_id, p.location_id, p.slug, p.title, p.summary AS body, p.metadata_json, p.status, p.visibility,
+const POST_COLUMNS = `p.id, p.organization_id, p.location_id, p.slug, p.title, p.summary AS body, p.metadata_json, json_extract(p.metadata_json, '$.publication_schedule') AS schedule, p.status, p.visibility,
   p.published_at, p.author_id, p.created_by, u.name AS author_name, p.created_at, p.updated_at, p.kind, p.row_role, p.root_id, p.locale`
 
 export function recentPostCardsQuery(organization: string | { sql: string }): BatchQuery {
@@ -197,7 +201,7 @@ export async function postPayloadFingerprint(post: Pick<Post, 'body' | 'call_to_
   return await creationRequestHash({
     body: post.body, call_to_action: post.call_to_action,
     media: post.media.map(item => ({ asset_id: item.asset_id, revision: item.updated_at })),
-    destination,
+    destination: { channel: destination.channel, target_id: destination.target_id },
   })
 }
 
@@ -255,11 +259,12 @@ async function attachPostFields(env: CloudflareEnv, rows: PostRow[], domain: Pos
     const publicPath = postPublicPath(row.slug)
     const items = (placements.get(row.id) ?? []).filter(item => item.owner_type === 'content_document')
     const post = { body: row.body, call_to_action: callToActionOf(row.metadata_json), media: orderedPostMedia(items) }
-    const { kind: _kind, row_role: _role, root_id: _rootId, locale: _locale, ...fields } = row
+    const { kind: _kind, row_role: _role, root_id: _rootId, locale: _locale, schedule, metadata_json: _metadata, ...fields } = row
     return {
       ...fields,
       ...post,
       public_path: publicPath,
+      publication_schedule: publicationSchedule(schedule, row.published_at),
       canonical_url: row.status === 'published' ? absoluteUrl(origins.publicOrigin, publicPath) : null,
       preview_url: row.status === 'draft' && previewToken ? absoluteUrl(origins.previewOrigin, `${publicPath}?${PREVIEW_TOKEN_QUERY}=${encodeURIComponent(previewToken)}`) : null,
       social_image: publicSocialMediaFromPlacements('content_document', items, brand).social_image,
@@ -311,11 +316,12 @@ export async function getPost(db: DbClient, env: CloudflareEnv, organizationId: 
 type PostListFilter = { status?: string | null; locationId?: string | null }
 
 function postListQuery(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }): BatchQuery {
-  if (filter.status && filter.status !== 'draft' && filter.status !== 'published') throw new PostValidationError('status must be draft or published')
+  if (filter.status && !['draft', 'published', 'scheduled'].includes(filter.status)) throw new PostValidationError('status must be draft, published or scheduled')
   return { query: `SELECT ${POST_COLUMNS} FROM content_documents p
     LEFT JOIN user u ON u.id = COALESCE(p.author_id, p.created_by)
     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
-      ${filter.status ? 'AND p.status = ?' : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
+      ${filter.status === 'scheduled' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') = ?" : filter.status ? 'AND p.status = ?' : ''}
+      ${filter.status === 'draft' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') IS NOT 'scheduled'" : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
     ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
 }
 
@@ -349,8 +355,8 @@ export function preparePostList(organizationId: string | { sql: string }, filter
         group.push({ channel, state })
         publications.set(post_id, group)
       }
-      const posts = rows.slice(0, window.limit).map(({ id, title, body, status, visibility, author_name, updated_at, published_at }) => ({
-        id, title, body, status, visibility, author_name, updated_at, published_at,
+      const posts = rows.slice(0, window.limit).map(({ id, title, body, status, visibility, author_name, updated_at, published_at, schedule }) => ({
+        id, title, body, status, visibility, author_name, updated_at, published_at, publication_schedule: publicationSchedule(schedule, published_at),
         media: orderedPostMedia(media.get(id) ?? []), publications: publications.get(id) ?? [],
       }))
       return { posts, page_info: mcpPageInfo(window, posts.length, rows.length > window.limit, resource) }
@@ -375,20 +381,37 @@ export async function listPosts(
   return { posts, page_info: mcpPageInfo(window, posts.length, count > window.limit, resource) }
 }
 
+/** While Instagram processes a post, what it was given is what it publishes: its text and media are not edited. */
+const PREPARING_SQL = "SELECT 1 FROM post_publications WHERE organization_id = ? AND post_id = ? AND state = 'preparing'"
+
+async function assertPostNotPreparing(db: DbClient, organizationId: string, postId: string, locale: string) {
+  if (await queryFirst(db, PREPARING_SQL, [organizationId, postId])) {
+    throw new HTTPError({ statusCode: 409, message: platformText(locale, 'cms.post_publishing_to_instagram_edit_later'), data: { code: 'POST_PUBLISHING' } })
+  }
+}
+
+/** Fails the edit's batch when a preparation started after the check above read none. */
+function postPreparingGuardQuery(organizationId: string, postId: string): BatchQuery {
+  return { query: `UPDATE content_documents SET updated_at = NULL WHERE organization_id = ? AND id = ? AND EXISTS (${PREPARING_SQL})`,
+    params: [organizationId, postId, organizationId, postId] }
+}
+
 /**
  * The statements a media placement change on a post's cover or gallery adds
  * to its own batch: the same active-publication refusal as a text edit, the
  * post's content revision, and the ownership change a local media edit is.
  */
-export async function postMediaMutationQueries(db: DbClient, input: { organizationId: string; ownerType: string; ownerId: string; slot: string }): Promise<BatchQuery[]> {
+export async function postMediaMutationQueries(db: DbClient, input: { organizationId: string; ownerType: string; ownerId: string; slot: string; locale: string }): Promise<BatchQuery[]> {
   if (input.ownerType !== 'content_document' || (input.slot !== 'cover' && input.slot !== 'gallery')) return []
   const post = await queryFirst<{ updated_at: string }>(db,
     "SELECT updated_at FROM content_documents WHERE id = ? AND organization_id = ? AND kind = 'social_post' AND row_role = 'root'", [input.ownerId, input.organizationId])
   if (!post) return []
+  await assertPostNotPreparing(db, input.organizationId, input.ownerId, input.locale)
   const updatedAt = new Date(Math.max(Date.now(), Date.parse(post.updated_at) + 1)).toISOString()
   return [
     { query: `UPDATE content_documents SET updated_at = ? WHERE id = ? AND organization_id = ? AND kind = 'social_post' AND row_role = 'root'`,
       params: [updatedAt, input.ownerId, input.organizationId] },
+    postPreparingGuardQuery(input.organizationId, input.ownerId),
   ]
 }
 
@@ -497,7 +520,7 @@ export async function updatePost(
   env: CloudflareEnv,
   organizationId: string,
   postId: string,
-  input: { changes: unknown; expectedUpdatedAt: string; media?: unknown; snapshot?: NonNullable<ReturnType<typeof readPostSnapshot>> },
+  input: { changes: unknown; expectedUpdatedAt: string; media?: unknown; snapshot?: NonNullable<ReturnType<typeof readPostSnapshot>>; locale?: string },
   updatedBy: string,
 ): Promise<Post | null> {
   const plan = input.snapshot ? null : preparePost(organizationId, postId)
@@ -523,6 +546,8 @@ export async function updatePost(
     if (refreshCard) await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: postId }, actorId: updatedBy })
     return await getPost(db, env, organizationId, postId)
   }
+  const editsContent = data.title !== undefined || data.body !== undefined || data.call_to_action !== undefined || changedSlots.length > 0
+  if (editsContent) await assertPostNotPreparing(db, organizationId, postId, input.locale ?? 'en')
   if (data.location_id !== undefined) await validatePostLocation(db, organizationId, data.location_id)
   const changedMedia = requested?.filter(item => changedSlots.includes(item.slot)) ?? []
   if (changedMedia.length) await hydrateMediaAssetRefs(db, {
@@ -555,6 +580,7 @@ export async function updatePost(
   await updateContentDocument(db, existing, {
     updated_at: input.expectedUpdatedAt, changes,
     additionalQueriesAfter: [
+      ...(editsContent ? [postPreparingGuardQuery(organizationId, postId)] : []),
       // Removing the call to action removes the key; json_set would store a JSON null.
       ...(data.call_to_action === null ? [{ query: "UPDATE content_documents SET metadata_json = json_remove(metadata_json, '$.call_to_action') WHERE id = ? AND organization_id = ?", params: [postId, organizationId] }] : []),
       // The document revision also advances on standalone placement edits.
@@ -580,6 +606,8 @@ export async function deletePost(db: DbClient, organizationId: string, postId: s
   const existing = await readPostRow(db, organizationId, postId)
   if (!existing) return false
   const results = await executeBatch(db, [
+    // A preparation was never published; there is nothing to keep a receipt of.
+    { query: "DELETE FROM post_publications WHERE organization_id = ? AND post_id = ? AND state = 'preparing'", params: [organizationId, postId] },
     { query: 'UPDATE post_publications SET post_id = NULL, updated_at = ? WHERE organization_id = ? AND post_id = ?', params: [new Date().toISOString(), organizationId, postId] },
     organizationEventQuery({ organizationId, locationId: existing.location_id, actorId, eventType: 'post.deleted', entityType: 'post', entityId: postId }),
     ...prepareContentDocumentDeletion({ documentId: postId, organizationId }),

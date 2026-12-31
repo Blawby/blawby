@@ -798,6 +798,9 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.ok(acceptedPhoto.ok)
     assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
     assert.equal(acceptedPhoto.message.id, failedPhoto.id)
+    const sentPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
+    assert.deepEqual([sentPhoto.id, sentPhoto.photos.map(item => item.id), sentPhoto.receipt], [failedPhoto.id, failedPhoto.photos.map(item => item.id), 'Sent'])
+    assert.equal(provider.uploads.at(-1)?.file, Buffer.from(GUEST_PHOTO).toString('base64'))
 
     // The host answering on Airbnb itself answers the failure: no delivery row, only the mirrored message.
     provider.refuseMessage = true
@@ -806,9 +809,6 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     provider.messages.push(provider.message('host-answers', 'property', 'Answered on Airbnb', [], new Date(Date.now() + 60_000).toISOString().slice(0, -1)))
     await mirrorChannexThread(db, env, 'thread', 'property')
     assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
-    const sentPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
-    assert.deepEqual([sentPhoto.id, sentPhoto.photos.map(item => item.id), sentPhoto.receipt], [failedPhoto.id, failedPhoto.photos.map(item => item.id), 'Sent'])
-    assert.equal(provider.uploads.at(-1)?.file, Buffer.from(GUEST_PHOTO).toString('base64'))
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

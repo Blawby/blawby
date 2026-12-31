@@ -494,6 +494,10 @@ type ReplyInput = Pick<ExecuteOperationInput, 'conversation' | 'threadId' | 'org
   retryMessageId?: string
   /** An Instagram or Facebook comment in this conversation to answer publicly, under its post. */
   replyTo?: string
+  /** The inbound Meta item that triggered an automatic reply. */
+  metaInbound?: MessageRow
+  /** The public message that accompanies a private Meta reply, fixed when the private reply is written. */
+  metaPublicReply?: string
   /** The links Blawby wrote in the body, and the host's own words in a request for money. */
   facts?: MessageFacts
   /** What the message announces, written in the message's own batch. */
@@ -574,7 +578,8 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const commit = (metaTarget?: Record<string, unknown>) => append(db, {
     id: messageId, conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recorded ? parseMessagePayload(recorded).meta_target : metaTarget, links, request_note: requestNote }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recorded ? parseMessagePayload(recorded).meta_target : metaTarget,
+      meta_public_reply: recorded ? parseMessagePayload(recorded).meta_public_reply : input.metaPublicReply, links, request_note: requestNote }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId, extra: input.extra,
     receipt: messageChannel === 'web' ? undefined : {
@@ -606,7 +611,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {
@@ -803,7 +808,7 @@ export async function executeGuestThreadOperation(db: DbClient, input: ExecuteOp
  * A reply nobody is sending right now: an automatic message (no author), or a
  * member's send-later message, sent as that member's own reply.
  */
-export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
+export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; replyTo?: string; metaInbound?: MessageRow; metaPublicReply?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
   const outcome = await sendGuestThreadReply(db, { ...input, actorUserId: input.actorUserId ?? null })
   if (outcome.ok) return { outcome, messageId: outcome.message.id }
   const entry = await findMessageByDedupeKey(db, operationDedupeKey(input))

@@ -241,7 +241,7 @@
                   </span>
                   <span v-if="product.booking?.default_capacity" class="flex items-center gap-1">
                     <TenantIcon name="user-group" class="size-3.5" />
-                    {{ product.booking.default_capacity }} {{ verticalCopy.guestsMaxLabel }}
+                    {{ verticalCopy.guestsMaxLabel(product.booking.default_capacity) }}
                   </span>
                 </div>
 
@@ -314,7 +314,7 @@ const subNavTab = computed(() => {
 const collectionLabel = computed(() => {
   if (isMenu.value) return t('site.footer.menu')
   if (isStays.value) return t('site.footer.stays')
-  return isExperiences.value ? t('site.footer.experiences') : t('site.footer.products')
+  return isExperiences.value ? t('site.footer.experiences') : verticalCopy.value.productCollectionLabel
 })
 const emptyCollectionMessage = computed(() => (isExperiences.value
   ? t('site.experiences.empty')

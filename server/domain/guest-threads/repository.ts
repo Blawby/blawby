@@ -266,24 +266,25 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
   const titled = opts.q && !opts.buyerAudience ? cleanTitleWords(opts.q, opts.locale ?? 'en', searchUser) : null
   const retitled = opts.q && !opts.buyerAudience && organizationId ? [...titled ? [titled] : [], renamedRepairWords(opts.q, organizationId, searchUser)] : []
   const search = opts.q ? searchMatchSql(opts.q, hits => {
-    const access = participantGuard('thread', { sql: searchUser }, opts.buyerAudience ? 'guest' : 'member').sql
+    // The list's own scope holds the viewer to their seats. A guest's search has no business to scope the index by, so it also narrows here.
+    const access = opts.buyerAudience ? ` AND ${participantGuard('thread', { sql: searchUser }, 'guest').sql}` : ''
     const found = [
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN conversations thread
-        WHERE ${searchIndexMatch('conversations', 'thread', 'hit')} AND ${access}${opts.buyerAudience ? ` AND thread.user_id = ${searchUser}` : ''}`,
+        WHERE ${searchIndexMatch('conversations', 'thread', 'hit')}${access}${opts.buyerAudience ? ` AND thread.user_id = ${searchUser}` : ''}`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN messages entry CROSS JOIN conversations thread
-        WHERE ${searchIndexMatch('messages', 'entry', 'hit')} AND thread.id = entry.conversation_id AND ${access}
+        WHERE ${searchIndexMatch('messages', 'entry', 'hit')} AND thread.id = entry.conversation_id${access}
           ${opts.buyerAudience ? `AND ${guestVisibleSql('entry', `thread.user_id = ${searchUser}`)}` : ''}`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN business_locations place CROSS JOIN conversations thread
-        WHERE ${searchIndexMatch('business_locations', 'place', 'hit')} AND thread.organization_id = place.organization_id AND thread.location_id = place.id AND ${access}`,
+        WHERE ${searchIndexMatch('business_locations', 'place', 'hit')} AND thread.organization_id = place.organization_id AND thread.location_id = place.id${access}`,
     ]
     // A job's conversation is found by its home as its post named it.
     if (!opts.buyerAudience) found.push(
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs home CROSS JOIN bookings booking CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('product_stay_configs', 'home', 'hit')} AND booking.organization_id = home.organization_id AND booking.product_id = home.product_id
-          AND thread.organization_id = booking.organization_id AND thread.booking_id = booking.id AND NOT (thread.kind = 'team' AND ${jobConversationSql('thread')}) AND ${access}`,
+          AND thread.organization_id = booking.organization_id AND thread.booking_id = booking.id AND NOT (thread.kind = 'team' AND ${jobConversationSql('thread')})`,
       `SELECT thread.rowid AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs home CROSS JOIN channel_threads channel CROSS JOIN conversations thread
         WHERE ${searchIndexMatch('product_stay_configs', 'home', 'hit')} AND channel.organization_id = home.organization_id AND channel.product_id = home.product_id
-          AND thread.organization_id = channel.organization_id AND thread.id = channel.conversation_id AND ${access}`,
+          AND thread.organization_id = channel.organization_id AND thread.id = channel.conversation_id`,
     )
     return found.join(' UNION ALL ')
   }, { sources: opts.buyerAudience ? ['conversations', 'messages', 'business_locations'] : ['conversations', 'messages', 'business_locations', 'product_stay_configs'], organization: organizationId,

@@ -256,6 +256,8 @@ test('an older-messages read can fail and retry without losing the draft reply',
 
   const viewport = page.viewportSize()!
   await page.setViewportSize({ width: 375, height: 812 })
+  // A number is also read as a job title's party size, which makes the longest search statement; D1 refuses one over 100 KB.
+  expect((await page.goto(`/dashboard/${tenant.slug}/messages?q=2`))?.status()).toBe(200)
   expect((await page.goto(`/dashboard/${tenant.slug}/messages?q=${encodeURIComponent(name)}`))?.status()).toBe(200)
   const preview = page.getByTestId(`inbox-preview:${conversation}`)
   await expect(preview).toContainText(firstMessage)

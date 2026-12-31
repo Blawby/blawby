@@ -23,6 +23,7 @@ import { openedFrom } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { formatTimestamp } from '~/utils/timezone'
 import { pageTasks, sectionCount } from '~/server/utils/page-screens'
 import { canWriteDemoOrganization } from '~/server/utils/platform-admin-users'
@@ -118,10 +119,10 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const tasks = pageTasks(site.pages, slug, locale, settings.vertical).length
       const day = (iso: string) => formatTimestamp(iso, locale, settings.timezone, { month: 'short', day: 'numeric' })
       // An editor's first three records, each its title, whether it is live, when and where it is filed, then how many more there are.
-      const recent = (id: string, icon: string, items: Array<{ title?: unknown; status?: unknown; published_at?: unknown; total: number; category?: { name: string } | null; cover?: { thumbnail_url?: string | null; public_url?: string | null } | null }>): CatalogRow[] => {
+      const recent = (id: string, icon: string, items: Array<{ title?: unknown; status?: unknown; published_at?: unknown; publication_schedule?: PublicationSchedule | null; total: number; category?: { name: string } | null; cover?: { thumbnail_url?: string | null; public_url?: string | null } | null }>): CatalogRow[] => {
         const editor = content(id)
         return editor ? [{ id: `website-${id}-featured-card`, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
-          features: items.map(item => ({ label: String(item.title ?? ''), summary: [t(item.status === 'draft' ? 'draft' : 'published'), typeof item.published_at === 'string' ? day(item.published_at) : '', item.category?.name].filter(Boolean).join(' · '),
+          features: items.map(item => ({ label: String(item.title ?? ''), summary: [t(String(item.status)), item.status === 'scheduled' ? day(item.publication_schedule!.published_at) : typeof item.published_at === 'string' ? day(item.published_at) : '', item.category?.name].filter(Boolean).join(' · '),
             image: item.cover?.thumbnail_url || item.cover?.public_url || null, icon })),
           ...(items[0] && items[0].total > 3 ? { more_label: t('value_1_more', { value_1: items[0].total - 3 }) } : {}) }] : []
       }

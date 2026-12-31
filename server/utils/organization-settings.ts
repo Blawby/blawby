@@ -32,7 +32,7 @@ import { formQuestionsRevision, parseStoredFormQuestions, type FormQuestion } fr
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { recentArticleCards, recentArticleCardsQuery } from '~/server/utils/content/publishing'
-import { recentPostCardsQuery } from '~/server/utils/post-management'
+import { recentPostCards, recentPostCardsQuery } from '~/server/utils/post-management'
 import { missingSiteNavigationTranslations, parseSiteNavigation, siteNavigationLabelKey, siteNavigationLabels, siteNavigationRevision } from '~/utils/site-navigation'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
 import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/server/domain/newsletter'
@@ -154,7 +154,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -4), saved.id)
       const articles = recentArticleCards(rows.at(-4)!.results)
-      const posts = rows.at(-3)!.results as { id: string; title: string | null; status: string; published_at: string | null; total: number }[]
+      const posts = recentPostCards(rows.at(-3)!.results)
       // The sending address the business saved; its contacts and consent stay in Resend and are not read on this screen.
       const newsletter = readNewsletterSettings((rows.at(-2)!.results[0] as NewsletterOrganization).newsletter_json)
       const careerCounts = rows.at(-1)!.results as Array<{ status: string; count: number }>

@@ -367,14 +367,15 @@ async function reimportedThread(db: DbClient, env: ChannexEnv, home: HomeMapping
   return meta?.thread_id === thread.otaThreadId && meta.listing_id === row.listing_id ? row : null
 }
 
-type ThreadOutcome = { status: 'moved'; conversation_id: string }
+type ThreadOutcome = { status: 'ignored_disconnected' } | { status: 'moved'; conversation_id: string }
 type ThreadAddress = { mapping: ChannelThreadMapping; original?: Awaited<ReturnType<typeof reimportedThread>> }
 
 /** The connected home a webhook's property names, or what became of a thread Blawby no longer reads there. */
 async function threadHome(db: DbClient, propertyId: string, threadId: string): Promise<HomeMapping | ThreadOutcome> {
   const home = await homeMapping(db, propertyId)
-  // A message for a home that is not connected stays undelivered, so Channex sends it again.
-  if (!home || home.enabled !== 1) fail(503, 'CHANNEL_PROPERTY_NOT_READY', 'This message is for a home that is not connected to channel sync', 'property_id')
+  // Connecting a home imports its conversations (syncHomeMessages); a webhook that failed instead would
+  // deactivate the account's webhook for every home once its oldest failure is 72 hours old.
+  if (!home || home.enabled !== 1) return { status: 'ignored_disconnected' }
   // The thread its conversation left when Airbnb moved the reservation to another listing: the conversation goes on at its new address.
   const moved = await queryFirst<{ conversation_id: string }>(db, "SELECT conversation_id FROM channel_threads WHERE provider = 'channex' AND moved_from_thread_id = ? AND organization_id = ?", [threadId, home.organization_id])
   return moved ? { status: 'moved', conversation_id: moved.conversation_id } : home

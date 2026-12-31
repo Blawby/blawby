@@ -173,9 +173,14 @@ Check a delivery in Channex and the resulting reservation, message, review or
 listing status in the intended workspace.
 
 Blawby acknowledges a booking revision only after it lands on a connected home.
-A booking, message, review or change request for a property with no enabled
-home answers 503 `CHANNEL_PROPERTY_NOT_READY`, and Channex keeps it
-([unacknowledged revisions stay in the booking revision feed](https://docs.channex.io/api-v.1-documentation/bookings-collection)).
+A revision for a property with no enabled home answers 200 `not_acknowledged`.
+[Its revision stays in the feed](https://docs.channex.io/api-v.1-documentation/bookings-collection),
+Channex sends `non_acked_booking` after 30 minutes, and connecting the home
+loads its reservations again. Messages, reviews and change requests for such a
+property are ignored. Connecting the home imports its conversations and
+reviews. None of these answers fails the delivery:
+[a webhook whose oldest unresolved failure is 72 hours old is deactivated](https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api),
+and every home in the account loses its events.
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first
@@ -220,13 +225,14 @@ sends. Those two values become the production Worker's `CHANNEX_API_KEY` and
 `CHANNEX_WEBHOOK_SECRET`. Do not use production's current
 `CHANNEX_WEBHOOK_SECRET`: it belongs to the staging.channex.io webhook, and
 every delivery from Channex production would fail with 401. If the route copy
-is lost, issue a new key in Channex production and choose a new secret. Step 6
-then writes it to the webhook, and deliveries fail with 401 between the deploy
-and step 6.
+is lost, read the secret from the `x-channex-webhook-secret` header of
+production's webhook in Channex production. `GET /webhooks` returns each
+webhook's `headers`. Issue a new API key in Channex production's web app.
+Never choose a new secret during the cutover: Channex does not retry a 401.
 
 Set up the shell once. `chall` lists a Channex production collection with the
-Worker's own reader (`channexList`), and the last command prints IDs only,
-never a credential:
+Worker's own reader (`channexList`), and `ch` reads one path with
+`channexRequest`. The last command prints IDs only, never a credential:
 
 ```sh
 set -eo pipefail
@@ -237,6 +243,10 @@ chall() { node --experimental-strip-types --import ./tests/unit/support/register
   const [path, query] = process.argv[1].split("?")
   const env = { CHANNEX_BASE_URL: "https://app.channex.io/api/v1", CHANNEX_API_KEY: process.env.CHANNEX_APP_KEY }
   console.log(JSON.stringify(await channexList(env, path, process.argv[2], Object.fromEntries(new URLSearchParams(query)))))' "$1" "$2"; }
+ch() { node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --input-type=module -e '
+  import { channexRequest } from "./server/integrations/channex/client.ts"
+  const env = { CHANNEX_BASE_URL: "https://app.channex.io/api/v1", CHANNEX_API_KEY: process.env.CHANNEX_APP_KEY }
+  console.log(JSON.stringify(await channexRequest(env, process.argv[1])))' "$1"; }
 d1() { corepack yarn wrangler d1 execute DB --remote --json --command "$1" | jq -c '.[0].results'; }
 node -e 'const z = require("node:zlib"); const r = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   const all = [r, ...(r.transfers ? JSON.parse(z.inflateRawSync(Buffer.from(r.transfers, "base64"))) : [])]
@@ -293,16 +303,25 @@ jq -n --slurpfile c d1-connections.json --slurpfile l d1-listings.json --slurpfi
   enabled listing there stops the cutover too. A disabled one is released
   with its home.
 
-List every property in each stored group that no D1 row names. That includes
-the setup property, `prepared imports` (`route-ids.json` `imports`) and anything
-provisioned before Blawby mapped it:
+Each business needs a group of its own. List every property in each stored
+group that the group's own business does not record. That includes another
+business's homes in a shared group, prepared imports (`route-ids.json`
+`imports`) and anything provisioned before Blawby mapped it. Deleting a
+business force-deletes every property in its group. It refuses only for one
+another business records in D1, so a shared group must be split before step 4.
 
 ```sh
-jq -r '.[].group_id' d1-groups.json | while read -r group; do
-  chall "/properties?filter[group_id]=$group" property | jq -c --arg g "$group" --slurpfile m d1-mappings.json --slurpfile c d1-connections.json \
-    '{group: $g, unrecorded: map(select(.id | IN(($m[0][].property_id), ($c[0][].setup_property_id)) | not) | {id, title: .attributes.title})}'
+jq -c '.[]' d1-groups.json | while read -r row; do
+  org=$(jq -r .organization_id <<<"$row"); group=$(jq -r .group_id <<<"$row")
+  chall "/properties?filter[group_id]=$group" property | jq -c --arg o "$org" --arg g "$group" --slurpfile m d1-mappings.json --slurpfile c d1-connections.json \
+    '{organization: $o, group: $g, unrecorded: map(select(.id | IN(($m[0][] | select(.organization_id == $o) | .property_id), ($c[0][] | select(.organization_id == $o) | .setup_property_id)) | not) | {id, title: .attributes.title})}'
 done
 ```
+
+A business whose group holds another business's homes gets a new group in
+Channex production. Create it (`POST /groups` titled `Blawby <organization id>`),
+move that business's properties into it in Channex's web app, and update
+`channex_groups.group_id`. Run this listing again afterwards.
 
 A prepared import whose listing has no `product_airbnb_listings` row must not
 stay in the group. The released code adopts an unrecorded property only when
@@ -439,8 +458,7 @@ For the business with connected homes:
 - A host reply in an open inquiry and in a reservation reaches Airbnb.
 - A calendar change appears on the Airbnb listing.
 - Vrbo setup opens against app.channex.io for one home.
-- Workers logs show no `CHANNEL_PROPERTY_NOT_READY` or `CHANNEL_GROUP_NOT_FOUND`
-  for that business.
+- Workers logs show no `CHANNEL_GROUP_NOT_FOUND` for that business.
 
 These need a connected home and cannot be checked before the release:
 

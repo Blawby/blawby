@@ -299,7 +299,7 @@ test('the configured Channex account acknowledges only revisions landed on a con
     channex.revise('unmapped', { ...booking, id: 'unmapped-stay', property_id: 'other-property' }, '2026-10-15T01:00:00Z')
     await assert.rejects(applyBookingRevision(db, production, 'unmapped', 'prop-1'), /does not match/)
     assert.deepEqual(channex.acked, [])
-    await assert.rejects(applyBookingRevision(db, production, 'unmapped', 'other-property'), { status: 503, data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
+    assert.deepEqual(await applyBookingRevision(db, production, 'unmapped', 'other-property'), { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' })
     assert.deepEqual(channex.acked, [])
     channex.revise('mapped', booking, '2026-10-15T01:01:00Z')
     const result = await applyBookingRevision(db, production, 'mapped', 'prop-1')
@@ -315,7 +315,7 @@ test('the configured Channex account acknowledges only revisions landed on a con
       db.prepare("UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?").bind(productId),
     ])
     channex.revise('cancellation', { ...booking, status: 'cancelled' }, '2026-10-15T01:02:00Z')
-    await assert.rejects(applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 503, data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
+    assert.deepEqual(await applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' })
     assert.deepEqual(channex.acked, ['mapped'])
     assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, result.booking_id)).status, 'confirmed')
 

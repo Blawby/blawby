@@ -81,6 +81,7 @@ test('the webhook diff names a wrong secret without echoing it', async () => {
   const channex = fakeChannex(listed())
   await withFetch(channex, async () => {
     const report = await ensureChannexWebhooks(env, { ...target, secret: 'rotated-secret' }, false)
+    assert.deepEqual(report.map(entry => [entry.propertyId, entry.action]), [[null, 'would_update'], ['property-1', 'would_update']])
     for (const entry of report) assert.deepEqual(entry.differences.slice(-1), ['x-channex-webhook-secret does not match CHANNEX_WEBHOOK_SECRET'])
     assert.doesNotMatch(JSON.stringify(report), /rotated-secret|webhook-secret"/)
   })

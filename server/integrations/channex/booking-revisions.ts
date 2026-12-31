@@ -1,4 +1,3 @@
-import { HTTPError } from 'nitro'
 import { CHANNEX_PROPERTY_HOME } from './listing-mappings'
 import { queryFirst, type DbClient } from '~/server/db'
 import { applyChannelBooking, type ChannelBooking } from '~/server/domain/stays'
@@ -21,7 +20,7 @@ import { publishEvent } from '~/server/events'
  * webhook (docs.channex.io Bookings Collection, Webhook Collection).
  */
 
-export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean }
+export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean } | { status: 'not_acknowledged'; reason: 'CHANNEL_PROPERTY_NOT_READY' }
 
 interface Mapping { organization_id: string; product_id: string; enabled: number; import_stage: string }
 
@@ -96,11 +95,11 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
     const connection = new ChannexConnection(db, env, mapping.organization_id, 'system')
     if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
   }
-  // Only a revision landed on a connected home is acknowledged. Any other stays in
-  // Channex's unacknowledged feed, where Channex redelivers and reports it.
-  if (!mapping || mapping.enabled !== 1) {
-    throw new HTTPError({ statusCode: 503, message: 'This booking is for a home that is not connected to channel sync.', data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
-  }
+  // Only a revision landed on a connected home is acknowledged. Any other stays in Channex's
+  // unacknowledged feed: Channex sends non_acked_booking after 30 minutes, and connecting the home
+  // loads its reservations again. The webhook still answers 2xx, because a failing delivery
+  // deactivates the account's webhook for every home once its oldest failure is 72 hours old.
+  if (!mapping || mapping.enabled !== 1) return { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' }
   const booking = revisedBooking(revision, propertyId)
   const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking)
   if (stay.change && stay.change.terms.overbooked && !stay.change.previous?.overbooked) {

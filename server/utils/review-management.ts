@@ -346,7 +346,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv, pr
     throw reviewError(400, 'INVALID_WEBHOOK', 'The review notification needs review and property IDs', 'payload')
   }
   const home = await queryFirst<ReviewHome & { enabled: number }>(db, CHANNEX_PROPERTY_HOME, [propertyId])
-  if (!home?.enabled) throw reviewError(503, 'CHANNEL_PROPERTY_NOT_READY', 'This review is for a home that is not connected to channel sync', 'property_id')
+  if (!home?.enabled) return { status: 'ignored_disconnected' }
   const result = emptyReviewSync()
   try {
     await importReviewById(db, env, home, ref.data.id, result, now.toISOString())

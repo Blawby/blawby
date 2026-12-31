@@ -10,7 +10,7 @@ import { ChevronRight, Plus, Search, X } from '../Glyphs'
 import { ArrowUp, ChevronDown, ChevronLeft, List, Settings, TriangleAlert } from '../ScreenGlyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import { calendarNightRanges, homeCalendarToday, parseCalendarEditorHomeIds } from '../../../../shared/business-calendar'
-import { addLocalDays } from '../../../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { nightSheetPreview, stayCoversNight, useHomeCalendar } from './data'
@@ -559,6 +559,16 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   }, [cellWidth, offset])
   const hasGridFrame = layout.width > 0 && layout.height > 0
   const hasVisibleRows = hasGridFrame && rows.length > 0
+  // The editor takes its width from the grid: the first selected night is scrolled back into view when it, or the grid's width, changes.
+  const editedNight = editing ? selected?.start : undefined
+  useEffect(() => {
+    if (!editedNight || !hasGridFrame) return
+    const night = calendarDayOffset(trackOrigin.current, editedNight)
+    const last = night + 1 - viewportColumns
+    if (liveColumn.current <= night && liveColumn.current >= last) return
+    const at = liveColumn.current > night ? night : last
+    jump(addLocalDays(trackOrigin.current, Math.floor(at)), at - Math.floor(at))
+  }, [editedNight, hasGridFrame, viewportColumns, jump])
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { x: offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {

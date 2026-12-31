@@ -23,7 +23,7 @@ import {
   isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
 import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
-import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
+import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen, jobLineText, type JobLine } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { ONGOING_RENT_SQL } from './payments'
 import { groupConversationEntries, messageTimes } from '~/shared/message-times'
@@ -207,6 +207,7 @@ function presentEntries(
     let body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
       : payload.reminder ? jobReminderText(payload.reminder as JobReminder, locale)
+      : payload.line ? jobLineText(payload.line as JobLine, message.body ?? '', locale)
         : payload.job && typeof payload.key === 'string' && !payload.key.startsWith('job:') ? jobNotice(payload.job as JobFacts, false, locale) : message.body
     const turnover = context.turnovers.get(message.id)
     if (turnover) {

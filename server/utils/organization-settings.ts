@@ -39,6 +39,7 @@ import { newsletterOrganizationQuery, type NewsletterOrganization } from '~/serv
 import { readNewsletterSettings } from '~/shared/newsletter'
 import { isEmailAddress } from '~/shared/email-address'
 import { isPublicWebsite } from '~/shared/onboarding-flow'
+import { postHeading } from '~/shared/posts'
 
 type SetupEnv = Parameters<typeof createSystemSubdomain>[0]
 
@@ -168,7 +169,7 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
         blog: titles(articles) || t('no_articles_published_yet'),
         careers: totalCount ? t('open_positions_value_1_listings_value_2', { value_1: openCount, value_2: totalCount }) : t('no_job_listings_yet'),
         newsletter: newsletter?.from_email ?? t('newsletter_not_set_up'),
-        posts: titles(posts) || (posts[0] ? t('social_posts_value_1', { value_1: posts[0].total }) : t('no_social_posts_published_yet')),
+        posts: titles(posts.map(post => ({ title: postHeading(post) }))) || (posts[0] ? t('social_posts_value_1', { value_1: posts[0].total }) : t('no_social_posts_published_yet')),
         qa: t('questions_and_answers_on_your_website'),
       }
       const labels = { pages: t('pages'), careers: t('careers'), blog: t('blog'), newsletter: t('newsletter'), posts: t('posts'), qa: t('q_and_a') }

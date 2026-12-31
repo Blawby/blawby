@@ -16,7 +16,7 @@ import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBoo
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
-import { firstName, jobTitle } from '~/server/domain/guest-threads/presentation'
+import { firstName, jobTitle, type JobLine } from '~/server/domain/guest-threads/presentation'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { discardMessagePhotos, groupMessagePhotos, MAX_MESSAGE_PHOTOS, messagePhotoPlacements, messagePhotoRowsSql, MessagePhotoRejection, uploadMessagePhotos, type MessagePhoto, type MessagePhotoRow } from '~/server/domain/guest-threads/attachments'
 import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboard-links'
@@ -96,7 +96,7 @@ export const jobKey = (task: Pick<TaskRow, 'id' | 'product_id'>, after?: string)
 /** A reminder posted under its job's card: the card names the job, so it says only when the job is. `at` is null for a job with no clock time. */
 export interface JobReminder { day: 'today' | 'tomorrow'; at: string | null; timezone: string }
 export const jobReminderText = (reminder: JobReminder, locale: string) => platformText(locale, 'cms.reminder_value_1', {
-  value_1: [platformText(locale, `cms_metadata.today.${reminder.day}`), reminder.at && formatTimestamp(reminder.at, locale, reminder.timezone, { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(', ') })
+  value_1: [platformText(locale, `cms_metadata.today.${reminder.day}`), reminder.at && formatTimestampWithZone(reminder.at, locale, reminder.timezone, { hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(', ') })
 /** An assignment post still carries the job only while no later release ended it. */
 export function jobPostMatchSql(task: string, message: string): string {
   const key = `json_extract(${message}.payload_json, '$.key')`
@@ -2103,18 +2103,29 @@ async function assigneeUsers(db: DbClient, organizationId: string, memberId: str
 
 async function afterWrite(db: DbClient, viewer: TaskViewer, taskId: string, assigned?: string): Promise<TaskView> {
   const env = viewer.principal.env as CloudflareEnv
+  let job = false
   if (assigned) {
     const row = await queryFirst<Pick<TaskRow, 'kind' | 'dedupe_key'>>(db, 'SELECT kind, dedupe_key FROM tasks WHERE organization_id = ? AND id = ?', [viewer.principal.organizationId, taskId])
     if (!row) throw new Error(`Task ${taskId} disappeared after its write`)
     // A job is told in its conversation; any other task by the task alert.
-    const recipients = isJobTask(row) ? []
+    job = isJobTask(row)
+    const recipients = job ? []
       : (await assigneeUsers(db, viewer.principal.organizationId, assigned)).filter(userId => userId !== viewer.principal.userId)
     if (recipients.length) {
       const { notifyTaskAssigned } = await import('~/server/utils/notifications')
       await notifyTaskAssigned(env, db, { organizationId: viewer.principal.organizationId, taskId, actorUserId: viewer.principal.userId, recipientUserIds: recipients })
     }
   }
-  await publishChangedJobs(env, viewer.principal.organizationId, [taskId])
+  try {
+    // An assigned job's conversation is opened by the write that assigns it: its screen needs it to be done. The queued delivery sends the alert.
+    if (job) {
+      const { postJobs } = await import('~/server/domain/cleaner-jobs')
+      await postJobs(env, db, viewer.principal.organizationId, [taskId], false, null, undefined, true)
+    }
+  } finally {
+    // Announced after that post, so the delivery finds it and sends its pending alert; a failed post is made by it.
+    await publishChangedJobs(env, viewer.principal.organizationId, [taskId])
+  }
   await publishBusinessInvalidation(env, viewer.principal.organizationId)
   return getTask(db, viewer, taskId)
 }
@@ -2329,11 +2340,11 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const message = conversationId ? messageQueries({
     conversationId, authorKind: 'member', authorUserId: viewer.principal.userId,
     body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`, occurredAt: now,
-    ...(authored ? { payload: {
-      task_outcome: true,
+    payload: {
+      ...authored ? { task_outcome: true } : { line: { said: input.status === 'done' ? 'done' : 'skipped' } satisfies JobLine },
       ...(submission ? { checklist: submission, timezone: current.timezone } : {}),
-      ...(skippedChecklist ? { checklist_skipped: true } : {}),
-    } } : {}),
+      ...(skippedChecklist ? { checklist_skipped: true, line: { said: 'done_without_checklist' } satisfies JobLine } : {}),
+    },
     guard: participantGuard('c', viewer.principal.userId, 'member'),
   }) : null
   try {

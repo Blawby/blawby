@@ -114,7 +114,7 @@ const POST_COLUMNS = `p.id, p.organization_id, p.location_id, p.slug, p.title, p
 
 export function recentPostCardsQuery(organization: string | { sql: string }): BatchQuery {
   return {
-    query: `SELECT p.id, p.title, p.status, json_extract(p.metadata_json, '$.publication_schedule') AS schedule, p.published_at, count(*) OVER () AS total
+    query: `SELECT p.id, p.title, p.summary AS body, p.status, json_extract(p.metadata_json, '$.publication_schedule') AS schedule, p.published_at, count(*) OVER () AS total
       FROM content_documents p
       WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
       ORDER BY p.updated_at DESC, p.id DESC LIMIT 3`,
@@ -123,7 +123,7 @@ export function recentPostCardsQuery(organization: string | { sql: string }): Ba
 }
 
 export function recentPostCards(rows: unknown[]) {
-  return (rows as (ApiRecord & { id: string; title: string | null; total: number })[]).map(withPublicationSchedule)
+  return (rows as (ApiRecord & { id: string; title: string | null; body: string | null; total: number })[]).map(withPublicationSchedule)
 }
 
 function callToActionOf(metadataJson: string): PostCallToAction | null {

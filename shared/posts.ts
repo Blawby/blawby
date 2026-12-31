@@ -175,3 +175,11 @@ export function articlePostFields(article: { title: string; excerpt?: string | n
     callToAction: { label: 'Read article', url } satisfies PostCallToAction,
   }
 }
+
+/** What a list calls a post: its headline, else how its text begins; null for a post of media alone. */
+export function postHeading(post: { title?: string | null; body?: string | null }): string | null {
+  const text = post.title?.trim() || post.body?.trim().split('\n')[0]!.trim()
+  if (!text) return null
+  const characters = [...text]
+  return characters.length > 80 ? `${characters.slice(0, 79).join('').trimEnd()}…` : text
+}

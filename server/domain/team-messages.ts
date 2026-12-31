@@ -5,7 +5,7 @@ import { announceContentReport, assertSameReport, contentReportId, contentReport
 import { assertAssignedBookingAccess, assertLocationAccess, canManageGroups, listOrganizationMembers, type MemberAccessPrincipal, type OrganizationMemberRow } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import type { JobFacts } from './guest-threads/presentation'
+import type { JobFacts, JobLine } from './guest-threads/presentation'
 import { notifyTeamMessage, prepareTeamMessageNotification, type TeamMessageNotificationInput } from '~/server/utils/notifications'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MessageIdentity } from '~/shared/dashboard-invalidations'
@@ -397,6 +397,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   organizationId: string; subject: JobSubject; seatMemberIds: readonly string[]; body: string; idempotencyKey: string
   /** A reminder under its own job's card: the conversation says only when, and `body` is what its alert says. */
   reminder?: JobReminder
+  /** The event the post reports, for a reader to read in their own language. */
+  line?: JobLine
   /** Who is told, by every channel they keep for team messages; the rest of the roster reads it in the conversation. */
   alertUserIds: readonly string[]
   /** Who it is unread to. */
@@ -415,6 +417,8 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
   readByUserIds?: readonly string[]
   /** Whose job the post is. */
   memberId?: string | null
+  /** The assignment alert is recorded as pending with the post and sent by the queued delivery, not by this write. */
+  alertLater?: boolean
   /** The seats this post hands over, written with it. */
   seating?: BatchQuery[]
   /** Whose job it was: told of the handover that ends their seat. */
@@ -462,13 +466,13 @@ export async function postAutomaticTeamMessage(env: TeamEnv, db: DbClient, input
     ...input.seating ?? []]
   const row = await appendMessage(db, {
     id: messageId, conversationId: threadId, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, body, occurredAt: now,
-    payload: { key: input.idempotencyKey, to: [...new Set(input.addressedUserIds)], job: input.job, ...(input.memberId && { member_id: input.memberId }), ...(input.reminder && { reminder: input.reminder }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
+    payload: { key: input.idempotencyKey, to: [...new Set(input.addressedUserIds)], job: input.job, ...(input.memberId && { member_id: input.memberId }), ...(input.reminder && { reminder: input.reminder }), ...(input.line && { line: input.line }) }, dedupeKey: teamMessageKey(threadId, input.idempotencyKey), guard: input.guard,
   }, assignment ? { organizationId: input.organizationId, env, photos: [], uploaderUserId: null, extra } : extra)
   const created = row.id === messageId
   let alertFailure: { error: unknown } | undefined
   if (created) {
     try {
-      if (input.memberId) await assignment?.send()
+      if (input.memberId) { if (!input.alertLater) await assignment?.send() }
       else await notifyTeamMessage(env, db, await readAlert(threadId))
     } catch (error) {
       // The assignment is already actionable. Keep its post and receipts even if the alert failed.

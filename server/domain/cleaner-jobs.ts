@@ -6,7 +6,7 @@ import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-thr
 import { bookingDay } from '~/server/domain/requests'
 import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, planTurnoverClockChange, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
-import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, formatTimestampWithZone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -133,7 +133,7 @@ function plannedSendQueries(organizationId: string, tasks: Array<{ id: string; t
 }
 
 function warningBody(task: ReminderTask, home: string) {
-  const arrival = formatTimestamp(task.due_at!, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })
+  const arrival = formatTimestampWithZone(task.due_at!, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })
   return `${home} is not marked done and the next guests arrive at ${arrival}.`
 }
 
@@ -148,7 +148,7 @@ export async function turnoverClockQueries(db: DbClient, organizationId: string,
 }
 
 /** Post and schedule only the tasks recorded by the write. */
-export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null, deferAlertFailure?: (failure: AggregateError) => void): Promise<void> {
+export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId: string, taskIds: string[], quiet: boolean, actorUserId: string | null, deferAlertFailure?: (failure: AggregateError) => void, alertLater = false): Promise<void> {
   const now = new Date()
   // A repair reported by a guest carries the active photos of their message, read with the task.
   const tasks = await queryAll<TaskRow & { job_booking_id: string | null; report_photo_ids: string; home: string; guest: string | null; party: number | null; checkout: string | null; checkout_day: string | null; stay_timezone: string | null }>(db, `SELECT t.*, ${jobBookingIdSql('t')} AS job_booking_id,
@@ -203,7 +203,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
   // The person whose change to the stay or job this event records already knows it: every notice it posts is read for them and alerts only the others.
   const post = async (task: TaskRow, job: JobFacts | undefined, subject: JobSubject, seats: readonly string[], key: string, body: string, alertUserIds: readonly string[], threadId?: string, delivery?: { photoAssetIds?: readonly string[]; memberId?: string; seating?: BatchQuery[]; leavingUserIds?: readonly string[] }) => {
     const result = await postAutomaticTeamMessage(env, db, { organizationId, subject, seatMemberIds: seats, body, idempotencyKey: key, alertUserIds: quiet ? [] : alertUserIds.filter(userId => userId !== actorUserId),
-      addressedUserIds: alertUserIds.filter(userId => !hostUsers.includes(userId)), senderName: organization.name, threadId, job, ...delivery, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
+      addressedUserIds: alertUserIds.filter(userId => !hostUsers.includes(userId)), senderName: organization.name, threadId, job, ...delivery, alertLater, readByUserIds: actorUserId ? [actorUserId] : [], guard: { sql: 'EXISTS (SELECT 1 FROM tasks current_task WHERE current_task.organization_id = c.organization_id AND current_task.id = ? AND current_task.version = ?)', params: [task.id, task.version] } })
     postsByThread.set(result.threadId, (postsByThread.get(result.threadId) ?? new Map()).set(key, { id: result.messageId, job, body }))
     return result
   }
@@ -320,7 +320,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
           replay = { threadId: assignment.thread_id, messageId: assignment.message_id, body: assignment.body }
         }
       }
-      if (replay) {
+      if (replay && !alertLater) {
         await resumeTeamAssignmentNotification(env, db, {
           organizationId, threadId: replay.threadId, messageId: replay.messageId, category: 'tasks',
           senderName: organization.name, messagePreview: replay.body, recipientUserIds: roster.cleaners.filter(userId => userId !== actorUserId),
@@ -331,7 +331,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         const when = view.when ? `, ${view.when}` : ''
         // A clean is "Today: clean Ocean Avenue Studio after the 11:00 AM checkout."
         const job = task.kind === 'turnover' && task.starts_at
-          ? `clean ${view.sheet.title} after the ${formatTimestamp(task.starts_at, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })} checkout`
+          ? `clean ${view.sheet.title} after the ${formatTimestampWithZone(task.starts_at, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })} checkout`
           : jobPhrase(view, about, when)
         const body = reminder.kind === 'evening' ? `Tomorrow: ${job}.`
           : reminder.kind === 'morning' ? `Today: ${job}.`
@@ -359,8 +359,9 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
  */
 export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: string; organization_id: string; task_id: string }, now: string): Promise<'sent' | 'not_due'> {
   // The organization's outbox alarm is the only sender. The post and alert each have a stable delivery key.
-  const send = await queryFirst<ReminderTask & { body: string; conversation_id: string | null; status: TaskRow['status'] | null; assigned_member_id: string | null }>(db,
-    `SELECT m.body, m.conversation_id, t.id, t.status, t.assigned_member_id, t.starts_at, t.due_at, t.timezone,
+  const send = await queryFirst<ReminderTask & { home: string | null; body: string; conversation_id: string | null; status: TaskRow['status'] | null; assigned_member_id: string | null }>(db,
+    `SELECT m.body, m.conversation_id, (SELECT COALESCE(home.internal_name, p.name) FROM products p LEFT JOIN product_stay_configs home ON home.organization_id = p.organization_id AND home.product_id = p.id
+        WHERE p.organization_id = t.organization_id AND p.id = t.product_id) AS home, t.id, t.status, t.assigned_member_id, t.starts_at, t.due_at, t.timezone,
       t.kind, t.subject_type, t.subject_id, t.dedupe_key, t.location_id
       FROM scheduled_guest_messages m LEFT JOIN tasks t ON t.organization_id = m.organization_id AND t.id = m.task_id
       WHERE m.id = ? AND m.organization_id = ? AND m.status = 'pending' AND m.due_at <= ?`, [row.id, row.organization_id, now])
@@ -400,8 +401,10 @@ export async function sendTaskSend(env: CloudflareEnv, db: DbClient, row: { id: 
   // The newest card above it: under its own job's card a reminder says only when; under another's it names its job.
   const card = reminder.kind === 'warning' ? null : await queryFirst<{ key: string }>(db, `SELECT json_extract(payload_json, '$.key') AS key FROM messages
     WHERE conversation_id = ? AND author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND substr(json_extract(payload_json, '$.key'), 1, 4) = 'job:' ORDER BY sequence DESC LIMIT 1`, [send.conversation_id])
+  if (reminder.kind === 'warning' && send.home === null) throw new Error(`The home of late clean ${row.task_id} could not be read`)
   const posted = await postAutomaticTeamMessage(env, db, { organizationId: row.organization_id, subject: conversation, seatMemberIds: [], body: send.body,
     ...(card?.key.startsWith(`job:${row.task_id}:`) ? { reminder: { day: reminder.kind === 'evening' ? 'tomorrow' as const : 'today' as const, at: send.kind === 'turnover' ? send.starts_at : null, timezone: send.timezone } } : {}),
+    ...(reminder.kind === 'warning' ? { line: { said: 'not_ready' as const, home: send.home!, arrives_at: send.due_at!, timezone: send.timezone } } : {}),
     idempotencyKey: row.id, alertUserIds: reminder.kind === 'warning' ? hosts : doing,
     addressedUserIds: reminder.kind === 'warning' ? hosts : doing.filter(userId => !hosts.includes(userId)),
     senderName: organization.name, threadId: send.conversation_id })

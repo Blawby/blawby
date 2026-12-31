@@ -2694,6 +2694,12 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, capture_balance_json, price_snapshot_json, created_at, updated_at)
       VALUES ('family-paid', ?, 'acct_seller', 0, 'booking', ?, 'USD', 45000, 45000, '{"currency":"USD","amount":45000,"deducted_fee_amount":1335,"net":43665}', '{"title":"Cabin"}', ?, ?)`).bind(ORG, family.id, NOW, NOW).run()
     assert.deepEqual(await money(), [['total', '$450.00', 'Paid']])
+    // With part of it refunded it is not plain Paid: the amount paid, the refund and the net after refunds add up on the screen.
+    await db.prepare("UPDATE payments SET refunded_amount = 6000 WHERE id = 'family-paid'").run()
+    const refunded = (await screen(bookingScreenEndpoint(ORG, family.id, 'detail'))).rows.filter(row => ['total', 'paid', 'refunded', 'net', 'balance'].includes(row.id)).map(row => [row.label, row.value, ...row.lines ?? []])
+    assert.deepEqual(refunded.slice(1), [['Amount paid', '$450.00'], ['Refunded', '$60.00'], ['Net (after refunds)', '$390.00'], ['Balance', '$0.00']])
+    assert.deepEqual(refunded[0]!.slice(1), ['$450.00', 'Partially refunded'])
+    await db.prepare("UPDATE payments SET refunded_amount = 0 WHERE id = 'family-paid'").run()
     const paidToday = { from: addLocalDays(NOW.slice(0, 10), -1), through: NOW.slice(0, 10) }
     await moveStay(db, env, manager, family.id, { version: family.version, product_id: lodge.id }, 'en')
     const detail = await screen(purchaseScreenEndpoint(ORG, 'family-paid', 'detail'))

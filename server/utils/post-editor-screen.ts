@@ -1,5 +1,5 @@
 import { publicationWallTime } from '~/server/domain/scheduled-publications'
-import { formatTimestamp, localDateAt } from '~/utils/timezone'
+import { formatTimestampWithZone, localDateAt, timezoneLabel } from '~/utils/timezone'
 import { publicationChannels, publicationInstruction, publicationInstructions, type PublicationCode } from '~/server/utils/post-publication-feedback'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
@@ -95,7 +95,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     })]
     return { title: t('schedule_publication'), presentation: dashboardPresentation, back_to: here,
       fields: [
-        { key: 'published_at', kind: 'datetime', label: t('publication_date'), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
+        { key: 'published_at', kind: 'datetime', label: t('publication_date'), hint: timezoneLabel(organization.timezone), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
         { key: 'schedule_channels', kind: 'tags', choice_style: 'chips', label: t('publish_to'), value: '',
           values: savedTargets.map(target => target.channel),
           choices: available.map(target => ({ value: target.channel!, label: destinationName(target.channel!) })) },
@@ -112,7 +112,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: t('available'), max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
@@ -172,7 +172,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       }
     }
     destinations.push({ id: 'schedule', group: 'publish', label: t('schedule_publication'),
-      ...(scheduled ? { value: t(scheduled.status), summary: formatTimestamp(scheduled.published_at, locale, organization.timezone) } : {}),
+      ...(scheduled ? { value: t(scheduled.status), summary: formatTimestampWithZone(scheduled.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) } : {}),
       to: `${list}/${encodeURIComponent(post.id)}/schedule` })
     if (pending && scheduled.targets?.length) destinations.push({ id: 'publish-now', group: 'publish', label: t('publish_now'),
       needs_saved: t('save_changes'), action: publish(t('publish_now'), scheduled.targets) })

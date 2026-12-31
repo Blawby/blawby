@@ -32,7 +32,7 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentRows } from '~/shared/payment-display'
+import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
 import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
@@ -425,13 +425,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
-    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [t(PAYMENT_STATUS_KEYS[withPayments.payment_status])] }) })
+    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [refundedBookingLabel(withPayments, locale) ?? t(PAYMENT_STATUS_KEYS[withPayments.payment_status])] }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
       // Rent with no last month has no total to say it.
       const split = ongoing || paidInPart(withPayments)
-      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
-      if (withPayments.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(withPayments.refunded_minor) })
+      if (split || withPayments.refunded_minor > 0) for (const row of bookingPaidRows(withPayments, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
@@ -440,7 +439,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
         action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(payment.id)}?org=${org}`, method: 'DELETE' }],
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
       for (const online of withPayments.online_payments) {
-        add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor - online.refunded_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
+        add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), ...(online.refunded_minor > 0 ? { lines: [paymentStateLabel({ captured_amount: online.captured_minor, refunded_amount: online.refunded_minor }, locale)] } : {}), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
         if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
           to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
       }
@@ -454,9 +453,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (timed?.balance && isCurrencyCode(timed.balance.currency)) {
     const balance = timed.balance
     const labels = stayPaymentMethodLabels(locale)
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor), lines: [t(PAYMENT_STATUS_KEYS[balance.owed_minor <= 0 ? 'paid' : balance.paid_minor > 0 ? 'partial' : 'unpaid'])] })
-    if (paidInPart(balance)) {
-      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+    const status = balance.owed_minor <= 0 ? 'paid' : balance.paid_minor > 0 ? 'partial' : 'unpaid'
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor), lines: [refundedBookingLabel({ ...balance, payment_status: status }, locale) ?? t(PAYMENT_STATUS_KEYS[status])] })
+    if (paidInPart(balance) || balance.refunded_minor > 0) {
+      for (const row of bookingPaidRows(balance, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(balance.owed_minor) })
     }
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${labels[receipt.method as StayPaymentMethod]}`,

@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { postHeading } from '~/shared/posts'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -27,7 +28,7 @@ import { isDemoOrganization } from '~/shared/demo'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
-import { formatTimestamp } from '~/utils/timezone'
+import { formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 import type { QaRow } from '~/server/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
 
@@ -356,8 +357,8 @@ function postsPane(event: H3Event, slug: string, query: Record<string, unknown>)
         ...page.posts.map((post): CatalogRow => {
           const cover = post.media.find(entry => entry.slot === 'cover')?.thumbnail_url ?? null
           const live = post.publications.filter(item => item.state === 'published').map(item => channelName(item.channel))
-          return { id: post.id, group: 'main', label: post.title?.trim() || t('no_headline'), ...(cover ? { image: cover } : {}),
-            summary: post.publication_schedule?.status === 'scheduled' ? `${t('scheduled')} · ${formatTimestamp(post.publication_schedule.published_at, locale, organization.timezone)}` : post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
+          return { id: post.id, group: 'main', label: postHeading(post) ?? t('no_headline'), ...(cover ? { image: cover } : {}),
+            summary: post.publication_schedule?.status === 'scheduled' ? `${t('scheduled')} · ${formatTimestampWithZone(post.publication_schedule.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
             lines: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', live.length ? t('published_on_value_1', { value_1: live.join(', ') }) : ''].filter(Boolean),
             to: `${base}/${encodeURIComponent(post.id)}${tail()}` }
         }),

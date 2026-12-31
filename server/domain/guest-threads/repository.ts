@@ -15,7 +15,7 @@ import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbCl
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxFilterKind, InboxRow, ListGuestThreadsOptions } from './types'
 import { messageTimes } from '~/shared/message-times'
-import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobNotice, jobTitle, type JobFacts, messageDayWords, providerInstant, stayWhen, visitWhen } from './presentation'
+import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, jobLineText, jobNotice, jobTitle, type JobFacts, type JobLine, messageDayWords, providerInstant, stayWhen, visitWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
@@ -518,9 +518,10 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
   const locale = opts.locale ?? 'en'
   return rows.map(row => {
     if (row.latest_message_id && (row.latest_author_kind === null || row.latest_occurred_at === null)) throw new Error(`The latest message of conversation ${row.id} could not be read`)
+    const line = row.latest_payload_json === null ? undefined : (JSON.parse(row.latest_payload_json) as { line?: JobLine }).line
     const message: LatestMessage | undefined = row.latest_author_kind !== null && row.latest_occurred_at !== null ? {
       authorKind: row.latest_author_kind, actorUserId: row.latest_author_user_id, actorName: row.latest_actor_name, eventName: row.latest_event_name,
-      text: row.latest_body,
+      text: line ? jobLineText(line, row.latest_body ?? '', locale) : row.latest_body,
       photos: row.latest_photos,
       sentAt: row.latest_provider_inserted_at ? providerInstant(row.latest_provider_inserted_at) : row.latest_occurred_at,
     } : undefined
@@ -563,7 +564,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       const work = row.job_kind === null && !told ? null : jobRow(row, told, message?.text ?? null, when !== null && Boolean(opts.releasedApp), locale)
       const title = row.name ?? work?.title ?? row.record_title ?? (others.length ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(others) : platformText(locale, 'cms.you_08b041'))
       return {
-        id: row.id, ...opts.includeSortKey && { last_message_at: row.placed_at }, kind: 'team', title, avatar_initial: initial(title), image_url: row.record_image_url, channel: 'direct',
+        id: row.id, ...opts.includeSortKey && { last_message_at: row.placed_at }, kind: 'team', title, avatar_initial: initial(row.name ?? others[0] ?? row.record_title ?? title), image_url: row.record_image_url, channel: 'direct',
         home: told ? told.home : row.record_unit === 'nights' ? row.record_title : work ? row.record_title ?? row.location_title : row.location_title, when,
         ...work && { job_icon: work.icon },
         preview: work?.preview ?? (message ? [work?.about, messagePreview(message.text, message.photos, locale)].filter(Boolean).join(' · ') : ''),
@@ -603,7 +604,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       // Its sender reads a help case as any conversation of theirs.
       kind: support || row.support_case === 1 && !opts.buyerAudience && !opts.installedApp ? 'support' : 'guest',
       title: shownName,
-      avatar_initial: initial(shownName),
+      // The initial is the person's, never the translated "group of" title's.
+      avatar_initial: initial(opts.buyerAudience ? row.organization_name : guestName),
       image_url: support ? null : row.record_image_url,
       channel: row.reply_channel === 'email' ? 'direct' : row.reply_channel,
       home: row.order_number === null ? row.location_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),

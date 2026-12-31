@@ -120,7 +120,7 @@ export function DateTimeField(props: {
     <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
         {props.kind !== 'time' ? <Month value={chosenDay} today={props.today} choose={pickDay} min={min} max={max} ink={ink} /> : null}
-        {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
+        {kind !== 'date' ? <View style={both && side ? { flex: 1, minWidth: 0 } : undefined}>
           <Times label={label} value={isTime(valueTime) ? valueTime : ''} only={times} choose={pickTime} ink={ink} />
         </View> : null}
       </View>
@@ -188,7 +188,7 @@ function Times({ label, value, only, choose, ink }: { label: string; value: stri
   return <View style={{ gap: 8 }}>
     {only ? null : <TextInput accessibilityLabel={label} placeholder={emptyTime()} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
       onChangeText={setTyped} onSubmitEditing={() => enter(true)} onBlur={() => enter(false)}
-      style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />}
+      style={{ ...fieldFrame(ink), minWidth: 0, minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />}
     <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       {times.map(time => {
         const chosen = time === value

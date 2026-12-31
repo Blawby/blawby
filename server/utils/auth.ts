@@ -635,14 +635,18 @@ function buildAuth(env: CloudflareEnv) {
           const next = at + writes[index]!.length
           await publishEvent(queue, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
           await publishChangedJobs(queue, member.organizationId, changedTaskIds(results.slice(at, next)))
-          await publishBookingHandovers(queue, member.organizationId, handedBookings(results.slice(at, next)), { id: member.id, name: name(member.id) })
+          const handed = handedBookings(results.slice(at, next))
           at = next
+          // Open apps are told access changed before anyone is told of a booking; an unavailable hub is reported after those are sent.
+          let unavailable: APIError | undefined
           try {
             await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId: member.organizationId })
           } catch (cause) {
             if (!(cause instanceof HTTPError) || cause.statusCode !== 503 || !isRecord(cause.data)) throw cause
-            throw new APIError('SERVICE_UNAVAILABLE', { ...cause.data, message: cause.message })
+            unavailable = new APIError('SERVICE_UNAVAILABLE', { ...cause.data, message: cause.message })
           }
+          await publishBookingHandovers(queue, member.organizationId, handed, { id: member.id, name: name(member.id) })
+          if (unavailable) throw unavailable
         }
       })
     } }

@@ -220,6 +220,9 @@ test('every way a member leaves clears their homes and cleaning orders, hands on
       })
       assert.equal(await accessChanges(), before + Number(person !== 'removed'), `${person}'s departure reports its access publication`)
       assert.ok(events.pending.slice(firstEvent).some(({ body }) => body.type === 'calendar.changed' && body.organization_id === ORG && body.booking_id === null))
+      // Whoever takes each tour is told, even when open apps could not be told access changed.
+      assert.deepEqual(events.pending.slice(firstEvent).flatMap(({ body }) => body.type === 'booking.handover' ? [[body.booking_id, body.to_member_id, body.from_member_id]] : []).sort(),
+        Object.entries(expected[person]!).filter(([, member]) => member !== `m-${person}`).map(([booking, member]) => [booking, member, `m-${person}`]).sort())
       for (const [booking, member] of Object.entries(expected[person]!)) assert.equal(await bookedWith(booking), member, `${booking} after ${person} leaves`)
       assert.equal(await db.prepare("SELECT assigned_member_id FROM tasks WHERE id = 'tour-delivery'").first('assigned_member_id'),
         person === 'removed' ? 'm-leaver' : 'm-owner', 'the scheduled reply task follows its booking')

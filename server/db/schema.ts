@@ -1216,8 +1216,9 @@ export const bookings = sqliteTable("bookings", {
 	product_variant_id: text().notNull(),
 	// Slot kinds only; a nights booking has no session.
 	product_session_id: text(),
-	// The Better Auth member booked for a consultation or experience. Keep the
-	// ID as booking history even after the membership ends.
+	// The Better Auth member booked for a consultation or experience. One that
+	// is over keeps who did it; an upcoming one moves on when they leave
+	// (reconcileResponsibilities).
 	assigned_member_id: text(),
 	location_id: text(),
 	starts_at: text().notNull(),

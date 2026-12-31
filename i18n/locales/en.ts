@@ -5475,6 +5475,7 @@ export default {
     "your_reply_sent_later": "Your reply sent later",
     "booked_through_value_1": "Booked through {value_1}",
     "count_more_guest_count_more_guests": "{count} more guest | {count} more guests",
+    "count_upcoming_booking_moves_to_value_1_count_upcoming_bookings_move_to_value_1": "{count} upcoming booking moves to {value_1}. | {count} upcoming bookings move to {value_1}.",
     "conversations_move_here_when_you_archive_them_or_30_days_after": "Conversations move here when you archive them or 30 days after they go quiet.",
     "your_conversations_with_businesses_will_appear_here": "Your conversations with businesses will appear here.",
     "when_a_value_1_writes_the_conversation_appears_here": "When a {value_1} writes, the conversation appears here.",

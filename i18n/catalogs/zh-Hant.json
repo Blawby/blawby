@@ -1047,6 +1047,7 @@
   "cms.your_reply_sent_later": "稍後傳送的回覆",
   "cms.booked_through_value_1": "透過 {value_1} 預訂",
   "cms.count_more_guest_count_more_guests": "另外 {count} 位房客 | 另外 {count} 位房客",
+  "cms.count_upcoming_booking_moves_to_value_1_count_upcoming_bookings_move_to_value_1": "{count} 筆即將到來的預訂將轉給 {value_1}。 | {count} 筆即將到來的預訂將轉給 {value_1}。",
   "cms.conversations_move_here_when_you_archive_them_or_30_days_after": "封存對話後，或對話靜默30天後，對話會移至這裡。",
   "cms.copied": "已複製",
   "cms.copy": "複製",

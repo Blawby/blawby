@@ -1,6 +1,8 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
+import { assertRoleAllows, upcomingPersonalBookingSql, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { Payment } from '~/server/domain/payments'
 import { publishEvent } from '~/server/events'
@@ -96,18 +98,40 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
   await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: bookingId })
 }
 
-/** Replace the team's private note only while the booking still matches the version the team read. */
-export async function setBookingNote(db: DbClient, scope: BookingScope, body: unknown) {
-  if (!isRecord(body)) throw new HTTPError({ statusCode: 400, message: 'private_notes and version are required' })
-  if (typeof body.private_notes !== 'string') throw new HTTPError({ statusCode: 400, message: 'private_notes must be text' })
-  const note = body.private_notes.trim()
-  if (note.length > 2000) throw new HTTPError({ statusCode: 400, message: 'Note must be at most 2000 characters' })
+/**
+ * The team's private note and, on an upcoming consultation or experience, the person it is with, saved only while the booking still
+ * matches the version the team read. Giving a booking to someone else is a booking manager's, to a current member who can hold it.
+ */
+export async function updateTimedBooking(db: DbClient, env: CloudflareEnv, scope: BookingScope & { principal: Pick<MemberAccessPrincipal, 'organizationId' | 'role'> }, body: unknown) {
+  if (!isRecord(body)) throw new HTTPError({ statusCode: 400, message: 'The booking version and a change are required' })
+  if (body.private_notes !== undefined && typeof body.private_notes !== 'string') throw new HTTPError({ statusCode: 400, message: 'private_notes must be text' })
+  const note = typeof body.private_notes === 'string' ? body.private_notes.trim() : undefined
+  if (note !== undefined && note.length > 2000) throw new HTTPError({ statusCode: 400, message: 'Note must be at most 2000 characters' })
+  if (body.assigned_member_id !== undefined && (typeof body.assigned_member_id !== 'string' || !body.assigned_member_id.trim())) {
+    throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
+  }
+  const person = body.assigned_member_id as string | undefined
+  if (note === undefined && person === undefined) throw new HTTPError({ statusCode: 400, message: 'private_notes or assigned_member_id is required' })
   if (typeof body.version !== 'number' || !Number.isSafeInteger(body.version) || body.version < 1) throw new HTTPError({ statusCode: 400, message: 'Booking version is required' })
-  const saved = await queryFirst<{ booking_id: string; private_notes: string | null; version: number }>(db, `
-    UPDATE bookings SET private_notes = ?, version = version + 1, updated_at = ?
-    WHERE organization_id = ? AND id = ? AND version = ?
-    RETURNING id AS booking_id, private_notes, version`, [note || null, new Date().toISOString(), scope.organizationId, scope.bookingId, body.version])
+  const holder = `EXISTS (SELECT 1 FROM member m JOIN user u ON u.id = m.userId JOIN products p ON p.id = bookings.product_id AND p.organization_id = bookings.organization_id
+    LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+    WHERE m.id = ? AND m.organizationId = bookings.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
+  if (person !== undefined) {
+    await assertRoleAllows({ ...scope.principal, permissions: { operations: ['update'] } })
+    const target = await queryFirst<{ upcoming: number; holder: number }>(db, `SELECT ${upcomingPersonalBookingSql('bookings')} AS upcoming, ${holder} AS holder
+      FROM bookings WHERE organization_id = ? AND id = ?`, [person, scope.organizationId, scope.bookingId])
+    if (!target) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+    if (!target.upcoming) throw new HTTPError({ statusCode: 409, message: 'Only an upcoming consultation or experience can be given to someone else', data: { code: 'BOOKING_NOT_REASSIGNABLE', field: 'assigned_member_id' } })
+    if (!target.holder) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace. An attorney needs a verified account and an approved public profile.', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
+  }
+  const saved = await queryFirst<{ booking_id: string; private_notes: string | null; assigned_member_id: string | null; version: number }>(db, `
+    UPDATE bookings SET private_notes = CASE WHEN ? THEN ? ELSE private_notes END, assigned_member_id = COALESCE(?, assigned_member_id), version = version + 1, updated_at = ?
+    WHERE organization_id = ? AND id = ? AND version = ?${person === undefined ? '' : ` AND ${upcomingPersonalBookingSql('bookings')} AND ${holder}`}
+    RETURNING id AS booking_id, private_notes, assigned_member_id, version`,
+  [note === undefined ? 0 : 1, note || null, person ?? null, new Date().toISOString(), scope.organizationId, scope.bookingId, body.version, ...person === undefined ? [] : [person]])
   if (!saved) throw new HTTPError({ statusCode: 409, message: 'This booking changed since you opened it. Reload and try again.' })
+  // The calendar event follows the booking to its new person.
+  if (person !== undefined) await publishEvent(env, { type: 'calendar.changed', organization_id: scope.organizationId, booking_id: scope.bookingId })
   return saved
 }
 

@@ -1082,6 +1082,7 @@
   "cms.your_reply_sent_later": "คำตอบที่คุณส่งภายหลัง",
   "cms.booked_through_value_1": "จองผ่าน {value_1}",
   "cms.count_more_guest_count_more_guests": "แขกอีก {count} คน | แขกอีก {count} คน",
+  "cms.count_upcoming_booking_moves_to_value_1_count_upcoming_bookings_move_to_value_1": "การจองที่กำลังจะมาถึง {count} รายการจะย้ายไปที่ {value_1} | การจองที่กำลังจะมาถึง {count} รายการจะย้ายไปที่ {value_1}",
   "cms.conversations_move_here_when_you_archive_them_or_30_days_after": "บทสนทนาจะย้ายมาที่นี่เมื่อคุณเก็บถาวร หรือ 30 วันหลังจากเงียบไป",
   "cms.copied": "คัดลอกแล้ว",
   "cms.copy": "คัดลอก",

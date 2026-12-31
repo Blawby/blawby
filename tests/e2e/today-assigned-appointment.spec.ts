@@ -286,7 +286,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const ownerDetail = page.locator('#dashboard-panel-booking-details')
     await expect(ownerDetail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
     await expect(ownerDetail.getByText('Assigned attorney', { exact: true })).toBeVisible()
-    await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
+    // The owner manages bookings, so the attorney row opens the choice of who the consultation is with.
+    await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveAttribute('href', `${bookingPath}/person`)
     expect(initialReservationReads).toEqual([])
     page.off('request', watchInitialRead)
     // Changes open from the record's one Manage destination, as Airbnb's Manage reservation.
@@ -403,6 +404,30 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await times.first().scrollIntoViewIfNeeded()
     await change.screenshot({ path: testInfo.outputPath('booking-keeps-attorney-hours.png'),
       mask: [change.getByText(guestName, { exact: true })], maskColor: '#e5e7eb' })
+
+    // The owner gives this one consultation to the practice area's attorney from its Attorney row, then gives it back.
+    await page.goto(`${bookingPath}/person`)
+    const person = page.locator('#dashboard-panel-booking-person')
+    await expect(person.getByRole('radio', { name: 'Assigned attorney', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await person.getByRole('radio', { name: 'Dana Brooks, Esq.', exact: true }).click()
+    await person.screenshot({ path: testInfo.outputPath('booking-reassign-attorney.png') })
+    const reassigned = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${bookingId}` && response.request().method() === 'PATCH')
+    await person.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await reassigned).status()).toBe(200)
+    const handedOver = await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
+    expect(handedOver.booking.assigned_member_id).toBe(owner.id)
+    await body(await page.request.patch(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG }, data: { version: handedOver.booking.version, assigned_member_id: actor.id } }), 200)
+    expect((await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).booking.assigned_member_id).toBe(actor.id)
+
+    // Removing the attorney is asked first, and says where their upcoming consultations go: the owner keeps them here.
+    await page.goto(`${DASHBOARD}/team`)
+    await page.getByRole('button', { name: 'Options for Assigned attorney', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Remove member', exact: true }).click()
+    const removal = page.getByRole('dialog', { name: 'Remove Assigned attorney?', exact: true })
+    await expect(removal).toContainText(/\d+ upcoming bookings? moves? to Dana Brooks, Esq\./)
+    await removal.screenshot({ path: testInfo.outputPath('member-removal-moves-bookings.png') })
+    await removal.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(removal).toBeHidden()
 
     // A client writes to the office that its door sticks. The owner makes a maintenance job of that message, prefilled with the office,
     // for this member, who now does maintenance; their Today has the job, and Done with a note closes it in the job's conversation.

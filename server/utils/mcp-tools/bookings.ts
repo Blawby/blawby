@@ -19,7 +19,7 @@ import { getStay, stayAccessFor, updateStay } from '~/server/domain/stays'
 import { nightBookingFields, nightBookingMutation, nightBookingReceipt, stayDetail, stayTurnoverDetail } from './stays'
 import { executeBookingStatus } from '~/server/domain/guest-threads/operations'
 import { changeBooking } from '~/server/domain/guest-threads/booking-changes'
-import { setBookingNote } from '~/server/domain/bookings'
+import { updateTimedBooking } from '~/server/domain/bookings'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { NOT_HANDLED, requiredString, optionalString, resolveUserUploadedMediaFile, toolFileReference, type McpExecutorContext } from './execution'
 import { MAX_AGREEMENT_BYTES, readBookingAgreement, sendAgreement } from '~/server/domain/agreements'
@@ -38,6 +38,9 @@ const nullableText = { type: ['string', 'null'] }
 const guest = { type: 'object', properties: { name: text, email: text, phone: nullableText }, required: ['name', 'email'] }
 const answersInput = formAnswerInputJsonSchema()
 const questionsRevision = { type: 'string', description: 'Required with answers.' }
+/** A stay's fields, and the member an upcoming consultation or experience is with. */
+const bookingFields = { ...nightBookingFields, assigned_member_id: { type: 'string', description: 'From list_organization_members. A consultation needs a verified attorney with an approved public profile.' } }
+
 const productKind = { type: 'string', enum: [...PRODUCT_KINDS], description: 'What was booked: an experience, legal consultation, restaurant table or place to stay.' }
 /** A session booked with a deposit (#2179): its whole price, what was paid online and recorded, and the rest owed at the session. */
 const sessionBalanceOutput = { type: ['object', 'null'], description: 'Null unless the booking was paid by a deposit and the member can read payments. Record what the guest pays at the session with record_stay_payment.', properties: {
@@ -171,9 +174,9 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { bookings: { type: 'array', items: unpaidBooking } }, required: ['bookings'] },
   }),
   organizationTool({ name: 'update_product_booking', outputSchema: { type: 'object', anyOf: [nightBookingReceipt,
-    { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes'] }] }, domain: 'bookings', minimumRole: 'member',
-    description: 'Edit a booking’s private notes, or a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.',
-    inputSchema: { booking_id: bookingId, version, ...nightBookingFields, overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' }, anyOf: Object.keys(nightBookingFields).map(field => ({ required: [field] })) },
+    { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText, assigned_member_id: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes', 'assigned_member_id'] }] }, domain: 'bookings', minimumRole: 'member',
+    description: 'Edit a booking’s private notes, give an upcoming consultation or experience to another member, or edit a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.',
+    inputSchema: { booking_id: bookingId, version, ...bookingFields, overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' }, anyOf: Object.keys(bookingFields).map(field => ({ required: [field] })) },
     required: ['booking_id', 'version'],
   }),
 ]
@@ -339,8 +342,8 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   if (toolName === 'update_product_booking') {
     const { booking_id: _bookingId, ...patch } = args
     if (access) return stayReceipt(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
-    if (Object.keys(patch).some(field => field !== 'version' && field !== 'private_notes')) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
-    const booking = await setBookingNote(db, { organizationId, bookingId: id }, { ...patch, private_notes: patch.private_notes ?? '' })
+    if (Object.keys(patch).some(field => !['version', 'private_notes', 'assigned_member_id'].includes(field))) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
+    const booking = await updateTimedBooking(db, env, { organizationId, bookingId: id, principal }, patch)
     await publishConversationEvent(env, db, { conversationId: row.conversation_id, type: 'MESSAGE_UPDATE' })
     return { ...booking, unit: 'slot' }
   }

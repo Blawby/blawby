@@ -16,8 +16,12 @@ interface PaymentSubject { productId: string | null; variantId: string | null; m
 
 async function paymentSubject(db: DbClient, payment: Payment): Promise<PaymentSubject> {
   const snapshot = JSON.parse(payment.price_snapshot_json) as { product_id?: unknown; variant_id?: unknown; stay?: { product_id?: unknown } }
-  const held = await queryFirst<{ member_id: string | null }>(db, `SELECT c.assigned_member_id member_id
-    FROM payment_checkout_holds h JOIN product_booking_configs c ON c.product_id=h.product_id AND c.organization_id=h.organization_id WHERE h.payment_id=?`, [payment.id])
+  // The booked person once the booking exists; before it does, the person its offering books.
+  const held = await queryFirst<{ member_id: string | null }>(db, `SELECT CASE WHEN b.id IS NULL THEN c.assigned_member_id ELSE ${bookingAssignedMemberSql('b', 'c.assigned_member_id')} END member_id
+    FROM payments pay LEFT JOIN payment_checkout_holds h ON h.payment_id=pay.id AND h.organization_id=pay.organization_id
+    LEFT JOIN bookings b ON b.organization_id=pay.organization_id AND b.id=CASE WHEN pay.subject_type='booking' THEN COALESCE(pay.subject_id, h.converted_booking_id) END
+    JOIN product_booking_configs c ON c.organization_id=pay.organization_id AND c.product_id=COALESCE(b.product_id, h.product_id)
+    WHERE pay.id=?`, [payment.id])
   return {
     productId: typeof snapshot.product_id === 'string' ? snapshot.product_id : typeof snapshot.stay?.product_id === 'string' ? snapshot.stay.product_id : null,
     variantId: typeof snapshot.variant_id === 'string' ? snapshot.variant_id : null,

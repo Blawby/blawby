@@ -15,6 +15,7 @@ import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } f
 import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
 import { bookingPane, bookingScreenBase, moneyRequestFrom, moneyRequestQueries, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { BatchQuery } from '~/server/db'
 import { currencySymbol } from '~/server/utils/offering-setup'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
 import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
@@ -28,7 +29,9 @@ import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
-import { BATCH_VIEWER, bookingListingScopeSql, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, bookingListingScopeSql, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { keepsBookedMember } from '~/server/utils/provider-allocation'
+import { BOOKABLE_PERSON_SQL, MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { ProductKind } from '~/shared/product-details'
@@ -44,6 +47,7 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
   if (leaf === 'guest-review') return bookingGuestReviewPane(event, slug, bookingId)
+  if (leaf === 'person') return bookingPersonPane(event, slug, bookingId)
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
   if (leaf === 'dates' && readMode === 'standalone') {
     const booking = prepareDashboardBookingDatesRead(bookingId)
@@ -75,6 +79,28 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], Boolean(change))
+}
+
+/** Who an upcoming consultation or experience is with, and the members who can hold it instead: a booking manager's choice, read in the booking's batch. */
+function bookingPersonPane(event: H3Event, slug: string, bookingId: string): MemberPane<CatalogScreenDocument> {
+  const people: BatchQuery = { query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name FROM bookings b
+    JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+    JOIN member m ON m.organizationId = b.organization_id JOIN user u ON u.id = m.userId
+    LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+    WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ? AND ${BOOKABLE_PERSON_SQL('p.kind')} ORDER BY lower(name), m.id`, params: [bookingId] }
+  return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => {
+    const locale = applicationLocale(event)
+    const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+    const timed = read.booking.unit === 'slot' && read.booking.type === 'booking' ? read.booking : null
+    if (!timed?.product_kind || !keepsBookedMember(timed.product_kind) || !timed.available_actions.includes('move') || timed.version === null
+      || !await roleAllows({ organizationId: member.organization.id, role: member.organization.role, permissions: { operations: ['update'] } })) throw notFound('This booking cannot be given to someone else')
+    const back = bookingScreenBase(event, slug, bookingId, query.get('back'))
+    const title = timed.vertical === 'service' ? t('booking_attorney') : platformText(locale, 'vertical.host')
+    const choices = (rows[0]!.results as Array<{ id: string; name: string }>).map(person => ({ value: person.id, label: person.name }))
+    return { title, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), back_to: back, allow_unchanged: false,
+      fields: [{ key: 'assigned_member_id', label: title, kind: 'radio', value: timed.assigned_member_id ?? '', choices, hide_label: true }],
+      commit: { kind: 'submit_request', path: `/api/dashboard/bookings/${encodeURIComponent(bookingId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH', base: { version: timed.version }, return_to: back } }
+  }, [people])
 }
 
 /** The nights an extension added, [from, to), and the version the dates save made, as that save names them; anything else asks nothing. */

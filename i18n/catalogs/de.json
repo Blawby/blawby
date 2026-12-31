@@ -1047,6 +1047,7 @@
   "cms.your_reply_sent_later": "Deine später gesendete Antwort",
   "cms.booked_through_value_1": "Gebucht über {value_1}",
   "cms.count_more_guest_count_more_guests": "{count} weiterer Gast | {count} weitere Gäste",
+  "cms.count_upcoming_booking_moves_to_value_1_count_upcoming_bookings_move_to_value_1": "{count} anstehende Buchung geht an {value_1}. | {count} anstehende Buchungen gehen an {value_1}.",
   "cms.conversations_move_here_when_you_archive_them_or_30_days_after": "Unterhaltungen werden hierher verschoben, wenn du sie archivierst oder 30 Tage nachdem sie ruhig geworden sind.",
   "cms.copied": "Kopiert",
   "cms.copy": "Kopieren",

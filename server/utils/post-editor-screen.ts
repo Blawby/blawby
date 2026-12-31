@@ -1,5 +1,5 @@
 import { publicationWallTime } from '~/server/domain/scheduled-publications'
-import { formatTimestamp, localDateAt } from '~/utils/timezone'
+import { formatTimestampWithZone, localDateAt, timezoneLabel } from '~/utils/timezone'
 import { publicationChannels, publicationInstruction, publicationInstructions, type PublicationCode } from '~/server/utils/post-publication-feedback'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
@@ -7,7 +7,7 @@ import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery, translationControl } from '~/server/utils/localization'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { announcementQuery, type AnnouncedProduct } from '~/server/domain/opportunities'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { preparePost } from '~/server/utils/post-management'
@@ -137,7 +137,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     })]
     return { title: t('schedule_publication'), presentation: dashboardPresentation, back_to: here,
       fields: [
-        { key: 'published_at', kind: 'datetime', label: t('publication_date'), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
+        { key: 'published_at', kind: 'datetime', label: t('publication_date'), hint: timezoneLabel(organization.timezone), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
         { key: 'schedule_channels', kind: 'tags', choice_style: 'chips', label: t('publish_to'), value: '',
           values: savedTargets.map(target => target.channel),
           choices: available.map(target => ({ value: target.channel!, label: destinationName(target.channel!) })) },
@@ -159,7 +159,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(draft ? draft.media.flatMap(item => item.url ? [[item.asset_id, item.url]] : [])
         : media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? draft?.body.slice(0, captionMax) ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? draft?.body.slice(0, captionMax) ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: t('available'), max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? draft?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
@@ -188,7 +188,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       const code = failures.get(channel.channel) ?? (publication?.state === 'failed' && publication.code && Object.hasOwn(publicationInstructions, publication.code) ? publication.code as PublicationCode : undefined)
       const reason = code ? publicationInstruction(locale, code, name) : undefined
       if (blocked && !publication) {
-        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: reason || channel.problems.map(problem => publicationInstruction(locale, problem.code, name)).join(' '),
+        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: reason || channel.problems.map(problem => publicationInstruction(locale, problem.code, name)).join(' · '),
           ...(code ? { status: 'error' as const } : {}),
           ...(!channel.connected || channel.problems.some(problem => problem.code === 'account_unlinked' || problem.code === 'connection_incomplete') ? { external_url: channel.connect_url } : {}) })
         continue
@@ -221,7 +221,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     }
     destinations.push({ id: 'schedule', group: 'publish', label: t('schedule_publication'),
       // One line, so the row says when: a row shows its value in place of its summary.
-      ...(scheduled ? { summary: `${t(scheduled.status)} · ${formatTimestamp(scheduled.published_at, locale, organization.timezone)}` } : {}),
+      ...(scheduled ? { summary: `${t(scheduled.status)} · ${formatTimestampWithZone(scheduled.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` } : {}),
       to: `${list}/${encodeURIComponent(post.id)}/schedule` })
     if (pending && scheduled.targets?.length) destinations.push({ id: 'publish-now', group: 'publish', label: t('publish_now'),
       needs_saved: t('save_changes'), action: publish(t('publish_now'), scheduled.targets) })
@@ -237,6 +237,13 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
         label: t('connect_value_1', { value_1: CHANNEL_NAMES[channel.channel] }), external_url: channel.connect_url })
     }
   }
+  // A draft or scheduled post can be removed here; the delete operation is the owners' and admins'. It leaves what a channel already shows.
+  const publishedOn = post?.publications.filter(publication => publication.state === 'published').map(publication => CHANNEL_NAMES[publication.channel]) ?? []
+  const remove: CatalogRow[] = post && post.status !== 'published' && isOrganizationWideRole(organization.role)
+    ? [{ id: 'delete', group: 'publish', label: t('delete_post'), action: { kind: 'request', label: t('delete_post'), return_to: `${list}${tail}`,
+      requests: [{ path: `${api}/${encodeURIComponent(post.id)}`, method: 'DELETE' }],
+      confirm: { title: t('delete_this_post'), detail: publishedOn.length ? `${t('post_delete_stays_published_on_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(publishedOn) })} ${t('this_cannot_be_undone')}` : t('this_cannot_be_undone'), confirm_label: t('delete_post'), cancel_label: t('keep_post') } } }]
+    : []
   const view = post ? post.status === 'published' ? post.canonical_url : post.preview_url : null
 
   const feedback = post && failures.size ? [
@@ -252,7 +259,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     ...(post ? { groups: [{ id: 'publish', label: t('publish_to') }] } : {}),
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
-      ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
+      ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : [], ...remove],
     ...!post ? { require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
       any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
     allow_unchanged: Boolean(post ?? draft), require_valid_save: true, save_in_header: true,

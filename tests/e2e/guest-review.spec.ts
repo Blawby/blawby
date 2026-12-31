@@ -137,6 +137,25 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
           await expect(panel.getByRole('button', { name: 'Submit to Airbnb' })).toHaveCount(0)
         }
         await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`stay-host-parity-guest-review-${index === 0 ? 'form' : 'submitted'}-${width}.png`) })
+        if (index === 0 && width === 375) {
+          const endpoint = `/api/dashboard/bookings/${id}/guest-review`
+          await page.route(url => url.pathname === endpoint, route => route.fulfill({
+            status: 422, json: { message: 'Choose a different public review.' },
+          }), { times: 1 })
+          await panel.getByRole('radiogroup', { name: 'Cleanliness' }).getByRole('radio', { name: '3 ★' }).click()
+          await panel.getByRole('radiogroup', { name: 'Communication' }).getByRole('radio', { name: '4 ★' }).click()
+          await panel.getByRole('checkbox', { name: 'Messy kitchen' }).click()
+          await panel.getByRole('textbox', { name: 'Public review' }).fill('The guest responded to messages.')
+          await panel.getByRole('radio', { name: 'Yes', exact: true }).click()
+          const posted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === endpoint)
+          await panel.getByRole('button', { name: 'Submit to Airbnb' }).click()
+          expect((await posted).postDataJSON()).toEqual({
+            step: 'review', draft: 'write', public_review: 'The guest responded to messages.', is_reviewee_recommended: true,
+            scores: [{ category: 'respect_house_rules', rating: 5 }, { category: 'communication', rating: 4 }, { category: 'cleanliness', rating: 3 }],
+            tags: ['host_review_guest_negative_messy_kitchen'],
+          })
+          await expect(panel.getByText('Choose a different public review.')).toBeVisible()
+        }
       }
     }
     // The month these reservations arrived in, as Earnings and Performance show it beside what the host was paid directly.

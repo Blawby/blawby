@@ -505,7 +505,7 @@ async function notifyGuestReview(db: DbClient, env: CloudflareEnv, home: ReviewH
 export interface GuestReviewRow {
   property_id: string | null
   booking_id: string
-  channex_review_id: string
+  channex_review_id: string | null
   guest_review: string | null
   guest_review_submitted_at: string | null
   guest_review_expires_at: string | null
@@ -543,8 +543,9 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
     LEFT JOIN product_channel_mappings m ON m.provider = 'channex' AND m.enabled = 1 AND m.property_id = b.channex_review_property_id
       AND m.organization_id = b.organization_id AND m.product_id = COALESCE(b.booked_product_id, b.product_id)
     WHERE b.organization_id = ${organization.query} AND ${opportunities ? '' : 'b.id = '}${target.query}
-      AND b.provider = 'channex' AND b.channel = 'airbnb' AND b.channex_review_id IS NOT NULL
-      AND (b.guest_review_submitted_at IS NOT NULL OR (b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))
+      AND b.provider = 'channex' AND b.channel = 'airbnb'
+      AND (b.guest_review_submitted_at IS NOT NULL
+        OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))
       AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
         AND reviewer.userId = ${typeof userId === 'string' ? '?' : userId.sql}
         AND ${reviewerSql('reviewer')})
@@ -611,7 +612,7 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   assertDemoOrganizationWriteAccess(state, platformAdmin)
   if (state.guest_review_submitted_at) throw reviewError(409, 'GUEST_REVIEW_SENT', 'This review has already been sent')
   if (state.expired) throw reviewError(409, 'GUEST_REVIEW_EXPIRED', 'The Airbnb guest review window has closed')
-  if (state.days_left === null || !state.property_id) throw reviewError(404, 'GUEST_REVIEW_UNAVAILABLE', 'This stay has no open Airbnb review')
+  if (state.days_left === null || !state.property_id || !state.channex_review_id) throw reviewError(404, 'GUEST_REVIEW_UNAVAILABLE', 'This stay has no open Airbnb review')
   const parsed = guestReviewSchema.safeParse(body)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!
@@ -620,9 +621,6 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
 
   const account = channexAccount(principal.env, state.property_id)
   const guest_review = parsed.data
-  const identity = [bookingId, principal.organizationId, state.channex_review_id, state.external_booking_id, state.property_id]
-  const reviewIdentity = `id = ? AND organization_id = ? AND channex_review_id = ? AND external_booking_id = ?
-    AND channex_review_property_id = ?`
   let result
   try {
     result = await channexRequest(account, `/reviews/${encodeURIComponent(state.channex_review_id)}/guest_review`, 'POST', { review: guest_review })
@@ -632,7 +630,9 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
     if (status === 410 && error.provider?.code === 'review_expired') {
       const closedAt = now.toISOString()
       await execute(db, `UPDATE bookings SET guest_review_expires_at = COALESCE(MIN(guest_review_expires_at, ?), ?)
-        WHERE ${reviewIdentity} AND guest_review_submitted_at IS NULL`, [closedAt, closedAt, ...identity])
+        WHERE id = ? AND organization_id = ? AND channex_review_id = ? AND external_booking_id = ?
+          AND channex_review_property_id = ? AND guest_review_submitted_at IS NULL`,
+      [closedAt, closedAt, bookingId, principal.organizationId, state.channex_review_id, state.external_booking_id, state.property_id])
       await publishBusinessInvalidation(principal.env, principal.organizationId)
       throw reviewError(409, 'GUEST_REVIEW_EXPIRED', error.provider.message ?? 'Airbnb says the guest review window has closed')
     }
@@ -653,10 +653,11 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
   }
   if (result.success !== true) throw new ChannexError('Channex did not accept the Airbnb guest review', 502)
 
+  // Channex can replace its booking and review IDs during an account transfer. The accepted review belongs to the same Blawby stay.
   const stored = await queryFirst<{ id: string }>(db, `
     UPDATE bookings SET guest_review = ?, guest_review_submitted_at = COALESCE(guest_review_submitted_at, ?)
-    WHERE ${reviewIdentity} AND guest_review IS NULL RETURNING id`,
-  [JSON.stringify(guest_review), now.toISOString(), ...identity])
+    WHERE id = ? AND organization_id = ? AND provider = 'channex' AND channel = 'airbnb' AND guest_review IS NULL RETURNING id`,
+  [JSON.stringify(guest_review), now.toISOString(), bookingId, principal.organizationId])
   if (!stored) throw reviewError(409, 'GUEST_REVIEW_STATE_CHANGED', 'Channex accepted the review but the submission could not be recorded')
   await publishBusinessInvalidation(principal.env, principal.organizationId)
   return { booking_id: bookingId, guest_review }

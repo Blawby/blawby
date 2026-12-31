@@ -792,6 +792,7 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
   }
   const reviews = new Map<string, ReturnType<typeof airbnbReviewResource>>()
   let status = 422, accepted = false, calls = 0, reads = 0
+  let reimportedStayId: string | undefined
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://channex.test/')) return realFetch(input, init)
     const path = new URL(String(input)).pathname
@@ -812,6 +813,12 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
       422: { code: 'validation_error', title: 'Validation Error', details: { public_review: ['contains a link'] } },
       429: { code: 'rate_limit', title: 'Too Many Requests' },
       500: { code: 'internal_error', title: 'Airbnb did not respond' },
+    }
+    if (status === 200 && accepted) {
+      const reimported = await applyChannelBooking(db, env, ORG, productId, {
+        ...booking('after-submit-transfer'), revision_id: 'submit-transfer-revision', provider_updated_at: '2026-10-18T00:00:00Z',
+      })
+      reimportedStayId = reimported.id
     }
     return Response.json(status === 200 ? { success: accepted } : { errors: errors[status] }, { status })
   })
@@ -970,10 +977,14 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     const sent = await send({ ...review, public_review: review.public_review.padEnd(1001), private_review: review.private_review.padEnd(1001) })
     assert.equal(sent.status, 200, await sent.clone().text())
     assert.deepEqual(await sent.json(), { booking_id: stay.id, guest_review: review })
+    assert.equal(reimportedStayId, stay.id)
+    assert.equal((await read())?.external_booking_id, 'after-submit-transfer')
+    assert.equal((await read())?.channex_review_id, null)
     assert.deepEqual((await read())?.guest_review, review)
     assert.equal((await read())?.guest_review_submitted_at, now.toISOString())
     assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
-    await mirror(airbnbReviewResource(providerReview.id, providerReview, 'booking'), 'updated_review')
+    await mirror(airbnbReviewResource('reimported-review', providerReview, 'after-submit-transfer'), 'updated_review')
+    assert.equal((await read())?.channex_review_id, 'reimported-review')
     assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     assert.equal((await send(review)).status, 409)
     assert.equal(calls, 6)
@@ -1047,6 +1058,10 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     const feedback = await request(`/api/organizations/${ORG}/tasks/${task.id}/guest-review-feedback`, note, { authorization: `Bearer ${cleanerToken}` }, 'PATCH')
     assert.equal(feedback.status, 200, await feedback.clone().text())
     assert.deepEqual(await cleanerToday(), [])
+    const otherFeedback = await request(`/api/organizations/${ORG}/tasks/${task.id}/guest-review-feedback`,
+      { guest_review_feedback: 'A different observation.' }, { authorization: `Bearer ${hostToken}` }, 'PATCH')
+    assert.equal(otherFeedback.status, 404)
+    assert.deepEqual(await otherFeedback.json().then(({ data }) => data), { code: 'GUEST_REVIEW_FEEDBACK_UNAVAILABLE', field: 'task_id' })
     assert.equal((await read(webhookNow, cleaned.id))?.guest_review_feedback, note.guest_review_feedback)
     const suggested = await request(`/api/dashboard/bookings/${cleaned.id}/guest-review?org=${ORG}`, { step: 'draft', draft: 'suggest' }, { authorization: `Bearer ${token}` })
     assert.equal(suggested.status, 200, await suggested.clone().text())

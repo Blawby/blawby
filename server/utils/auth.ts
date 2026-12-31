@@ -47,6 +47,7 @@ import { integrationsThroughAccount } from '~/server/utils/organization-integrat
 import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, departedResponsibilityQueries, reconcileResponsibilities } from '~/server/utils/member-access'
 import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
+import { isRecord } from '~/server/utils/type-guards'
 
 // Modules only some paths use, loaded by the path that needs one.
 const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
@@ -528,6 +529,8 @@ function buildAuth(env: CloudflareEnv) {
         'SELECT id, organizationId, userId FROM member WHERE id = ?', [id])
       if (model === 'member' && membership?.id !== id) throw new APIError('CONFLICT', { message: 'This member has already left the workspace.' })
       if (model === 'user' && !account) throw new Error('The account’s memberships were not read before deletion')
+      const actorId = removing ? context.context.session?.user.id : leaving ? membership?.userId : null
+      if (removing && !actorId) throw new Error('Member removal has no authenticated actor')
 
       const now = new Date().toISOString()
       const chosen = handover?.to
@@ -544,7 +547,7 @@ function buildAuth(env: CloudflareEnv) {
       const auditIds = memberships.map(() => crypto.randomUUID())
       const audits = memberships.map((member, index) => organizationEventQuery({
         id: auditIds[index], organizationId: member.organizationId,
-        actorId: account ? null : context.context.session?.user.id ?? (leaving ? member.userId : null),
+        actorId,
         eventType: 'member.removed', entityType: 'member', entityId: member.id,
         // The first account audit checks every membership before the audit chain can run.
         ...account && index === 0 ? { guard: {
@@ -581,7 +584,12 @@ function buildAuth(env: CloudflareEnv) {
           await publishEvent(queue, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
           await publishChangedJobs(queue, member.organizationId, changedTaskIds(results.slice(at, next)))
           at = next
-          await publishAccessInvalidation(env, { organizationId: member.organizationId })
+          try {
+            await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId: member.organizationId })
+          } catch (cause) {
+            if (!(cause instanceof HTTPError) || cause.statusCode !== 503 || !isRecord(cause.data)) throw cause
+            throw new APIError('SERVICE_UNAVAILABLE', { ...cause.data, message: cause.message })
+          }
         }
       })
     } }
@@ -910,7 +918,9 @@ function buildAuth(env: CloudflareEnv) {
             const snapshot = await accountDeparture.get()
             if (snapshot?.userId !== user.id) throw new Error('The deleted account\'s references were not read before deletion')
             for (const departure of snapshot.records) {
-              if (departure.kind === 'calendar') await publishEvent(env, { type: 'calendar.changed', organization_id: departure.organizationId, booking_id: departure.id })
+              if (departure.kind === 'calendar') await publishEvent({ EVENTS: env.EVENTS }, {
+                type: 'calendar.changed', organization_id: departure.organizationId, booking_id: departure.id,
+              })
             }
           },
         },

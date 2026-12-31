@@ -526,8 +526,10 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
     ...departedResponsibilityQueries(organizationId, new Date().toISOString()),
     departedParticipantsQuery(organizationId),
   ], { operation: 'Reconcile departed responsibility targets' })
-  await publishChangedJobs(env, organizationId, changedTaskIds(results))
-  if (results.some(result => result.meta.changes > 0)) await publishAccessInvalidation(env, { organizationId })
+  await publishChangedJobs({ EVENTS: env.EVENTS }, organizationId, changedTaskIds(results))
+  if (results.some(result => result.meta.changes > 0)) {
+    await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId })
+  }
 }
 
 /**

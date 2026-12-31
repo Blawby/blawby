@@ -30,6 +30,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
         const event = await request.json()
         if (event.type === 'access.changed') {
           const cache = this.env.ORGANIZATION_CACHE
+          if (await cache.get('refuse-access-changed')) return new Response(null, { status: 503 })
           await cache.put('access-changed:count', String(Number(await cache.get('access-changed:count') ?? '0') + 1))
         }
         return new Response(null, { status: 204 })
@@ -42,7 +43,9 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     const db = await runtime.getD1Database('DB')
     const cache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
     const events = captureEvents()
+    const deferred: Promise<unknown>[] = []
     const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: events.binding, MEDIA_BASE_URL: 'https://media.example.test', BETTER_AUTH_SECRET: 'departure-proof-secret-long-enough', BETTER_AUTH_URL: BASE,
+      waitUntil: (promise: Promise<unknown>) => { deferred.push(promise.then(value => value, error => error)) },
       NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_departure_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
     await applySchema(db)
     await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
@@ -167,6 +170,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
     assert.equal(await removals('removed'), 0)
     await db.prepare('DROP TRIGGER reject_handover').run()
+    await Promise.all(deferred.splice(0))
     // Where each upcoming tour is after each departure.
     const expected: Record<string, Record<string, string>> = {
       removed: { 'upcoming-removed': 'm-leaver', 'upcoming-removed-for-deleter': 'm-leaver' },
@@ -177,8 +181,15 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     for (const [person, depart] of departures) {
       const before = await accessChanges()
       const firstEvent = events.pending.length
+      if (person === 'removed') await cache.put('refuse-access-changed', '1')
       const response = await depart()
-      assert.equal(response.status, 200, `${person}: ${await response.clone().text()}`)
+      if (person === 'removed') {
+        assert.equal(response.status, 503, await response.clone().text())
+        assert.partialDeepStrictEqual(await response.json(), { code: 'DASHBOARD_PUBLICATION_FAILED', committed: true })
+        await cache.delete('refuse-access-changed')
+      } else {
+        assert.equal(response.status, 200, `${person}: ${await response.clone().text()}`)
+      }
       assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, person).first('n'), 0)
       assert.equal(await homeAssignee(person), null, `${person}'s home is unassigned`)
       assert.deepEqual(await experienceAssignee(person), { assigned_member_id: null }, `${person}'s experience is kept, unassigned`)
@@ -194,7 +205,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       assert.deepEqual(JSON.parse(departure.payload_json).metadata, {
         userId: person, operation: person === 'removed' ? 'removed' : person === 'leaver' ? 'left' : 'account_deleted',
       })
-      assert.ok(await accessChanges() > before, `${person}'s departure publishes access.changed`)
+      assert.equal(await accessChanges(), before + Number(person !== 'removed'), `${person}'s departure reports its access publication`)
       assert.ok(events.pending.slice(firstEvent).some(({ body }) => body.type === 'calendar.changed' && body.organization_id === ORG && body.booking_id === null))
       for (const [booking, member] of Object.entries(expected[person]!)) assert.equal(await bookedWith(booking), member, `${booking} after ${person} leaves`)
       assert.equal(await db.prepare("SELECT assigned_member_id FROM tasks WHERE id = 'tour-delivery'").first('assigned_member_id'),
@@ -202,6 +213,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       // The tour that is over keeps who hosted it.
       assert.equal(await bookedWith(`past-${person}`), `m-${person}`, `${person}'s past tour keeps its host`)
     }
+    await Promise.all(deferred)
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user WHERE id = 'deleter'").first('n'), 0)
 
     // Three homes, three experiences, seven upcoming tour moves and two scheduled reply task transfers.

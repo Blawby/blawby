@@ -14,7 +14,7 @@ import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, loc
 export const BOOKING_RECEIVED_DELAYS = [0, 1, 5] as const
 export type BookingReceivedDelay = typeof BOOKING_RECEIVED_DELAYS[number]
 
-export type GuestMessageSchedule = ({
+export type BookingMessageSchedule = ({
   trigger: 'booking_received'
   delay_minutes: BookingReceivedDelay
 } | {
@@ -26,7 +26,28 @@ export type GuestMessageSchedule = ({
   offset_hours: number
 }) & { product_ids: string[]; channels?: StayChannel[]; send_if_booked_late?: true }
 
-export const SCHEDULE_LIMITS = { offerings: 100, days: 365, hours: 72 } as const
+/**
+ * An automatic reply on the business's connected Instagram account or Facebook
+ * Page (`provider` and `target_id`): to a comment holding
+ * one of its `keywords`, with an optional `public_reply` under the comment, or
+ * to a person's first direct message. The template's body is the private reply.
+ */
+export const SOCIAL_REPLY_PROVIDERS = ['instagram', 'facebook'] as const
+export type SocialReplyProvider = typeof SOCIAL_REPLY_PROVIDERS[number]
+export type SocialReplySchedule = ({ trigger: 'comment'; keywords: string[]; public_reply?: string }
+  | { trigger: 'first_message' }) & { provider: SocialReplyProvider; target_id: string }
+/** A stored template sent for bookings on a schedule: neither a quick reply nor an Instagram or Facebook reply. */
+export const BOOKING_SCHEDULE_SQL = "schedule_json IS NOT NULL AND json_extract(schedule_json, '$.trigger') IN ('booking_received', 'check_in', 'check_out')"
+
+export type GuestMessageSchedule = BookingMessageSchedule | SocialReplySchedule
+
+export function isSocialReplySchedule(schedule: GuestMessageSchedule): schedule is SocialReplySchedule {
+  return schedule.trigger === 'comment' || schedule.trigger === 'first_message'
+}
+
+export const SCHEDULE_LIMITS = { offerings: 100, days: 365, hours: 72, keywords: 50, keyword: 100, public_reply: 2000 } as const
+/** Instagram: "Message text must be UTF-8 and be a 1000 bytes or less." (Instagram messaging API). */
+export const INSTAGRAM_MESSAGE_BYTES = 1000
 
 /** The catalog sentence (cms.*) a host reads for each cancellation. */
 export const SCHEDULED_CANCELLATION_REASONS = {
@@ -80,10 +101,11 @@ export function messageText(value: unknown, field: string, maximum: number): str
 export function parseGuestMessageSchedule(value: unknown, stored = false): GuestMessageSchedule | null {
   const invalid = (message: string, field: string): never => messagingError(stored ? 500 : 422, stored ? 'INVALID_MESSAGE_TEMPLATE' : 'INVALID_MESSAGING_FIELD', message, field)
   if (value === null && stored) return null
-  if (value === null || value === undefined) messagingError(422, 'MESSAGE_SCHEDULE_REQUIRED', 'An automatic message needs a schedule: when it is sent, and for which offerings', 'schedule')
+  if (value === null || value === undefined) messagingError(422, 'MESSAGE_SCHEDULE_REQUIRED', 'Choose when the automatic message is sent', 'schedule')
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Provide a schedule object', 'schedule')
   const schedule = value as Record<string, unknown>
-  if (schedule.trigger !== 'booking_received' && schedule.trigger !== 'check_in' && schedule.trigger !== 'check_out') invalid('Choose booking_received, check_in, or check_out', 'schedule.trigger')
+  if (schedule.trigger === 'comment' || schedule.trigger === 'first_message') return parseSocialReplySchedule(schedule, invalid)
+  if (schedule.trigger !== 'booking_received' && schedule.trigger !== 'check_in' && schedule.trigger !== 'check_out') invalid('Choose when the automatic message is sent', 'schedule.trigger')
   const ids = schedule.product_ids as unknown[]
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > SCHEDULE_LIMITS.offerings || ids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())) invalid('Select 1 to 100 offerings', 'schedule.product_ids')
   if (new Set(ids).size !== ids.length) invalid('Select each offering only once', 'schedule.product_ids')
@@ -115,6 +137,48 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   return { trigger, offset_days: schedule.offset_days as number, ...(time === undefined ? {} : { local_time: time }), ...timingScope }
 }
 
+function parseSocialReplySchedule(schedule: Record<string, unknown>, invalid: (message: string, field: string) => never): SocialReplySchedule {
+  const { provider, target_id } = schedule
+  if (provider !== 'instagram' && provider !== 'facebook') invalid('Choose Instagram or Facebook', 'schedule.provider')
+  if (typeof target_id !== 'string' || !target_id.trim() || target_id !== target_id.trim()) invalid('Choose a connected account', 'schedule.target_id')
+  const allowed = schedule.trigger === 'comment' ? ['trigger', 'provider', 'target_id', 'keywords', 'public_reply'] : ['trigger', 'provider', 'target_id']
+  if (Object.keys(schedule).some(key => !allowed.includes(key))) invalid('The schedule contains unsupported fields', 'schedule')
+  if (schedule.trigger === 'first_message') return { trigger: 'first_message', provider, target_id }
+  const keywords = schedule.keywords
+  if (!Array.isArray(keywords) || !keywords.length || keywords.length > SCHEDULE_LIMITS.keywords
+    || keywords.some(word => typeof word !== 'string' || !word.trim() || word.trim().length > SCHEDULE_LIMITS.keyword || !commentWords(word).length)) {
+    invalid(`Add 1 to ${SCHEDULE_LIMITS.keywords} words, each up to ${SCHEDULE_LIMITS.keyword} characters`, 'schedule.keywords')
+  }
+  const words = (keywords as string[]).map(word => word.trim())
+  if (new Set(words.map(word => commentWords(word).join(' '))).size !== words.length) invalid('Add each word only once', 'schedule.keywords')
+  const publicReply = schedule.public_reply
+  if (publicReply !== undefined && publicReply !== null && (typeof publicReply !== 'string' || !publicReply.trim() || publicReply.trim().length > SCHEDULE_LIMITS.public_reply)) {
+    invalid(`The public reply must contain 1 to ${SCHEDULE_LIMITS.public_reply} characters`, 'schedule.public_reply')
+  }
+  return { trigger: 'comment', provider, target_id, keywords: words, ...(typeof publicReply === 'string' ? { public_reply: publicReply.trim() } : {}) }
+}
+
+/**
+ * A text's words as Unicode's word segmentation reads them (Intl.Segmenter,
+ * which divides Thai, Japanese and Chinese without spaces too), compared without
+ * case or compatibility forms.
+ */
+const wordSegmenter = new Intl.Segmenter('und', { granularity: 'word' })
+
+function commentWords(text: string): string[] {
+  return Array.from(wordSegmenter.segment(text.normalize('NFKC').toLowerCase()))
+    .filter(segment => segment.isWordLike).map(segment => segment.segment)
+}
+
+/** Whether a comment holds one of the words (or phrases) whole: "menu" answers "the menu?" and not "menus". */
+export function commentHasKeyword(text: string, keywords: readonly string[]): boolean {
+  const words = commentWords(text)
+  return keywords.some(keyword => {
+    const wanted = commentWords(keyword)
+    return words.some((_, start) => wanted.every((word, offset) => words[start + offset] === word))
+  })
+}
+
 /**
  * The start or end a schedule counts from: its local calendar day, and its
  * instant when the booking has one (a stay's needs its home's check-in or
@@ -122,7 +186,7 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
  */
 export interface ScheduleAnchor { date: string; instant: string | null }
 
-function eventInstant(schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }>, anchor: ScheduleAnchor): Date {
+function eventInstant(schedule: Exclude<BookingMessageSchedule, { trigger: 'booking_received' }>, anchor: ScheduleAnchor): Date {
   if (anchor.instant === null) {
     const eventName = schedule.trigger === 'check_in' ? 'check-in' : 'checkout'
     const timing = 'offset_hours' in schedule ? `to send a message hours ${schedule.offset_hours < 0 ? 'before' : 'after'} it`
@@ -141,7 +205,7 @@ function eventClock(instant: Date, timezone: string): string {
 }
 
 /** The installed date library owns timezone conversion and DST rejection. */
-export function guestMessageDueAt(schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }>, anchors: { check_in: ScheduleAnchor; check_out: ScheduleAnchor }, timezone: string): string {
+export function guestMessageDueAt(schedule: Exclude<BookingMessageSchedule, { trigger: 'booking_received' }>, anchors: { check_in: ScheduleAnchor; check_out: ScheduleAnchor }, timezone: string): string {
   const anchor = anchors[schedule.trigger]
   if (!isValidTimezone(timezone) || /^[+-]/.test(timezone)) messagingError(500, 'INVALID_HOME_TIMEZONE', 'Scheduled messages require the booking’s IANA timezone', 'timezone')
   if ('offset_hours' in schedule) {

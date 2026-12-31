@@ -6318,5 +6318,11 @@
   "cms_metadata.messages.inquiry": "Yêu cầu thông tin",
   "cms_metadata.messages.paid": "Đã thanh toán",
   "cms.recent": "Gần đây",
-  "cms.only_visible_to_you": "Chỉ bạn nhìn thấy"
+  "cms.only_visible_to_you": "Chỉ bạn nhìn thấy",
+  "cms.reply_to_comments": "Khi có người bình luận trên Instagram hoặc Facebook",
+  "cms.reply_to_first_messages": "Khi có người nhắn tin cho bạn lần đầu trên Instagram hoặc Facebook",
+  "cms.comment_reply_words": "Từ trong bình luận",
+  "cms.comment_public_reply": "Trả lời công khai",
+  "cms.comment_reply_schedule": "Khi bình luận có {value_1}",
+  "cms.first_message_reply_schedule": "Khi có người nhắn tin cho bạn lần đầu"
 }

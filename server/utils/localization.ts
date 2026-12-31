@@ -514,18 +514,8 @@ export async function resolveLocalizedPublicRoute(
     `, [organizationId, locale, locationChild[1]])
     if (!resource) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
     if (section) {
-      const { PUBLIC_CATALOG_SECTIONS_SQL, PUBLIC_CONTENT_SECTION_QUERIES, productCatalogRows, publicContentSectionRows, publicSections } = await import('~/server/utils/public-shell-query')
-      const content = publicContentSectionRows(() => [])
-      let catalog: import('~/server/utils/public-shell-query').PublicCatalogRow[] = []
-      if (section === 'menu' || section === 'products') {
-        catalog = await queryAll(db, PUBLIC_CATALOG_SECTIONS_SQL, [organizationId])
-      } else if (section === 'experiences') {
-        const { listOrganizationProducts } = await import('~/server/utils/product-management')
-        catalog = productCatalogRows(await listOrganizationProducts(db, { organizationId, kind: 'experience', publishedOnly: true, env }))
-      } else {
-        content[section] = await queryAll(db, PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])
-      }
-      if (!publicSections(await getOrganizationVertical(db, organizationId), catalog, content, false).location(resource.resource_id)[section]) {
+      const { publicLocationOffersSection } = await import('~/server/utils/public-shell-query')
+      if (!(await publicLocationOffersSection(env, db, organizationId, vertical, resource.resource_id, section))) {
         localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
       }
     }

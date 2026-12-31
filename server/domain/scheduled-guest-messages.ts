@@ -3,8 +3,8 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { guestContactKey, guestContactTaskQueries, messageDeliveryTaskQueries, stayDeliveryDeadline } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
-import { CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
-import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
+import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type BookingMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
+import { bookingSchedule, scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
 import { deliverSessionReply } from './session-conversations'
@@ -76,7 +76,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   // A class or experience date's start and end are one message to everyone booked into it, in its conversation.
   // A date this offering's bookings have all left (cancelled or moved) is sent nothing.
   await cancelEmptySessionPlans(db, source.organization_id, { templateId: template.id, productId: source.product_id }, now)
-  const schedule = templateSchedule(template)
+  const schedule = bookingSchedule(template)
   // Channel-scoped or personalized messages belong in each guest's own conversation.
   const shared = schedule !== null && schedule.trigger !== 'booking_received'
     && schedule.channels === undefined && !hasGuestMessageVariables(template.body) ? schedule : null
@@ -175,7 +175,7 @@ async function cancelEmptySessionPlans(db: DbClient, organizationId: string, sco
  * the remaining bookings use their own conversations. Once sent to the date,
  * the template is already in the guest's shared conversation.
  */
-async function planSessionMessage(db: DbClient, template: MessageTemplateRow, source: BookedRecord, conversationId: string, now: string, schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }> | null): Promise<'handled' | 'individual' | 'late'> {
+async function planSessionMessage(db: DbClient, template: MessageTemplateRow, source: BookedRecord, conversationId: string, now: string, schedule: Exclude<BookingMessageSchedule, { trigger: 'booking_received' }> | null): Promise<'handled' | 'individual' | 'late'> {
   const [existing, booked] = await Promise.all([
     queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND conversation_id = ? AND booking_id IS NULL', [template.id, conversationId]),
     queryFirst<{ individual: number }>(db, `SELECT MAX(CASE WHEN m.id IS NULL THEN 0 ELSE 1 END) AS individual
@@ -333,7 +333,7 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
     waiting.push(await planCheckInMessage(db, stay, now, reach))
     await planRentReminders(db, organizationId, bookingId, now)
   }
-  const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND schedule_json IS NOT NULL ORDER BY id', [organizationId])
+  const templates = await queryAllPages<MessageTemplateRow>(db, `SELECT * FROM message_templates WHERE organization_id = ? AND ${BOOKING_SCHEDULE_SQL} ORDER BY id`, [organizationId])
   for (const template of templates) waiting.push(await plan(db, template, row, now, reach))
   if (row.unit === 'nights' && row.channel === 'direct' && row.status !== 'pending') {
     const first = waiting.filter(message => message !== null).sort((left, right) => left.due_at.localeCompare(right.due_at))[0]
@@ -356,7 +356,7 @@ async function planOne(db: DbClient, row: BookedRecord, now: string, message: (r
 
 /** Every record the template names that can still be due, and every one it has pending. */
 export async function planTemplateMessages(db: DbClient, template: MessageTemplateRow, now = new Date().toISOString()): Promise<void> {
-  const schedule = templateSchedule(template)
+  const schedule = bookingSchedule(template)
   if (!schedule) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has no schedule', 'schedule')
   const offset = schedule.trigger === 'booking_received' ? 0 : 'offset_days' in schedule ? schedule.offset_days : Math.ceil(schedule.offset_hours / 24)
   const rows = await queryAllPages<BookedRecord>(db, `SELECT br.* FROM ${BOOKING_RECORDS_SQL} br WHERE br.organization_id = ?

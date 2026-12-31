@@ -5,13 +5,14 @@ import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutActio
 import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
+import { integrationDefinition } from '~/shared/integrations'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { INBOX_FILTER_KEYS, conversationListEndpoint, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage, InboxRow } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { isScheduledCancellationCode, SCHEDULE_LIMITS, scheduledCancellationReason, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { isScheduledCancellationCode, isSocialReplySchedule, SCHEDULE_LIMITS, SOCIAL_REPLY_PROVIDERS, scheduledCancellationReason, parseMessageListQuery, type BookingMessageSchedule, type SocialReplyProvider } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/server/utils/message-schedule-presentation'
@@ -431,8 +432,9 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   /** A quick reply as Airbnb's card: its title, its text on one line, how many homes it is for and when it is sent. One without a schedule is for all of them; a business with nothing to book has neither to say. */
   const card = (template: typeof templates[number]): Node => {
     const id = 'quick-reply-schedule:' + template.id
-    const count = t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }) + ' · '
-    const schedule: Node | null = template.schedule ? label(id, count + t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
+    const count = (template.schedule && isSocialReplySchedule(template.schedule) ? integrationDefinition(template.schedule.provider, locale).name
+      : t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered })) + ' · '
+    const schedule: Node | null = template.schedule ? label(id, count + (isSocialReplySchedule(template.schedule) ? '' : t('scheduled') + ' · ') + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'card_title'),
@@ -556,6 +558,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const organizationScope = { sql: BATCH_VIEWER.organization }
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
     messageOfferingsQuery(organizationScope), messageHomesQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
+    // The Instagram account and Facebook Page an automatic reply can answer on.
+    { query: `SELECT provider, target_id, target_name FROM organization_integrations WHERE organization_id = ${organizationScope.sql} AND target_id IS NOT NULL AND provider IN (SELECT value FROM json_each(?)) ORDER BY provider`, params: [JSON.stringify(SOCIAL_REPLY_PROVIDERS)] },
     // A quick reply edited from a conversation's list is the reader's only while they can see that conversation.
     ...(under ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under.conversationId)] : []),
   ])
@@ -590,25 +594,39 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         confirm: { title: remove, detail: text(stored ? 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation' : 'deleting_quick_reply_help'), confirm_label: remove, cancel_label: text('cancel') } } } },
     commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(!stored && { schedule: null }) }, return_to: returnTo },
   }
-  if (!offerings.length) return finishCatalogDocument(event, common)
+  const connected = rows[creating ? 2 : 4]!.results as { provider: SocialReplyProvider; target_id: string; target_name: string }[]
+  const social = stored && isSocialReplySchedule(stored) ? stored : null
+  const connectedSelection = connected.find(({ provider, target_id }) => social?.provider === provider && social.target_id === target_id)
+  const socialEditor = Boolean(connected.length || social)
+  if (!offerings.length && !socialEditor) return finishCatalogDocument(event, common)
+  const booking = stored && !isSocialReplySchedule(stored) ? stored : null
   // Every home is chosen until the reader narrows them, as a reply with no schedule is for all of them; past what one schedule can name, the reader chooses.
   const every = offerings.length > SCHEDULE_LIMITS.offerings ? [] : offerings.map(offering => offering.id)
-  const schedule = stored ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: every, channels: undefined }
+  const schedule: BookingMessageSchedule = booking ?? { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: every }
   const choices = scheduleChoices(vertical, locale)
   const days = choices.days.map(({ value, ...names }) => ({ value: 'd:' + value, ...names, body: { 'schedule.offset_days': value } }))
   const hours = choices.hours.map(({ value, ...names }) => ({ value: 'h:' + value, ...names, body: { 'schedule.offset_hours': value } }))
   const today = days.findIndex(day => day.value === 'd:0')
   const custom = [{ field: 'quick_schedule', values: ['custom'] }]
   const aroundEvent = [...custom, { field: 'trigger', values: ['check_in', 'check_out'] }]
-  const active = [{ field: 'quick_schedule', values: ['received', 'check_in', 'check_out', 'custom'] }]
-  const presets = [
+  const bookingChoices = offerings.length ? ['received', 'check_in', 'check_out', 'custom'] : []
+  const socialChoices = connected.length ? ['comment', 'first_message'] : social ? [social.trigger] : []
+  const socialOnly = [{ field: 'quick_schedule', values: socialChoices }]
+  const bookingReview = [{ field: 'quick_schedule', values: ['none', ...bookingChoices] }]
+  const active = [{ field: 'quick_schedule', values: bookingChoices }]
+  const commenting = [{ field: 'quick_schedule', values: ['comment'] }]
+  const presets = offerings.length ? [
     { value: 'received', label: choices.triggers.find(choice => choice.value === 'booking_received')!.label, sets: { trigger: 'booking_received' },
       body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
     ...([['check_in', '10:00'], ['check_out', '18:00']] as const).map(([trigger, local_time]) => ({ value: trigger,
       label: messageScheduleLabel({ trigger, offset_days: -1, local_time, product_ids: [] }, vertical, locale), sets: { trigger, timing: 'd:-1', 'schedule.local_time': local_time },
       body: { 'schedule.trigger': trigger, 'schedule.offset_days': -1, 'schedule.local_time': local_time } })),
-  ]
-  const selected = !stored ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
+  ] : []
+  const answers = [
+    { value: 'comment', label: text('reply_to_comments'), body: { 'schedule.trigger': 'comment' } },
+    { value: 'first_message', label: text('reply_to_first_messages'), body: { 'schedule.trigger': 'first_message' } },
+  ].filter(({ value }) => socialChoices.includes(value))
+  const selected = !stored ? 'none' : social ? social.trigger : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
     : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
   const pending = template ? Number((rows[3]!.results[0] as { count: number }).count) : null
   const { footer_action, ...form } = common
@@ -618,50 +636,77 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...writing,
       field('quick_schedule', text('schedule_message'), 'radio', selected, {
         display_only: true, hide_label: true, ...(pending !== null && { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: pending, value_1: pending }) } } } }),
-        choices: [{ value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } }, ...presets, { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} }],
+        choices: [{ value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } }, ...presets, ...offerings.length ? [{ value: 'custom', label: text('quick_reply_custom_schedule'), body: {} }] : [], ...answers],
       }),
-      field('trigger', text('schedule_event'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers, visible_when: custom }),
-      field('timing', text('when_to_send'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
-        choices: [...days.slice(0, today), ...hours, ...days.slice(today)], visible_when: aroundEvent,
-      }),
-      field('schedule.local_time', text('time'), 'time', 'offset_days' in schedule ? schedule.local_time ?? '' : '', {
-        optional: true, omit_empty: true, placeholder: text('schedule_event_clock'), visible_when: [...aroundEvent, { field: 'timing', values: days.map(day => day.value) }],
-      }),
-      ...(lodging ? [field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
-        inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
-      })] : []),
-      field('schedule.product_ids', choices.scope, 'tags', '', {
-        hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
-        ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
-        choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
-      }),
-      field('schedule.channels', text('booking_channels'), 'tags', '', {
-        hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
-        choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
-      }),
+      ...offerings.length ? [
+        field('trigger', text('schedule_event'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers, visible_when: custom }),
+        field('timing', text('when_to_send'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
+          choices: [...days.slice(0, today), ...hours, ...days.slice(today)], visible_when: aroundEvent,
+        }),
+        field('schedule.local_time', text('time'), 'time', 'offset_days' in schedule ? schedule.local_time ?? '' : '', {
+          optional: true, omit_empty: true, placeholder: text('schedule_event_clock'), visible_when: [...aroundEvent, { field: 'timing', values: days.map(day => day.value) }],
+        }),
+        ...(lodging ? [field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
+          inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
+        })] : []),
+        field('schedule.product_ids', choices.scope, 'tags', '', {
+          hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
+          ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
+          choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
+        }),
+        field('schedule.channels', text('booking_channels'), 'tags', '', {
+          hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
+          choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
+        }),
+      ] : [],
+      ...socialEditor ? [
+        field('social_account', text('account'), 'radio', connectedSelection ? `${connectedSelection.provider}:${connectedSelection.target_id}` : '', {
+          display_only: true, visible_when: socialOnly,
+          ...(!connected.length ? { empty_label: text('not_connected') }
+            : social && !connectedSelection ? { description: { '': text('not_connected') } } : {}),
+          choices: connected.map(({ provider, target_id, target_name }) => ({ value: `${provider}:${target_id}`, label: `${integrationDefinition(provider, locale).name} · ${target_name}`,
+            body: { 'schedule.provider': provider, 'schedule.target_id': target_id } })),
+        }),
+        field('schedule.keywords', text('comment_reply_words'), 'tags', '', {
+          values: social?.trigger === 'comment' ? [...social.keywords] : [], max_items: SCHEDULE_LIMITS.keywords, max_length: SCHEDULE_LIMITS.keyword,
+          visible_when: commenting,
+        }),
+        field('schedule.public_reply', text('comment_public_reply'), 'textarea', social?.trigger === 'comment' ? social.public_reply ?? '' : '', {
+          optional: true, omit_empty: true, trim: true, max_length: SCHEDULE_LIMITS.public_reply, rows: 3, hint: text('optional'), visible_when: commenting,
+        }),
+      ] : [],
   ]
-  const sentence = { fields: ['timing', 'trigger', 'schedule.local_time'],
-    template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
+  const sentence = { fields: offerings.length ? ['timing', 'trigger', 'schedule.local_time'] : [],
+    template: offerings.length ? text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }) : text('quick_reply_not_scheduled'), locale,
     templates: [
       { field: 'quick_schedule', values: ['none'], template: text('quick_reply_not_scheduled') },
-      ...presets.map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
-      { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
-      ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
-        .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
+      ...[...presets, ...answers].map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
+      ...offerings.length ? [
+        { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
+        ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
+          .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
+      ] : [],
     ] }
   return finishCatalogDocument(event, { ...form, fields, steps_beside: true, steps: [
     { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
     { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
         { id: 'template', label: text('quick_reply'), step: 'edit', value: { field: 'title' } },
-        // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.
-        { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
-          sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
-          fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
-        { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
-          sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
+        ...offerings.length ? [
+          { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
+            ...socialEditor && { visible_when: bookingReview },
+            sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
+            fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
+          { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
+            ...socialEditor && { visible_when: bookingReview },
+            sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
+        ] : [],
+        ...social && !connectedSelection ? [{ id: 'account', label: integrationDefinition(social.provider, locale).name,
+          visible_when: [...socialOnly, { field: 'social_account', values: [''] }], value: { field: 'social_account' },
+          fixed: { when: [{ field: 'social_account', values: [''] }], value: text('not_connected') } }] : [],
         { id: 'schedule', label: text('scheduled_for'), value: { sentence },
-          sheet: { title: text('schedule_message'), note: text(`schedule_${scope}_zone`), fields: ['quick_schedule', 'trigger', 'timing', 'schedule.local_time', 'schedule.send_if_booked_late'] } },
+          sheet: { title: text('schedule_message'), ...offerings.length && { note: text(`schedule_${scope}_zone`), ...socialEditor && { note_when: bookingReview } },
+            fields: fields.slice(writing.length).map(item => item.key).filter(key => key !== 'schedule.product_ids' && key !== 'schedule.channels') } },
       ] } },
   ] })
 }

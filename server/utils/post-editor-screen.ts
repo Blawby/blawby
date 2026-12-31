@@ -45,8 +45,11 @@ function announcementDraft(products: AnnouncedProduct[], language: string, media
       .sort((a, b) => a.slot === b.slot ? a.sort_order - b.sort_order : a.slot === 'image' ? -1 : 1)
     return (only ? items : items.slice(0, 1)).map(item => ({ asset_id: item.asset_id, kind: item.kind as 'image' | 'video', url: item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null) }))
   })
-  return { title: only?.name ?? '', body: [lead, only?.description?.trim()].filter(Boolean).join('\n\n'),
-    media: [...new Map(media.map(item => [item.asset_id, item])).values()].slice(0, 10) }
+  // A channel takes photos or one video, not both, and at most ten.
+  const unique = [...new Map(media.map(item => [item.asset_id, item])).values()]
+  const images = unique.filter(item => item.kind === 'image')
+  return { title: (only?.name ?? '').slice(0, POST_TITLE_MAX), body: [lead, only?.description?.trim()].filter(Boolean).join('\n\n'),
+    media: images.length ? images.slice(0, 10) : unique.slice(0, 1) }
 }
 
 /**
@@ -146,20 +149,23 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       post.publications.some(publication => publication.channel === channel && (publication.state === 'published' || publication.state === 'publishing'))) return []
     return targets[channel] ? [targets[channel]!] : []
   }) : []
+  // An announcement starts on every connected destination that can take it; Instagram needs a photo.
+  const selected = draft ? Object.keys(targets).filter(value => value !== 'instagram' || draft.media.length) : ['organization']
+  // Its caption starts within the shortest limit among them.
+  const captionMax = Math.min(POST_BODY_MAX, ...Object.entries(SOCIAL_CAPTION_LIMITS).flatMap(([channel, limit]) => selected.includes(channel) ? [limit] : []))
   const fields: CatalogField[] = [
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: draft ? draft.media.map(item => item.asset_id) : media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
       display_urls: Object.fromEntries(draft ? draft.media.flatMap(item => item.url ? [[item.asset_id, item.url]] : [])
         : media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? draft?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? draft?.body.slice(0, captionMax) ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: '', max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
     { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? draft?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
     { key: 'location_id', label: t('location'), kind: 'select', value: locationId ?? '', optional: true, empty_as_null: true,
       choices: [{ value: '', label: t('whole_website') }, ...places.map(place => ({ value: place.id, label: place.title }))] },
     ...!post ? [{ key: 'targets', label: t('publish_to'), kind: 'tags' as const, choice_style: 'chips' as const, value: '', optional: true, display_only: true as const,
-      // An announcement starts on every connected destination that can take it; Instagram needs a photo.
-      values: draft ? Object.keys(targets).filter(value => value !== 'instagram' || draft.media.length) : ['organization'],
+      values: selected,
       choices: Object.keys(targets).map(value => ({ value, label: value === 'organization' ? t('website') : CHANNEL_NAMES[value as keyof typeof CHANNEL_NAMES] })) }] : [],
   ]
 

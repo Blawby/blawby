@@ -93,17 +93,24 @@ export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv 
  */
 export class ChannexError extends HTTPError<{ code: string; field: string; resource?: string; provider_status: number }> {
   readonly providerStatus: number
-  readonly providerMessage?: string
+  readonly provider?: { code?: string; message?: string }
   declare readonly data: { code: string; field: string; resource?: string; provider_status: number }
-  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }, providerMessage?: string) {
+  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }, provider?: ChannexError['provider']) {
     const coded = context ?? { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' }
     super({ status: coded.code === 'CHANNEX_NOT_CONFIGURED' ? 500 : 502, message, data: { ...coded, provider_status: providerStatus } })
     this.providerStatus = providerStatus
-    this.providerMessage = providerMessage
+    this.provider = provider
   }
 }
 
 const MAX_RESPONSE_BYTES = 10_000_000
+
+const errorResponse = z.object({ errors: z.object({
+  code: z.string().optional(),
+  title: z.string().trim().optional(),
+  details: z.unknown().optional(),
+}) })
+const errorFields = z.record(z.string(), z.union([z.string(), z.array(z.string())]))
 
 export async function channexRequest(env: ChannexEnv, path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', body?: JsonRecord): Promise<JsonRecord> {
   const baseUrl = env.CHANNEX_BASE_URL?.trim().replace(/\/$/, '')
@@ -129,14 +136,21 @@ export async function channexRequest(env: ChannexEnv, path: string, method: 'GET
   if (text.length > MAX_RESPONSE_BYTES) throw new ChannexError(`Channex's answer to ${label} exceeds 10 MB`, 502)
   if (!response.ok) {
     const message = `Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`
-    let details: { errors?: { title?: unknown } } | null
+    let body: unknown
     try {
-      details = JSON.parse(text)
+      body = JSON.parse(text)
     } catch {
-      throw new ChannexError(message, response.status)
+      throw new ChannexError(message, response.status, undefined, {})
     }
-    const title = details?.errors?.title
-    throw new ChannexError(message, response.status, undefined, typeof title === 'string' ? title : undefined)
+    const provider = errorResponse.safeParse(body)
+    if (!provider.success) throw new ChannexError(message, response.status, undefined, {})
+    const { code, title, details } = provider.data.errors
+    const parsed = errorFields.safeParse(details)
+    const fields = Object.entries(parsed.data ?? {}).map(([field, reasons]) =>
+      `${field.replaceAll('_', ' ')}: ${[reasons].flat().join(', ')}`)
+    throw new ChannexError(message, response.status, undefined, {
+      code, message: [title, ...fields].filter(Boolean).join(' · ') || undefined,
+    })
   }
   let parsed: unknown
   try {

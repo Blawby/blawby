@@ -773,7 +773,7 @@ const airbnbReviewResource = (id: string, attributes: Record<string, unknown>, b
   },
 })
 
-test('Airbnb review webhooks open one scoped action and only a successful submission closes it', async t => {
+test('Airbnb review webhooks open one scoped action that closes when Channex accepts or expires it', async t => {
   const { runtime, db, env, productId } = await boot()
   const realFetch = globalThis.fetch
   const now = new Date('2027-01-05T17:00:00.000Z')
@@ -806,9 +806,14 @@ test('Airbnb review webhooks open one scoped action and only a successful submis
     assert.equal(init?.method, 'POST')
     assert.equal(new Headers(init?.headers).get('user-api-key'), 'test-provider-key')
     assert.deepEqual(JSON.parse(String(init?.body)), { review })
-    return Response.json(status === 200 ? { success: accepted } : {
-      errors: status === 410 ? { code: 'review_expired', title: 'Review window closed' } : { code: 'review_rejected', title: 'Review rejected' },
-    }, { status })
+    const errors: Record<number, { code: string; title: string; details?: Record<string, string[]> }> = {
+      401: { code: 'unauthorized', title: 'Unauthorized' },
+      410: { code: 'review_expired', title: 'Review window closed' },
+      422: { code: 'validation_error', title: 'Validation Error', details: { public_review: ['contains a link'] } },
+      429: { code: 'rate_limit', title: 'Too Many Requests' },
+      500: { code: 'internal_error', title: 'Airbnb did not respond' },
+    }
+    return Response.json(status === 200 ? { success: accepted } : { errors: errors[status] }, { status })
   })
   try {
     const stay = await applyChannelBooking(db, env, ORG, productId, booking('before-transfer'))
@@ -940,7 +945,19 @@ test('Airbnb review webhooks open one scoped action and only a successful submis
     assert.equal(calls, 0)
     const rejected = await send(review)
     assert.equal(rejected.status, 422)
-    assert.equal((await rejected.json() as { message?: string }).message, 'Review rejected')
+    assert.equal((await rejected.json() as { message?: string }).message, 'Validation Error · public review: contains a link')
+    for (const [providerStatus, expectedStatus, message] of [
+      [401, 424, 'Unauthorized. Check the home’s Airbnb connection.'],
+      [429, 429, 'Too Many Requests. Try again later.'],
+      [500, 424, 'Airbnb did not respond. Check whether your review appears on Airbnb before trying again.'],
+    ] as const) {
+      status = providerStatus
+      const refused = await send(review)
+      assert.equal(refused.status, expectedStatus)
+      assert.deepEqual(await refused.json().then(({ message, data }) => ({ message, data })), {
+        message, data: { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response', provider_status: providerStatus },
+      })
+    }
     assert.equal((await read())?.guest_review, null)
     assert.equal(reads, before)
     status = 200
@@ -959,19 +976,37 @@ test('Airbnb review webhooks open one scoped action and only a successful submis
     await mirror(airbnbReviewResource(providerReview.id, providerReview, 'booking'), 'updated_review')
     assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     assert.equal((await send(review)).status, 409)
-    assert.equal(calls, 3)
+    assert.equal(calls, 6)
     status = 410
     const readsBeforeExpiry = reads
     const closedAtProvider = await request(`/api/dashboard/bookings/${soon.id}/guest-review?org=${ORG}`, review, { authorization: `Bearer ${hostToken}` })
-    assert.equal(closedAtProvider.status, 422)
-    assert.equal((await closedAtProvider.json() as { message: string }).message, 'Review window closed')
+    assert.equal(closedAtProvider.status, 409)
+    assert.deepEqual(await closedAtProvider.json().then(({ message, data }) => ({ message, data })), {
+      message: 'Review window closed', data: { code: 'GUEST_REVIEW_EXPIRED', field: 'booking_id' },
+    })
     assert.equal(reads, readsBeforeExpiry)
-    assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
+    const closedForm = await request(`/api/dashboard/catalog?${new URLSearchParams({
+      org: ORG, document: 'true', view: 'booking', booking: soon.id, leaf: 'guest-review',
+    })}`, {}, { authorization: `Bearer ${hostToken}` }, 'GET')
+    assert.equal(closedForm.status, 200, await closedForm.clone().text())
+    const closedDocument = catalogScreenDocumentSchema.parse(await closedForm.json())
+    assert.equal(closedDocument.commit, undefined)
+    const closedStay = await request(`/api/dashboard/catalog?${new URLSearchParams({
+      org: ORG, document: 'true', view: 'booking', booking: soon.id, leaf: 'detail',
+    })}`, {}, { authorization: `Bearer ${hostToken}` }, 'GET')
+    assert.equal(closedStay.status, 200, await closedStay.clone().text())
+    const stayDocument = catalogScreenDocumentSchema.parse(await closedStay.json())
+    assert.equal(stayDocument.rows.some(row => row.id === 'guest-review'), false)
+    assert.equal((await read(now, soon.id))?.expired, true)
+    assert.deepEqual(await reviewCards(), [])
+    await mirror(airbnbReviewResource(soonReview.id, soonReview, 'soon'), 'updated_review')
+    assert.deepEqual(await reviewCards(), [])
     await mirror(airbnbReviewResource(soonReview.id, { ...soonReview, is_expired: true }, 'soon'), 'updated_review')
     assert.deepEqual(await reviewCards(), [])
     assert.equal((await read(now, soon.id))?.expired, true)
-    assert.equal(calls, 4)
+    assert.equal(calls, 7)
     await db.prepare("UPDATE product_channel_mappings SET enabled = 0 WHERE provider = 'channex' AND organization_id = ?").bind(ORG).run()
+    await db.prepare('UPDATE bookings SET channex_review_property_id = NULL WHERE id = ?').bind(stay.id).run()
     assert.deepEqual((await read())?.guest_review, review)
     await db.prepare("UPDATE product_channel_mappings SET enabled = 1 WHERE provider = 'channex' AND organization_id = ?").bind(ORG).run()
 

@@ -4291,7 +4291,6 @@ export default {
     "previous_day": "Previous day",
     "next_day": "Next day",
     "choose_a_location_above_to_manage_availability": "Choose a location above to manage availability.",
-    "closed": "Closed",
     "closed_tasks": "Closed",
     "edit_hours": "Edit hours",
     "open_date": "Open date",
@@ -6501,6 +6500,8 @@ export default {
   "cms_semantics": {
     "business_open": "Open",
     "business_closed": "Closed",
+    "job_closed": "Closed",
+    "upcoming_earnings": "Upcoming",
     "report_open": "Open",
     "no_deposit": "No deposit",
     "no_automatic_agreement": "No automatic agreement",

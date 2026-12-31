@@ -51,13 +51,14 @@ function openedLocationRow(event: H3Event, slug: string, locationSlug: string): 
 
 type LocationIndex = Awaited<ReturnType<typeof readOrganizationLocationIndex<ReturnType<ReturnType<typeof prepareOrganizationLocations>['read']>['locations'][number]>>>
 
-function locationListDocument(event: H3Event, slug: string, leaf: string, index: LocationIndex, organization: DashboardOrganizationRow): CatalogScreenDocument {
+function locationListDocument(event: H3Event, slug: string, leaf: string, { index, assignedOnly }: LocationIndex, organization: DashboardOrganizationRow): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const org = `?${new URLSearchParams({ org: slug })}`
   const root = `/dashboard/${encodeURIComponent(slug)}/locations`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
-  const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
+  const legal = isLegalPractice(organization.vertical)
+  const noun = t(legal ? 'office_5cc3f8' : 'location_e6eaea')
   if (leaf === 'new') {
     if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
     return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
@@ -73,7 +74,8 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
   const lowered = index.title.toLowerCase()
   // Each location is a tile of its hero photo, named and addressed under it.
   return { title: index.title, presentation: dashboardPresentation, fields: [], rows: [],
-    empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+    empty_title: assignedOnly ? t(legal ? 'no_offices_assigned' : 'no_physical_locations_assigned') : t('no_value_1_yet', { value_1: lowered }),
+    empty_illustration: '/images/empty-states/locations.webp',
     ...(index.can_create ? { empty_action: { label: t('add_your_first_value_1', { value_1: noun }), to: `${root}/new` } } : {}),
     card_layout: { image_ratio: 20 / 19, missing_image_label: t('no_hero_photo') },
     ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),

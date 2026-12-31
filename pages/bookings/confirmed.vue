@@ -95,7 +95,11 @@ const browseLabel = computed(() => confirmation.value?.productKind === 'experien
     : copy.value.reservationExploreLabel)
 // The kind's own word, as its emails say it: a table is a reservation.
 const cancelledTitleKey = computed(() => isTable.value ? 'site.reservation_cancel.cancelled_title' : 'site.experience_cancel.cancelled_title')
-const receiptTitle = computed(() => t(confirmation.value?.status === 'cancelled' ? cancelledTitleKey.value : confirmation.value?.status === 'pending' ? 'booking.request_received' : isTable.value ? 'reservations.confirmed' : 'booking.confirmed'))
+const receiptTitle = computed(() => {
+  if (confirmation.value?.status === 'cancelled') return t(cancelledTitleKey.value)
+  if (confirmation.value?.status === 'pending') return t('booking.request_received')
+  return isTable.value ? t('reservations.confirmed') : copy.value.bookingConfirmedLabel
+})
 const receiptDescription = computed(() => confirmation.value?.status === 'cancelled'
   ? t('site.experience_cancel.cancelled_desc', { date: readableDate.value })
   : t(confirmation.value?.status === 'pending' ? 'booking.pending_message' : 'booking.confirmed_message'))

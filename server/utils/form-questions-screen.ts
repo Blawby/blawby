@@ -9,6 +9,9 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { FORM_QUESTION_LIMITS, FORM_QUESTION_TYPES, formQuestionsRevision, isChoiceQuestionType, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
 import { platformText } from '~/shared/platform-locales'
 import { FORM_QUESTION_TYPE_LABELS, formQuestionCopy, formQuestionRowSummary, formQuestionsSummary } from '~/server/utils/form-question-editing'
+import { canWriteDemoOrganization } from '~/server/utils/platform-admin-users'
+import { hasPlatformAdminPermission } from '~/server/utils/platform-admin-access'
+import { readOnlySettingsForm } from '~/server/utils/website-screen'
 
 type Leaf = Extract<ContentLeaf, 'questions' | 'question' | 'questions-copy'>
 
@@ -25,7 +28,7 @@ export function formQuestionsScreenPane(event: H3Event, slug: string, leaf: Leaf
   const copying = leaf === 'questions-copy'
   const configs = { query: `SELECT c.product_id, p.name, c.unit, c.questions FROM product_booking_configs c JOIN products p ON p.id = c.product_id WHERE c.organization_id = ${BATCH_VIEWER.organization} ORDER BY p.name` }
   const inquiry = booking ? formQuestionsQuery(business, { kind: 'inquiry' }) : null
-  return { slug, statements: [own, ...copying ? [configs, ...inquiry ? [inquiry] : []] : []], read: async ({ organization, rows }) => {
+  return { slug, statements: [own, ...copying ? [configs, ...inquiry ? [inquiry] : []] : []], read: async ({ organization, rows, session }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: booking ? { products: ['read'] } : { settings: ['read'] } })
     const questions = formQuestionsFrom({ kind: booking ? 'booking' : 'inquiry' }, rows[0]!.results[0] as { questions: string | null } | undefined)
@@ -33,7 +36,12 @@ export function formQuestionsScreenPane(event: H3Event, slug: string, leaf: Leaf
       configs: (rows[1]!.results as Array<{ product_id: string; name: string; unit: string; questions: string }>).filter(row => row.product_id !== productId),
       inquiry: booking ? formQuestionsFrom({ kind: 'inquiry' }, rows[2]!.results[0] as { questions: string | null } | undefined) : questions,
     } : null
-    return formQuestionsDocument(event, slug, leaf, query, organization, productId, questions, others)
+    const canWrite = booking || canWriteDemoOrganization(organization, hasPlatformAdminPermission(session.user.role))
+    if (!canWrite && copying) return { title: platformText(applicationLocale(event), 'cms.copy_questions'), presentation: dashboardPresentation, fields: [], rows: [] }
+    const document = formQuestionsDocument(event, slug, leaf, query, organization, productId, questions, others)
+    if (canWrite) return document
+    if (leaf === 'questions') return { ...document, rows: document.rows.filter(row => row.group === 'main'), groups: document.groups?.filter(group => group.id === 'main'), header_actions: undefined, localization: undefined }
+    return readOnlySettingsForm(document, applicationLocale(event))
   } }
 }
 

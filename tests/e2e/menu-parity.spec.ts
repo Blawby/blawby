@@ -1199,6 +1199,18 @@ test('every workspace adds and retypes only the kinds its vertical sells, and an
   const { result } = await refused.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }
   expect(result.isError).toBe(true)
   expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL' })
+
+  for (const [key, changes, orders, repairs] of [['legal', true, false, false], ['restaurant', true, true, true], ['agency', false, false, false]] as const) {
+    const tenant = seededTenant(key)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    expect((await page.goto(`/dashboard/${tenant.slug}/tasks`))?.status()).toBe(200)
+    await expect(page.getByTestId('task-kind-all')).toBeVisible()
+    await expect(page.getByTestId('task-kind-turnover')).toHaveCount(0)
+    await expect(page.getByTestId('task-kind-maintenance')).toHaveCount(repairs ? 1 : 0)
+    await expect(page.getByTestId('task-kind-booking_change')).toHaveCount(changes ? 1 : 0)
+    await expect(page.getByTestId('task-kind-order_fulfillment')).toHaveCount(orders ? 1 : 0)
+    await page.screenshot({ path: info.outputPath(`legal-walk-tasks-${key}.png`) })
+  }
 })
 
 test('a room accessibility feature opens the room photo picker from its photos', async ({ page, baseURL }, info) => {

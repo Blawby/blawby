@@ -18,7 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { asMcpError, mcpFailure, MCP_ERROR, type JsonRpcId } from "~/server/utils/mcp-protocol";
 import { catalogFingerprint } from "~/server/utils/mcp-catalog";
-import { listedMcpTools } from "~/server/utils/mcp-listing";
+import { mcpToolsListResult } from "~/server/utils/mcp-listing";
 import { executeMcpToolCall, mcpToolInputSchema, MCP_PUBLIC_TOOLS, MCP_TOOLS } from "~/server/utils/mcp-tools";
 import { isMcpRenderResponse } from "~/server/utils/mcp-render";
 import {
@@ -36,8 +36,8 @@ import { mcpFinancialApprovalErrorResult } from "~/server/utils/mcp-financial-ha
 import { mcpServerIdentity } from "~/server/utils/mcp-discovery";
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL } from "~/shared/open-source";
 
-const LISTED_TOOLS = new Map(listedMcpTools(MCP_PUBLIC_TOOLS).map(tool => [tool.name, tool]));
-const TENANT_CATALOG_FINGERPRINT = catalogFingerprint([...LISTED_TOOLS.values()]);
+const TENANT_CATALOG = mcpToolsListResult(MCP_PUBLIC_TOOLS);
+const LISTED_TOOLS = new Map(TENANT_CATALOG.tools.map(tool => [tool.name, tool]));
 
 // Preparing a schema walks all of it, so each is prepared once per isolate and shared by every request.
 const outputSchemas = new Map(MCP_PUBLIC_TOOLS.map(tool => [tool.name, fromJsonSchema<Record<string, unknown>>(tool.outputSchema as JsonSchemaType)]));
@@ -57,7 +57,7 @@ async function logMcpEvent(event: H3Event, env: ReturnType<typeof cloudflareEnv>
     cfRayId: input.cfRayId ?? event.req.headers.get("cf-ray"),
     sessionId: input.sessionId ?? event.req.headers.get("mcp-session-id"),
     protocolVersion: input.protocolVersion ?? event.req.headers.get('mcp-protocol-version'),
-    catalogFingerprint: input.catalogFingerprint ?? TENANT_CATALOG_FINGERPRINT,
+    catalogFingerprint: input.catalogFingerprint ?? TENANT_CATALOG._meta['blawby/catalogFingerprint'],
   });
 }
 
@@ -281,7 +281,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     // Schema object; yarn mcp:catalog checks the catalog snapshot, not schema
     // validity. These loose records are not provably assignable to the SDK's
     // stricter Tool type.
-    return { tools, _meta: { 'blawby/catalogFingerprint': TENANT_CATALOG_FINGERPRINT } } as unknown as ListToolsResult;
+    return { ...TENANT_CATALOG, tools } as unknown as ListToolsResult;
   });
 
 

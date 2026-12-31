@@ -1,3 +1,4 @@
+import { CalendarDate, getDayOfWeek } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -12,7 +13,7 @@ import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, type StayPricingRule, type StayPricingRuleType } from '~/shared/bookings'
+import { STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, type StayPricingRule, type StayPricingRuleType, type StayRestrictedWeekdays } from '~/shared/bookings'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { changeNightPrice, formatMinorAmount, minorAmountToMajor, stayWeekendPrice } from '~/shared/prices'
@@ -21,6 +22,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint } from '~/shared/catalog-routes'
+import { addLocalDays, formatCalendarDate } from '~/utils/timezone'
 
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
@@ -205,6 +207,22 @@ export function stayHomeForm(slug: string, productId: string, access: StayAccess
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !access.manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'),
     desktop_cancel: true, commit: commit(to, base), ...extra,
   })
+}
+
+/** The weekdays guests cannot check in or out on, as chips in the locale's own week order. */
+export function restrictedWeekdayFields(saved: StayRestrictedWeekdays, locale: string, t: (key: string) => string): CatalogField[] {
+  const sunday = new CalendarDate(2024, 1, 7)
+  const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
+  return ([
+    { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help' },
+    { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help' },
+  ] as const).map(({ key, label, help }) => ({
+    key, label: t(label), section_heading: t(label), hide_label: true, hint: t(help),
+    kind: 'tags', choice_style: 'chips', optional: true, value: '',
+    values: weekdays.filter(day => saved[key].includes(day)).map(String),
+    choices: weekdays.map(day => ({ value: String(day), label: formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: 'long' }) })),
+    submit: { key, format: 'integer_list' },
+  }))
 }
 
 const DISCOUNT_WINDOWS = {

@@ -175,7 +175,7 @@ export function accountAvailabilityScreen(
     billing: planUpgradeLabel(planFeature('calendar_sync').plan, locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
   }, {
-    lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
+    lead: t('busy_on_your_calendar_booked_out_on_your_website'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
     ...(organization.canManageBilling ? { billing_to: planUpgradeDestination(`/dashboard/${encodeURIComponent(organization.slug)}`, planFeature('calendar_sync').plan) } : {}),
   })

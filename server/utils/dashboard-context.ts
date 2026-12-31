@@ -194,6 +194,24 @@ export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?
   return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements), at)
 }
 
+/** Several panes of one workspace read together: the membership and all their statements in one batch. A refusal is its own pane's, not the others'. */
+export async function readMemberPanes(event: H3Event, slug: string, panes: Array<{ path: string; pane: MemberPane }>) {
+  const { rows, ...resources } = await readDashboardMemberResources(event, { slug }, panes.flatMap(({ pane }) => pane.statements))
+  const documents: Record<string, unknown> = {}
+  const refusals: Record<string, { status: number; message: string }> = {}
+  let at = 0
+  await Promise.all(panes.map(async ({ path, pane }) => {
+    const own = rows.slice(at, at += pane.statements.length)
+    try {
+      documents[path] = await pane.read({ ...resources, rows: own }, path)
+    } catch (error) {
+      if (!HTTPError.isError(error) || (error.status !== 403 && error.status !== 404)) throw error
+      refusals[path] = { status: error.status, message: error.message }
+    }
+  }))
+  return { documents, refusals }
+}
+
 /**
  * The viewer's membership and `statements` read under it, in one batch. With no scope it is the route's `org`; a GET's bare membership is read once
  * per request, so a document whose first paint already read it costs nothing more.

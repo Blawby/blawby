@@ -10,6 +10,7 @@ import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shar
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
+import type { LayoutDocument } from '../../../../shared/dashboard-layout'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
@@ -174,6 +175,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const lastHead = useRef<Head>(undefined)
   const initial = useRef(seed)
   initial.current = seed
@@ -196,6 +199,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
+        // A document held from an earlier visit says what was unread then: only what was just read is reported.
+        if (mounted.current && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
         const head = lastHead.current
         if (head?.stale && head.documentPath === path && value === initial.current.document) {
           lastHead.current = { ...head, stale: false, generation: store.generation(path) }
@@ -236,7 +241,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, back_to: document.screen.back_to, fit_sheet: document.screen.fit_sheet, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
       titled(key, lastHead.current)
       store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
-      host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
     closed: () => {
@@ -249,11 +253,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       const stop = host.subscribeRefresh(reason => {
         store.refreshed(documentPath)
         listener(reason)
-      }, level.tab === 'messages')
+      }, level.tab === 'messages' && level.screen === 'layout')
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
-  }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
+  }), [host, key, documentPath, titled, level.tab, level.screen, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // The width is read as the row opens.

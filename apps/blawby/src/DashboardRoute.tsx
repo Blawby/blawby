@@ -151,7 +151,7 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
   const query = Object.fromEntries(new URLSearchParams(search))
   const session = authClient.useSession()
   const scope = pathname.split('/')[2]
-  const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
+  const { workspace, business, routed, ready, mailboxes, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, session.data?.session)
   const declared = useMemo(() => shownDashboardLevels(url), [url])
   const tab = visit && openerTab(state.routes, visit, declared)
   const levels = useMemo(() => tab && tab !== declared[0]?.tab ? declared.map(level => ({ ...level, tab })) : declared, [declared, tab])
@@ -166,13 +166,13 @@ function DashboardContent({ url, covered = false, state, writing, visit }: Dashb
   const stack = useRef(state)
   stack.current = state
   const leave = useCallback((to: string) => dismiss(router, stack.current, to), [router])
-  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, workspaceReady: ready, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
+  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, workspaceReady: ready, mailboxes, userId: user?.id, sessionId: session.data?.session.id, covered, dismiss: leave })
   const org = levels.at(-1)?.org ?? null
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const host = useMemo(() => ({ ...createHost(router, { org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), loaded: (document: Parameters<typeof shell.loaded>[0]) => {
-    shell.loaded(document)
+  const host = useMemo(() => ({ ...createHost(router, { org, organizationId: routed?.id ?? null, userId: user?.id, here, stack, writing }), answered: (document: Parameters<typeof shell.answered>[0]) => {
+    shell.answered(document)
     if (routed && typeof document.has_today_work === 'boolean') readTodayWork(routed.id, document.has_today_work)
   } }), [org, routed?.id, user?.id, writing, router])
   const insets = useSafeAreaInsets(Platform.OS === 'ios' && Platform.isPad ? { cornerAdaptation: 'vertical' } : undefined)

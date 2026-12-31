@@ -28,6 +28,30 @@ test('the destination consumes the read started by navigation even if it already
   assert.deepEqual(await store.read(path), { read: 4 })
 })
 
+test('an inbox navigation reads the panes it opens in one request, and only that opening uses them', async () => {
+  const inbox = '/api/messages?org=fixture&view=screen'
+  const thread = '/api/messages/first/screen?org=fixture'
+  const reads: string[] = []
+  const store = createDocuments(() => async path => {
+    reads.push(path)
+    const asked = new URL(path, 'https://dashboard.local').searchParams.getAll('path')
+    return asked.length ? { documents: Object.fromEntries(asked.map(path => [path, { read: reads.length }])) } : { read: reads.length }
+  }, unexpectedReport)
+  store.openTogether('fixture', [inbox, thread])
+  store.finishNavigation(inbox)
+  assert.deepEqual(await store.read(inbox), { read: 1 })
+  store.openTogether('fixture', [thread], true)
+  store.finishNavigation(thread)
+  assert.deepEqual(await store.read(thread), { read: 1 })
+  assert.equal(reads.length, 1)
+  assert.deepEqual(await store.read(thread), { read: 2 })
+
+  store.openTogether('fixture', [inbox, thread])
+  await store.read(inbox)
+  store.finishNavigation('/api/dashboard/today')
+  assert.deepEqual(await store.read(thread), { read: 4 })
+})
+
 test('opening reservation details reads once at navigation even if the held detail changed without an event', async () => {
   let requests = 0
   let status = 'confirmed'

@@ -142,6 +142,8 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
 /** The level a business's conversation is, under whichever mailbox it was opened from. */
 export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
+/** The most panes one address draws side by side: a list, its record and what the record opens. */
+export const DASHBOARD_PANES_LIMIT = 3
 export const ACCOUNT_CONVERSATION_LEVEL_ID = 'account-message'
 
 

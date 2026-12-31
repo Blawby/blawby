@@ -927,7 +927,7 @@ export async function setConversationSeat(db: DbClient, input: { organizationId:
 /** A reply's deliveries to the guest: a member's own, or one the outbox sent. Alerts to the business are not the message's delivery. */
 const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
 
-/** A scheduled message of this conversation that failed before any of it reached the thread: its send-later reply's own, or its booking's. */
+/** A scheduled message of this conversation that has no transcript entry yet. */
 export const unpostedSendSql = (conversation: string, scheduled: string) => `${scheduled}.organization_id = ${conversation}.organization_id
   AND ${scheduled}.message_id IS NULL AND ${scheduled}.task_id IS NULL
   AND (${scheduled}.conversation_id = ${conversation}.id OR (${scheduled}.conversation_id IS NULL AND ${conversation}.kind = 'booking' AND ${scheduled}.booking_id = ${conversation}.booking_id))`
@@ -937,7 +937,7 @@ export const unpostedSendSql = (conversation: string, scheduled: string) => `${s
  * failed and nobody dismissed, or a scheduled message that never reached it. Sending it again, or dismissing it, takes the mark away.
  */
 export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM messages fm JOIN guest_thread_deliveries fd ON fd.message_id = fm.id
-    WHERE fm.conversation_id = ${conversation}.id AND fd.purpose IN ${REPLY_PURPOSES_SQL} AND fd.error IS NOT NULL AND fd.status IN ('failed', 'pending') AND fd.dismissed_at IS NULL
+    WHERE fm.conversation_id = ${conversation}.id AND fd.purpose IN ${REPLY_PURPOSES_SQL} AND (fd.status = 'failed' OR (fd.status = 'pending' AND fd.error IS NOT NULL)) AND fd.dismissed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries sd WHERE sd.message_id = fm.id AND sd.purpose IN ${REPLY_PURPOSES_SQL}
         AND sd.status IN ('accepted', 'sent', 'delivered', 'read')))
   OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${unpostedSendSql(conversation, 'fs')} AND fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND fs.dismissed_at IS NULL))`
@@ -946,7 +946,7 @@ export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM
 export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string }): Promise<{ not_delivered: boolean }> {
   const now = new Date().toISOString()
   const [, , after] = await executeBatch(db, [{
-    query: `UPDATE guest_thread_deliveries SET dismissed_at = ? WHERE status IN ('failed', 'pending') AND error IS NOT NULL AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
+    query: `UPDATE guest_thread_deliveries SET dismissed_at = ? WHERE (status = 'failed' OR (status = 'pending' AND error IS NOT NULL)) AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
       AND message_id IN (SELECT id FROM messages WHERE organization_id = ? AND conversation_id = ?)`,
     params: [now, input.organizationId, input.conversationId],
   }, {

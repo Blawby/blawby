@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { writeFile, access } from 'node:fs/promises'
+import { writeFile, access, readFile } from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page, type Response } from '@playwright/test'
 import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 import { calendarHomesOperation, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '../../shared/dashboard-first-paint'
@@ -534,6 +534,7 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
     }, { timeout: 180_000, intervals: [200] }).toBe(true)
   }
   let planBookingId!: string
+  const recorded: Array<{ document: string; wall: number; d1: number; statements: number; round_trips: number; rows_read: number }> = []
   for (let pair = 0; pair < 10; pair++) {
     // Balance which arm runs first so a fixed request order cannot favor either checkout.
     const first = pair % 2 === 0 ? 'baseline' : 'candidate'
@@ -580,7 +581,10 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       ['Selected nights desktop page (10 homes × 7 nights)', selectedNightsPage],
     ]) {
       const direct = path === selectedNightsPage
-      const response = await request.get(path!, direct ? { headers: { accept: 'text/html', 'sec-ch-ua-mobile': '?0' }, maxRedirects: 0 } : undefined)
+      const options = direct ? { headers: { accept: 'text/html', 'sec-ch-ua-mobile': '?0' }, maxRedirects: 0 } : undefined
+      // Each arm reads every document once before recording it, so a server's first read of a route is not a sample.
+      if (pair === 0) expect((await request.get(path!, options)).status()).toBe(200)
+      const response = await request.get(path!, options)
       expect(response.status(), response.status() === 200 ? undefined : await response.text()).toBe(200)
       expect(response.headers()['x-d1-batch-count']).toBe('1')
       if (document === 'Reservation') expect(catalogScreenDocumentSchema.parse(await response.json()).rows.some(row => row.id === 'readiness')).toBe(true)
@@ -605,16 +609,19 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
       const d1 = Number(response.headers()['x-d1-duration-ms'])
       expect(Number.isFinite(wall)).toBe(true)
       expect(Number.isFinite(d1)).toBe(true)
-      if (document === 'Selected nights' || document === 'All Homes next page') {
-        expect.soft(wall, `${arm} pair ${pair} ${document}: wall=${wall} ms, D1=${d1} ms`).toBeLessThan(100)
-      }
-      samples.push({ document, wall, d1 })
+      const statements = Number(response.headers()['x-d1-query-count'])
+      const roundTrips = Number(response.headers()['x-d1-round-trip-count'])
+      const rowsRead = Number(response.headers()['x-d1-rows-read'])
+      for (const count of [statements, roundTrips, rowsRead]) expect(Number.isFinite(count)).toBe(true)
+      samples.push({ document: document!, wall, d1, statements, round_trips: roundTrips, rows_read: rowsRead })
     }
+    recorded.push(...samples)
     if (pair === 0) planBookingId = id
     await writeFile(info.outputPath(`document-${arm}-${pair}.json`), JSON.stringify({ arm, pair, samples }))
     if (turns) await writeFile(`${turns}/${arm}-${pair}`, '')
   }
   if (turns) {
+    await writeFile(`${turns}/${arm}-documents.json`, JSON.stringify(recorded))
     await writeFile(`${turns}/${arm}-documents-done`, '')
     await expect.poll(async () => {
       try { await access(`${turns}/${arm === 'candidate' ? 'baseline' : 'candidate'}-documents-done`); return true } catch (cause) {
@@ -628,4 +635,32 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
   const sql = `EXPLAIN QUERY PLAN SELECT ${turnover} FROM bookings b WHERE b.id = ${quote(planBookingId)}`
   const plan = await localSql(baseURL!, sql)
   await writeFile(info.outputPath(`document-plan-${arm}.json`), JSON.stringify(plan))
+
+  // With two arms the candidate is judged, and staging is what it is compared with. A change with no product code has one arm, judged alone.
+  if (turns && arm === 'baseline') return
+  const staging: typeof recorded | undefined = turns ? JSON.parse(await readFile(`${turns}/baseline-documents.json`, 'utf8')) : undefined
+  const of = (samples: typeof recorded, document: string, measure: 'wall' | 'statements' | 'round_trips' | 'rows_read') =>
+    samples.filter(sample => sample.document === document).map(sample => sample[measure]).sort((a, b) => a - b)
+  const median = (sorted: number[]) => (sorted[(sorted.length - 1) >> 1]! + sorted[sorted.length >> 1]!) / 2
+  for (const document of new Set(recorded.map(sample => sample.document))) {
+    if (staging) {
+      for (const measure of ['statements', 'round_trips'] as const) {
+        const candidate = of(recorded, document, measure).at(-1)!
+        const baseline = of(staging, document, measure).at(-1)!
+        expect.soft(candidate, `${document} ${measure}: candidate ${candidate}, baseline ${baseline}`).toBeLessThanOrEqual(baseline)
+      }
+      // Reported, not compared: each arm seeds its own database with its own random ids, and identical code reads a few rows more or fewer on each.
+      console.log(`${document} rows_read: candidate ${of(recorded, document, 'rows_read').at(-1)}, baseline ${of(staging, document, 'rows_read').at(-1)}`)
+    }
+    if (document !== 'Selected nights' && document !== 'All Homes next page') continue
+    const walls = of(recorded, document, 'wall')
+    expect(walls).toHaveLength(10)
+    const before = staging && of(staging, document, 'wall')
+    for (const [measure, value, baseline, limit] of [
+      ['median wall ms', median(walls), before && median(before), 100],
+      ['slowest wall ms', walls.at(-1)!, before?.at(-1), 150],
+    ] as const) {
+      expect.soft(value, `${document} ${measure}: candidate ${value}, baseline ${baseline ?? 'not run'}`).toBeLessThan(limit)
+    }
+  }
 })

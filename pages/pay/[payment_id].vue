@@ -66,8 +66,8 @@
           <div v-else-if="handoff.starts_at && handoff.ends_at && handoff.timezone" class="flex items-start justify-between gap-4 border-t border-default pt-5" data-payment-time>
             <div>
               <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.date') }}</h3>
-              <p class="mt-1 text-sm text-default">{{ formatTimestamp(handoff.starts_at, locale, handoff.timezone, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) }}</p>
-              <p class="text-sm text-default">{{ formatTimestamp(handoff.starts_at, locale, handoff.timezone, { hour: 'numeric', minute: '2-digit' }) }} – {{ formatTimestamp(handoff.ends_at, locale, handoff.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) }}</p>
+              <p class="mt-1 text-sm text-default">{{ appointment?.date }}</p>
+              <p class="whitespace-pre-line text-sm text-default">{{ appointment?.time }}</p>
             </div>
             <UButton v-if="offeringPath" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
           </div>
@@ -164,11 +164,12 @@ import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { formatCalendarDate, formatTimestampWithZone } from '~/utils/timezone'
+import { appointmentTime } from '~/utils/booking-receipt'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isRecord, normalizeApiError, publicApiMutation, publicApiRequest } from '~/utils/api-clients'
-import { usePaidBookingReceipt } from '~/composables/useBookingHandoff'
+import { readGuestTimezone, usePaidBookingReceipt } from '~/composables/useBookingHandoff'
 import { guestAccountUrl } from '~/shared/guest-account'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } from '~/server/domain/payments/intent'
@@ -289,11 +290,15 @@ function confirmedPicture(kind: string | null) {
     default: return null
   }
 }
-// When a timed booking was made for, in its own clock.
-const bookedWhen = computed(() => {
+// A timed booking at a place is read on its clock; online, on the guest's own first. The handoff loads only in the browser.
+const guestTimezone = computed(() => handoff.value && !handoff.value.location_slug ? readGuestTimezone() : null)
+const appointment = computed(() => {
   const value = handoff.value
-  return value?.starts_at && value.timezone ? formatTimestamp(value.starts_at, locale.value, value.timezone, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  return value?.starts_at && value.ends_at && value.timezone
+    ? appointmentTime({ startsAt: value.starts_at, endsAt: value.ends_at, timezone: value.timezone, guestTimezone: guestTimezone.value, locale: locale.value, businessName: organization?.name ?? '' })
+    : null
 })
+const bookedWhen = computed(() => appointment.value ? `${appointment.value.date}\n${appointment.value.time}` : '')
 const stayRange = computed(() => {
   const stay = handoff.value?.stay
   return stay ? `${formatCalendarDate(stay.check_in_date, locale.value, { month: 'short', day: 'numeric' })} – ${formatCalendarDate(stay.check_out_date, locale.value, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''
@@ -315,7 +320,7 @@ const policySummary = computed(() => {
   if (stayPolicy.value) return stayPolicy.value.terms[0]
   if (!value?.starts_at || !value.timezone) return ''
   return value.free_cancellation_until
-    ? t('payment.free_cancellation_until', { time: formatTimestamp(value.free_cancellation_until, locale.value, value.timezone, { dateStyle: 'medium', timeStyle: 'short' }) })
+    ? t('payment.free_cancellation_until', { time: formatTimestampWithZone(value.free_cancellation_until, locale.value, guestTimezone.value ?? value.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
     : t('payment.non_refundable')
 })
 // The offering's own page: where what was picked can be changed.

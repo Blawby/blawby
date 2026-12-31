@@ -285,7 +285,7 @@ async function presentToday(
       const thread = record.session_conversation_id ?? null
       const card = add({ id: `class:${record.product_session_id}`, noun: 'class', order: [0, record.starts_at], bookings: [record.id], day: start,
         image_url: picture('product', record.product_id), icon: todayIcon(record.product_kind), line: null, draft: null, when: visitWhen(record.starts_at, zone), headline: '',
-        to: thread ? guestConversationPath(viewer.slug, thread)
+        to: thread ? conversation(thread)
           : `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
         destination: thread ? null : { native: 'session', title: platformText(locale, 'cms.edit_availability'), query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
         action: thread ? message(platformText(locale, 'cms_metadata.today.message_guests')) : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: '', icon: 'i-lucide-calendar-check' } })
@@ -425,7 +425,7 @@ async function presentToday(
         // The place is said only where it matters: where a pickup is collected.
         headline: pickup ? platformText(locale, 'cms_metadata.today.order_number_for_pickup_by_buyer', { number: work.order_number, buyer }) : platformText(locale, 'cms_metadata.today.ship_order_number_to_buyer', { number: work.order_number, buyer }), line: pickup ? work.location_title : null,
         action: taskNextStep({ ...facts, kind: work.kind }, locale),
-        to: guestConversationPath(viewer.slug, work.order_conversation_id), draft: null })
+        to: conversation(work.order_conversation_id), draft: null })
       continue
     }
     if (work.kind === 'maintenance') {
@@ -662,7 +662,7 @@ async function presentToday(
   // Offered under the day's work and never counted as it. Frozen apps draw no second action, so they are not offered it.
   const announcement = input.document && range === 'today' && !released && category === undefined ? announcementView(supportingResults[3]!.results, locale) : null
   if (announcement) add({ id: announcement.id, noun: 'setup', order: [3, ''], bookings: [], day: '', when: null, image_url: null, icon: announcement.icon,
-    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: announcement.path, destination: null, draft: null,
+    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: taskBack === null ? announcement.path : `${announcement.path}&${taskBack}`, destination: null, draft: null,
     dismiss: { path: announcementDismissPath(viewer.organization_id), label: platformText(locale, 'cms.not_now') } })
 
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&

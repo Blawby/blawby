@@ -390,6 +390,14 @@ test('Today shows every booking type as one card for its own business, with the 
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
+    // On web the same card's conversation says which Today to go back to.
+    const studioWeb = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/today?org=studio&range=upcoming&document=true', {
+      headers: { cookie, origin: 'https://proof.example' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const classCard = todayScreenResponseSchema.parse(await studioWeb.json()).screen.layout.body.children?.flatMap(node => node.children ?? [])
+      .find(node => node.id === `today-item:class:${pottery.session.id}`)
+    const classAction = classCard?.action ?? classCard?.children?.[0]?.action
+    assert.equal(classAction?.kind === 'route' && classAction.to, `/dashboard/studio/messages/${classConversation}?back=%2Fdashboard%2Fstudio%3Frange%3Dupcoming`)
     // The owner looks after the home, so the clean after Diana's stay is theirs too, on its own day.
     const turnover = String(await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id'))
     const turnoverConversation = await db.prepare("SELECT id FROM conversations WHERE organization_id = 'inn' AND kind = 'team' AND booking_id = ?").bind(stay.id).first<string>('id')
@@ -831,7 +839,12 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     }
     const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
     const openFromCount = async (org: Org, bearer: string, range: TodayRange, category: TodayCategory, count: string, cardId: string) => {
-      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen
+      const agenda = async (path: string) => {
+        const { screen } = todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' }))
+        // Every card opens something: itself, or its lead above a Claim or Done strip.
+        for (const item of cards(screen.layout.body.children) ?? []) assert.equal((item.action ?? item.children?.[0]?.action)?.kind, 'route', item.id)
+        return screen
+      }
       const unfiltered = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=${range}`)).layout.body.children
       const links = unfiltered?.filter(node => node.role === 'heading').flatMap(node => node.children ?? []).filter(part => part.action)
       const allCards = cards(unfiltered)
@@ -1113,6 +1126,15 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
     // Publishing offers management, and nobody else, to announce it.
     assert.deepEqual([await suggestions(OWNER), await suggestions('hana'), await suggestions('mia')], [['catalog.announce:inn'], [], []])
+    // Its post editor goes back to the Today it was opened from.
+    const offering = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const offered = todayScreenResponseSchema.parse((await offering.read(await db.batch(offering.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document)
+    const announceCard = offered.screen.layout.body.children?.flatMap(node => node.children ?? []).find(node => node.id === 'today-item:catalog.announce:inn')
+    const write = announceCard?.action ?? announceCard?.children?.[0]?.action
+    assert.ok(write?.kind === 'route')
+    assert.equal(write.to, '/dashboard/inn/website/posts/new?announce=1&back=%2Fdashboard%2Finn')
+    // The editor, and the list of posts beside it on a wide screen.
+    assert.deepEqual(resolveDashboardLevels(write.to).slice(-2).map(level => level.over), ['/dashboard/inn', '/dashboard/inn'])
     // MCP and the released apps read the same suggestion, with the business bound as a parameter.
     const listed = await listOpportunities(db, { ...(await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER }))!, env })
     assert.equal(listed.opportunities[0]?.id, 'catalog.announce:inn')

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { firstName } from '~/server/domain/guest-threads/presentation'
@@ -1345,7 +1345,7 @@ export async function notifyBookingCreated(
   const studio = organizationName(opts)
   const date = (locale: string) => opts.stayDates ? formatCalendarRange(opts.stayDates.checkIn, opts.stayDates.checkOut, locale)
     : formatTimestamp(opts.startsAt, locale, opts.timezone, { dateStyle: 'medium' })
-  const time = (locale: string) => opts.stayDates ? '' : formatTimestamp(opts.startsAt, locale, opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const time = (locale: string) => opts.stayDates ? '' : formatTimestampWithZone(opts.startsAt, locale, opts.timezone, { hour: 'numeric', minute: '2-digit' })
   const platformDomain = getPlatformDomain(env)
   const inboxUrl = opts.ownerInboxUrl !== undefined
     ? opts.ownerInboxUrl
@@ -1715,7 +1715,7 @@ export async function notifyBookingCancelled(
   const confirmed = Boolean(opts.wasConfirmed)
   const studio = organizationName(opts)
   const prettyDate = new Intl.DateTimeFormat('en-US', { timeZone: opts.timezone, dateStyle: 'medium' }).format(new Date(opts.startsAt))
-  const prettyTime = formatTimestamp(opts.startsAt, 'en', opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const prettyTime = formatTimestampWithZone(opts.startsAt, 'en', opts.timezone, { hour: 'numeric', minute: '2-digit' })
   const platformDomain = getPlatformDomain(env)
   const [inboxUrl, logoUrl, { presentation, locationName, partySize: formattedPartySize, wording }] = await Promise.all([
     buildOwnerInboxUrl(env, db, {
@@ -1755,7 +1755,7 @@ export async function notifyBookingCancelled(
     ...guest, manageUrl: await buildBuyerRequestActivityUrl(env, db, { organizationId: opts.organizationId, threadId: opts.bookingId }),
     guestName: opts.guestName, productTitle: guest.productTitle!,
     date: formatTimestamp(opts.startsAt, guest.locale, opts.timezone, { dateStyle: 'medium' }),
-    time: formatTimestamp(opts.startsAt, guest.locale, opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    time: formatTimestampWithZone(opts.startsAt, guest.locale, opts.timezone, { hour: 'numeric', minute: '2-digit' }),
     partySize: formattedPartySize,
     partyLabel: copy.guestsLabel,
     notes: opts.notes, wasConfirmed: confirmed, wording,

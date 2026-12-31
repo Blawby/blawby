@@ -339,7 +339,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const conversation = outcomeConversation ?? subjectConversation
   if (conversation && conversation !== task.path) items.push({ id: 'conversation', label: t('open_conversation'), group: 'links', to: openThread(conversation), pill_action: true, icon: 'i-lucide-message-circle' })
   if (!outcomeConversation && awaitingFirstPost && task.assignee && task.confirmation?.state !== 'offered') {
-    info('links', 'job-conversation-unavailable', t('task_conversation_unavailable'))
+    info('links', 'job-conversation-pending', t('job_conversation_pending'))
   }
 
   const act = (id: string, label: string, extra: Partial<CatalogRow>) => items.push({ id, label, group: 'actions', ...extra })

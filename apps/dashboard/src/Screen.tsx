@@ -38,6 +38,9 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
     if (result) return result
   }
 }
+/** Where each document was last scrolled to. A browser visit unmounts the screen it leaves, so Back draws it again here. */
+const scrolled = new Map<string, number>()
+
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
   const say = useMessage(undefined, host)
@@ -60,10 +63,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [document, setDocument] = useState<ScreenDocument | undefined>(readSeed)
   const lastRead = useRef(initialDocument)
   const pages = useRef(1)
-  const views = useRef(new Map<string, { pages: number; offset: number }>())
+  const views = useRef(new Map<string, number>())
+  // A page opened from this screen starts at its top; a filter that replaces it keeps the reader's place.
+  const opening = useRef(false)
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const offset = useRef(0)
-  const restoreOffset = useRef<number | undefined>(undefined)
+  const offset = useRef(scrolled.get(documentPath) ?? 0)
+  const restoreOffset = useRef<number | undefined>(scrolled.get(documentPath))
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
   const [documentError, setDocumentError] = useState<string | null>(null)
@@ -91,10 +96,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   if (address !== documentPath) {
-    views.current.set(path, { pages: pages.current, offset: offset.current })
-    const previous = views.current.get(documentPath)
-    pages.current = previous?.pages ?? 1
-    restoreOffset.current = previous?.offset ?? offset.current
+    views.current.set(path, pages.current)
+    scrolled.set(path, offset.current)
+    pages.current = views.current.get(documentPath) ?? 1
+    restoreOffset.current = opening.current ? 0 : scrolled.get(documentPath) ?? offset.current
+    opening.current = false
     setAddress(documentPath)
     setPath(documentPath)
     lastRead.current = initialDocument
@@ -268,6 +274,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const embeddedAgenda = paneDocument === undefined && Platform.OS !== 'web' && action.kind === 'route' && action.document?.kind === 'agenda' ? action.document : undefined
     if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
       if (actionError) setActionError(null)
+      opening.current = !action.replace
       return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
@@ -439,7 +446,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   const column = <>
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; scrolled.set(path, offset.current) }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
         {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
         <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

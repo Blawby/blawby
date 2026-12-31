@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react'
 import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Stack } from 'expo-router/stack'
-import { Navigator, Slot } from 'expo-router/build/views/Navigator'
+import { Slot } from 'expo-router/build/views/Navigator'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
 import { useLocales } from 'expo-localization'
 import { useUnstableGlobalHref } from 'expo-router/build/hooks/useUnstableGlobalHref'
@@ -48,8 +48,8 @@ export default function Layout() {
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.
   if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
   // A route whose code fails to load has no boundary of its own. Caught above the navigator, it would unmount it, and the router would then
-  // rewrite the address to `/`: it is caught inside, for this navigator's screens and the ones nested in them.
-  if (web) return <Navigator unstable_screenErrorBoundary={RouteFailureScreen}><Navigator.Slot /></Navigator>
+  // rewrite the address to `/`: it is caught inside, for this slot's screens and the ones nested in them.
+  if (web) return <Slot unstable_screenErrorBoundary={RouteFailureScreen} />
   return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
 }
 

@@ -5,7 +5,7 @@ import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashbo
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
 import { accountAvailabilityScreen, availabilityOpens, memberProfilePlan } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { assertRoleAllows, BATCH_VIEWER, bookingPersonEligibleSql, bookingSuccessorSql, canHandOverBookingsSql, roleAllows, upcomingPersonalBookingSql, type OrganizationPermissions } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, roleAllows, type OrganizationPermissions } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint, teamScreenEndpoint, type TeamLeaf } from '~/shared/catalog-routes'
@@ -58,9 +58,10 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   const identities = { query: `SELECT member_id, public_name, public_photo_url FROM member_scheduling
     WHERE organization_id = ${BATCH_VIEWER.organization} AND public_approved = 1 AND length(trim(public_name)) > 0`, params: [] }
   // Removing a member says how many of their upcoming bookings move, and to whom (reconcileResponsibilities moves them).
-  const successor = bookingSuccessorSql('b')
-  const handovers = { query: `SELECT b.assigned_member_id AS member_id, CASE WHEN ${bookingPersonEligibleSql('b', successor)} THEN ${successor} END AS successor_id, COUNT(*) AS count, COUNT(DISTINCT b.product_id) AS offerings FROM bookings b
-    WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.assigned_member_id IS NOT NULL AND ${upcomingPersonalBookingSql('b')} GROUP BY 1, 2 ORDER BY 3 DESC, 2`, params: [] }
+  const handovers = { query: `WITH handovers AS MATERIALIZED (
+    ${bookingHandoversSql(`b.organization_id = ${BATCH_VIEWER.organization} AND b.assigned_member_id IS NOT NULL`, 'NULL')})
+    SELECT h.assigned_member_id AS member_id, CASE WHEN ${bookingPersonCanTakeSql('h', 'handovers')} THEN h.recipient END AS successor_id,
+      COUNT(*) AS count, COUNT(DISTINCT h.product_id) AS offerings FROM handovers h GROUP BY 1, 2 ORDER BY 3 DESC, 2`, params: [] }
   // Who can take every upcoming booking of the member being removed, by the rule each booking's person is held to.
   const takers = leaf === 'member' && query.section === 'remove' ? { query: `SELECT taker.id FROM member taker
     JOIN member departing ON departing.organizationId = taker.organizationId

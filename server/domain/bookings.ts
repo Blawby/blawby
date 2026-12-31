@@ -2,8 +2,7 @@ import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isRecord } from '~/server/utils/type-guards'
 import { assertRoleAllows, bookingPersonEligibleSql, upcomingPersonalBookingSql, type MemberAccessPrincipal } from '~/server/utils/member-access'
-import { providerBookingOverlapSql } from '~/server/utils/provider-allocation'
-import { jobBookingIdSql } from '~/server/domain/tasks'
+import { bookedSessionOverlapSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { Payment } from '~/server/domain/payments'
 import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
@@ -118,10 +117,7 @@ export async function updateTimedBooking(db: DbClient, env: CloudflareEnv, scope
   if (note === undefined && person === undefined) throw new HTTPError({ statusCode: 400, message: 'private_notes or assigned_member_id is required' })
   if (typeof body.version !== 'number' || !Number.isSafeInteger(body.version) || body.version < 1) throw new HTTPError({ statusCode: 400, message: 'Booking version is required' })
   const holder = bookingPersonEligibleSql('bookings', '?')
-  const conflict = `EXISTS (SELECT 1 FROM product_sessions s JOIN product_booking_configs c
-    ON c.organization_id = s.organization_id AND c.product_id = s.product_id AND c.scheduling_mode = 'provider'
-    WHERE s.organization_id = bookings.organization_id AND s.id = bookings.product_session_id
-      AND ${providerBookingOverlapSql('s', 'bookings.id', '?')})`
+  const conflict = bookedSessionOverlapSql('bookings', '?')
   let bookedBefore: string | null = null
   if (person !== undefined) {
     await assertRoleAllows({ ...scope.principal, permissions: { operations: ['update'] } })
@@ -141,7 +137,7 @@ export async function updateTimedBooking(db: DbClient, env: CloudflareEnv, scope
   params: [note === undefined ? 0 : 1, note ?? null, person ?? null, now, scope.organizationId, scope.bookingId, body.version, ...person === undefined ? [] : [person, person, person]] },
   // Its open work held by the person it was with goes with it; work a manager handed to someone else stays with them.
   ...person === undefined ? [] : [{ query: `UPDATE tasks SET assigned_member_id = ?, version = version + 1, updated_at = ?
-    WHERE changes() = 1 AND organization_id = ? AND status = 'open' AND ${jobBookingIdSql('tasks')} = ? AND assigned_member_id IS ? AND assigned_member_id IS NOT ?
+    WHERE changes() = 1 AND organization_id = ? AND status = 'open' AND ${taskBookingIdSql('tasks')} = ? AND assigned_member_id IS ? AND assigned_member_id IS NOT ?
     RETURNING id AS changed_task_id`, params: [person, now, scope.organizationId, scope.bookingId, bookedBefore, person] }]],
   { operation: 'Update a timed booking' })
   const saved = writes[0]!.results[0] as { booking_id: string; private_notes: string | null; assigned_member_id: string | null; version: number } | undefined

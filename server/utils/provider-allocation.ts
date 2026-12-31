@@ -14,6 +14,13 @@ export function bookingAssignedMemberSql(booking: string, offeringMember?: strin
   return `(CASE WHEN ${productKind} IN (${BOOKED_PERSON_KINDS_SQL}) THEN ${booking}.assigned_member_id ELSE ${responsibleMember} END)`
 }
 
+/** A task may point to the booking itself or to a scheduled message for that booking. */
+export const taskBookingIdSql = (alias: string) => `CASE ${alias}.subject_type
+  WHEN 'booking' THEN ${alias}.subject_id
+  WHEN 'scheduled_guest_message' THEN (SELECT message.booking_id FROM scheduled_guest_messages message
+    WHERE message.organization_id = ${alias}.organization_id AND message.id = ${alias}.subject_id)
+END`
+
 /** The member whose working hours a provider-mode offering's session is; NULL when the business schedules it. */
 export function providerMemberSql(s: string, moving?: string): string {
   const member = moving ? bookingAssignedMemberSql(moving, 'c.assigned_member_id') : 'c.assigned_member_id'
@@ -60,8 +67,20 @@ function providerConflictSql(s: string, replacingBooking: string, member: string
 
 /** Bookings in the same session share capacity. Different sessions cannot overlap for a provider. */
 export function providerBookingOverlapSql(s: string, replacingBooking: string, member: string): string {
-  return `EXISTS (SELECT 1 FROM bookings b
-      LEFT JOIN product_booking_configs busy_config ON busy_config.product_id=b.product_id AND busy_config.organization_id=b.organization_id AND busy_config.scheduling_mode='provider'
-      WHERE b.organization_id=${s}.organization_id AND ${bookingAssignedMemberSql('b', 'busy_config.assigned_member_id')}=${member} AND b.status IN ('pending','confirmed')
-      AND b.id IS NOT ${replacingBooking} AND b.product_session_id<>${s}.id AND b.starts_at<${s}.ends_at AND b.ends_at>${s}.starts_at)`
+  return `EXISTS (SELECT 1 FROM bookings occupied
+      LEFT JOIN product_booking_configs busy_config ON busy_config.product_id=occupied.product_id AND busy_config.organization_id=occupied.organization_id AND busy_config.scheduling_mode='provider'
+      WHERE occupied.organization_id=${s}.organization_id AND ${bookingAssignedMemberSql('occupied', 'busy_config.assigned_member_id')}=${member} AND occupied.status IN ('pending','confirmed')
+      AND occupied.id IS NOT ${replacingBooking} AND occupied.product_session_id<>${s}.id AND occupied.starts_at<${s}.ends_at AND occupied.ends_at>${s}.starts_at)`
 }
+
+/** Reassigning an existing provider-mode booking respects the same session occupancy as a new allocation. */
+export const bookedSessionOverlapSql = (booking: string, member: string, handovers?: string) => `EXISTS (
+  SELECT 1 FROM product_sessions booked_session JOIN product_booking_configs booked_config
+    ON booked_config.organization_id = booked_session.organization_id AND booked_config.product_id = booked_session.product_id
+      AND booked_config.scheduling_mode = 'provider'
+  WHERE booked_session.organization_id = ${booking}.organization_id AND booked_session.id = ${booking}.product_session_id
+    AND (${providerBookingOverlapSql('booked_session', `${booking}.id`, member)}
+      ${handovers ? `OR EXISTS (SELECT 1 FROM ${handovers} peer
+        WHERE peer.organization_id = ${booking}.organization_id AND peer.assigned_member_id = ${booking}.assigned_member_id
+          AND peer.recipient = ${member} AND peer.product_session_id <> booked_session.id
+          AND peer.starts_at < booked_session.ends_at AND peer.ends_at > booked_session.starts_at)` : ''}))`

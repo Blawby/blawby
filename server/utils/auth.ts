@@ -45,7 +45,7 @@ import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECON
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
 import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { bookingPersonEligibleSql, bookingSuccessorSql, canHandOverBookingsSql, departedResponsibilityQueries, reconcileResponsibilities, upcomingPersonalBookingSql } from '~/server/utils/member-access'
+import { bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, departedResponsibilityQueries, reconcileResponsibilities } from '~/server/utils/member-access'
 import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
 
 // Modules only some paths use, loaded by the path that needs one.
@@ -356,6 +356,10 @@ async function requireDisconnectedGoogleAds(db: ReturnType<typeof createDb>, acc
   }
 }
 
+// Six responsibility statements, participant cleanup, cache invalidation and audit per workspace, plus the account delete.
+const MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS = Math.floor((MAX_D1_BATCH_STATEMENTS - 1) / 9)
+const accountHandoversSql = () => bookingHandoversSql('b.assigned_member_id IN (SELECT id FROM member WHERE userId = ?)', 'NULL', '?')
+
 function invalidBookingHandover(chosen?: string, leaving = false) {
   return new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: chosen
     ? 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.'
@@ -369,6 +373,11 @@ function invalidBookingHandover(chosen?: string, leaving = false) {
  * account stays until all of them succeed.
  */
 async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof createDb>, userId: string, request: Request | undefined) {
+  const memberships = await queryFirst<{ count: number }>(db, 'SELECT COUNT(*) AS count FROM member WHERE userId = ?', [userId])
+  if (memberships!.count > MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS) {
+    throw new APIError('BAD_REQUEST', { code: 'ACCOUNT_WORKSPACE_LIMIT',
+      message: `Leave enough workspaces to have at most ${MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS} memberships before deleting your account.` })
+  }
   // An organization keeps an owner. Deleting its only owner would leave a
   // business nobody can manage, so ownership is transferred or the
   // organization deleted first.
@@ -389,7 +398,8 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
     })
   }
 
-  if (await queryFirst(db, `SELECT 1 FROM member m WHERE m.userId = ? AND NOT ${canHandOverBookingsSql('m', 'NULL')}`, [userId])) {
+  if (await queryFirst(db, `WITH account_handovers AS MATERIALIZED (${accountHandoversSql()})
+    SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')}`, [userId, new Date().toISOString()])) {
     throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Reassign your upcoming bookings before deleting your account.' })
   }
 
@@ -540,18 +550,14 @@ function buildAuth(env: CloudflareEnv) {
             AND (SELECT COUNT(*) FROM member m WHERE m.userId = u.id) = ?
             AND NOT EXISTS (SELECT 1 FROM member m WHERE m.userId = u.id
               AND m.id NOT IN (SELECT value FROM json_each(?))))
-            AND NOT EXISTS (SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonEligibleSql('h', 'h.recipient')})`,
+            AND NOT EXISTS (SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')})`,
           params: [id, memberships.length, JSON.stringify(memberships.map(member => member.id))],
         } } : { onlyIfPreviousChangedOneRow: true },
         metadata: { userId: member.userId, operation: account ? 'account_deleted' : leaving ? 'left' : 'removed' },
       }))
       if (account && audits[0]) {
         // Materialize recipients so D1 does not inline eligibility and successor subqueries under the account guard.
-        audits[0].query = `WITH account_handovers AS MATERIALIZED (
-          SELECT b.organization_id, b.product_id, ${bookingSuccessorSql('b')} AS recipient FROM bookings b
-          JOIN member departing ON departing.organizationId = b.organization_id AND departing.id = b.assigned_member_id
-          WHERE departing.userId = ? AND ${upcomingPersonalBookingSql('b', '?')})
-          ${audits[0].query}`
+        audits[0].query = `WITH account_handovers AS MATERIALIZED (${accountHandoversSql()}) ${audits[0].query}`
         audits[0].params = [id, now, ...(audits[0].params ?? [])]
       }
       const writes = memberships.map((member, index) => {

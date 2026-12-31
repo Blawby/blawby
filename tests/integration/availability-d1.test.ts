@@ -757,6 +757,12 @@ test('new legal consultations require an eligible named attorney while experienc
       db.prepare('UPDATE user SET emailVerified=1 WHERE id=?').bind(ACTOR),
       db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-actor',?,'Attorney Operator',1,?,?)").bind(ORG, NOW, ACTOR),
     ])
+    // The eligible owner cannot take the consultation while hosting the class at the same time.
+    await db.prepare("UPDATE bookings SET assigned_member_id = 'member-actor' WHERE id = ?").bind(experience.bookingId).run()
+    await assert.rejects(removeMorgan, { status: 'BAD_REQUEST', body: { code: 'INVALID_RESPONSIBILITY', message: 'Choose an eligible team member to take the upcoming bookings before removing this member.' } })
+    assert.equal(await db.prepare("SELECT id FROM member WHERE id = 'morgan'").first('id'), 'morgan')
+    assert.deepEqual(await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first(), bookedBeforeDeparture)
+    await setBookingStatus(db, { organizationId: ORG, bookingId: experience.bookingId, status: 'cancelled' })
     const removed = await removeMorgan()
     assert.equal(removed.member.id, 'morgan')
     assert.deepEqual((await getProduct(db, ORG, consultation)).booking, { ...onlineOffering.booking, assigned_member_id: null }, 'departure clears current responsibility while preserving the online offering and its authored booking facts')

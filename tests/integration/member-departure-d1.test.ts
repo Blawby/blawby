@@ -121,6 +121,16 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       await tour(`past-${person}`, experiences[person]!, `m-${person}`, '2026-01-10T17:00:00.000Z')
     }
     await tour('upcoming-removed-for-deleter', experiences.deleter!, 'm-removed', new Date(Date.parse(upcoming) + 86_400_000).toISOString())
+    await db.batch([
+      db.prepare(`INSERT INTO scheduled_guest_messages
+        (id, organization_id, product_id, booking_id, body, template_title, template_version, due_at, timezone, status, created_at, updated_at)
+        VALUES ('tour-reminder', ?, ?, 'upcoming-removed', 'Tour reminder', 'Reminder', 1, ?, 'UTC', 'pending', ?, ?)`)
+        .bind(ORG, experiences.removed!, upcoming, upcoming, upcoming),
+      db.prepare(`INSERT INTO tasks
+        (id, organization_id, kind, subject_type, subject_id, assigned_member_id, timezone, status, dedupe_key, created_at, updated_at)
+        VALUES ('tour-delivery', ?, 'message_delivery', 'scheduled_guest_message', 'tour-reminder', 'm-removed', 'UTC', 'open', 'tour-delivery', ?, ?)`)
+        .bind(ORG, upcoming, upcoming),
+    ])
     const bookedWith = async (id: string) => (await db.prepare('SELECT assigned_member_id FROM bookings WHERE organization_id = ? AND id = ?').bind(ORG, id).first<{ assigned_member_id: string | null }>())?.assigned_member_id
 
     const departures: Array<[string, () => Promise<Response>]> = [
@@ -129,6 +139,20 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       ['leaver', () => post('/organization/leave', tokens.leaver!, { organizationId: ORG })],
       ['deleter', () => post('/delete-user', tokens.deleter!, { password: PASSWORD })],
     ]
+    // The D1 batch limit is checked before Better Auth removes a session or credential account.
+    await db.batch([
+      db.prepare(`WITH RECURSIVE workspaces(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM workspaces WHERE n < 99)
+        INSERT INTO organization (id, name, slug, default_currency, timezone)
+        SELECT 'extra-' || n, 'Extra workspace ' || n, 'extra-' || n, 'USD', 'UTC' FROM workspaces`),
+      db.prepare(`INSERT INTO member (id, organizationId, userId, role)
+        SELECT 'member-' || id, id, 'deleter', 'member' FROM organization WHERE id GLOB 'extra-*'`),
+    ])
+    const tooMany = await departures[2]![1]()
+    assert.equal(tooMany.status, 400)
+    assert.partialDeepStrictEqual(await tooMany.json(), { code: 'ACCOUNT_WORKSPACE_LIMIT' })
+    assert.equal(await db.prepare("SELECT userId FROM session WHERE userId = 'deleter'").first('userId'), 'deleter')
+    assert.equal(await db.prepare("SELECT userId FROM account WHERE userId = 'deleter'").first('userId'), 'deleter')
+    await db.prepare("DELETE FROM organization WHERE id GLOB 'extra-*'").run()
     // Someone who is not a current member cannot take them, and the member stays.
     const refused = await post('/organization/remove-member', tokens.owner!, { organizationId: ORG, memberIdOrEmail: 'm-removed', assigned_member_id: 'm-nobody' })
     assert.equal(refused.status, 400, await refused.clone().text())
@@ -173,13 +197,15 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       assert.ok(await accessChanges() > before, `${person}'s departure publishes access.changed`)
       assert.ok(events.pending.slice(firstEvent).some(({ body }) => body.type === 'calendar.changed' && body.organization_id === ORG && body.booking_id === null))
       for (const [booking, member] of Object.entries(expected[person]!)) assert.equal(await bookedWith(booking), member, `${booking} after ${person} leaves`)
+      assert.equal(await db.prepare("SELECT assigned_member_id FROM tasks WHERE id = 'tour-delivery'").first('assigned_member_id'),
+        person === 'removed' ? 'm-leaver' : 'm-owner', 'the scheduled reply task follows its booking')
       // The tour that is over keeps who hosted it.
       assert.equal(await bookedWith(`past-${person}`), `m-${person}`, `${person}'s past tour keeps its host`)
     }
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user WHERE id = 'deleter'").first('n'), 0)
 
-    // Three homes, three experiences and seven upcoming tour moves.
-    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 13)
+    // Three homes, three experiences, seven upcoming tour moves and two scheduled reply task transfers.
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 15)
 
     // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
     const organization = { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }

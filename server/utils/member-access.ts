@@ -1,5 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
+import { bookedSessionOverlapSql, bookingAssignedMemberSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
 import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
 import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
@@ -130,6 +130,9 @@ export const bookingPersonEligibleSql = (booking: string, recipient: string) => 
   LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
   WHERE m.id = ${recipient} AND m.organizationId = ${booking}.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
 
+export const bookingPersonCanTakeSql = (booking: string, handovers: string) =>
+  `(${bookingPersonEligibleSql(booking, `${booking}.recipient`)} AND NOT ${bookedSessionOverlapSql(booking, `${booking}.recipient`, handovers)})`
+
 /** Who an upcoming booking goes to when its person leaves: the offering's current person, or the workspace owner when that is the person leaving. */
 export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assigned_member_id FROM product_booking_configs c
     JOIN member m ON m.id = c.assigned_member_id AND m.organizationId = c.organization_id
@@ -140,10 +143,15 @@ export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assi
 export function canHandOverBookingsSql(member: string, chosen: string, at?: string) {
   return `((${chosen} IS NULL OR EXISTS (SELECT 1 FROM member recipient
     WHERE recipient.id = ${chosen} AND recipient.organizationId = ${member}.organizationId AND recipient.id <> ${member}.id))
-    AND NOT EXISTS (SELECT 1 FROM bookings b
-      WHERE b.organization_id = ${member}.organizationId AND b.assigned_member_id = ${member}.id AND ${upcomingPersonalBookingSql('b', at)}
-        AND NOT ${bookingPersonEligibleSql('b', `COALESCE(${chosen}, ${bookingSuccessorSql('b')})`)}))`
+    AND NOT EXISTS (WITH handovers AS MATERIALIZED (${bookingHandoversSql(
+      `b.organization_id = ${member}.organizationId AND b.assigned_member_id = ${member}.id`, chosen, at)})
+      SELECT 1 FROM handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers')}))`
 }
+
+export const bookingHandoversSql = (scope: string, chosen: string, at?: string) => `
+  SELECT b.id, b.organization_id, b.product_id, b.product_session_id, b.assigned_member_id, b.starts_at, b.ends_at,
+    COALESCE(${chosen}, ${bookingSuccessorSql('b')}) AS recipient
+  FROM bookings b WHERE ${scope} AND ${upcomingPersonalBookingSql('b', at)}`
 
 export { isOrganizationWideRole } from '~/utils/organization-access'
 
@@ -486,7 +494,7 @@ export function departedResponsibilityQueries(organizationId: string, now: strin
     { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', stamp: ", updated_by = 'system'" },
     { table: 'tasks', key: 'id', scope: "AND r.status = 'open'", stamp: ', version = version + 1',
       released: `COALESCE((SELECT b.assigned_member_id FROM bookings b
-        WHERE r.subject_type = 'booking' AND b.id = r.subject_id AND b.organization_id = r.organization_id AND ${upcomingPersonalBookingSql('b', '(SELECT at FROM input)')}),
+        WHERE b.id = ${taskBookingIdSql('r')} AND b.organization_id = r.organization_id AND ${upcomingPersonalBookingSql('b', '(SELECT at FROM input)')}),
         CASE WHEN r.kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('r.organization_id')} END)` },
   ] as const
   return targets.flatMap(({ table, key, scope, released, stamp }) => {

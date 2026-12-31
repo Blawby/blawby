@@ -2,7 +2,7 @@ import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
+import { bookingAssignedMemberSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
 import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
@@ -793,13 +793,10 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
     OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
       AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
     OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))`
-  const bookingId = `CASE WHEN ${alias}.subject_type = 'scheduled_guest_message' THEN (
-    SELECT message.booking_id FROM scheduled_guest_messages message WHERE message.organization_id = ${alias}.organization_id AND message.id = ${alias}.subject_id
-  ) ELSE ${jobBookingIdSql(alias)} END`
   const offeringResponsibility = `CASE WHEN ${responsibility} THEN m.id END`
   const bookedResponsibility = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0
     ELSE ${alias}.assigned_member_id IS m.id OR ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id END
-    FROM (SELECT ${bookingId} AS id) subject
+    FROM (SELECT ${taskBookingIdSql(alias)} AS id) subject
     LEFT JOIN bookings b ON b.id = subject.id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
   return `(${assign} = 1
       OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id

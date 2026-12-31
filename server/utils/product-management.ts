@@ -642,7 +642,7 @@ export async function productPublicPresentation(db: DbClient, env: CloudflareEnv
  */
 /** Public experiences use the same readiness check as publication, including sold-out sessions. */
 async function publicProductWindow(db: DbClient, organizationId: string, products: Product[], window: { limit: number; offset: number } | undefined, env: CloudflareEnv | undefined,
-  prepared: { currency: CurrencyCode | null; scheduledScopes: Map<string, Set<string | null>>; seller: () => ReturnType<typeof checkoutSellerFromRows> | undefined },
+  prepared: { currency: CurrencyCode | null; scheduledScopes: Map<string, Set<string | null>>; seller: () => ReturnType<typeof checkoutSellerFromRows> },
 ): Promise<Product[]> {
   let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
   const paymentSetup = () => {
@@ -772,10 +772,7 @@ export function preparePublishedOfferingGrid(organization: { sql: string }, pred
       ...relations,
       bookingScheduleScopesQuery(organization, { query: `SELECT p.id FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')` }),
-      checkoutSellerQuery({
-        query: `CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${organization.sql}
-          AND c.product_id IN (SELECT id FROM ${MERGED_SET}) AND c.online_payment_required = 1) THEN ${organization.sql} END`,
-      }),
+      checkoutSellerQuery({ query: organization.sql }),
     ],
     async read([products, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
       const records = (products!.results as Row[]).map(mapProductRow)
@@ -819,11 +816,7 @@ export const publicExperienceIds = (organizationId: string): BatchQuery => prepa
 
 export function preparePublicExperiences(scope: string) {
   const selection = preparePublicProductSelection(scope, 'experience', true)
-  const seller = checkoutSellerQuery({
-    query: `CASE WHEN EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ?
-      AND c.product_id IN (SELECT id FROM ${MERGED_SET}) AND c.online_payment_required = 1) THEN ? END`, params: [scope, scope],
-  })
-  const merged = mergeStatements(selection.ids, [...selection.queries, seller, bookingScheduleScopesQuery(scope, {
+  const merged = mergeStatements(selection.ids, [...selection.queries, checkoutSellerQuery({ query: '?', params: [scope] }), bookingScheduleScopesQuery(scope, {
     query: `SELECT p.id FROM products p WHERE p.organization_id = ?
       AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')`,
     params: [scope],
@@ -835,7 +828,7 @@ export function preparePublicExperiences(scope: string) {
       const products = selection.read(rows.slice(0, selection.queries.length))
       const [sellerRows, schedules] = rows.slice(selection.queries.length)
       return publicProductWindow(db, organizationId, products, undefined, env, { currency,
-        scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]), seller: () => checkoutSellerFromRows(sellerRows!.results) ?? undefined })
+        scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]), seller: () => checkoutSellerFromRows(sellerRows!.results) })
     },
   }
 }

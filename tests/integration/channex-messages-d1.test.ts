@@ -753,6 +753,20 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.equal(provider.sends - sendsBeforeFresh, 1)
     assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(accepted.message.id).first(),
       { status: 'accepted', provider_message_id: `accepted-${provider.sends}`, error: null })
+
+    const automatic = { threadId: result.conversation_id, organizationId: ORG, body: 'These are your check-in instructions.', idempotencyKey: 'automatic-refused', env }
+    provider.refuseMessage = true
+    const refusedAutomatic = await sendScheduledGuestReply(db, automatic)
+    assert.equal(refusedAutomatic.outcome.ok, false)
+    assert.ok(refusedAutomatic.messageId)
+    const failedAutomatic = (await hostMessages(db, env, result.conversation_id)).find(entry => entry.id === refusedAutomatic.messageId)
+    assert.deepEqual([failedAutomatic?.automatic, failedAutomatic?.receipt, failedAutomatic?.retryable], [true, 'Not delivered', true])
+    provider.refuseMessage = false
+    const sendsBeforeAutomaticRetry = provider.sends
+    const acceptedAutomatic = await sendScheduledGuestReply(db, { ...automatic, retryMessageId: refusedAutomatic.messageId })
+    assert.deepEqual([acceptedAutomatic.outcome.ok, acceptedAutomatic.messageId, provider.sends], [true, refusedAutomatic.messageId, sendsBeforeAutomaticRetry + 1])
+    const readBack = (await hostMessages(db, env, result.conversation_id)).filter(entry => entry.body === automatic.body)
+    assert.deepEqual(readBack.map(entry => [entry.id, entry.automatic, entry.receipt, entry.retryable]), [[refusedAutomatic.messageId, true, 'Sent', false]])
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

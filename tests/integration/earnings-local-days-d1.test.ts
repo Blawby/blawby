@@ -84,18 +84,20 @@ test('transactions are the money of the business\'s own days, as its months coun
 
     // The link's screen lists the payment made at 00:30 on 1 March, not the one at 23:30 the night before, and the recorded cash; its total is
     // the Performance month's and the sum of its lines; both stand at the list's foot.
+    // A line names its year once the business's own year has moved past it.
+    const year = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Bangkok', year: 'numeric' }).format(new Date()) === '2026' ? '' : ', 2026'
     const transactions = async (from: string, through: string) => {
       const page = await screen(`leaf=transactions&from=${from}&through=${through}`)
       return { rows: page.rows.filter(row => row.group === 'transactions').map(row => [row.id, `${row.label} ${row.summary}`, thb(row.value)]), total: page.footer_action?.lines?.map(thb), exported: page.footer_action?.id }
     }
     assert.deepEqual(await transactions('2026-03-01', '2026-03-31'), {
-      rows: [['a-before', 'Mar 31 Paid', 'THB 10.00'], ['cash-march', 'Mar 15 Cash', 'THB 300.00'], ['pay-march', 'Mar 1 Paid', 'THB 1,200.00']], total: ['THB 1,510.00'], exported: 'export' })
+      rows: [['a-before', `Mar 31${year} Paid`, 'THB 10.00'], ['cash-march', `Mar 15${year} Cash`, 'THB 300.00'], ['pay-march', `Mar 1${year} Paid`, 'THB 1,200.00']], total: ['THB 1,510.00'], exported: 'export' })
     // Cash given back is the negative amount the host recorded.
-    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', 'Feb 28 Paid', 'THB 450.00'], ['cash-back', 'Feb 20 Cash', '-THB 50.00']])
+    assert.deepEqual((await transactions('2026-02-01', '2026-02-28')).rows, [['pay-february', `Feb 28${year} Paid`, 'THB 450.00'], ['cash-back', `Feb 20${year} Cash`, '-THB 50.00']])
 
-    assert.deepEqual(await transactions('2026-05-02', '2026-05-31'), { rows: [['far', 'May 31 Paid', 'THB 70.00']], total: ['THB 70.00'], exported: 'export' })
+    assert.deepEqual(await transactions('2026-05-02', '2026-05-31'), { rows: [['far', `May 31${year} Paid`, 'THB 70.00']], total: ['THB 70.00'], exported: 'export' })
     // Through the business's own today, it is listed though the place's date is already tomorrow.
-    assert.deepEqual((await transactions('2026-05-31', '2026-05-31')).rows, [['far', 'May 31 Paid', 'THB 70.00']])
+    assert.deepEqual((await transactions('2026-05-31', '2026-05-31')).rows, [['far', `May 31${year} Paid`, 'THB 70.00']])
     assert.deepEqual((await transactions('2026-06-01', '2026-06-30')).rows, [])
     const may = await (await get('/api/dashboard/payments?org=org-a&view=performance&year=2026&month=2026-05')).json() as { months: Array<{ month: string; total: number }> }
     assert.deepEqual([may.months.find(month => month.month === '2026-05')?.total, may.months.find(month => month.month === '2026-06')?.total], [8000, 0])

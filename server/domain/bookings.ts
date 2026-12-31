@@ -99,6 +99,9 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
   await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: bookingId })
 }
 
+/** What updateTimedBooking changes on a consultation, class or table booking; any other field is a stay's. */
+export const TIMED_BOOKING_FIELDS: readonly string[] = ['version', 'private_notes', 'assigned_member_id']
+
 /**
  * The team's private note and, on an upcoming consultation or experience, the person it is with, saved only while the booking still
  * matches the version the team read. Giving a booking to someone else is a booking manager's, to a current member who can hold it.

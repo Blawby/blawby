@@ -19,7 +19,7 @@ import { getStay, stayAccessFor, updateStay } from '~/server/domain/stays'
 import { nightBookingFields, nightBookingMutation, nightBookingReceipt, stayDetail, stayTurnoverDetail } from './stays'
 import { executeBookingStatus } from '~/server/domain/guest-threads/operations'
 import { changeBooking } from '~/server/domain/guest-threads/booking-changes'
-import { updateTimedBooking } from '~/server/domain/bookings'
+import { TIMED_BOOKING_FIELDS, updateTimedBooking } from '~/server/domain/bookings'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { NOT_HANDLED, requiredString, optionalString, resolveUserUploadedMediaFile, toolFileReference, type McpExecutorContext } from './execution'
 import { MAX_AGREEMENT_BYTES, readBookingAgreement, sendAgreement } from '~/server/domain/agreements'
@@ -342,7 +342,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   if (toolName === 'update_product_booking') {
     const { booking_id: _bookingId, ...patch } = args
     if (access) return stayReceipt(await updateStay(db, env, access, id, { ...patch, version: args.version }, await callerLocale()))
-    if (Object.keys(patch).some(field => !['version', 'private_notes', 'assigned_member_id'].includes(field))) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
+    if (Object.keys(patch).some(field => !TIMED_BOOKING_FIELDS.includes(field))) throw new HTTPError({ statusCode: 422, message: 'Use request_product_booking_change to update a timed booking' })
     const booking = await updateTimedBooking(db, env, { organizationId, bookingId: id, principal }, patch)
     await publishConversationEvent(env, db, { conversationId: row.conversation_id, type: 'MESSAGE_UPDATE' })
     return { ...booking, unit: 'slot' }

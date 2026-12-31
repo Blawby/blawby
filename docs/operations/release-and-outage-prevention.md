@@ -149,8 +149,10 @@ takes precedence only when the global webhook has the same callback URL.
 With [different callbacks](https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api),
 the same event can reach both staging and production. Check the target account,
 each connected property and the callback before applying a change.
-The release operator uses the key for the account named by `CHANNEX_BASE_URL`
-and the webhook secret for that Worker:
+Each Worker calls one Channex account: `CHANNEX_BASE_URL` in `wrangler.toml`
+names it, and the Worker's own secrets `CHANNEX_API_KEY` and
+`CHANNEX_WEBHOOK_SECRET` hold its key and the value its webhooks send. CI
+passes neither. The release operator runs the command with the same two values:
 
 ```sh
 CHANNEX_API_KEY=<staging.channex.io key> CHANNEX_WEBHOOK_SECRET=<staging Worker secret> \
@@ -161,31 +163,19 @@ CHANNEX_API_KEY=<app.channex.io key> CHANNEX_WEBHOOK_SECRET=<production Worker s
 
 Each environment registers a global webhook in its account so newly connected
 homes can receive their first booking. The command also reconciles active
-property webhooks with the same callback URL. Production CI supplies the production
-account's API key and webhook secret with the Worker build that sets the
-account URL. Keep the existing production callback secret when moving it to
-the new binding so Channex can deliver throughout the cutover.
+property webhooks with the same callback URL. It refuses an account with an
+active webhook for any other callback, in check mode and with `--apply`: that
+account's events also reach another environment.
 
 Run each again without `--apply` and verify that every scope reports `unchanged`.
 List each account's webhooks (`GET /webhooks`) and confirm that they are active.
-Identify any property webhook with no corresponding connection before retiring it.
 Check a delivery in Channex and the resulting reservation, message, review or
 listing status in the intended workspace.
 
-Before switching the production account, verify every enabled home's property,
-room and rate, every connected channel and listing mapping, and every stored
-group against the destination account. Give each workspace an exclusive group,
-including any property provisioned before it was mapped in Blawby, and store
-that group's ID in `channex_groups`. Re-create disabled inventory from the old
-account and update its mapping while preserving local homes and conversations.
-Retire expired sign-ins that still name inventory in the old account.
-
-Check existing reply addresses in the destination account. Before the switch,
-use the same Airbnb thread ID, a verified property and its enabled channel to
-associate each open inquiry with the destination `channel_threads.external_thread_id`.
-Record the prior address in `moved_from_thread_id` and preserve the conversation
-ID and its messages. Follow the operator's scoped cutover commands and release
-only after the provider and D1 readbacks agree.
+Blawby acknowledges a booking revision only after it lands on a connected home.
+A booking, message, review or change request for a property with no enabled
+home answers 503 `CHANNEL_PROPERTY_NOT_READY`, and Channex keeps it
+([unacknowledged revisions stay in the booking revision feed](https://docs.channex.io/api-v.1-documentation/bookings-collection)).
 
 The release that adds `business.created` to `EVENTS` puts the new owner's
 request headers in that message. To go back to a Worker from before it, first
@@ -206,6 +196,260 @@ Zaraz pageview triggers in both platform and SaaS zones accept
 `blawby_native_pageview`, which is excluded from general tracks. The collector
 dispatches it after recording the pageview. Verify a consented pageview reaches
 GA once.
+
+## Channex account cutover
+
+Production still runs the Worker version that calls Channex staging and
+routes listed homes to Channex production through the `CHANNEX_PRODUCTION_ROUTE`
+secret. The release that removes that routing (#2870) calls only the account
+in `CHANNEX_BASE_URL`, `https://app.channex.io/api/v1`. The production deploy
+job stops at "Require the staged Channex account", before it changes anything,
+while the latest production Worker version still binds
+`CHANNEX_PRODUCTION_ROUTE` or lacks `CHANNEX_API_KEY` or
+`CHANNEX_WEBHOOK_SECRET`. No production release can go out until this
+cutover is done.
+
+An operator runs these steps by hand, in order, in the main checkout with
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from `.env`. Steps 1 to 3
+read only. Nothing below runs from CI.
+
+Cloudflare cannot return a secret, so start from the operator's own copy of the
+`CHANNEX_PRODUCTION_ROUTE` JSON. Its `api_key` is the Channex production key
+and its `webhook_secret` is the value Channex production's webhook already
+sends. Those two values become the production Worker's `CHANNEX_API_KEY` and
+`CHANNEX_WEBHOOK_SECRET`. Do not use production's current
+`CHANNEX_WEBHOOK_SECRET`: it belongs to the staging.channex.io webhook, and
+every delivery from Channex production would fail with 401. If the route copy
+is lost, issue a new key in Channex production and choose a new secret. Step 6
+then writes it to the webhook, and deliveries fail with 401 between the deploy
+and step 6.
+
+Set up the shell once. `chall` lists a Channex production collection with the
+Worker's own reader (`channexList`), and the last command prints IDs only,
+never a credential:
+
+```sh
+set -eo pipefail
+read -rs CHANNEX_APP_KEY   # the route's api_key
+export CHANNEX_APP_KEY
+chall() { node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --input-type=module -e '
+  import { channexList } from "./server/integrations/channex/client.ts"
+  const [path, query] = process.argv[1].split("?")
+  const env = { CHANNEX_BASE_URL: "https://app.channex.io/api/v1", CHANNEX_API_KEY: process.env.CHANNEX_APP_KEY }
+  console.log(JSON.stringify(await channexList(env, path, process.argv[2], Object.fromEntries(new URLSearchParams(query)))))' "$1" "$2"; }
+d1() { corepack yarn wrangler d1 execute DB --remote --json --command "$1" | jq -c '.[0].results'; }
+node -e 'const z = require("node:zlib"); const r = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  const all = [r, ...(r.transfers ? JSON.parse(z.inflateRawSync(Buffer.from(r.transfers, "base64"))) : [])]
+  console.log(JSON.stringify({ group_id: r.group_id, property_ids: all.flatMap(t => t.property_ids),
+    inquiries: all.flatMap(t => t.inquiries), imports: all.flatMap(t => t.imports ?? []) }))' < route.json > route-ids.json
+```
+
+### 1. Read the destination account
+
+```sh
+for kind in property:properties room_type:room_types rate_plan:rate_plans group:groups channel:channels; do
+  chall "/${kind#*:}" "${kind%%:*}" | jq -c 'map(.id)' > "app-${kind#*:}.json"; done
+chall /webhooks webhook | jq '[.[] | {id, callback: .attributes.callback_url, global: .attributes.is_global, active: .attributes.is_active}]'
+```
+
+Production's global webhook (`https://blawby.com/api/integrations/channex/webhook`)
+must be listed, active, and the only active callback. Then check its secret
+without changing it:
+
+```sh
+CHANNEX_API_KEY=$CHANNEX_APP_KEY CHANNEX_WEBHOOK_SECRET=<route webhook_secret> corepack yarn channex:webhook --env production
+```
+
+Every scope must report `unchanged`. A reported difference or another callback
+stops the cutover until it is understood.
+
+### 2. Compare every stored Channex ID
+
+```sh
+d1 "SELECT organization_id, product_id, property_id, room_type_id, rate_plan_id, enabled, import_stage FROM product_channel_mappings WHERE provider = 'channex'" > d1-mappings.json
+d1 "SELECT organization_id, group_id FROM channex_groups" > d1-groups.json
+d1 "SELECT id, organization_id, status, channel_id, setup_property_id FROM channex_connections" > d1-connections.json
+d1 "SELECT organization_id, product_id, listing_id, channel_id, enabled FROM product_airbnb_listings" > d1-listings.json
+jq -n --slurpfile m d1-mappings.json --slurpfile p app-properties.json --slurpfile r app-room_types.json --slurpfile t app-rate_plans.json \
+  '$m[0] | map(select((.property_id != null and (.property_id | IN($p[0][]) | not)) or (.room_type_id != null and (.room_type_id | IN($r[0][]) | not))
+    or (.rate_plan_id != null and (.rate_plan_id | IN($t[0][]) | not))))' > missing-mappings.json
+jq -n --slurpfile g d1-groups.json --slurpfile a app-groups.json '$g[0] | map(select(.group_id | IN($a[0][]) | not))' > missing-groups.json
+jq -n --slurpfile c d1-connections.json --slurpfile l d1-listings.json --slurpfile a app-channels.json --slurpfile p app-properties.json \
+  '{connections: ($c[0] | map(select((.channel_id != null and (.channel_id | IN($a[0][]) | not)) or (.setup_property_id != null and (.setup_property_id | IN($p[0][]) | not))))),
+    listings: ($l[0] | map(select(.channel_id | IN($a[0][]) | not)))}' > missing-channels.json
+```
+
+- An enabled row in `missing-mappings.json` stops the cutover. That home's
+  inventory is not in Channex production, so it would stop syncing.
+- A disabled row there is a home whose sync is already off, still pointing
+  at Channex staging. Step 3 releases it.
+- A row in `missing-groups.json` is a business whose group is in Channex
+  staging. With no enabled mapping, step 3 deletes the row, and the
+  business's next connection creates its group in Channex production. A
+  business with an enabled mapping in a missing group stops the cutover.
+- A `connected` row in `missing-channels.json` stops the cutover. Any
+  other connection row there is an expired or unfinished sign-in in Channex
+  staging, and step 3 deletes it. Its admin starts the sign-in again. An
+  enabled listing there stops the cutover too. A disabled one is released
+  with its home.
+
+List every property in each stored group that no D1 row names. That includes
+the setup property, `prepared imports` (`route-ids.json` `imports`) and anything
+provisioned before Blawby mapped it:
+
+```sh
+jq -r '.[].group_id' d1-groups.json | while read -r group; do
+  chall "/properties?filter[group_id]=$group" property | jq -c --arg g "$group" --slurpfile m d1-mappings.json --slurpfile c d1-connections.json \
+    '{group: $g, unrecorded: map(select(.id | IN(($m[0][].property_id), ($c[0][].setup_property_id)) | not) | {id, title: .attributes.title})}'
+done
+```
+
+A prepared import whose listing has no `product_airbnb_listings` row must not
+stay in the group. The released code adopts an unrecorded property only when
+its title and every detail match what the import sends. One with other details
+stays beside the new property as a duplicate. Finish that listing's import
+before step 4, while the route still serves it, or delete the prepared property
+in Channex production (`DELETE /properties/<id>?force=true`).
+
+### 3. Repair D1 (production writes, by hand)
+
+Each statement is one `d1 "<statement>"` call. Read the row back after each one.
+
+Release a disabled home from Channex staging. These are the statements that remove a home from channel
+sync (`channel-connection.ts`, removing a home), without the Channex call. Its
+conversations keep their timeline:
+
+```sql
+DELETE FROM product_airbnb_listings WHERE organization_id = '<org>' AND product_id = '<product>' AND enabled = 0;
+DELETE FROM channel_night_pushes WHERE product_id = '<product>' AND provider = 'channex';
+UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, hosted_channels = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE organization_id = '<org>' AND product_id = '<product>' AND provider = 'channex' AND enabled = 0
+    AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex');
+DELETE FROM product_channel_mappings WHERE organization_id = '<org>' AND product_id = '<product>' AND provider = 'channex' AND enabled = 0
+  AND NOT EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex');
+```
+
+Run the four statements in one `d1` call, separated by `;`. That home shows
+as not connected. The host imports it again after the release, and Blawby
+creates its property in Channex production.
+
+Delete a business's Channex staging group and its stale sign-ins:
+
+```sql
+DELETE FROM channex_groups WHERE organization_id = '<org>' AND group_id = '<missing group>';
+DELETE FROM channex_connections WHERE organization_id = '<org>' AND id = '<connection>' AND status <> 'connected';
+```
+
+Move each open inquiry to its thread in Channex production. For every
+`route-ids.json` `inquiries` entry `{source_thread_id, ota_thread_id, property_id}`:
+
+```sh
+d1 "SELECT external_thread_id, conversation_id, moved_from_thread_id, external_booking_id FROM channel_threads WHERE provider = 'channex' AND external_thread_id IN ('<source_thread_id>', '<destination>') OR moved_from_thread_id = '<source_thread_id>'"
+chall "/message_threads?filter[property_id]=<property_id>" message_thread | jq -r --arg ota '<ota_thread_id>' 'map(select(.attributes.ota_message_thread_id == $ota)) | map(.id)'
+```
+
+- The source row has `moved_from_thread_id` already: the bridge readdressed
+  it, so skip it.
+- Exactly one destination thread and no row for it: run the statement below.
+- No destination thread: Airbnb has not reopened that conversation in Channex
+  production. List it for the owner. A reply from it fails with Channex's 404
+  until it does.
+- A row already exists for the destination: there are two conversations for
+  one Airbnb thread. List it for the owner, who keeps both timelines.
+  Nothing merges them automatically.
+
+```sql
+UPDATE channel_threads SET external_thread_id = '<destination>', moved_from_thread_id = external_thread_id, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE provider = 'channex' AND external_thread_id = '<source_thread_id>' AND external_booking_id IS NULL AND moved_from_thread_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM channel_threads WHERE provider = 'channex' AND external_thread_id = '<destination>');
+```
+
+Read the row back with the `SELECT` above. It must show the destination
+address, `moved_from_thread_id` set to the source and the same
+`conversation_id`. Then run steps 1 and 2 again. All three `missing-*` files
+must hold only the rows listed for the owner, and no group may list an
+unrecorded property.
+
+Rollback: the Worker that is still running reads these rows the same way.
+A released home is reconnected by its host. A deleted group is created again in
+Channex staging on the next connection. A readdressed inquiry is one the
+route's bridge would have readdressed itself.
+
+### 4. Stage the production account (not deployed)
+
+No other production deploy, upload or secret change may run between this step
+and step 5. [`wrangler versions secret`](https://developers.cloudflare.com/workers/wrangler/commands/#versions-secret-put)
+creates a new version with the changed secrets, and the deployed version keeps
+running. The next upload inherits the latest version's secrets.
+
+```sh
+corepack yarn wrangler deployments status   # note the deployed version id: the rollback target
+printf %s "$CHANNEX_APP_KEY" | corepack yarn wrangler versions secret put CHANNEX_API_KEY --message "Channex cutover: staged"
+printf %s '<route webhook_secret>' | corepack yarn wrangler versions secret put CHANNEX_WEBHOOK_SECRET --message "Channex cutover: staged"
+corepack yarn wrangler versions secret delete CHANNEX_PRODUCTION_ROUTE --message "Channex cutover: staged"
+```
+
+Read back with `corepack yarn wrangler versions list --json` (the newest
+version) and `corepack yarn wrangler versions view <id> --json | jq '[.resources.bindings[] | select(.name | startswith("CHANNEX")) | {name, type}]'`.
+That shows `CHANNEX_API_KEY` and `CHANNEX_WEBHOOK_SECRET` with no
+`CHANNEX_PRODUCTION_ROUTE`, and `wrangler deployments status` still shows
+the noted version at 100%.
+
+Rollback: create the previous values again as the newest version.
+`CHANNEX_API_KEY` is the staging.channex.io key. `CHANNEX_WEBHOOK_SECRET` is
+the header that the staging.channex.io webhook for blawby.com sends
+(`GET /webhooks` there returns it). `CHANNEX_PRODUCTION_ROUTE` is the
+operator's route copy. The deployed version never changed.
+
+### 5. Release
+
+Merge `staging` into `main` as for any release. "Require the staged Channex
+account" passes and the deploy uploads this code on the staged secrets.
+`wrangler.toml` sets `CHANNEX_BASE_URL` with the same version. Read back the
+deployed version's bindings: `CHANNEX_BASE_URL` is `https://app.channex.io/api/v1`
+and there is no `CHANNEX_PRODUCTION_ROUTE`.
+
+Rollback: `corepack yarn wrangler rollback <noted version id>`. A version carries
+its own secrets ([rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)),
+so that restores the staging.channex.io URL, its key and the route together.
+Confirm with `wrangler versions view` and do step 4's rollback so the next
+upload does not inherit the staged secrets. Step 3's repairs stay.
+
+### 6. Webhooks after the release
+
+```sh
+CHANNEX_API_KEY=$CHANNEX_APP_KEY CHANNEX_WEBHOOK_SECRET=<route webhook_secret> corepack yarn channex:webhook --env production
+```
+
+It must report `unchanged`. Use `--apply` only if a new secret was chosen.
+Then deactivate production's webhook in the staging.channex.io account
+(`PUT /webhooks/<id>` with `is_active: false`, or in Channex's web app). Production no longer reads
+that account, and staging cannot register while it is active. Only after that run
+`corepack yarn channex:webhook --env staging`, then again with `--apply`.
+
+Rollback: re-activate the staging.channex.io webhook before step 5's rollback.
+
+### 7. Verify on production
+
+For the business with connected homes:
+
+- Channex production's webhook log shows 200 responses.
+- The booking revision feed (`ch /booking_revisions/feed`) empties.
+- A new Airbnb booking or change lands on its home's calendar.
+- A host reply in an open inquiry and in a reservation reaches Airbnb.
+- A calendar change appears on the Airbnb listing.
+- Vrbo setup opens against app.channex.io for one home.
+- Workers logs show no `CHANNEL_PROPERTY_NOT_READY` or `CHANNEL_GROUP_NOT_FOUND`
+  for that business.
+
+These need a connected home and cannot be checked before the release:
+
+- that the route's key reads every enabled home's property, room and rate;
+- that Channex production delivers with the route's webhook secret;
+- that a revision is acknowledged;
+- that a reply, a calendar push and a Vrbo frame reach the channel.
+
+Steps 1, 2 and 6 in check mode are the only verification available before.
 
 ## Verifying a release
 

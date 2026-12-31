@@ -105,7 +105,9 @@ async function alertOwners(db: DbClient, env: CloudflareEnv, thread: { id: strin
 export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, request: AlterationRequest): Promise<'recorded' | 'reconciled' | 'unchanged' | 'ignored'> {
   const mapping = await queryFirst<{ organization_id: string; product_id: string; enabled: number }>(db,
     CHANNEX_PROPERTY_HOME, [request.propertyId])
-  if (!mapping || mapping.enabled !== 1) return 'ignored'
+  if (!mapping || mapping.enabled !== 1) {
+    throw new HTTPError({ statusCode: 503, message: 'This change request is for a home that is not connected to channel sync.', data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
+  }
   const dedupeKey = `${PREFIX}${request.id}`
   let entry = await findMessageByDedupeKey(db, dedupeKey)
   if (!entry && request.outcome) return 'ignored'

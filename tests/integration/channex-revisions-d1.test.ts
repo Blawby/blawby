@@ -283,7 +283,7 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
   }
 })
 
-test('the configured Channex account receives acknowledgements for mapped and disconnected homes', async () => {
+test('the configured Channex account acknowledges only revisions landed on a connected home', async () => {
   const { runtime, db, env, productId } = await boot()
   const production = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'production-test-key' }
   const channex = new FakeChannex()
@@ -299,11 +299,12 @@ test('the configured Channex account receives acknowledgements for mapped and di
     channex.revise('unmapped', { ...booking, id: 'unmapped-stay', property_id: 'other-property' }, '2026-10-15T01:00:00Z')
     await assert.rejects(applyBookingRevision(db, production, 'unmapped', 'prop-1'), /does not match/)
     assert.deepEqual(channex.acked, [])
-    assert.deepEqual(await applyBookingRevision(db, production, 'unmapped', 'other-property'), { status: 'ignored_disconnected' })
+    await assert.rejects(applyBookingRevision(db, production, 'unmapped', 'other-property'), { status: 503, data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
+    assert.deepEqual(channex.acked, [])
     channex.revise('mapped', booking, '2026-10-15T01:01:00Z')
     const result = await applyBookingRevision(db, production, 'mapped', 'prop-1')
     assert.equal(result.status, 'acknowledged')
-    assert.deepEqual(channex.acked, ['unmapped', 'mapped'])
+    assert.deepEqual(channex.acked, ['mapped'])
     const stored = await db.prepare("SELECT external_booking_id FROM bookings WHERE external_booking_id IN ('connected-stay', 'unmapped-stay')").all()
     assert.deepEqual(stored.results, [{ external_booking_id: 'connected-stay' }])
 
@@ -314,8 +315,8 @@ test('the configured Channex account receives acknowledgements for mapped and di
       db.prepare("UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?").bind(productId),
     ])
     channex.revise('cancellation', { ...booking, status: 'cancelled' }, '2026-10-15T01:02:00Z')
-    await assert.rejects(applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 503, data: { code: 'AIRBNB_ACTIVATING', field: 'property_id' } })
-    assert.deepEqual(channex.acked, ['unmapped', 'mapped'])
+    await assert.rejects(applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 503, data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
+    assert.deepEqual(channex.acked, ['mapped'])
     assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, result.booking_id)).status, 'confirmed')
 
     await db.batch([
@@ -325,7 +326,7 @@ test('the configured Channex account receives acknowledgements for mapped and di
     assert.deepEqual(await applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 'acknowledged', booking_id: result.booking_id, overbooked: false })
     assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, result.booking_id)).status, 'cancelled')
     assert.deepEqual(await nights(db, result.booking_id), [])
-    assert.deepEqual(channex.acked, ['unmapped', 'mapped', 'cancellation'])
+    assert.deepEqual(channex.acked, ['mapped', 'cancellation'])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
@@ -441,6 +442,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     if (method === 'GET' && ['/groups', '/properties', '/room_types', '/rate_plans/options'].includes(path)) {
       return Response.json({ data: [], meta: { total: 0 } })
     }
+    if (method === 'GET' && path === '/groups/group-1' && created.includes('/groups')) return Response.json({ data: { id: 'group-1', type: 'group', attributes: {} } })
     if (method === 'GET' && path === '/channels') {
       return Response.json({ data: channelActive ? [{ id: 'vrbo-standalone', type: 'channel', attributes: {
         channel: 'VRBO', settings: {}, is_active: true, properties: ['standalone-property'],

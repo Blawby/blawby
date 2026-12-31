@@ -355,7 +355,11 @@ export class ChannexConnection {
   private async ensureGroup(): Promise<string> {
     const read = () => queryFirst<{ group_id: string }>(this.db, 'SELECT group_id FROM channex_groups WHERE organization_id = ?', [this.organizationId])
     const existing = await read()
-    if (existing) return string(existing.group_id, 'group_id')
+    if (existing) {
+      // A group stored for another Channex account is refused, never used to create inventory there.
+      if (!await this.present(`/groups/${encodeURIComponent(existing.group_id)}`, 'group')) fail(409, 'CHANNEL_GROUP_NOT_FOUND', 'Channel sync for this business needs to be set up again. Contact Blawby support.')
+      return existing.group_id
+    }
     const title = `Blawby ${this.organizationId}`
     const groups = (await channexList(this.env, '/groups', 'group', { 'filter[title]': title })).filter(group => group.attributes.title === title)
     if (groups.length > 1) fail(502, 'PROVIDER_STATE_AMBIGUOUS', `Channex has ${groups.length} groups titled ${JSON.stringify(title)}.`)

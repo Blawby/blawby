@@ -21,9 +21,9 @@ import { publishEvent } from '~/server/events'
  * webhook (docs.channex.io Bookings Collection, Webhook Collection).
  */
 
-export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean } | { status: 'ignored_disconnected' }
+export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean }
 
-interface Mapping { organization_id: string; product_id: string; enabled: number; import_stage: string; airbnb_activating: number }
+interface Mapping { organization_id: string; product_id: string; enabled: number; import_stage: string }
 
 // Channex's ota_name, lowercased. Its booking documentation shows Booking.com as both
 // "Booking.com" and "BookingCom".
@@ -88,28 +88,18 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
   const revision = await channexGet(env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
   if (revision.id !== revisionId || (expectedPropertyId && revision.attributes.property_id !== expectedPropertyId)) throw new ChannexDataError('Booking revision does not match the webhook')
   const propertyId = string(revision.attributes.property_id, 'property_id')
-  const mapping = await queryFirst<Mapping>(db, `SELECT m.*, EXISTS (
-    SELECT 1 FROM product_airbnb_listings l JOIN channex_connections c
-      ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id AND c.status = 'connected'
-    WHERE l.organization_id = m.organization_id AND l.product_id = m.product_id
-      AND l.enabled = 0 AND l.import_stage IN ('mapping', 'activate')
-  ) AS airbnb_activating FROM (${CHANNEX_PROPERTY_HOME}) m`, [propertyId])
-  const ota = String(revision.attributes.ota_name).toLowerCase()
+  const mapping = await queryFirst<Mapping>(db, CHANNEX_PROPERTY_HOME, [propertyId])
   // Vrbo can deliver a booking as soon as the host activates in Channex, before they close the setup frame.
   if (mapping && mapping.enabled !== 1 && ['draft', 'complete'].includes(mapping.import_stage)
-    && ota === 'vrbo') {
+    && String(revision.attributes.ota_name).toLowerCase() === 'vrbo') {
     const { ChannexConnection } = await import('./channel-connection')
     const connection = new ChannexConnection(db, env, mapping.organization_id, 'system')
     if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
   }
+  // Only a revision landed on a connected home is acknowledged. Any other stays in
+  // Channex's unacknowledged feed, where Channex redelivers and reports it.
   if (!mapping || mapping.enabled !== 1) {
-    // Channex may deliver a change or cancellation after it maps the listing, before activation enables our home.
-    if (mapping?.airbnb_activating === 1 && ota === 'airbnb') {
-      throw new HTTPError({ statusCode: 503, message: 'This home is still connecting to Airbnb.', data: { code: 'AIRBNB_ACTIVATING', field: 'property_id' } })
-    }
-    // A home nobody connected, or one disconnected, takes nothing; the revision is acknowledged.
-    await channexRequest(env, `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
-    return { status: 'ignored_disconnected' }
+    throw new HTTPError({ statusCode: 503, message: 'This booking is for a home that is not connected to channel sync.', data: { code: 'CHANNEL_PROPERTY_NOT_READY', field: 'property_id' } })
   }
   const booking = revisedBooking(revision, propertyId)
   const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking)

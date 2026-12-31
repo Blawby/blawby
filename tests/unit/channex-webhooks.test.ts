@@ -109,3 +109,15 @@ test('two active webhooks for the same callback and scope are refused', async ()
     await assert.rejects(ensureChannexWebhooks(env, target, true), /2 webhooks for .* \(global\): global-1, global-2/)
   })
 })
+
+test('an account that sends events to another environment is refused before any write', async () => {
+  const webhooks = listed(false)
+  webhooks.push({ id: 'production-hook', type: 'webhook', attributes: { ...webhooks[0]!.attributes as object, is_global: true, callback_url: 'https://blawby.com/api/integrations/channex/webhook' } })
+  const channex = fakeChannex(webhooks)
+  await withFetch(channex, async () => {
+    for (const apply of [false, true]) {
+      await assert.rejects(ensureChannexWebhooks(env, target, apply), /also sends events to https:\/\/blawby\.com\/api\/integrations\/channex\/webhook \(webhooks production-hook\)/)
+    }
+    assert.deepEqual(channex.writes, [])
+  })
+})

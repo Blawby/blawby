@@ -229,8 +229,8 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     const mismatched = await receive({ ...event, payload: { ...event.payload, property_id: 'another-property' } })
     assert.equal(mismatched.status, 400)
     const disconnected = await receive({ ...event, property_id: 'unmapped-property', payload: { ...event.payload, property_id: 'unmapped-property' } })
-    assert.equal(disconnected.status, 200)
-    assert.deepEqual(await disconnected.json(), { status: 'ignored_disconnected' })
+    // Channex keeps a message for a home that is not connected and delivers it again.
+    assert.equal(disconnected.status, 503)
     assert.equal(await db.prepare('SELECT count(*) FROM channel_threads').first('count(*)'), 0)
     const imported = await receive(event)
     assert.equal(imported.status, 200)

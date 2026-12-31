@@ -117,6 +117,9 @@ export async function ensureChannexWebhooks(env: ChannexEnv, target: Omit<Webhoo
   const global = { ...target, propertyId: null }
   const callback = desired(global).callback_url
   const registered = await channexList(env, '/webhooks', 'webhook')
+  // One account serves one environment: another callback here would take the same properties' events.
+  const others = registered.filter(webhook => webhook.attributes.is_active === true && webhook.attributes.callback_url !== callback)
+  if (others.length) throw new ChannexDataError(`This Channex account also sends events to ${[...new Set(others.map(webhook => String(webhook.attributes.callback_url)))].join(', ')} (webhooks ${others.map(webhook => webhook.id).join(', ')}). Deactivate them before registering ${callback}.`)
   const properties = new Set<string>()
   for (const webhook of registered) {
     if (webhook.attributes.callback_url !== callback || webhook.attributes.is_global === true || webhook.attributes.is_active !== true) continue

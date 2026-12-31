@@ -39,9 +39,9 @@ type Row =
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
 
-/** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 type SendAttempt = { key: string; body: string; photos: PickedPhoto[]; suggestion?: { generation_id: string; index: number } }
 
+/** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null, times: ReturnType<typeof messageTimes>): Row[] {
   const read: ConversationEntry[] = []
   const seen = new Set<string>()

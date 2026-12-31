@@ -124,7 +124,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     const openingDocument = sameWorkspace ? (openingThread ?? level)?.documentPath : undefined
     pauseReadAhead.current?.(openingDocument ?? '')
-    const cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation)
+    // An inbox opens its first row beside it, and a conversation its reservation: the panes this address will draw are read in one request.
+    const row = level?.id === 'organization-messages' && !isShown(level.path) ? opensNext(level, store.held(level.documentPath), action.to, false) : undefined
+    const opened = resolveDashboardLevels(row?.to ?? action.to)
+    const together = web && sameWorkspace && level?.org && action.presentation === 'page' && widthNow('lg') && opened.some(pane => pane.id === CONVERSATION_LEVEL_ID)
+      ? [...row ? [level.documentPath] : [], ...shownLevels(opened, true, widthNow('wide')).inline.map(at => opened[at]!).filter(pane => !isShown(pane.path) && !(row && pane.path === level.path)).map(pane => pane.documentPath)] : []
+    let cancelRead: (() => void) | undefined
+    if (together.length > 1) store.openTogether(level!.org!, together, chosen.replace, opensReservation ? level!.documentPath : undefined)
+    else cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation, chosen.replace)
     if (web && level && (openingLayout || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
@@ -209,7 +216,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!openingCalendar() && level && level.tab !== activeTab.current) prefer.current?.(level)
   }
   // Every read ahead of the reader goes through one queue, one request at a time: the tab the reader is about to choose, then once the page is idle
-  // and no screen waits for a request, the destinations the shown documents name, then the other tabs in their order. Input delays new idle reads;
+  // and no screen waits for a request, the destinations the shown documents name, then the other tabs but the Menu in their order. Input delays new idle reads;
   // leaving the address cancels unrelated read-ahead.
   useEffect(() => {
     if (!destinationDocument || !foregroundDocument || covered || offline || failure) return
@@ -224,7 +231,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const scheduled = new Map<string, string>()
     const hinted: DashboardLevel[] = []
     const preferred: DashboardLevel[] = []
-    const tabsLeft = [...tabDocuments.values()].filter(level => level.tab !== active)
+    // The Menu is a list of links, opened seldom: it is read when the reader points at it or presses it.
+    const tabsLeft = [...tabDocuments.values()].filter(level => level.tab !== active && level.tab !== 'menu')
     const tabLevels = new Set(tabsLeft)
     const done = new Set<string>()
     let running: { level: DashboardLevel; intended: boolean; controller: AbortController } | undefined

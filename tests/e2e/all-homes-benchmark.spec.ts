@@ -643,10 +643,14 @@ test('Today, reservation, selected nights and next homes timing', async ({ reque
     samples.filter(sample => sample.document === document).map(sample => sample[measure]).sort((a, b) => a - b)
   const median = (sorted: number[]) => (sorted[(sorted.length - 1) >> 1]! + sorted[sorted.length >> 1]!) / 2
   for (const document of new Set(recorded.map(sample => sample.document))) {
-    if (staging) for (const measure of ['statements', 'round_trips', 'rows_read'] as const) {
-      const candidate = of(recorded, document, measure).at(-1)!
-      const baseline = of(staging, document, measure).at(-1)!
-      expect.soft(candidate, `${document} ${measure}: candidate ${candidate}, baseline ${baseline}`).toBeLessThanOrEqual(baseline)
+    if (staging) {
+      for (const measure of ['statements', 'round_trips'] as const) {
+        const candidate = of(recorded, document, measure).at(-1)!
+        const baseline = of(staging, document, measure).at(-1)!
+        expect.soft(candidate, `${document} ${measure}: candidate ${candidate}, baseline ${baseline}`).toBeLessThanOrEqual(baseline)
+      }
+      // Reported, not compared: each arm seeds its own database with its own random ids, and identical code reads a few rows more or fewer on each.
+      console.log(`${document} rows_read: candidate ${of(recorded, document, 'rows_read').at(-1)}, baseline ${of(staging, document, 'rows_read').at(-1)}`)
     }
     if (document !== 'Selected nights' && document !== 'All Homes next page') continue
     const walls = of(recorded, document, 'wall')

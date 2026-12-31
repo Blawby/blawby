@@ -316,7 +316,6 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         const pairedPhone = width === 375 && destination !== target
         const opensReservation = step.name === 'thread-reservation'
         const targets = step.editable && agreementValues ? [target, agreementValues] : [target]
-        if (phase === 'ready' && !pairedPhone && destination !== target) targets.push(destination)
         await context.addInitScript(({ early, targets }) => {
           const original = window.fetch
           let tapped = false

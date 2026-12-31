@@ -202,6 +202,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     if (entry) return entry.value
     return join(path, signal, false, flightFor(path, false))
   }
+  /** Drops what is held and on the wire for a document, which its next read then asks for anew. */
+  function startOver(path: string) {
+    const previous = reading.get(path)
+    reading.delete(path)
+    forget(path)
+    previous?.discard()
+  }
   function closeOpening() {
     opening?.controller.abort()
     opening = undefined
@@ -221,6 +228,10 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         flight?.discard()
       }
     },
+    /** What a document shows has just changed elsewhere: a read of it already on the wire may not have it, so everyone waiting gets one that starts now. */
+    outdated(path: string) {
+      if (reading.has(path)) startOver(path)
+    },
     changed(scope: DocumentChange, returnTo?: string) {
       const paired = selectedNightsRefresh(scope, returnTo)
       const change = paired && !scope.documents.includes(paired.summary) ? { ...scope, documents: [...scope.documents, paired.summary] } : scope
@@ -239,30 +250,28 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (together && !together.paths.includes(path ?? '')) together = undefined
       if (opening && opening.path !== path && opening.path !== foreground) closeOpening()
     },
-    /** Reads the documents of the panes a navigation opens in one request, before the panes mount. A list that then opens its row in the address's place (`continued`) keeps the read that already asked for that row. */
-    openTogether(org: string, paths: string[], continued = false) {
+    /** Reads the documents of the panes a navigation opens in one request, before the panes mount. A list that then opens its row in the address's place (`continued`) keeps the read that already asked for that row. A `fresh` document is read again even if a read of it is on the wire. */
+    openTogether(org: string, paths: string[], continued = false, fresh?: string) {
       closeOpening()
       if (continued && paths.every(path => together?.ready.has(path) || reading.has(path))) {
         together = { paths: [...together?.paths ?? [], ...paths], ready: together?.ready ?? new Set() }
         return
       }
+      if (fresh) startOver(fresh)
       const wanted = paths.filter(path => !reading.has(path))
       together = { paths, ready: new Set() }
       if (wanted.length) flightsFrom(wanted, signal => request()('/api/dashboard/documents?' + new URLSearchParams([['org', org], ...wanted.map(path => ['path', path])]), undefined, undefined, signal))
     },
-    open(path?: string, eager = true, grid?: string, fresh = false) {
+    open(path?: string, eager = true, grid?: string, fresh = false, continued = false) {
+      // What an earlier navigation read is not this one's, unless a list is opening the row it read.
+      if (!continued) together = undefined
       if (path && opening?.path === path) {
         const prepared = opening
         return prepared.grid ? () => { if (opening === prepared) closeOpening() } : undefined
       }
       closeOpening()
       if (!path || !fresh && held.has(path) || (!eager && !reading.has(path))) return
-      if (fresh) {
-        const previous = reading.get(path)
-        reading.delete(path)
-        forget(path)
-        previous?.discard()
-      }
+      if (fresh) startOver(path)
       const controller = new AbortController()
       const result = currentRead(path, controller.signal).then(value => ({ value }), error => ({ error }))
       opening = { path, grid, controller, async take() {

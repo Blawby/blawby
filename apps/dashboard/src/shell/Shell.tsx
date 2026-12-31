@@ -130,8 +130,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const together = web && sameWorkspace && level?.org && action.presentation === 'page' && widthNow('lg') && opened.some(pane => pane.id === CONVERSATION_LEVEL_ID)
       ? [...row ? [level.documentPath] : [], ...shownLevels(opened, true, widthNow('wide')).inline.map(at => opened[at]!).filter(pane => !isShown(pane.path) && !(row && pane.path === level.path)).map(pane => pane.documentPath)] : []
     let cancelRead: (() => void) | undefined
-    if (together.length > 1) store.openTogether(level!.org!, together, chosen.replace)
-    else cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation)
+    if (together.length > 1) store.openTogether(level!.org!, together, chosen.replace, opensReservation ? level!.documentPath : undefined)
+    else cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation, chosen.replace)
     if (web && level && (openingLayout || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }

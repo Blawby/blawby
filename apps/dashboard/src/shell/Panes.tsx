@@ -177,6 +177,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const writer = useRef(Symbol()).current
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const reads = useRef(0)
   const lastHead = useRef<Head>(undefined)
   const initial = useRef(seed)
   initial.current = seed
@@ -198,9 +199,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         if (path !== documentPath) return host.request(path, method, body, signal)
         const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
+        const asked = ++reads.current
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
-        // A document held from an earlier visit, or read for an address this pane has left, says what was unread then: only what was just read is reported.
-        if (mounted.current && scope.current.level.documentPath === documentPath && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
+        // A document held from an earlier visit, or whose read a newer one follows, says what was unread then: only the latest read is reported.
+        if (mounted.current && asked === reads.current && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
         const head = lastHead.current
         if (head?.stale && head.documentPath === path && value === initial.current.document) {
           lastHead.current = { ...head, stale: false, generation: store.generation(path) }
@@ -250,10 +252,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer }, returnTo)
     },
     subscribeRefresh: listener => {
+      const inbox = level.tab === 'messages' && level.screen === 'layout'
       const stop = host.subscribeRefresh(reason => {
         store.refreshed(documentPath)
+        if (inbox) store.outdated(documentPath)
         listener(reason)
-      }, level.tab === 'messages' && level.screen === 'layout')
+      }, inbox)
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },

@@ -50,6 +50,24 @@ test('an inbox navigation reads the panes it opens in one request, and only that
   await store.read(inbox)
   store.finishNavigation('/api/dashboard/today')
   assert.deepEqual(await store.read(thread), { read: 4 })
+
+  store.openTogether('fixture', [inbox, thread])
+  await store.read(inbox)
+  store.open(thread, false)
+  store.finishNavigation(thread)
+  assert.deepEqual(await store.read(thread), { read: 6 })
+})
+
+test('a message that arrives while the inbox is being read is in the answer its readers get', async () => {
+  const answers: Array<(value: unknown) => void> = []
+  const store = createDocuments(() => () => new Promise(resolve => { answers.push(resolve) }), unexpectedReport)
+  const first = store.read('/inbox')
+  store.outdated('/inbox')
+  const second = store.read('/inbox')
+  answers[0]!({ has_unread: false })
+  answers[1]!({ has_unread: true })
+  assert.deepEqual(await Promise.all([first, second]), [{ has_unread: true }, { has_unread: true }])
+  assert.equal(answers.length, 2)
 })
 
 test('opening reservation details reads once at navigation even if the held detail changed without an event', async () => {

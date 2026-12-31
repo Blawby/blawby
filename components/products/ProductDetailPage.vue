@@ -120,7 +120,7 @@
           </div>
 
           <!-- Key highlights for Stays -->
-          <div v-if="isStay" class="border-t border-default py-6 space-y-4">
+          <div v-if="isStay" class="border-t border-default py-6 grid gap-4">
             <div v-if="product.stay?.check_in_time || product.stay?.check_out_time" class="flex items-start gap-4">
               <TenantIcon name="clock" class="size-5 text-default shrink-0 mt-0.5" />
               <div>

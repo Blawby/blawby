@@ -40,8 +40,8 @@ test('the automatic message constraint migrations preserve templates and their s
       INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
       INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
         VALUES ('stay', 'org', 'home', 'night', 'office', '2099-01-06', '2099-01-08', 'UTC', 1, '{}', 1000, 'USD');
-      INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at)
-        VALUES ('thread', 'org', 'booking', 'stay', '2099-01-05T10:00:00.000Z');
+      INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at, payload_json)
+        VALUES ('thread', 'org', 'booking', 'stay', '2099-01-05T10:00:00.000Z', '{"guest":{"name":"Guest","email":"guest@example.test","phone":null}}');
       INSERT INTO messages (id, organization_id, conversation_id, sequence, author_kind, channel, event_name, body, dedupe_key, occurred_at)
         VALUES ('message', 'org', 'thread', 1, 'blawby', 'email', 'thread.scheduled_message', 'Welcome', 'welcome', '2099-01-05T10:00:00.000Z');
       INSERT INTO message_templates (id, organization_id, title, body, schedule_json, schedule_enabled_at, version, created_at, updated_at)

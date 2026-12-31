@@ -439,7 +439,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const reason = 'This person cannot receive this message (Meta code 551)'
     const refusedPrivate = (await read(movedThread!.conversation_id)).slice(-2)
     assert.deepEqual(refusedPrivate.map(({ author, automatic, receipt, deliveries }) => [author, automatic, receipt, deliveries.map(({ status, error }) => [status, error])]), [
-      ['@guest.one', false, null, []], ['Automatic', true, reason, [['failed', reason]]],
+      ['@guest.one', false, null, []], ['Automatic', true, 'Not delivered', [['failed', reason]]],
     ])
     const refusalAlert = await db.prepare(`SELECT count(*) AS count FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
       WHERE d.purpose = 'owner_alert' AND m.dedupe_key = 'meta-comment:comment-private-refused'`).first()

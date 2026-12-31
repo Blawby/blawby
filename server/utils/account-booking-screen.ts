@@ -11,7 +11,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
 import { agreementLabel, agreementStatusLine, type BookingAgreement } from '~/shared/agreements'
-import { depositLabel, depositStatusLine } from '~/shared/deposits'
+import { depositLabel, guestDepositLines, type BookingDeposit } from '~/shared/deposits'
 import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
 import { bookedPolicyTerms, stayRefundSentence } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -94,6 +94,13 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
     if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
   }
+  const depositRow = (deposit: BookingDeposit | null | undefined, kind: Parameters<typeof depositLabel>[0]) => {
+    if (!deposit) return
+    const { currency } = deposit
+    if (!isCurrencyCode(currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: currency }))
+    const lines = guestDepositLines(deposit, kind, minor => formatMinorAmount(minor, currency, locale), locale)
+    if (lines) add({ id: 'deposit', group: 'agreement', label: depositLabel(kind, locale), icon: 'i-lucide-shield-check', value: lines.status, ...(lines.terms ? { lines: [lines.terms] } : {}) })
+  }
   const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t(isStay ? 'contact_your_host' : 'contact') }
   const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null, phone: string | null): CatalogScreenDocument => {
     if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
@@ -162,11 +169,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: cancellationReasonText(stay.cancellation_reason, locale) })
     for (const answer of stay.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
     agreementRows(stay.agreement, 'stay')
-    const deposit = stay.deposit
-    if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
-      if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-      add({ id: 'deposit', group: 'agreement', label: depositLabel('stay', locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
-    }
+    depositRow(stay.deposit, 'stay')
     const address = home.location?.address ? formatPostalAddress(home.location.address) : null
     if (address) add({ id: 'address', group: 'getting_there', label: address, icon: 'i-lucide-copy', copy_value: address, value: t('copy_address') })
     if (home.location?.maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: home.location.maps_url })
@@ -239,11 +242,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (record.notes) add({ id: 'requests', group: 'details', label: t('your_requests'), value: record.notes })
   for (const answer of record.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
   agreementRows('agreement' in record ? record.agreement : undefined, record.product_kind)
-  const deposit = 'deposit' in record ? record.deposit : null
-  if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
-    if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-    add({ id: 'deposit', group: 'agreement', label: depositLabel(record.product_kind, locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
-  }
+  depositRow('deposit' in record ? record.deposit : null, record.product_kind)
   if (record.location_title && record.product_kind !== 'table') add({ id: 'location', group: 'getting_there', label: record.location_title })
   if (record.location_address) add({ id: 'address', group: 'getting_there', label: record.location_address, icon: 'i-lucide-copy', copy_value: record.location_address, value: t('copy_address') })
   if (record.location_maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: record.location_maps_url })

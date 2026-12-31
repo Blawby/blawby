@@ -57,6 +57,7 @@
 import { formatPhone } from '~/utils/phone'
 import { loadBookingConfirmation, readGuestTimezone, usePaidBookingReceipt, type BookingConfirmation as BookingConfirmationData } from '~/composables/useBookingHandoff'
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
+import { depositLabelKey } from '~/shared/deposits'
 import { appointmentTime, bookingMoneyRows, cancelCopyPrefix } from '~/utils/booking-receipt'
 import { paymentMoney } from '~/shared/payment-display'
 import { presentationForProduct, resolveProductPresentation } from '~/utils/product-presentation'
@@ -151,6 +152,8 @@ const receiptRows = computed(() => {
   rows.push(...bookingMoneyRows(confirmation.value.paid, t, locale.value))
   const due = confirmation.value.status === 'cancelled' ? null : confirmation.value.priceDue
   if (due) rows.push({ label: t(due.per_guest ? 'cms.price' : 'payment.total'), wide: true, value: `${paymentMoney(due.amount, due.currency, locale.value)}${due.per_guest ? ` ${t('site.experience_detail.per_person')}` : ''}\n${confirmation.value.locationId ? t('booking.due_at_venue') : t('booking.due_to_business', { business: organizationName })}` })
+  const { deposit, productKind } = confirmation.value
+  if (deposit) rows.push({ label: t(depositLabelKey(productKind!)), value: [deposit.status, deposit.terms].filter(Boolean).join('\n'), wide: true })
   return rows
 })
 

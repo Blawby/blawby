@@ -57,6 +57,7 @@
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
 import StayArrivalGuideView from '~/components/booking/StayArrivalGuide.vue'
 import { isGuestStay } from '~/shared/stay-arrival'
+import { depositLabelKey, guestDepositLines } from '~/shared/deposits'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { paymentMoney } from '~/shared/payment-display'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
@@ -111,6 +112,7 @@ const receiptRows = computed(() => {
   const value = guestStay.value
   if (!value) return []
   const { stay, home } = value
+  const deposit = guestDepositLines(stay.deposit, 'stay', minor => paymentMoney(minor, stay.deposit!.currency, locale.value), locale.value)
   const nights = Math.round((Date.parse(`${stay.check_out_date}T00:00:00Z`) - Date.parse(`${stay.check_in_date}T00:00:00Z`)) / 86_400_000)
   return [
     { label: t('stay.check_in'), value: [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale.value) : null].filter(Boolean).join(' · ') },
@@ -119,6 +121,7 @@ const receiptRows = computed(() => {
     { label: t('stay.guests'), value: String(stay.adults + stay.children) },
     { label: t('payment.paid'), value: paymentMoney(stay.paid_minor + stay.refunded_minor, stay.currency, locale.value) },
     ...(stay.refunded_minor > 0 ? [{ label: t('cms.refunded'), value: paymentMoney(stay.refunded_minor, stay.currency, locale.value) }] : []),
+    ...(deposit ? [{ label: t(depositLabelKey('stay')), value: [deposit.status, deposit.terms].filter(Boolean).join('\n'), wide: true }] : []),
     ...(home.location?.address ? [{ label: t('site.location.address'), value: formatPostalAddress(home.location.address), wide: true }] : []),
   ]
 })

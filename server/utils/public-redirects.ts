@@ -53,18 +53,21 @@ export function platformRedirectQuery(organization: string | { sql: string }, pa
   params: [...typeof organization === 'string' ? [organization, organization] : [], articlePathWithoutCategory(pathname) ?? pathname] }
 }
 
+/** A path segment as its route reads it. A stale link can carry anything; one percent-decoding rejects is not a slug we ever issued. */
+export function decodedSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
+
 /** The offering an old location-scoped product address names, when its page is now the site's own; none for any other path. */
 export function retiredProductQuery(organization: string | { sql: string }, path: string): BatchQuery[] {
   const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
   if (!moved) return []
-  // A stale link can carry anything; a pathname the URL parser kept but
-  // percent-decoding rejects is simply not a slug we ever issued.
-  let slug: string
-  try {
-    slug = decodeURIComponent(moved[1]!)
-  } catch {
-    return []
-  }
+  const slug = decodedSegment(moved[1]!)
+  if (slug === null) return []
   // Product kind owns the route. A service can take bookings while retaining
   // its branch's product URL.
   return [{ query: `SELECT p.slug, p.kind FROM products p

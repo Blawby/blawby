@@ -14,7 +14,7 @@ import {
   usesTenantHeader,
 } from "../utils/tenant-hosts";
 import { clearPreviewAuthorization, previewSecretOf, PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY, PUBLIC_WEBSITE_QUERY, resolvePreviewAuthorization } from "../utils/preview-token";
-import { PLATFORM_THEME_IDS, resolvePublicSite } from "~/utils/site-routing";
+import { PLATFORM_THEME_IDS, resolvePublicSite, TENANT_NON_INDEXABLE_EXACT_PATHS } from "~/utils/site-routing";
 import { organizationSocialMediaFromJson } from '~/server/utils/public-social-image'
 import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
@@ -33,7 +33,8 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, publishedTranslatedLocalesQuery, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicDocumentMissing, publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
@@ -118,7 +119,7 @@ function tenantSelectFor(_event: H3Event) {
   return { query: TENANT_SELECT_SQL, params: [] as unknown[] }
 }
 
-async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }) {
+async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }, platform = false) {
   const read = tenantSelectFor(event)
   const host = { query: `${read.query}, ${canonicalDomain} AS canonical_domain ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   if ((event.url.searchParams.has(PREVIEW_TOKEN_QUERY) || getCookie(event, PREVIEW_COOKIE_NAME))
@@ -248,15 +249,17 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const pagePath = !authoredApi ? normalizeTenantPagePath(sourcePath)
     : apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
 
-  // The records the path names are read beside the tenant: hits stop here, and a
-  // miss reads everything its page draws in the one batch below.
+  // The records the path names and its redirect rule are read beside the tenant: a cached page, a
+  // redirect and an unknown address stop here, and any other page is read in the one batch below.
   const document = servedHere && !authoredApi
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
-  const [hostRows, targetRows] = await executeBatch(db, [document,
-    withViewer(authorized, publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null))], {
-    operation: 'Read public tenant and the records its path names',
+  const rules = authoredApi ? [] : publicRedirectQueries({ sql: '(SELECT id FROM viewer)' }, path, platform)
+  const [hostRows, targetRows, ...ruleRows] = await executeBatch(db, [document,
+    withViewer(authorized, publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null)),
+    ...rules.map(rule => withViewer(authorized, rule))], {
+    operation: 'Read public tenant, the records its path names and its redirect',
   })
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (!tenant || !isPublicWebsite(tenant) || !tenant.served_here) return tenant ?? null
@@ -272,15 +275,21 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const target = readPublicDocumentTarget(targetRows!.results[0] as Parameters<typeof readPublicDocumentTarget>[0])
   const locale = documentLocale || source[0]!.locale
   const now = requestNow(event)
-  const request = { tenant, pathname: path, sourcePath, pagePath, locale, sourceLocale: source[0]!.locale, target, now }
+  const request = { tenant, sourcePath, pagePath, locale, sourceLocale: source[0]!.locale, target, now }
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
   const published = JSON.parse(tenant.published_locales) as string[]
-  await readAhead(db, [...authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+  // A private guest page is worded in any supported language; every other address needs one the site publishes.
+  const guestPage = TENANT_NON_INDEXABLE_EXACT_PATHS.has(sourcePath) || sourcePath.startsWith('/booking-changes/')
+  const redirected = ruleRows.some(rule => rule.results.length)
+  const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
+  if (missing) event.context.publicDocumentMissing = true
+  await readAhead(db, [...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
     operation: 'Read the public tenant document', at: now, known: [
       { ...sourceLocaleQuery(tenant.id), rows: source },
       { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
+      ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, exists: target.page !== null }
@@ -314,7 +323,7 @@ async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<Tena
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
     WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
       AND ${publicTenantVisibilitySql('o', false)}
-  `, [...PLATFORM_THEME_IDS])
+  `, [...PLATFORM_THEME_IDS], undefined, true)
 }
 
 type DashboardPanes = ReturnType<typeof prepareDashboardPanes>

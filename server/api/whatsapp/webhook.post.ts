@@ -177,7 +177,7 @@ async function handleStatus(db: D1Database, env: ApiRecord, status: WhatsAppStat
   if (!delivery) return
 
   const errorText = formatStatusError(status.errors)
-  const { changed: advanced, closedTask } = await advanceDeliveryStatus(db, delivery, incomingStatus, errorText)
+  const advanced = await advanceDeliveryStatus(db, delivery, incomingStatus, errorText)
 
   // A `failed` event arrived after a later success stage was already
   // recorded (or a same/earlier-stage replay) — never regress
@@ -191,7 +191,7 @@ async function handleStatus(db: D1Database, env: ApiRecord, status: WhatsAppStat
     `, [errorText, new Date().toISOString(), delivery.id])
   }
 
-  if (delivery.conversation_id) await publishConversationEvent(env, db, { conversationId: delivery.conversation_id, type: 'MESSAGE_UPDATE', chat: !closedTask || undefined })
+  if (delivery.conversation_id) await publishConversationEvent(env, db, { conversationId: delivery.conversation_id, type: 'MESSAGE_UPDATE', chat: true })
 }
 
 export default defineHandler(async (event) => {

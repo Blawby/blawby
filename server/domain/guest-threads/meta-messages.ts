@@ -10,7 +10,7 @@ import { instagramAccessToken, INSTAGRAM_GRAPH_VERSION } from '~/server/utils/in
 import { facebookPageToken, FACEBOOK_GRAPH_VERSION } from '~/server/utils/facebook-pages'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, claimFailedDelivery, DeliveryAlreadyResentError, type ProviderReplyOutcome } from './deliveries'
 import { mirrorMessagePhotos } from './channel-messages'
 import type { GuestThreadDeliveryRow } from './types'
 
@@ -444,18 +444,24 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   address: MetaThreadAddress; body: string; guard: ConversationGuard; replyTo?: string; metaInbound?: MessageRow
   commit: (metaTarget?: MetaReplyTarget) => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
+  /** A person asked for this recorded reply to be sent again. */
+  resend: boolean
   deliveryId: string
   messageId: string
 }): Promise<ProviderReplyOutcome> {
   const { address, deliveryId } = input
-  if (input.receipt) return recordedProviderReply(await input.commit(), input.receipt)
+  // A refused reply is sent again only by a person's Try again; a replay of its request reads its recorded outcome.
+  const resend = input.resend && input.receipt?.status === 'failed'
+  if (input.resend && input.receipt?.status === 'pending' && input.receipt.error) throw new DeliveryAlreadyResentError()
+  if (input.receipt && !resend) return recordedProviderReply(await input.commit(), input.receipt)
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
   if (connected?.organization_id !== address.organization_id) throw new HTTPError({ statusCode: 409, message: `This ${address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is no longer connected`, data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })
-  const entry = await input.commit(await replyTarget(db, address, input.replyTo, input.metaInbound))
+  const entry = await input.commit(resend ? undefined : await replyTarget(db, address, input.replyTo, input.metaInbound))
   const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
-  if (entry.id !== input.messageId || receipt.status !== 'pending') return recordedProviderReply(entry, receipt)
+  if (!resend && (entry.id !== input.messageId || receipt.status !== 'pending')) return recordedProviderReply(entry, receipt)
   await assertMessageWriteAccess(db, address.conversation_id, input.guard)
+  if (resend && !await claimFailedDelivery(db, receipt)) throw new DeliveryAlreadyResentError()
   let providerMessageId: string
   try {
     providerMessageId = await sendToMeta(env, connected, address, recordedTarget(entry), input.body)

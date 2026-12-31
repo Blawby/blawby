@@ -935,7 +935,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(controls?.[0]?.text, 'Tasks')
     const strip = changeList.filtered.find(node => node.id === 'task-kinds')
     assert.deepEqual(strip?.children?.map(node => node.id), [
-      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-other',
+      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-booking_change', 'task-kind-other',
     ])
     assert.deepEqual(strip?.children?.[0]?.children?.map(node => node.id), ['task-filter-today', 'task-filter-upcoming', 'task-filter-history'])
     const fullTasksLink = controls?.find(node => node.id === 'today-full-tasks')

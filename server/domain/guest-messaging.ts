@@ -509,6 +509,42 @@ export async function cancelScheduledGuestMessage(db: DbClient, env: GuestInboxP
   return scheduledGuestMessage(current)
 }
 
+/** An automatic reply to what a guest wrote on Instagram or Facebook. */
+function socialReplySender(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], inbound: Pick<MessageRow, 'id' | 'organization_id' | 'conversation_id'> & Partial<MessageRow>) {
+  const organizationId = inbound.organization_id, threadId = inbound.conversation_id
+  return async (body: string, idempotencyKey: string, replyTo?: string, metaPublicReply?: string) => {
+    const { outcome, messageId } = await sendScheduledGuestReply(db, { threadId, organizationId, body, idempotencyKey, env, replyTo, metaInbound: inbound as MessageRow, metaPublicReply })
+    // A send Meta refused is stored on the reply with its reason; anything else stored no reply.
+    if (!outcome.ok && (outcome.reason !== 'delivery_failed' || messageId === null)) {
+      throw new HTTPError({ statusCode: outcome.status, message: 'message' in outcome && outcome.message ? outcome.message : outcome.reason,
+        data: { code: 'AUTOMATIC_REPLY_NOT_SENT', field: 'message_id', message_id: inbound.id } })
+    }
+    if (!outcome.ok && messageId !== null) {
+      const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+      await notifyMessageNotDelivered(env, db, organizationId, { messageId })
+    }
+    return outcome
+  }
+}
+
+/** The public comment reply an automatic private reply carries, sent once that private reply has been. */
+async function sendSocialPublicReply(send: ReturnType<typeof socialReplySender>, privateReply: MessageRow, commentEntryId: string): Promise<boolean> {
+  const publicReply = parseMessagePayload(privateReply).meta_public_reply
+  if (typeof publicReply !== 'string') return false
+  await send(publicReply, `automatic-reply:${commentEntryId}:public`, commentEntryId)
+  return true
+}
+
+/** After a person sends a failed automatic reply again: what the original send would have sent after it. */
+export async function finishSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], sent: MessageRow): Promise<boolean> {
+  const prefix = operationDedupeKey({ threadId: sent.conversation_id, idempotencyKey: 'automatic-reply:' })
+  if (!sent.dedupe_key.startsWith(prefix) || sent.dedupe_key.endsWith(':public')) return false
+  const inbound = await queryFirst<MessageRow>(db, 'SELECT * FROM messages WHERE organization_id = ? AND conversation_id = ? AND id = ?',
+    [sent.organization_id, sent.conversation_id, sent.dedupe_key.slice(prefix.length)])
+  if (!inbound) throw new Error('The comment this automatic reply answers could not be read')
+  return await sendSocialPublicReply(socialReplySender(db, env, inbound), sent, inbound.id)
+}
+
 export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], input: {
   provider: SocialReplyProvider; target_id: string; kind: 'comment' | 'message'; entry: MessageRow; guestName: string | null
 }): Promise<void> {
@@ -516,15 +552,7 @@ export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typ
   const organizationId = entry.organization_id, threadId = entry.conversation_id
   const trigger = input.kind === 'comment' ? 'comment' : 'first_message'
   const key = `automatic-reply:${entry.id}`
-  const send = async (body: string, idempotencyKey: string, replyTo?: string, metaPublicReply?: string) => {
-    const { outcome, messageId } = await sendScheduledGuestReply(db, { threadId, organizationId, body, idempotencyKey, env, replyTo, metaInbound: entry, metaPublicReply })
-    // A send Meta refused is stored on the reply with its reason; anything else stored no reply.
-    if (!outcome.ok && (outcome.reason !== 'delivery_failed' || messageId === null)) {
-      throw new HTTPError({ statusCode: outcome.status, message: 'message' in outcome && outcome.message ? outcome.message : outcome.reason,
-        data: { code: 'AUTOMATIC_REPLY_NOT_SENT', field: 'message_id', message_id: entry.id } })
-    }
-    return outcome
-  }
+  const send = socialReplySender(db, env, entry)
 
   // The private reply keeps the optional public text. A redelivery can finish the second send using the same text and its own delivery receipt.
   const dedupeKey = operationDedupeKey({ threadId, idempotencyKey: key })
@@ -540,7 +568,14 @@ export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typ
   const privateReply = recorded!.results[0] as (MessageRow & { delivery_status: GuestThreadDeliveryStatus | null }) | undefined
   if (privateReply) {
     if (privateReply.delivery_status === null) throw new Error('The automatic reply has no matching delivery receipt')
-    if (!isDeliverySent({ status: privateReply.delivery_status })) return
+    if (!isDeliverySent({ status: privateReply.delivery_status })) {
+      // A redelivery completes a failure alert the first delivery did not record.
+      if (privateReply.delivery_status === 'failed') {
+        const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+        await notifyMessageNotDelivered(env, db, organizationId, { messageId: privateReply.id })
+      }
+      return
+    }
   }
   let saved: MessageRow | undefined = privateReply
   if (!saved) {
@@ -552,6 +587,5 @@ export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typ
     if (!outcome.ok) return
     saved = outcome.message
   }
-  const publicReply = parseMessagePayload(saved).meta_public_reply
-  if (typeof publicReply === 'string') await send(publicReply, `${key}:public`, entry.id)
+  await sendSocialPublicReply(send, saved, entry.id)
 }

@@ -459,13 +459,10 @@ export async function appendChatMessage(db: DbClient, input: Omit<MessageInput, 
   if (conversation.kind === 'team' && role !== 'member') conversationAccessDenied()
   const id = message.id ?? crypto.randomUUID()
   const now = message.occurredAt ?? new Date().toISOString()
-  const extra = [...send.extra ?? [], ...conversation.kind === 'booking' && message.eventName === MEMBER_REPLY_EVENT && message.channel === 'web'
-    ? [(await import('./guest-threads/repository')).resolveScheduledDeliveryFailure({ query: '?', params: [id] }, now)]
-    : []]
   return appendMessage(db, {
     ...message, id, occurredAt: now, conversationId: conversation.id,
     guard: conversationMessageGuard(conversation, send.uploaderUserId, role),
-  }, { ...send, organizationId: conversation.organization_id, extra })
+  }, { ...send, organizationId: conversation.organization_id })
 }
 
 /**

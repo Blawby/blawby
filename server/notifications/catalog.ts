@@ -19,6 +19,7 @@ import {
   contentReportedMessage,
   inquiryReceivedMessage,
   messageReceived,
+  messageNotDeliveredMessage,
   taskAlertMessage,
   reviewReceivedMessage,
   orderPlacedMessage,
@@ -225,6 +226,7 @@ const guestPayments: GuestPaymentNotificationEvent[] = [
 
 export const NOTIFICATION_CATALOG: CatalogEntry[] = [
   { id: 'team-message', audience: 'owner', title: 'Team — new message', whatsappTemplate: 'guest_thread_reply_whatsapp', message: ownerAlert(messageReceived({ sender: { kind: 'person', name: 'Alex Carter', email: null }, conversationLabel: 'Team', about: null, messagePreview: 'The home is ready for check-in.', body: 'The home is ready for check-in.', photos: [], history: [], record: null, organizationName: studio, replyUrl: inbox })) },
+  { id: 'message-not-delivered', audience: 'owner', title: 'Messages — an automatic message was not delivered', message: ownerAlert(messageNotDeliveredMessage({ messageTitle: 'Check-in instructions', guest: 'Alex', organizationName: studio, conversationUrl: inbox })) },
   { id: 'task-assigned', audience: 'owner', title: 'Tasks — assigned to you', whatsappTemplate: 'guest_thread_reply_whatsapp', message: ownerAlert(taskAlertMessage({ kind: 'assigned', actorName: 'Alex Carter', task: { eyebrow: 'Turnover · 11:00 AM – 3:00 PM', title: '70 2B', detail: 'Next guests arrive 3:00 PM · 2 guests' }, organizationName: studio, taskUrl: inbox })) },
   { id: 'task-starting', audience: 'owner', title: 'Tasks — turnover starts today', whatsappTemplate: 'guest_thread_reply_whatsapp', message: ownerAlert(taskAlertMessage({ kind: 'starting', actorName: null, task: { eyebrow: '11:00 AM – 3:00 PM', title: '70 2B', detail: 'Next guests arrive 3:00 PM · 2 guests' }, organizationName: studio, taskUrl: inbox })) },
   // Owner alerts — both channels.

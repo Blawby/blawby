@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { bound, execute, executeBatch, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { conversationAccessSql, conversationMemberSql } from '~/server/domain/conversations'
+import { conversationMemberSql } from '~/server/domain/conversations'
 import { channexAccount, channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { resource } from '~/server/integrations/channex/data'
 import { SHOW_AIRBNB_REVIEWS_PATH } from '~/server/utils/organization-reviews'
@@ -526,11 +526,11 @@ export interface GuestReviewRow {
 
 export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string }, booking: string | BatchQuery | Date): BatchQuery {
   const opportunities = booking instanceof Date
+  const user = typeof userId === 'string' ? '?' : userId.sql
   const target = opportunities ? {
     query: guestReviewOpenSql('b', '?'),
     params: [booking.toISOString()],
   } : bound(booking)
-  const access = conversationAccessSql('c', { userId })
   return {
     query: `SELECT b.id AS booking_id, m.property_id, b.channex_review_id, b.guest_review, b.guest_review_submitted_at, b.guest_review_expires_at,
       b.external_booking_id, c.id AS conversation_id,
@@ -551,10 +551,10 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
       AND (b.guest_review_submitted_at IS NOT NULL
         OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))
       AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
-        AND reviewer.userId = ${typeof userId === 'string' ? '?' : userId.sql}
+        AND reviewer.userId = ${user}
         AND ${reviewerSql('reviewer')})
-      AND ${access.sql}`,
-    params: [...(organization.params ?? []), ...target.params, ...(typeof userId === 'string' ? [userId] : []), ...access.params],
+      AND ${conversationMemberSql('c', user, 'booking')}`,
+    params: [...(organization.params ?? []), ...target.params, ...(typeof userId === 'string' ? [userId, userId] : [])],
   }
 }
 

@@ -51,7 +51,7 @@ import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
 import { badRequest, notFound } from '~/server/utils/api-response'
-import { publicationInProgress, publicationInstant, publicationSchedule, refreshPublicationWake, requireFuturePublication } from '~/server/domain/scheduled-publications'
+import { publicationInProgress, publicationInstant, publicationSchedule, refreshPublicationWake, requireFuturePublication, withPublicationSchedule } from '~/server/domain/scheduled-publications'
 import { hasArticleBody } from '~/shared/article-blocks'
 
 const BLOG_TITLE_MAX = 200
@@ -409,9 +409,11 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
  */
 const ARTICLE_ORDER_SQL = (alias: string) => `${alias}.sort_order, ${alias}.published_at IS NULL, ${alias}.published_at DESC, ${alias}.created_at DESC, ${alias}.id DESC`
 
+const articleSchedule = "json_extract(p.metadata_json, '$.publication_schedule')"
+
 export function recentArticleCardsQuery(organization: string | { sql: string }): BatchQuery {
   return {
-    query: `SELECT p.id, p.title, p.status, p.published_at, ${ARTICLE_CATEGORY_SELECT}, ${COVER_SELECT}, count(*) OVER () AS total
+    query: `SELECT p.id, p.title, p.status, ${articleSchedule} AS schedule, p.published_at, ${ARTICLE_CATEGORY_SELECT}, ${COVER_SELECT}, count(*) OVER () AS total
       FROM content_documents p ${articleCategoryJoinSql('p')} ${coverJoinSql('p')}
       WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
       ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT 3`,
@@ -420,7 +422,7 @@ export function recentArticleCardsQuery(organization: string | { sql: string }):
 }
 
 export function recentArticleCards(rows: unknown[]) {
-  return (rows as (ApiRecord & { total: number })[]).map(row => attachArticleCategory(attachCoverMedia(row)))
+  return (rows as (ApiRecord & { total: number })[]).map(row => attachArticleCategory(attachCoverMedia(withPublicationSchedule(row))))
 }
 
 /**
@@ -563,13 +565,6 @@ async function validateSiteAuthor(db: DbClient, organizationId: string, id: stri
   }
 }
 
-const articleSchedule = "json_extract(p.metadata_json, '$.publication_schedule')"
-function projectArticleSchedule(post: ApiRecord) {
-  const { schedule, ...record } = post
-  const publication_schedule = publicationSchedule(schedule as string | null, record.published_at)
-  return { ...record, publication_schedule, status: publication_schedule?.status === 'scheduled' ? 'scheduled' : record.status }
-}
-
 function blogListQuery(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null): BatchQuery {
   if (status && !['draft', 'published', 'scheduled'].includes(status)) badRequest('status must be draft, published or scheduled')
   const rowStatus = status === 'scheduled' ? 'draft' : status
@@ -597,7 +592,7 @@ export function prepareBlogList(organizationId: string | { sql: string }, status
     queries: [blogListQuery(organizationId, status, window, collection)],
     read([listed]: D1Result[], resource: { resource: string }) {
       const rows = listed!.results as ApiRecord[]
-      const posts = rows.slice(0, window.limit).map(record => attachArticleCategory(attachCoverMedia(projectArticleSchedule(record))))
+      const posts = rows.slice(0, window.limit).map(record => attachArticleCategory(attachCoverMedia(withPublicationSchedule(record))))
       return { posts, page_info: mcpPageInfo(window, posts.length, rows.length > window.limit, resource) }
     },
   }
@@ -615,7 +610,7 @@ export async function listBlogPosts(
     const slug = typeof record.slug === 'string' ? record.slug : ''
     const publicPath = slug ? tenantBlogPostPath(slug, articleCollectionOf(record.collection)) : null
     const withAuthor = {
-      ...projectArticleSchedule(record),
+      ...withPublicationSchedule(record),
       author: articleAuthor(record),
     }
     return contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withAuthor, record.status === 'published'))), publicPath, organizationId, context, env)
@@ -652,7 +647,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_domain }, env)
     const surface = resolvePublicSite({ themeId: editor_theme }).slug
     return {
-      ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(projectArticleSchedule(post), post.status === 'published'))),
+      ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withPublicationSchedule(post), post.status === 'published'))),
         typeof post.slug === 'string' && post.slug ? tenantBlogPostPath(post.slug, articleCollectionOf(post.collection)) : null, String(organization_id), context, env),
       author: articleAuthor(post),
       get body() { return renderContentBlocksToMarkdown(rawBlocks) },

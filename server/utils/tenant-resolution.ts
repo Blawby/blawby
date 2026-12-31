@@ -32,7 +32,7 @@ import { requestNow } from '~/server/utils/request-scope'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
-import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
+import { applicationLocale, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
@@ -624,6 +624,7 @@ function setResolvedTenantContext(
     // The business's own clock: a visit is counted on its local day.
     timezone: tenant.timezone,
     has_payment_account: tenant.has_payment_account === 1,
+    source_locale: sourceLocaleFromRows(tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[]).locale,
     site: resolvedSite,
     fontPreset,
     palette,

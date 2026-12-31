@@ -23,7 +23,7 @@ import { bookingEditorPath } from '~/shared/messages-contract'
 import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
-import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
+import { STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
 import { stayCheckInMethods } from '~/shared/stay-listing'
 import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -306,7 +306,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // The guest's circle carries the channel the stay was booked through on its corner and the rest of the party beside it, as Vue's reservation.
   const others = partySize && partySize > 1 ? partySize - 1 : 0
   if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true,
-    ...(managed ? { avatar_mark: { url: `/images/channels/${managed.channel}.png`, label: t('booked_through_value_1', { value_1: managed.channel === 'direct' ? 'Blawby' : STAY_CHANNEL_LABELS[managed.channel] }) } } : {}),
+    ...(managed ? { avatar_mark: { url: stayChannelBadge(managed.channel), label: t('booked_through_value_1', { value_1: managed.channel === 'direct' ? 'Blawby' : STAY_CHANNEL_LABELS[managed.channel] }) } } : {}),
     ...(others ? { avatar_more: { text: `+${others}`, label: legal ? bookingWords!.formatCount(others) : t('count_more_guest_count_more_guests', { count: others }) } } : {}) })
 
   // A request waiting on the business, and a change a guest or the business proposed.

@@ -14,6 +14,7 @@ import { DocumentSheet } from './DocumentSheet'
 import { dialogOpen, DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
+import { useDeadline } from './deadline'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet, loadLayoutReader } from './screens'
 import { SurfaceBack, SurfaceFit } from './SaveBar'
@@ -215,12 +216,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   useEffect(() => {
     if (!covered && due.current === path) void refresh()
   }, [covered, path, refresh])
-  useEffect(() => {
-    const staleAt = document?.screen.stale_at
-    if (!staleAt) return
-    const timer = setTimeout(() => onDeadline(), Math.max(0, Date.parse(staleAt) - Date.now()))
-    return () => clearTimeout(timer)
-  }, [document?.screen.stale_at, path])
+  useDeadline(document?.screen.stale_at, onDeadline, path)
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])

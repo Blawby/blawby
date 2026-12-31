@@ -6330,5 +6330,6 @@
   "cms.comment_public_reply": "Öffentliche Antwort",
   "cms.comment_reply_schedule": "Wenn ein Kommentar {value_1} enthält",
   "cms.first_message_reply_schedule": "Wenn dir jemand zum ersten Mal schreibt",
-  "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video"
+  "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video",
+  "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos"
 }

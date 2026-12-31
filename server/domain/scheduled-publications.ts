@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { publishBusinessInvalidation, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
+import { executeBatch, isDatabaseFailure, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { BusinessWakeFailure, publishBusinessInvalidation, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestInboxHubObject } from '~/server/cloudflare/durable-objects/guest-inbox-hub'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { badRequest } from '~/server/utils/api-response'
@@ -120,13 +120,14 @@ export async function savePostPublicationSchedule(db: DbClient, organizationId: 
       RETURNING updated_at`,
     params: [JSON.stringify({ status: 'scheduled', published_at, targets, actor_user_id }), actor_user_id,
       organizationId, id, updated_at, published_at],
-  }])
+    // Scheduling Instagram replaces a publication of it still processing; the schedule publishes it at its own time.
+  }, ...(targets.some(target => target.channel === 'instagram') ? [discardInstagramPreparation(organizationId, id, true)] : [])])
   return saved!.results[0] as { updated_at: string } | undefined
 }
 
 /** An edit of the post's content replaces what Instagram was given: the containers it is processing are not published. */
-export function discardInstagramPreparation(organizationId: string, id: string): BatchQuery {
-  return { query: "DELETE FROM post_publications WHERE organization_id = ? AND post_id = ? AND channel = 'instagram' AND state = 'preparing'",
+export function discardInstagramPreparation(organizationId: string, id: string, afterWrite = false): BatchQuery {
+  return { query: `DELETE FROM post_publications WHERE organization_id = ? AND post_id = ? AND channel = 'instagram' AND state = 'preparing'${afterWrite ? ' AND changes() = 1' : ''}`,
     params: [organizationId, id] }
 }
 
@@ -222,12 +223,14 @@ export async function runScheduledPublications(env: CloudflareEnv, organizationI
       writeFailures.push(new Error('Could not announce scheduled publication changes', { cause }))
     }
   }
-  if (writeFailures.length) throw new AggregateError(writeFailures, 'Scheduled publications failed')
   const nextAt = `CASE WHEN checks_from IS NULL THEN published_at ELSE MAX(published_at, ${nextCheckSql('checks_from')}) END`
   const next = await queryFirst<{ next_at: string | null }>(env.DB, `SELECT MIN(next_at) AS next_at FROM (
       SELECT ${nextAt} AS next_at FROM (${schedule}) UNION ALL SELECT ${nextCheckSql('checks_from')} FROM (${processingQuery}))`, [organizationId, organizationId])
   if (!next) throw new Error('Schedule could not be read')
-  return next.next_at === null ? null : Date.parse(next.next_at)
+  const deadline = next.next_at === null ? null : Date.parse(next.next_at)
+  // The hub keeps the other publications' deadline through the failed ones' retries.
+  if (writeFailures.length) throw new BusinessWakeFailure(writeFailures, 'Scheduled publications failed', deadline)
+  return deadline
 }
 
 /** One check of an Instagram destination published now: publish it once Instagram finished, or record why it will not be. */
@@ -273,6 +276,8 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
     }, document.actor_user_id) : null
     outcomes = [...earlier, ...result?.outcomes ?? []]
   } catch (error) {
+    // A database failure leaves the schedule as it was for the alarm's retry; anything else is this publication's result.
+    if (isDatabaseFailure(error)) throw error
     outcomes = [{ channel: 'organization', target_id: organizationId, status: 'failed', message: error instanceof HTTPError ? error.message : describeFailure(error) }]
   }
   const where = `organization_id = ? AND id = ? AND ${scheduledPublicationSql} AND ${instantSql} IS ?`

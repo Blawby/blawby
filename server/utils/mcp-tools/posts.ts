@@ -343,7 +343,7 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
       const summary = result.outcomes.map(outcome => {
         const destination = labels[outcome.channel]
         const status = outcome.status === 'already_published' ? 'already published'
-          : outcome.status === 'preparing' ? 'is processing the media; it publishes when Instagram finishes' : outcome.status
+          : outcome.status === 'preparing' ? 'is processing the media; read get_post for its result' : outcome.status
         const line = `- ${destination} ${status}${outcome.code ? ` (${outcome.code})` : ''}.`
         return withMcpLink(line, `View on ${destination}`, outcome.public_url)
       }).join('\n')

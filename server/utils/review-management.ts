@@ -461,6 +461,8 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
         guest_review_expires_at = CASE WHEN external_booking_id = ?
           THEN COALESCE(MIN(guest_review_expires_at, ?), guest_review_expires_at, ?) END
       WHERE id = ? AND organization_id = ? AND guest_review_claimed_at = ? RETURNING id`, [state.external_booking_id, state.external_booking_id, closedAt, closedAt, ...claimScope])
+    // Another viewer's pane showed the claim as in progress.
+    await publishBusinessInvalidation(principal.env, principal.organizationId)
   }
   const reviewPath = `/reviews/${encodeURIComponent(state.channex_review_id)}`
   const reconcile = async (error: unknown) => {

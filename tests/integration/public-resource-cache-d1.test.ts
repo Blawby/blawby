@@ -143,7 +143,7 @@ test('an article date is either its public date or its pending publication deadl
   const first = new Date(Date.now() + 120_000).toISOString()
   const later = new Date(Date.parse(first) + 120_000).toISOString()
   await assert.rejects(updateBlogPost(db, datedDraft.id, { published_at: first, updated_at: edited.updated_at }, 'platform', null, env),
-    /Unpublish this article before setting a future publication date/)
+    /Only a draft can take a future publication date/)
   const stillLive = await getBlogPost(db, datedDraft.id, 'platform', env)
   assert.deepEqual([stillLive.published, stillLive.published_at, stillLive.updated_at], [true, past, edited.updated_at])
   const { document } = await createDraft('scheduled-article')

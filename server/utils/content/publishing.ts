@@ -990,7 +990,7 @@ export async function updateBlogPost(
   const publishing = current.status === 'draft' && !scheduling && (input.status === 'published' || pending && input.published_at != null)
   if (publicationRequested && pending && !publishing && Date.parse(current.published_at) <= Date.parse(now)) publicationInProgress()
   if (scheduling) {
-    if (current.status === 'published') badRequest('Unpublish this article before setting a future publication date.')
+    if (current.status === 'published') badRequest('Only a draft can take a future publication date. A published article stays live.')
     requireFuturePublication(publishedAt)
     if (!env) throw new Error('Scheduling requires the business alarm')
   }

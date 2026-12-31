@@ -592,6 +592,11 @@ async function presentToday(
 
   const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone)])
   let staleAt = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(today(zone), 1), '00:00', zone, 'compatible').getTime()))
+  // A clean becomes overdue at its due time, and a proposed change expires at its start.
+  for (const work of works) {
+    const at = work.kind === 'turnover' ? work.due_at : work.starts_at
+    if (at && at > now.toISOString()) staleAt = Math.min(staleAt, Date.parse(at))
+  }
   if (input.document && range === 'today' && !isDemoOrganization(viewer)) {
     const back = workspaceTodayPath(viewer.slug, range, category)
     for (const row of supportingResults[1]!.results as GuestReviewRow[]) {

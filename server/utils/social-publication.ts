@@ -2,7 +2,7 @@ import { cancelScheduledPublication, refreshPublicationWake, schedulePostPublica
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
-import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, execute, isDatabaseFailure, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
@@ -543,6 +543,7 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, instagram
       await save('preparing', { containers: { container_id: await createMediaContainer(instagram, { kind: 'carousel', children: current.children!, caption: context.caption }) } })
     }
   } catch (error) {
+    if (isDatabaseFailure(error)) throw error
     const failure = failureOf(error)
     // Nothing is sent before media_publish, so an unreachable provider here is a preparation that did not happen.
     if (failure.code === 'provider_unreachable') failure.code = 'provider_preparation_failed'
@@ -763,7 +764,7 @@ export async function publishPost(
       if (violation) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...violation }); continue }
       external.push({ target, record })
     } catch (error) {
-      if (!input.schedule_created_at) throw error
+      if (!input.schedule_created_at || isDatabaseFailure(error)) throw error
       outcomes.push({ channel: target.channel, target_id: target.channel === 'organization' ? organizationId : target.target_id,
         status: 'failed', ...failureOf(error) })
     }
@@ -803,7 +804,7 @@ export async function publishPost(
         announced = true
       }
     } catch (error) {
-      if (!input.schedule_created_at) throw error
+      if (!input.schedule_created_at || isDatabaseFailure(error)) throw error
       outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...failureOf(error) })
     }
   }

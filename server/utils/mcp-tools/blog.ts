@@ -127,7 +127,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'update_blog_post',
-      description: 'Edit, publish, schedule or place an article. A published article stays live. Unpublish it before assigning a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.',
+      description: 'Edit, publish, schedule or place an article. A published article stays live. Only a draft can take a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.',
       domain: 'blog',
       minimumRole: 'admin',
       inputSchema: {

@@ -148,7 +148,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       destinations.push({ id: channel.channel, group: 'publish', label: name, ...(channel.target_name ? { value: channel.target_name } : {}),
         status: state === 'published' ? 'success' : unconfirmed || state === 'failed' || code ? 'error' : undefined,
         summary: state === 'published' ? t('live') : unconfirmed ? t('not_confirmed_yet') : state === 'removed' ? t('removed_from_the_channel')
-          : state === 'preparing' ? t('instagram_is_processing_the_video') : t('not_published'),
+          : state === 'preparing' ? t(post.media.some(item => item.kind === 'video') ? 'instagram_is_processing_the_video' : 'instagram_is_processing_the_photos') : t('not_published'),
         lines: [publication?.message ?? '', reason ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
         ...(publication?.public_url ? { external_url: publication.public_url } : {}),
         ...(unconfirmed && publication ? { to: `${list}/${encodeURIComponent(post.id)}/publications/${encodeURIComponent(publication.id)}${tail}` } : {}),
@@ -160,8 +160,9 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
         const outcome = scheduled.outcomes?.find(item => item.channel === row.id)
         if (pending && !row.to && scheduled.targets?.some(item => item.channel === row.id)) row.summary = t('scheduled')
         if (outcome?.status === 'failed' || outcome?.status === 'skipped') {
-          const receipt = post.publications.find(item => item.channel === row.id)
-          if (receipt?.state !== 'published') {
+          // The website has no receipt: its live state is the post's own.
+          const live = row.id === 'organization' ? post.status === 'published' : post.publications.find(item => item.channel === row.id)?.state === 'published'
+          if (!live) {
             if (!row.to) row.summary = t('failed')
             row.lines = [...row.lines ?? [], ...(outcome.message && !row.to ? [outcome.message] : [])]
           }

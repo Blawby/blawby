@@ -6330,5 +6330,6 @@
   "cms.comment_public_reply": "Risposta pubblica",
   "cms.comment_reply_schedule": "Quando un commento dice {value_1}",
   "cms.first_message_reply_schedule": "Quando qualcuno ti scrive per la prima volta",
-  "cms.instagram_is_processing_the_video": "Instagram sta elaborando il video"
+  "cms.instagram_is_processing_the_video": "Instagram sta elaborando il video",
+  "cms.instagram_is_processing_the_photos": "Instagram sta elaborando le foto"
 }

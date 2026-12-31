@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:730823aeb4f758f28a9ba39f3f49dae9fb7ed84f084f480b550b3b39573d8b21",
-  "documentationFingerprint": "sha256:0ed0e99b8fa4bf263d0d415869335f03b815a07be58da10c442cbd0f21c2f1df",
+  "fingerprint": "sha256:bb05a2f6981367dc734a33f2396cb79deff6c61ef33ea7c009bf0413df6728bb",
+  "documentationFingerprint": "sha256:858c0402a5c7830fb5aaf874146a7a0331fe4d5e22a0f52161ecbbc173e5e6b1",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -95674,7 +95674,7 @@
     {
       "name": "update_blog_post",
       "title": "Update blog post",
-      "description": "Edit, publish, schedule or place an article. A published article stays live. Unpublish it before assigning a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
+      "description": "Edit, publish, schedule or place an article. A published article stays live. Only a draft can take a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -125518,10 +125518,11 @@
       ],
       "rendered": {
         "description": "Create and publish a post",
-        "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; preparing, which means Instagram is processing the media and publishes it when it finishes; failed with the provider's reason; or skipped."
+        "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; preparing, which means Instagram is still processing the media and the final result must be checked with get_post; failed with the provider's reason; or skipped."
       },
       "toolContracts": {
         "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
+        "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
         "get_social_connections": "sha256:7c0c99cd872a7e5868d32ffa473f0360a3de1cb14b3c4929b08032d35f0edc6e",
         "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7"
       }

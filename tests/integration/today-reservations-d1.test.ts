@@ -493,6 +493,15 @@ test('Today shows every booking type as one card for its own business, with the 
     const swiftAction = reservationLink(todayScreenResponseSchema.parse(swiftDocument).screen.layout)
     assert.equal(swiftAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(swiftAction.draft?.includes(directions))
+    // Build 76 draws a row of separate texts, so each count is its words over a rule in the heading's ink, never the accent.
+    const swiftScreen = todayScreenResponseSchema.parse(swiftDocument).screen.layout
+    const swiftHeading = swiftScreen.body.children?.find(node => node.id === 'today-title')
+    assert.deepEqual(swiftHeading?.children?.map(part => [part.kind, part.style, part.text ?? part.children?.map(child => child.text ?? child.style)]), [
+      ['text', 'count_literal', 'You have '], ['column', 'count_link', ['1 upcoming reservation', 'count_rule']],
+      ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming home to clean', 'count_rule']]])
+    assert.deepEqual(swiftHeading.children.flatMap(part => part.action?.kind === 'route' ? [part.action.to] : []),
+      ['/dashboard/inn?range=upcoming&category=reservation', '/dashboard/inn?range=upcoming&category=clean'])
+    assert.deepEqual(['count_literal', 'count_rule'].map(key => swiftScreen.styles[key]?.foreground ?? swiftScreen.styles[key]?.background), ['text', 'text'])
     const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
     const upcomingTasks = tasksEntry(upcomingLayout)

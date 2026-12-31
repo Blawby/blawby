@@ -165,7 +165,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const todayConversation = actions(todayDoc.screen.layout.body).find(action =>
     action.id.startsWith('today-item:') && action.to === todayDoc.screen.read_ahead?.[0] && action.to.startsWith(inbox + '/'))
   if (!firstInboxThread || !threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation')
-  if (arm === 'candidate') expect(inboxDoc.screen.read_ahead).toEqual([firstInboxThread])
+  expect(inboxDoc.screen.read_ahead).toEqual([firstInboxThread])
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const address of new Set([todayThread, ...threads])) {
@@ -264,9 +264,13 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         const documentPath = endpoint(address)
         const tap = await markTap(page, control, next.marker)
         const tapTime = await page.evaluate(start => performance.timeOrigin + start, tap.start)
-        await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.origin).href)
-          .some(entry => (entry as PerformanceResourceTiming).responseStatus === 200), documentPath)
-        const destination = requests.filter(request => request.path === documentPath && request.end !== undefined).at(-1)
+        // A wide Messages screen reads its panes in one request that names each document.
+        const carries = (path: string) => path === documentPath || new URL(path, baseURL).searchParams.getAll('path').includes(documentPath)
+        await page.waitForFunction(path => (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).some(entry => {
+          const url = new URL(entry.name)
+          return entry.responseStatus === 200 && (url.pathname + url.search === path || url.searchParams.getAll('path').includes(path))
+        }), documentPath)
+        const destination = requests.filter(request => carries(request.path) && request.end !== undefined).at(-1)
         postLoad.push({ width, screen: source.name, next: next.name, api: background.filter(request => request.path.startsWith('/api/')).length,
           d1: background.reduce((total, request) => total + (request.d1 ?? 0), 0), missingD1: background.filter(request => request.d1 === undefined).length,
           draw: tap.elapsed, prefetched: destination !== undefined && destination.at < tapTime,
@@ -310,7 +314,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         const destination = endpoint(step.to)
         const target = step.markerDocument ?? destination
         const pairedPhone = width === 375 && destination !== target
-        const opensReservation = arm === 'candidate' && step.name === 'thread-reservation'
+        const opensReservation = step.name === 'thread-reservation'
         const targets = step.editable && agreementValues ? [target, agreementValues] : [target]
         if (phase === 'ready' && !pairedPhone && destination !== target) targets.push(destination)
         await context.addInitScript(({ early, targets }) => {
@@ -353,16 +357,16 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         if (phase === 'ready') {
           // Keep both arms idle for the same interval. On a paired phone, readiness is the conversation read.
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
-          if (arm === 'candidate' && step.readOnOpen) {
+          if (step.readOnOpen) {
             expect(counts.filter(request => request.path === target), `${step.name} reads before opening`).toHaveLength(0)
-          } else if (arm === 'candidate' && step.to === nightly) {
+          } else if (step.to === nightly) {
             const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as DashboardPage
             const selection = catalogScreenDocumentSchema.parse(payload.paint?.documents[endpoint(step.from)])
             const form = catalogScreenDocumentSchema.parse(selection.documents?.[target])
             expect(form.fields[0]?.key).toBe('price_minor')
             if (!pair) expect(form).toEqual(catalogScreenDocumentSchema.parse(documents[nightly]!.value))
             expect(counts.filter(request => request.path === target)).toHaveLength(0)
-          } else if (!opensReservation && (arm === 'candidate' || pairedPhone)) await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
+          } else if (!opensReservation) await page.waitForFunction(paths => paths.every(path => performance.getEntriesByType('resource').some(entry => {
             const url = new URL(entry.name)
             return url.pathname + url.search === path && (entry as PerformanceResourceTiming).responseStatus === 200
           })), targets, { timeout: 12_000 })
@@ -377,22 +381,21 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
           return { origin: performance.timeOrigin, paint, ahead: completion.every(end => end !== undefined) ? Math.max(...completion as number[]) : undefined, html: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseEnd }
         }, targets)
         if (phase === 'early') expect(before.ahead, step.name + ' read completed before the early tap').toBeUndefined()
-        const pairedReady = phase === 'ready' && pairedPhone
-        if (opensReservation || pairedReady && arm === 'candidate') {
+        if (opensReservation || phase === 'ready' && pairedPhone) {
           expect(reservationReads(), `${step.name} reservation reads before opening`).toHaveLength(0)
         }
         const tap = await markTap(page, source, step.marker, step.editable, phase === 'early' || step.markerDocument !== undefined)
-        if (arm === 'candidate' && step.readOnOpen) {
+        if (step.readOnOpen) {
           await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.origin).href)
             .some(entry => (entry as PerformanceResourceTiming).responseStatus === 200), target)
           expect(counts.filter(request => request.path === target), `${step.name} reads on opening`).toHaveLength(1)
         }
-        if (opensReservation || pairedReady && arm === 'baseline') {
-          // Staging reads the reservation beside the conversation. The candidate reads it when its own control opens it.
+        if (opensReservation) {
+          // The reservation is read when its own control opens it.
           await page.waitForFunction(({ href, start }) => performance.getEntriesByName(href).some(entry =>
             entry.startTime >= start && (entry as PerformanceResourceTiming).responseStatus === 200
           ), { href: new URL(destination, baseURL).href, start: tap.start }, { timeout: 12_000 })
-          if (opensReservation) expect(reservationReads(), `${step.name} reservation reads on first opening`).toHaveLength(1)
+          expect(reservationReads(), `${step.name} reservation reads on first opening`).toHaveLength(1)
         }
         let revisit
         if (phase === 'ready') {
@@ -405,7 +408,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
             await expect.poll(() => reservationReads().filter(request => request.end !== undefined).length).toBe(2)
             expect(reservationReads(), `${step.name} reservation reads after reopening`).toHaveLength(2)
           }
-          if (pairedPhone && arm === 'candidate') {
+          if (pairedPhone) {
             expect(reservationReads(), `${step.name} hidden reservation reads through reopening the thread`).toHaveLength(0)
           }
         }

@@ -83,7 +83,7 @@ function requireConsultationSettings(consultation: PublicConsultationSettings | 
 }
 
 export function acceptsPublicConsultationBookings(settings: string | null): boolean {
-  return requireConsultationSettings(publicConsultationFromJson(settings)).mode === 'native'
+  return requireConsultationSettings(publicConsultationFromJson(settings)).mode !== 'native_disabled'
 }
 
 export async function getPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings> {

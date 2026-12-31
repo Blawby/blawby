@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-default text-default">
-    <slot v-if="!nativeConsultationDisabled" name="scope">
+    <slot v-if="!inquiriesOnly" name="scope">
       <BookingScopeSelect :locations="locations ?? []" :online-available="onlineAvailable" :selected-location-id="location?.id ?? null" :scope-required="scopeRequired" />
     </slot>
     <AppBreadcrumb :crumbs="breadcrumbs" />
@@ -20,8 +20,8 @@
         <button v-if="isStay" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value || t('stay.add_dates') }}</button>
       </div>
       <TenantButton v-if="canOrderExternally" class="shrink-0" :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
-      <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiry.to">
-        {{ enquiry.label }}
+      <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiryPath">
+        {{ t('site.experience_detail.enquire') }}
       </TenantButton>
       <TenantButton v-else class="shrink-0" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
         {{ bookingLabel }}
@@ -288,7 +288,7 @@
             </div>
           </section>
 
-          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" :contact-to="contactPath" />
+          <WhoYouMeet v-if="booking || isStay" class="mt-10" :organization-id="organizationId" :product-id="product.id" :slug="product.slug" :vertical="vertical" :session-id="bookingController.selectedSession.value?.id" :contact-to="enquiryPath" />
 
           <section v-if="isStay ? guestSafety.length : thingsToKnow.length" id="things-to-know" class="mt-10 scroll-mt-24 border-t border-default pt-10">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.things_to_know') }}</h2>
@@ -361,8 +361,8 @@
 
             <div v-if="!cardListsSessions" class="pt-1">
               <TenantButton v-if="canOrderExternally" block :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
-              <TenantButton v-else-if="canEnquire" block :to="enquiry.to">
-                {{ enquiry.label }}
+              <TenantButton v-else-if="canEnquire" block :to="enquiryPath">
+                {{ t('site.experience_detail.enquire') }}
               </TenantButton>
               <TenantButton v-else-if="canBook" block size="lg" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
                 {{ bookingLabel }}
@@ -384,7 +384,7 @@
               </TenantButton>
             </template>
 
-            <p v-if="vertical === 'service' && canBook" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
+            <p v-if="vertical === 'service' && !isStay && !product.order_url && !inquiriesOnly" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
             <p v-if="!privateExperiencePreview && !canBook && !canEnquire && !canOrderExternally" class="rounded-lg bg-default px-4 py-3 text-center text-sm font-semibold text-muted">
               {{ scopeRequired ? t('booking.choose_location') : vertical === 'service' && !offer ? t('booking.price_unavailable') : t('site.common.temporarily_unavailable') }}
             </p>
@@ -414,7 +414,7 @@
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
             <div v-if="product.kind !== 'item' || product.order_url" class="mt-8 flex flex-wrap items-center gap-5">
-              <TenantButton v-if="canEnquire" :to="enquiry.to">{{ enquiry.label }}</TenantButton>
+              <TenantButton v-if="canEnquire" :to="enquiryPath">{{ t('site.experience_detail.enquire') }}</TenantButton>
               <TenantButton
                 v-if="canOrderExternally"
                 :href="product.order_url!"
@@ -466,7 +466,7 @@
       <!-- One booking surface, mounted outside the card so the mobile sheet and
            the desktop button open the same thing. -->
       <BookingModal
-        v-if="!isStay && canBook"
+        v-if="booking && !product.order_url && !inquiriesOnly"
         v-model="bookingOpen"
         target-id="product-booking"
         :title="displayTitle"
@@ -597,8 +597,9 @@ const props = defineProps<{
 }>()
 const { localePath, t, locale } = useI18n()
 const verticalCopy = computed(() => getVerticalCopy(props.vertical, locale.value))
-const { consultation, nativeConsultation } = useOrganizationShellState()
-const nativeConsultationDisabled = computed(() => props.product.kind === 'service' && !nativeConsultation.value)
+const shell = useOrganizationShellState()
+// "Inquiries only" turns a practice area's booking into a request through the contact form.
+const inquiriesOnly = computed(() => props.product.kind === 'service' && shell.inquiriesOnly.value)
 
 const displayTitle = computed(() => props.product.name)
 const { previewAuthorized } = useTenantOrganization()
@@ -722,10 +723,7 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
-const contactPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
-const enquiry = computed(() => nativeConsultationDisabled.value && consultation.value?.mode === 'external_url'
-  ? { to: localePath(consultation.value.schedule_path), label: consultation.value.cta_label }
-  : { to: contactPath.value, label: t('site.experience_detail.enquire') })
+const enquiryPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
 
 const compareAtLabel = computed(() => {
   const price = offer.value
@@ -763,12 +761,12 @@ const canBuy = computed(() => isAvailable.value && !props.product.order_url && (
   || (props.product.kind === 'dish' && props.location?.pickup_enabled && props.product.publications.some(entry => entry.organization_id === props.organizationId && entry.published)
     && props.product.locations.some(entry => entry.location_id === props.location?.id && entry.published)
     && sellableVariants.value.some(variant => selectPrice(variant.prices, { currency: props.currency, location_id: props.location!.id })))))
-const canOrderExternally = computed(() => !nativeConsultationDisabled.value && isAvailable.value && Boolean(props.product.order_url))
+const canOrderExternally = computed(() => !inquiriesOnly.value && isAvailable.value && Boolean(props.product.order_url))
 const externalActionLabel = computed(() => props.product.kind === 'experience' || props.product.kind === 'service' || props.product.kind === 'stay' ? t('site.experience_detail.book_now') : t('site.cta.order_now'))
-const canEnquire = computed(() => nativeConsultationDisabled.value || (props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value))
+const canEnquire = computed(() => inquiriesOnly.value || (props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value))
 const canBook = computed(() => !privateExperiencePreview.value && (isStay.value
   ? !props.scopeRequired && isAvailable.value && offer.value !== null
-  : !nativeConsultationDisabled.value && !props.scopeRequired && Boolean(props.booking) && isAvailable.value && !props.product.order_url && !enquiryOnly.value && (props.vertical !== 'service' || offer.value !== null)))
+  : !inquiriesOnly.value && !props.scopeRequired && Boolean(props.booking) && isAvailable.value && !props.product.order_url && !enquiryOnly.value && (props.vertical !== 'service' || offer.value !== null)))
 
 
 
@@ -875,7 +873,7 @@ const factChips = computed(() => {
   const chips: Array<{ icon: 'clock' | 'user-group' | 'video-camera' | 'check-circle'; label: string }> = []
   const config = props.product.booking
   if (!config) return []
-  if (props.vertical === 'service' && !nativeConsultationDisabled.value && !props.location && !props.product.order_url) chips.push({ icon: 'video-camera', label: 'Online' })
+  if (props.vertical === 'service' && !inquiriesOnly.value && !props.location && !props.product.order_url) chips.push({ icon: 'video-camera', label: 'Online' })
   if (config.duration_minutes) {
     const minutes = config.duration_minutes
     const hours = Math.floor(minutes / 60)
@@ -892,7 +890,7 @@ const factChips = computed(() => {
   if (config.default_capacity && props.vertical !== 'service') {
     chips.push({ icon: 'user-group', label: t('site.experience_detail.capacity', { count: config.default_capacity }) })
   }
-  if (props.vertical === 'service' && !nativeConsultationDisabled.value && !props.product.order_url) chips.push({ icon: 'check-circle', label: config.confirmation_mode === 'review' ? 'Staff review' : 'Instant confirmation' })
+  if (props.vertical === 'service' && !inquiriesOnly.value && !props.product.order_url) chips.push({ icon: 'check-circle', label: config.confirmation_mode === 'review' ? 'Staff review' : 'Instant confirmation' })
   return chips
 })
 
@@ -912,7 +910,7 @@ const visibleDetails = computed(() => productDetailFields(props.product.kind, re
 }))
 
 const { data: initialSessions, error: initialSessionsError } = await useAsyncData(`product-detail-sessions:${props.organizationId}:${props.product.id}:${props.location?.id ?? 'online'}`, async () => {
-  if (!props.booking || props.product.order_url || props.scopeRequired || nativeConsultationDisabled.value) return []
+  if (!props.booking || props.product.order_url || props.scopeRequired || inquiriesOnly.value) return []
   if (props.sessions !== undefined) return props.sessions
   if (import.meta.server) {
     const event = useRequestEvent()!

@@ -106,7 +106,7 @@ import MediaPreview from '~/components/MediaPreview.vue'
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const route = useRoute()
 const { localePath, t } = useI18n()
-const { consultation, can_schedule, nativeConsultation } = useOrganizationShellState()
+const { consultation, can_schedule } = useOrganizationShellState()
 
 const isHome = computed(() => props.page.path === '/' || route.path === '/')
 const isSchedule = computed(() => props.page.recipe === 'schedule')
@@ -146,7 +146,7 @@ const stars = computed(() => props.block?.data.stars === 'visible')
 
 // A page shows both its buttons. The schedule page lists the consultations natively,
 // sends visitors to the practice's external scheduler, or — with nothing bookable — to contact.
-const nativeSchedule = computed(() => can_schedule.value && nativeConsultation.value)
+const nativeSchedule = computed(() => Boolean(can_schedule.value && consultation.value?.mode === 'native'))
 const bandActions = computed(() => {
   if (!isSchedule.value || !consultation.value) return actions.value
   if (nativeSchedule.value) return []

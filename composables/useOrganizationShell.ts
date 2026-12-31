@@ -49,7 +49,7 @@ export const useOrganizationShellState = () => {
   // Before the shell loads no section is known to have anything on it.
   const sections = computed(() => data.value?.sections ?? null);
   const consultation = computed(() => data.value?.consultation ?? null);
-  const nativeConsultation = computed(() => consultation.value?.mode === 'native');
+  const inquiriesOnly = computed(() => consultation.value?.mode === 'native_disabled');
   const can_schedule = computed(() => data.value?.can_schedule ?? false);
   const compliance = computed(() => data.value?.compliance ?? null);
   const page_links = computed(() => data.value?.page_links ?? []);
@@ -61,7 +61,7 @@ export const useOrganizationShellState = () => {
     organization: shellOrganization,
     sections,
     consultation,
-    nativeConsultation,
+    inquiriesOnly,
     can_schedule,
     compliance,
     page_links,

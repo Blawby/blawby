@@ -2,7 +2,7 @@ import React, { useMemo } from 'react'
 import { Animated, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '../Typography'
 import { AirbnbMark, CircleAlert, Clock, DirectMark, TriangleAlert, Users } from '../ScreenGlyphs'
-import { STAY_CHANNEL_LABELS, type StayChannel } from '../../../../shared/stay-channels'
+import { STAY_CHANNEL_LABELS, STAY_CHANNEL_MARKS, type StayChannel } from '../../../../shared/stay-channels'
 import { allHomesVisual, barStretches, reservationCorners, stayPaymentWords, type BarStretch, type VisibleStay } from '../../../../shared/all-homes-layout'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import type { HomeCalendarViewport } from '../../../../shared/home-calendar-viewport'
@@ -85,8 +85,10 @@ function Stretch({ stretch, stay, left, start, viewport: { offset, cellWidth, bo
 }
 
 function ChannelMark({ channel, ink }: { channel: StayChannel; ink: string }) {
-  if (channel === 'booking_com') return <Text style={[styles.letter, { color: ink }]}>B.</Text>
-  if (channel === 'vrbo') return <Image accessible={false} source={require('../../../../public/images/channels/calendar-vrbo.png')} resizeMode="contain" style={styles.mark} />
+  const mark = STAY_CHANNEL_MARKS[channel]
+  if ('letters' in mark) return <Text style={[styles.letter, { color: ink }]}>{mark.letters}</Text>
+  // The app bundles the one channel picture, so it draws without a request; the opening frame names the same file by its path.
+  if ('picture' in mark) return <Image accessible={false} source={require('../../../../public/images/channels/calendar-vrbo.png')} resizeMode="contain" style={styles.mark} />
   const Mark = channel === 'airbnb' ? AirbnbMark : DirectMark
   return <Mark size={visual.mark} color={ink} fill={ink} strokeWidth={0} />
 }

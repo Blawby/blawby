@@ -1634,7 +1634,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const other = strip.getByTestId('task-kind-other')
   const results = body.getByTestId(/^today-item:task:/)
   const chips = strip.getByTestId(/^task-(filter|kind)-/)
-  await expect(chips).toHaveCount(11)
+  await expect(chips).toHaveCount(10)
   expect(await chips.evaluateAll(elements => new Set(elements.map(element => element.getBoundingClientRect().y)).size)).toBe(1)
   await expect(strip.getByTestId('task-filter-today')).toBeInViewport({ ratio: 1 })
   await expect(upcoming).toBeInViewport({ ratio: 1 })
@@ -1647,7 +1647,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   await page.screenshot({ path: info.outputPath('today-tasks-scrolled-375.png') })
   await other.click()
   await expect(page).toHaveURL(url => url.pathname === tasksPath && url.searchParams.get('range') === 'upcoming'
-    && url.searchParams.get('kind') === 'custom,booking_review')
+    && url.searchParams.get('kind') === 'custom,booking_review,message_delivery')
   await expect(upcoming).toHaveAttribute('aria-selected', 'true')
   await expect(other).toHaveAttribute('aria-selected', 'true')
   await expect(other).toBeInViewport({ ratio: 1 })

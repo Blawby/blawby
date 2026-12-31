@@ -449,7 +449,7 @@ async function presentToday(
       continue
     }
     if (work.kind !== 'turnover') {
-      // A message that did not send and a change waiting on the business are today's work.
+      // A guest the business must add an email for and a change waiting on it are today's work.
       if (range !== 'today' || !work.booking_id || !work.booking_starts_at || !work.booking_ends_at) continue
       const to = recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking)
       if (!to) continue
@@ -457,17 +457,12 @@ async function presentToday(
       const bookingZone = work.booking_timezone ?? work.timezone
       const bookedWhen = work.booking_unit === 'nights' ? nights({ starts_at: work.booking_starts_at, ends_at: work.booking_ends_at, timezone: bookingZone }) : dayTime(work.booking_starts_at, bookingZone)
       const place = [work.product_kind === 'table' ? null : work.product_name, work.booking_unit === 'nights' ? null : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title].filter(Boolean).join(' · ') || null
-      const opens = Boolean(work.guest_conversation_id && work.viewer_seated)
       const image = work.product_kind === 'table' ? picture('business_location', work.location_id) : picture('product', work.product_id)
-      if (work.kind === 'message_delivery' && work.subject_type === 'booking') {
+      if (work.kind === 'message_delivery') {
         if (!work.title) throw new Error(`Guest contact task ${work.id} names no message`)
         add({ id: `task:${work.id}`, noun: 'task', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, draft: null,
           to: webEditor(`${bookingEditorPath(viewer.slug, work.booking_id)}/guest?${taskBack ?? new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range) })}`, true),
-          headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale), conversation: opens }, locale) })
-      } else if (work.kind === 'message_delivery') {
-        if (!work.message_title) throw new Error(`Delivery task ${work.id} has no scheduled message`)
-        add({ id: `task:${work.id}`, noun: 'message', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
-          headline: platformText(locale, 'cms_metadata.today.message_to_guest_didn_t_send', { message: work.message_title, guest: guest ?? platformText(locale, legal ? 'cms_metadata.today.the_client' : 'cms_metadata.today.the_guest') }), action: taskNextStep({ ...facts, kind: work.kind, unreached: null, conversation: opens }, locale) })
+          headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale) }, locale) })
       } else {
         const group = guestGroup(work.party_size === null ? null : work.guest_name, work.party_size ?? 1, locale, legal)
         add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
@@ -764,7 +759,7 @@ async function presentToday(
 }
 
 /** The order of Today's sections. The first two that name today's bookings, requests or cleans head the screen together. */
-const SECTIONS: Noun[] = ['reservation', 'consultation', 'class', 'request', 'clean', 'message', 'change', 'task', 'listing_issue', 'payment', 'follow_up', 'setup']
+const SECTIONS: Noun[] = ['reservation', 'consultation', 'class', 'request', 'clean', 'change', 'task', 'listing_issue', 'payment', 'follow_up', 'setup']
 const HEADLINE = new Set<Noun>(['reservation', 'consultation', 'class', 'request', 'clean'])
 const OVERDUE = 'overdue'
 type Section = Noun | typeof OVERDUE
@@ -788,8 +783,7 @@ function countHeading(counts: Array<{ category: TodayCategory; count: number }>,
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
  * today's arrivals, departures, stays and jobs in time order, then requests; overdue
  * cleans, tasks and payments follow together under "Overdue", oldest first;
- * then "You have 3 messages that didn’t send" and so on, each over its own
- * cards. Setup is not counted: a business with only setup left reads "Finish
+ * then each other section over its own cards. Setup is not counted: a business with only setup left reads "Finish
  * setting up to take bookings".
  */
 function todaySections(cards: Card[], range: TodayRange, locale: string, category?: TodayCategory) {

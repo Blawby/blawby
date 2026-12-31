@@ -405,6 +405,35 @@ export function messageReceived(input: MessageEventInput): MemberAlertMessage {
   }
 }
 
+export interface MessageNotDeliveredInput {
+  /** The automatic message's name, as its business named it: "Check-in instructions". */
+  messageTitle: string
+  /** The guest it was for, by first name; null when the conversation has none. */
+  guest: string | null
+  organizationName: string
+  conversationUrl: string
+}
+
+/** An automatic message failed while nobody was looking: it waits in its conversation to be sent again. */
+export function messageNotDeliveredMessage(input: MessageNotDeliveredInput): MemberAlertMessage {
+  const to = input.guest ? `${input.messageTitle} to ${input.guest}` : input.messageTitle
+  return {
+    subject: `Message not delivered: ${to}`,
+    title: 'Message not delivered',
+    preheader: `${to} wasn’t delivered. Open the conversation to send it again.`,
+    hero: null,
+    facts: facts(
+      fact('message', 'Message', input.messageTitle, true),
+      fact('guestName', 'To', input.guest, true),
+    ),
+    primaryAction: { url: input.conversationUrl, label: 'Open conversation' },
+    category: 'messages',
+    emailPurpose: 'transactional',
+    emailReason: `You received this email because you receive messages for ${input.organizationName}.`,
+    organizationName: input.organizationName,
+  }
+}
+
 export interface InquiryEventInput {
   guestName: string
   /** The guest's words that asked, as the conversation recorded them. */

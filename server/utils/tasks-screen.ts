@@ -26,7 +26,7 @@ const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit', 'guest-review-fee
 type TaskLeaf = typeof LEAVES[number]
 type TaskFilters = TaskListQuery & { search?: '1' }
 const COUNT_KINDS = {
-  clean: ['turnover'], task: undefined, change: ['booking_change'], message: ['message_delivery'],
+  clean: ['turnover'], task: undefined, change: ['booking_change'],
 } as const satisfies Record<string, readonly TaskKind[] | undefined>
 type TaskCount = { category: keyof typeof COUNT_KINDS; range: TodayRange; filters: TaskFilters }
 
@@ -157,7 +157,7 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   } }
 }
 
-const asksForContact = (task: Task) => task.kind === 'message_delivery' && task.path !== null && task.path.endsWith('/guest')
+const asksForContact = (task: Task) => task.kind === 'message_delivery' && task.path !== null
 
 export function taskCountControls(slug: string, vertical: string | null, locale: string, scope: TaskCount, browser?: (path: string) => string): TaskAgendaControls {
   return taskControls(slug, vertical, locale, scope.filters, scope, browser)
@@ -191,16 +191,16 @@ function taskControls(slug: string, vertical: string | null, locale: string, lis
     { value: 'all', label: 'all', members: [], available: true },
     { value: 'turnover', label: 'cleans', members: ['turnover'], available: hasStays },
     { value: 'maintenance', label: 'repairs', members: ['maintenance'], available: hasRepairFilter },
-    { value: 'message_delivery', label: 'messages_that_didn_t_send', members: ['message_delivery'], available: true },
     { value: 'booking_change', label: 'change_requests', members: ['booking_change'], available: hasBookings },
     { value: 'order_fulfillment', label: 'insights_orders', members: ['order_fulfillment'], available: hasOrders },
-    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', ...hasRepairFilter ? [] : ['maintenance']], available: true },
+    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', 'message_delivery', ...hasRepairFilter ? [] : ['maintenance']], available: true },
   ].filter(kind => kind.available)
   const kind = list.kind
   const selectedKinds = kind ? kind.split(',') : []
   const kindNodes: DashboardLayoutNode[] = kinds.map(({ value, label, members }) => {
     const selected = value === 'all' ? !scope && !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
-    const next = scope ? members : selected ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
+    // A filter only partly on is completed by a click, not cleared.
+    const next = scope ? members : members.every(member => selectedKinds.includes(member)) ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
     return { id: `task-kind-${value}`, kind: 'text', text: t(label), selected, style: selected ? 'filter_on' : 'filter',
       action: scope && selected && value !== 'all' && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }
   })

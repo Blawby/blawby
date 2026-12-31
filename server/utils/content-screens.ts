@@ -217,7 +217,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const org = `?${new URLSearchParams({ org: slug })}`
     const api = '/api/dashboard/career-jobs'
     const link = (to: string, target: ContentLeaf, extra: Record<string, string> = {}) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, target, extra) } })
-    const statusLabel = (status: string) => t(status === 'published' ? 'published' : status === 'closed' ? 'closed' : 'draft')
+    const statusLabel = (status: string) => status === 'closed' ? platformText(locale, 'cms_semantics.job_closed') : t(status === 'published' ? 'published' : 'draft')
     const employment = Object.fromEntries(CAREER_EMPLOYMENT_TYPES.map(type => [type, t(type)]))
     const workplace = Object.fromEntries(CAREER_WORKPLACE_TYPES.map(type => [type, t(type)]))
 

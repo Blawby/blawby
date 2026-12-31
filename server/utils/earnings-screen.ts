@@ -137,7 +137,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   /** A month by source, as both screens name it: what was paid and kept, each channel's stays that have arrived, and with `future` what is still to come. */
   const sources = (row: EarningsMonth, future = false) => [{ key: 'paid', amount: paidEarnings(row) }, ...earningsParts(row).filter(part => part.key !== 'paid'), ...(future ? [{ key: 'upcoming', amount: row.upcoming }] : [])]
-    .map(part => ({ ...part, label: part.key === 'paid' || part.key === 'upcoming' ? t(`cms.${part.key}`) : t(channelReservationLabelKey(part.key as StayChannel)) }))
+    .map(part => ({ ...part, label: t(part.key === 'paid' ? 'cms.paid' : part.key === 'upcoming' ? 'cms_semantics.upcoming_earnings' : channelReservationLabelKey(part.key as StayChannel)) }))
   const longDate = (day: string) => formatCalendarDate(day, locale, { month: 'long', day: 'numeric', ...(day.startsWith(current.slice(0, 4)) ? {} : { year: 'numeric' }) })
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
   const subject = (title: string, paid: PaidFor, days?: typeof paidDays) => paidSubject(title, paid, locale, days)

@@ -54,7 +54,7 @@ export function announcementQuery(organization: { sql: string; params?: unknown[
         UNION ALL SELECT organization_id, slug, item.value, 1 FROM events, json_each(events.payload_json, '$.metadata.added_ids') item WHERE entity = 'menu'
         UNION ALL SELECT organization_id, slug, item.value, 0 FROM events, json_each(events.payload_json, '$.metadata.changed_ids') item WHERE entity = 'menu')
       SELECT c.organization_id, c.slug, p.id, p.name, p.kind, p.description, max(c.added) AS added
-      FROM changes c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id AND p.active = 1
+      FROM changes c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id AND p.active = 1
       WHERE p.kind <> 'table' AND EXISTS (SELECT 1 FROM product_publications pp WHERE pp.organization_id = p.organization_id AND pp.product_id = p.id AND pp.published = 1)
       GROUP BY p.id ORDER BY added DESC, p.name, p.id LIMIT 10`,
     params: [since, since, ...organization.params ?? [], JSON.stringify(ANNOUNCED_PRODUCT_FIELDS)],

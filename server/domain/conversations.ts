@@ -231,14 +231,15 @@ export function unreadSql(conversation: string, viewer: string | { sql: string }
   return {
     sql: `EXISTS (SELECT 1 FROM messages unread_message
       WHERE unread_message.conversation_id = ${conversation}.id
-        AND unread_message.author_user_id IS NOT ${user}
-        AND ${as === 'member' ? `${newsToMemberSql('unread_message')} AND ${addressedToSql('unread_message', conversation, user)}`
-          : `${viewerMessageVisibility('unread_message', conversation, user)}
-        AND ${newsToViewerSql('unread_message', conversation, user)}`}
+        AND ${fromSomeoneElseSql('unread_message', conversation, user, as)}
         AND unread_message.sequence > ${sequence.sql})`,
     params: [...parameters, ...as === 'member' ? parameters : [...parameters, ...parameters, ...parameters], ...sequence.params],
   }
 }
+
+/** The newest message of `conversation` that is news to the viewer, by its sequence: `unreadSql` is whether it is past their read position, and Mark as unread has something to mark where there is one. */
+export const newestNewsSql = (conversation: string, user: string, as?: 'member') => `(SELECT news.sequence FROM messages news
+  WHERE news.conversation_id = ${conversation}.id AND ${fromSomeoneElseSql('news', conversation, user, as)} ORDER BY news.sequence DESC LIMIT 1)`
 
 const newsToMemberSql = (message: string) => `(${message}.event_name IS NULL OR ${message}.event_name NOT IN ('${SCHEDULED_MESSAGE_EVENT}', '${REVIEW_REQUESTED_EVENT}'))`
 
@@ -261,8 +262,10 @@ export const addressedToSql = (message: string, conversation: string, user = '?'
   OR ${message}.author_kind NOT IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
   OR EXISTS (SELECT 1 FROM json_each(${message}.payload_json, '$.to') addressee WHERE addressee.value = ${user}))`
 
-/** A message `m` of conversation `c` from someone other than the viewer that is news to them: the one Mark as unread marks. Takes the viewer four times. */
-export const fromSomeoneElseSql = (message: string, conversation: string) => `${message}.author_user_id IS NOT ? AND ${viewerMessageVisibility(message, conversation)} AND ${newsToViewerSql(message, conversation)}`
+/** A message `m` of conversation `c` from someone other than the viewer that is news to them: the one Mark as unread marks. Takes the viewer four times, or twice `as` a member. */
+export const fromSomeoneElseSql = (message: string, conversation: string, user = '?', as?: 'member') => `${message}.author_user_id IS NOT ${user} AND ${as === 'member'
+  ? `${newsToMemberSql(message)} AND ${addressedToSql(message, conversation, user)}`
+  : `${viewerMessageVisibility(message, conversation, user)} AND ${newsToViewerSql(message, conversation, user)}`}`
 
 async function newestFromSomeoneElse(db: DbClient, conversationId: string, userId: string): Promise<{ id: string; previous_id: string | null } | null> {
   return await queryFirst<{ id: string; previous_id: string | null }>(db, `
@@ -696,7 +699,7 @@ export async function readGuestConversation(db: DbClient, userId: string, id: st
 }
 
 export type ConversationAccessRow = ConversationRow & {
-  viewer_role: ParticipantRole; read_through: number | null; member_id: string | null; member_role: string | null
+  viewer_user_id: string; viewer_role: ParticipantRole; read_through: number | null; member_id: string | null; member_role: string | null
 }
 
 export function conversationAccessQuery(userId: string | BatchQuery, conversationId: string | BatchQuery, organizationId?: string | BatchQuery): BatchQuery {
@@ -708,7 +711,7 @@ export function conversationAccessQuery(userId: string | BatchQuery, conversatio
   return { query: `
     WITH who AS MATERIALIZED (SELECT c.id, viewing.user_id, ${guestSeatSql('c', 'viewing.user_id')} AS guest
       FROM conversations c CROSS JOIN (SELECT ${user.query} AS user_id) viewing WHERE c.id = ${conversation.query})
-    SELECT c.*, CASE WHEN who.guest THEN 'guest' ELSE 'member' END AS viewer_role, reader.sequence AS read_through,
+    SELECT c.*, who.user_id AS viewer_user_id, CASE WHEN who.guest THEN 'guest' ELSE 'member' END AS viewer_role, reader.sequence AS read_through,
       CASE WHEN NOT who.guest THEN membership.id END AS member_id, CASE WHEN NOT who.guest THEN membership.role END AS member_role
     FROM who
     JOIN conversations c ON c.id = who.id
@@ -721,7 +724,7 @@ export function conversationAccessQuery(userId: string | BatchQuery, conversatio
 
 export function conversationAccessFromRow(row: ConversationAccessRow | null | undefined, userId: string) {
   if (!row) conversationAccessDenied()
-  const { viewer_role, read_through, member_id, member_role, ...conversation } = row
+  const { viewer_user_id: _viewer, viewer_role, read_through, member_id, member_role, ...conversation } = row
   const membership = member_id && member_role !== null ? { userId, organizationId: conversation.organization_id, memberId: member_id, role: member_role } : null
   return { conversation, role: viewer_role, readThrough: read_through, membership }
 }
@@ -750,9 +753,11 @@ export const AIRBNB_SUPPORT_CONVERSATION_SQL = (alias: string) => `(${alias}.kin
 /** Whether a contact's payload came from the help page. */
 export const isHelpFormCase = (payloadJson: string) => (JSON.parse(payloadJson) as { source?: unknown }).source === HELP_FORM_SOURCE
 
+/** The same, of a stored conversation. */
+export const HELP_FORM_CASE_SQL = (alias: string) => `(${alias}.kind = 'contact' AND json_extract(${alias}.payload_json, '$.source') IS '${HELP_FORM_SOURCE}')`
+
 /** What the Support filter holds: Airbnb Support's cases, and those sent from Blawby's help page, each its sender's own conversation. */
-export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${AIRBNB_SUPPORT_CONVERSATION_SQL(alias)}
-  OR (${alias}.kind = 'contact' AND json_extract(${alias}.payload_json, '$.source') IS '${HELP_FORM_SOURCE}'))`
+export const SUPPORT_CONVERSATION_SQL = (alias: string) => `(${AIRBNB_SUPPORT_CONVERSATION_SQL(alias)} OR ${HELP_FORM_CASE_SQL(alias)})`
 
 export async function listUnreadIds(db: DbClient, conversationIds: string[], userId: string): Promise<Set<string>> {
   if (!conversationIds.length) return new Set()

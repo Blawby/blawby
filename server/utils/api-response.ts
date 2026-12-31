@@ -128,7 +128,18 @@ export function rethrowHttpError(error: unknown): void {
 export const isInternalSelfFetch = (event: H3Event): boolean =>
   !event.req.runtime?.cloudflare?.env
 
+const requestEnvs = new WeakMap<H3Event, CloudflareEnv>()
+
+/** The request's bindings, composed once: every reader of one request shares its one D1 session. */
 export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
+  const known = requestEnvs.get(event)
+  if (known) return known
+  const env = composeCloudflareEnv(event)
+  requestEnvs.set(event, env)
+  return env
+}
+
+const composeCloudflareEnv = (event: H3Event): CloudflareEnv => {
   const processEnv: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env
   const rawRuntimeEnv = event.req.runtime?.cloudflare?.env as Record<string, unknown> | undefined
   const runtimeEnv = (() => {

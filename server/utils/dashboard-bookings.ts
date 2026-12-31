@@ -24,7 +24,7 @@ import { readRequiredBody } from '~/server/utils/api-response'
 import { localDatesAt, requestNow } from '~/server/utils/request-scope'
 import { assignedMemberSql, BATCH_VIEWER, JOINED_VIEWER, bookingOperationsScope, memberAccessPrincipal, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, noStayRequestPaymentInFlightSql, requestActions, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
 import { TIMED_BOOKING_FIELDS } from '~/server/domain/bookings'
@@ -240,8 +240,10 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
-    threadOperationalRecordQuery({ sql: term("access_row.managed AND access_row.status = 'pending' AND access_row.respond_by IS NOT NULL", 'conversation_id') }, undefined, now),
-    pendingStayChangesQuery({ bookingId: managed('booking_id'), conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
+    { query: `SELECT CASE WHEN access_row.managed AND access_row.status = 'pending' AND access_row.respond_by IS NOT NULL
+      THEN NOT ${noStayRequestPaymentInFlightSql('access_row.conversation_id')} END AS payment_processing`, params: [now] },
+    // Only a viewer who may open the conversation reads the changes asked for in it.
+    pendingStayChangesQuery(term('access_row.managed AND access_row.can_open_conversation', 'conversation_id')),
   ] : []
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
   const agreement = agreementQueries({ booking: { sql: term('access_row.readable', 'booking_id'), params: [] }, organization: { sql: term('access_row.readable', 'organization_id'), params: [] } }, true)
@@ -276,7 +278,7 @@ export async function dashboardBookingDetailsFrom(
     return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
   if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
-  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
+  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, requestPayment, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
   // The released booking API uses a managed-stay decoder with required payment fields and a separate turnover decoder.
   if (!access.manage || (surface === 'api' && !booking.can_read_payments)) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined
@@ -302,11 +304,10 @@ export async function dashboardBookingDetailsFrom(
 
   const channelOwned = isChannelManagedStay(stay)
   const releaseNights = canReleaseStayNights(stay)
-  const operationalRecord = stay.request_status && !releaseNights ? threadOperationalRecordFromRow(operations!.results[0]) : null
-  if (stay.request_status && !releaseNights && !operationalRecord) throw new Error('The conversation has no booking')
   // A confirmed stay that has not ended moves to another home, a channel's reservation too.
   const movable = stay.status === 'confirmed' && !stay.request_status && (stay.actual_check_out_date ?? stay.check_out_date) > localDateAt(new Date(), stay.timezone) ? ['move_home'] : []
-  const available_actions = releaseNights ? ['release_nights', ...movable] : operationalRecord ? requestActions(operationalRecord, new Date().toISOString())
+  const available_actions = releaseNights ? ['release_nights', ...movable] : stay.request_status
+    ? requestActions({ ...stay, unit: 'nights', payment_processing: (requestPayment!.results[0] as { payment_processing: number }).payment_processing === 1 }, new Date().toISOString())
     : stay.status === 'cancelled' ? [] : channelOwned ? movable : ['edit', 'cancel', ...movable]
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event), Boolean(booking.can_read_payments))

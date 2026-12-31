@@ -2,7 +2,7 @@ import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { bookingAssignedMemberSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
@@ -72,8 +72,10 @@ function fail(statusCode: number, code: string, message: string, field?: string)
 // keeps the task alert instead.
 // ---------------------------------------------------------------------------
 
+/** The kinds posted in a team conversation as jobs. */
+export const JOB_TASK_KINDS = ['turnover', 'maintenance'] as const satisfies readonly TaskKind[]
 export function isJobTask(row: Pick<TaskRow, 'kind'>): boolean {
-  return row.kind === 'turnover' || row.kind === 'maintenance'
+  return (JOB_TASK_KINDS as readonly TaskKind[]).includes(row.kind)
 }
 
 export const jobBookingIdSql = (alias: string) => `CASE WHEN ${alias}.subject_type = 'booking' THEN ${alias}.subject_id END`
@@ -768,33 +770,37 @@ function claimAudienceSql(task: string, member: string, role: string, eligible =
     AND (${task}.kind <> 'turnover' OR NOT ${turnoverDeclinedSql(task, member)})`
 }
 
-function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string, operationsRole: string): string {
+/**
+ * `kinds` are the kinds the statement around it reads, when it reads only some: a rule about any other kind can decide nothing there, and D1 plans
+ * every rule it is sent.
+ */
+function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string, operationsRole: string, kinds: readonly TaskKind[] = TASK_KINDS): string {
+  const guestKinds = ['booking_review', 'booking_change', 'message_delivery'] as const satisfies readonly TaskKind[]
+  const reads = (...some: readonly TaskKind[]) => some.some(kind => kinds.includes(kind))
   const responsibility = `(${alias}.assigned_member_id = m.id
     OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
       AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
     OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))`
-  const offeringResponsibility = `CASE WHEN ${responsibility} THEN m.id END`
-  const bookedResponsibility = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0
-    ELSE ${alias}.assigned_member_id IS m.id OR ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id END
-    FROM (SELECT ${taskBookingIdSql(alias)} AS id) subject
-    LEFT JOIN bookings b ON b.id = subject.id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
-  return `(${assign} = 1
-      OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
+  // Work about a guest's booking follows the person a session is booked with; NULL leaves it to whoever is responsible for the offering.
+  const booked = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0 WHEN ${alias}.assigned_member_id IS m.id THEN 1
+    WHEN ${bookingAssignedMemberSql('b', "''")} IS NOT '' THEN COALESCE(b.assigned_member_id = m.id, 0) END
+    FROM (SELECT 1) LEFT JOIN bookings b ON b.id = ${jobBookingIdSql(alias)} AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
+  return `(${[`${assign} = 1`,
+    ...kinds.some(kind => !(guestKinds as readonly TaskKind[]).includes(kind)) ? [`(${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
         AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
-        AND (${alias}.kind <> 'maintenance' OR ${maintenance}))
-      OR ((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
-        AND ${claimAudience})
-      OR (${alias}.kind = 'booking_review' AND ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, 'm.id', 'update', operationsRole)})
-      OR (${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
-        AND (CASE WHEN ${alias}.kind IN ('booking_review', 'booking_change', 'message_delivery')
-          THEN ${bookedResponsibility}
-        ELSE ${responsibility} END)))`
+        ${reads('maintenance') ? `AND (${alias}.kind <> 'maintenance' OR ${maintenance})` : ''})`] : [],
+    ...reads('custom', 'turnover') ? [`((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
+        AND ${claimAudience})`] : [],
+    ...reads('booking_review') ? [`(${alias}.kind = 'booking_review' AND ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, 'm.id', 'update', operationsRole)})`] : [],
+    `(${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
+        AND ${reads(...guestKinds) ? `COALESCE(CASE WHEN ${alias}.kind IN ('booking_review', 'booking_change', 'message_delivery') THEN ${booked} END, ${responsibility})` : responsibility})`,
+  ].join('\n      OR ')})`
 }
 
-export function taskScopeSql(alias: string, who: () => ViewerTerms): string {
-  return `${supportedTaskSql(alias, `'${SUPPORTED_TASK_KINDS}'`)} AND EXISTS (
+export function taskScopeSql(alias: string, who: () => ViewerTerms, kinds?: readonly TaskKind[]): string {
+  return `${kinds ? `${alias}.kind IN (${kinds.map(kind => `'${kind}'`).join(', ')}) AND ${alias}.subject_type IS NOT 'scheduled_guest_message'` : supportedTaskSql(alias, `'${SUPPORTED_TASK_KINDS}'`)} AND EXISTS (
     SELECT 1 FROM member m WHERE m.id = ${who().member} AND m.organizationId = ${who().organization} AND m.userId = ${who().user}
-    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm.id', 'm.role'), 'm.role')})`
+    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm.id', 'm.role'), 'm.role', kinds)})`
 }
 
 /** `taskScopeSql` for a resolved viewer: every term is bound, in the order the SQL reads it. */
@@ -1734,9 +1740,9 @@ const answerableReviewSql = (t: string, now: string) => `(${t}.kind <> 'booking_
  * its viewer see, as Airbnb's Priority. It reads `now` from a `clock` CTE. A request past its dates is not owed, nor a change the business
  * proposed, which waits on its guest until it expires. A class date's conversation owes none: no work is about a class date.
  */
-export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind NOT IN ('team', 'session') THEN (SELECT json_array(t.kind, t.starts_at) FROM tasks t
+export const owedTaskSql = (c: string, order: string, visible: string) => `CASE WHEN ${c}.kind NOT IN ('team', 'session') THEN (SELECT json_array(t.kind, t.starts_at) FROM tasks t
   WHERE t.subject_type = CASE WHEN ${c}.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
-    AND t.subject_id = COALESCE(${c}.booking_id, (SELECT ord.id FROM orders ord WHERE ord.organization_id = ${c}.organization_id AND ord.conversation_id = ${c}.id))
+    AND t.subject_id = COALESCE(${c}.booking_id, ${order})
     AND t.organization_id = ${c}.organization_id AND t.status = 'open' AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
     AND ${answerableReviewSql('t', '(SELECT now FROM clock)')}
     AND (t.kind <> 'booking_change' OR t.starts_at IS NULL)

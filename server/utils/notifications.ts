@@ -971,6 +971,7 @@ export async function notifyOwner(
     ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
       WHERE b.organization_id = ? AND b.id = ?`, [opts.organizationId, bookingRecordId])
     : null
+  const responsibleConversationId = threadContext?.conversationId ?? opts.responsibleRequestId
   const recipients = await resolveOwnerRecipients(env, db, {
     organizationId: opts.organizationId,
     category: opts.message.category,
@@ -979,10 +980,10 @@ export async function notifyOwner(
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
     formerAssigneeMemberId: opts.formerAssigneeMemberId,
-    requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
+    requestId: responsibleConversationId,
     guestMessage: opts.message.category === 'messages',
     schedule,
-    ...opts.message.category === 'messages' && threadContext?.conversationId ? { messageConversationId: threadContext.conversationId } : {},
+    ...opts.message.category === 'messages' && responsibleConversationId ? { messageConversationId: responsibleConversationId } : {},
   })
 
   // The owner reads mail sent for their business, framed by its own mark.

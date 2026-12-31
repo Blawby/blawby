@@ -727,6 +727,12 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.deepEqual(await sendGuestThreadReply(db, { ...cohostRetry, retryMessageId: 'missing-message' }),
       { ok: false, status: 404, reason: 'thread_not_found' })
     const explicitRetry = { ...cohostRetry, retryMessageId: refusedEntry.id }
+    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id })
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
+    provider.refuseMessage = true
+    assert.partialDeepStrictEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, code: 'CHANNEL_REPLY_FAILED' })
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
+    provider.refuseMessage = false
     const sendsBefore = provider.sends
     // Try again sends the refused reply to Channex once more, still its author's, and its receipt reads accepted.
     assert.equal((await sendGuestThreadReply(db, explicitRetry)).ok, true)

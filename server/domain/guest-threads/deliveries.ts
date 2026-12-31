@@ -403,10 +403,15 @@ export async function applyResendEmailEvent(
     const message = await queryFirst<{ conversation_id: string; organization_id: string; sequence: number; author_user_id: string | null }>(
       db, 'SELECT conversation_id, organization_id, sequence, author_user_id FROM messages WHERE id = ?', [delivery.message_id])
     if (!message) throw new Error(`Message ${delivery.message_id} for delivery ${delivery.id} not found`)
-    await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: true, message: { id: delivery.message_id, sequence: message.sequence } })
+    const publication = publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: true, message: { id: delivery.message_id, sequence: message.sequence } })
     if (status === 'failed' && delivery.purpose === 'scheduled_message' && message.author_user_id === null) {
-      const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
-      await notifyMessageNotDelivered(env, db, message.organization_id, { messageId: delivery.message_id })
+      const messageId = delivery.message_id
+      const notification = import('~/server/utils/notifications')
+      const outcomes = await Promise.allSettled([publication, notification.then(({ notifyMessageNotDelivered }) => notifyMessageNotDelivered(env, db, message.organization_id, { messageId }))])
+      const { raiseSettledFailures } = await notification
+      raiseSettledFailures('Automatic email failure', messageId, outcomes, ['publish conversation change', 'notify responsible members'])
+    } else {
+      await publication
     }
   }
   return 'advanced'
@@ -484,6 +489,7 @@ export async function deliverGuestThreadEmail(
   if (!input.delivery.message_id) throw new Error('A guest email is about a message')
   if (isDeliverySent(input.delivery) && !input.delivery.error) return input.delivery
   const delivery = await emailReplyAttempt(db, input.delivery, input.to, input.resend === true)
+  if (!input.resend && delivery.status === 'failed') return delivery
   return deliverReceiptEmail(db, {
     delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
     email: {

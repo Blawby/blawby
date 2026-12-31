@@ -610,11 +610,11 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   let entry: MessageRow
   try {
     if (channel) {
-      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, resend: retryMessageId !== undefined, deliveryId, messageId, photoCount, commit })
+      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, resend: input.retryMessageId !== undefined, deliveryId, messageId, photoCount, commit })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, resend: retryMessageId !== undefined, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, resend: input.retryMessageId !== undefined, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {
@@ -654,7 +654,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     email,
     conversationId: threadId,
     guard,
-    resend: retryMessageId !== undefined,
+    resend: input.retryMessageId !== undefined,
   }).catch((error: unknown) => {
     if (error instanceof MessageStateConflictError) return null
     throw error

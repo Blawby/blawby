@@ -304,7 +304,7 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     })
     const schedule = async (body: string) => { const message = await scheduleGuestReply(db, owner, 'recovery-thread', { body, due_at: minutes(1) }); return { ...message, threadId: message.conversation_id! } }
     const saved = (id: string) => db.prepare('SELECT status, reason, error_code, message_id, sent_at FROM scheduled_guest_messages WHERE id = ?').bind(id).first<{ status: string; reason: string | null; error_code: string | null; message_id: string | null; sent_at: string | null }>()
-    const retry = (body: string, id: string) => sendGuestThreadReply(db, { threadId: 'recovery-thread', organizationId: ORG, actorUserId: ADMIN, body, idempotencyKey: `send-later:${id}`, env })
+    const retry = (body: string, id: string, retryMessageId?: string) => sendGuestThreadReply(db, { threadId: 'recovery-thread', organizationId: ORG, actorUserId: ADMIN, body, idempotencyKey: `send-later:${id}`, retryMessageId, env })
 
     // Resend refuses the send: the job is failed with Resend's error and its exact entry, not left Sending.
     const reply = await schedule('Your request is handled.')
@@ -328,10 +328,12 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     assert.equal(posts.length, 0)
     assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0 })
     assert.equal(posts.length, 0, 'a failed job is not resent by the next run')
+    assert.partialDeepStrictEqual(await retry(reply.body, reply.id), { ok: false, code: 'DELIVERY_FAILED', message: failed.reason })
+    assert.equal(posts.length, 0, 'replaying the scheduled request does not resend it')
 
     // Inbox Retry sends the same reply under the same key. Another admin can
     // retry it; ownership remains with the original immutable author.
-    assert.equal((await retry(reply.body, reply.id)).ok, true)
+    assert.equal((await retry(reply.body, reply.id, failed.message_id)).ok, true)
     const completed = (await saved(reply.id))!
     assert.deepEqual([completed.status, completed.reason, completed.error_code, completed.message_id], ['sent', null, null, failed.message_id])
     assert.ok(completed.sent_at)
@@ -343,7 +345,7 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
       data: { email_id: 'sent-1', created_at: now, from: 'hello@blawby.com', to: ['delivered@resend.dev'], subject: posts[0]!.subject, message_id: '<sent-1@resend.dev>' } } as Parameters<typeof applyResendEmailEvent>[2]), 'unchanged')
     assert.equal(await db.prepare('SELECT email_message_id FROM guest_thread_deliveries WHERE message_id = ?').bind(failed.message_id).first('email_message_id'), '<sent-1@resend.dev>')
     assert.deepEqual((await ownReplies(db, owner, reply.threadId)).map(message => [message.id, message.status]), [[reply.id, 'sent']], 'the outbox shows the completed reply as sent')
-    assert.equal((await retry(reply.body, reply.id)).ok, true)
+    assert.equal((await retry(reply.body, reply.id, failed.message_id)).ok, true)
     assert.equal(posts.length, 1)
     assert.equal(await db.prepare('SELECT count(*) count FROM messages WHERE dedupe_key = ?').bind(message!.dedupe_key).first('count'), 1)
 

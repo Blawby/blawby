@@ -7,7 +7,7 @@ import { HTTPError } from 'nitro'
 import { executeBatch, MERGED_SET, mergeStatements, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsJsonSql, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
+import { findOnStripeAccounts, paymentsStripe, type ServicedStripeAccount } from '~/server/utils/stripe-connect'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { hasPayments } from '~/shared/offers'
@@ -144,7 +144,10 @@ export function preparePaymentPerformance(
   {
     query: `SELECT o.default_currency, o.vertical, o.timezone, CASE WHEN ${payoutGuard} THEN EXISTS (
       SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready'
-    ) END AS payouts_connected, EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id) AS payouts_account FROM organization o WHERE o.id = ${org}`, params: orgParams
+    ) END AS payouts_connected, EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id) AS payouts_account,
+      CASE WHEN ${payoutGuard} THEN (SELECT json_group_array(json_object('stripe_account_id', stripe_account_id, 'retained_at', retained_at)) FROM (
+        SELECT stripe_account_id, retained_at FROM payment_servicing_tenants WHERE organization_id = o.id ORDER BY retained_at DESC)) END AS previous_accounts
+      FROM organization o WHERE o.id = ${org}`, params: orgParams
   },
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
@@ -156,8 +159,9 @@ export function preparePaymentPerformance(
   return { queries, read }
 
   function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
-    const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null; payouts_account: number } | undefined
+    const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null; payouts_account: number; previous_accounts: string | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
+    const previousAccounts = JSON.parse(account.previous_accounts ?? '[]') as NonNullable<EarningsPerformance['previous_accounts']>
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'created_at' | 'currency'>
       & { kept: number; net: number; tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
@@ -228,7 +232,8 @@ export function preparePaymentPerformance(
     const months = earned
     const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1, account.timezone) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null || !hasPayments(normalizeVertical(account.vertical) as OrganizationVertical, account.payouts_account === 1) ? null : account.payouts_connected === 1, months,
+    return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null || !hasPayments(normalizeVertical(account.vertical) as OrganizationVertical, account.payouts_account === 1) ? null : account.payouts_connected === 1,
+      ...(previousAccounts.length ? { previous_accounts: previousAccounts } : {}), months,
       tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items, channel_reservations: selected.channel_reservations,
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
@@ -275,42 +280,59 @@ function payoutSelection(filters: Stripe.PayoutListParams) {
   }
 }
 
-/** The SDK owns pagination; the CSV includes every payout matching the chosen filters. */
-export async function paymentPayoutExport(env: CloudflareEnv, principal: FinancialPrincipal, account: StripeConnectedAccount | null, filters: Stripe.PayoutListParams) {
+/** The SDK owns pagination; the CSV includes every payout matching the chosen filters, from each account the business has payments on. */
+export async function paymentPayoutExport(env: CloudflareEnv, principal: FinancialPrincipal, accounts: ServicedStripeAccount[], filters: Stripe.PayoutListParams) {
   await authorizePayments(principal, 'payouts')
-  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 409, message: 'Set up payments before exporting payouts', data: { code: 'STRIPE_ACCOUNT_REQUIRED', field: 'stripe_account_id' } })
-  const stripe = paymentsStripe(env, account.livemode)
-  const options = { stripeAccount: account.stripe_account_id }
+  if (!accounts.length) throw new HTTPError({ statusCode: 409, message: 'Set up payments before exporting payouts', data: { code: 'STRIPE_ACCOUNT_REQUIRED', field: 'stripe_account_id' } })
   const line = (cells: string[]) => cells.map(cell => {
     const escaped = /^[=+@\-\t\r]/.test(cell) ? `'${cell}` : cell
     return `"${escaped.replaceAll('"', '""')}"`
   }).join(',') + '\r\n'
-  const rows = [line(['Created date', 'Arrival date', 'Amount', 'Currency', 'Status', 'Payout ID'])]
   const selection = payoutSelection(filters)
-  for await (const payout of stripe.payouts.list({ ...selection.query, limit: 100 }, options)) {
-    if (payout.livemode !== account.livemode) throw new Error('Stripe payout mode does not match connected account')
-    if (!selection.matches(payout)) continue
-    const currency = payout.currency.toUpperCase(), digits = currencyFractionDigits(currency)
-    rows.push(line([new Date(payout.created * 1000).toISOString().slice(0, 10), new Date(payout.arrival_date * 1000).toISOString().slice(0, 10),
-      (payout.amount / 10 ** digits).toFixed(digits), currency, payout.status, payout.id]))
+  const payouts: Stripe.Payout[] = []
+  for (const account of accounts) {
+    for await (const payout of paymentsStripe(env, Boolean(account.livemode)).payouts.list({ ...selection.query, limit: 100 }, { stripeAccount: account.stripe_account_id })) {
+      if (payout.livemode !== Boolean(account.livemode)) throw new Error('Stripe payout mode does not match connected account')
+      if (selection.matches(payout)) payouts.push(payout)
+    }
   }
-  return rows.join('')
+  return [line(['Created date', 'Arrival date', 'Amount', 'Currency', 'Status', 'Payout ID']), ...payouts.sort((a, b) => b.created - a.created).map((payout) => {
+    const currency = payout.currency.toUpperCase(), digits = currencyFractionDigits(currency)
+    return line([new Date(payout.created * 1000).toISOString().slice(0, 10), new Date(payout.arrival_date * 1000).toISOString().slice(0, 10),
+      (payout.amount / 10 ** digits).toFixed(digits), currency, payout.status, payout.id])
+  })].join('')
 }
 
-export async function paymentPayouts(env: CloudflareEnv, principal: FinancialPrincipal, account: StripeConnectedAccount | null, after?: string, filters: Stripe.PayoutListParams = {}) {
+const PAYOUT_PAGE = 50
+
+/** The balance and payouts of every account the business has payments on, newest payout first. With more than one account the cursor names the last payout read of each, since Stripe pages an account by its own payouts. */
+export async function paymentPayouts(env: CloudflareEnv, principal: FinancialPrincipal, accounts: ServicedStripeAccount[], after?: string, filters: Stripe.PayoutListParams = {}) {
   await authorizePayments(principal, 'payouts')
-  return readStripePayouts(env, principal.organizationId, account, after, filters)
-}
-
-export async function readStripePayouts(env: CloudflareEnv, organizationId: string, account: StripeConnectedAccount | null, after?: string, filters: Stripe.PayoutListParams = {}) {
-  if (!account?.stripe_account_id) return { organization_id: organizationId, configured: false, balance: null, payouts: [], next_cursor: null, source: 'Payment setup has not started', refreshed_at: null }
-  const stripe = paymentsStripe(env, account.livemode), options = { stripeAccount: account.stripe_account_id }
+  const organizationId = principal.organizationId
+  if (!accounts.length) return { organization_id: organizationId, configured: false, balance: null, payouts: [], next_cursor: null, source: 'Payment setup has not started', refreshed_at: null }
+  const cursors = new Map(!after ? [] : accounts.length === 1 ? [[accounts[0]!.stripe_account_id, after]] : after.split(',').map((entry): [string, string] => {
+    const [account, payout] = entry.split(':')
+    if (!payout || !accounts.some(row => row.stripe_account_id === account)) throw new HTTPError({ statusCode: 400, statusMessage: 'Payout page not found; read the payouts again', data: { code: 'PAYOUT_CURSOR_NOT_FOUND', field: 'after' } })
+    return [account!, payout]
+  }))
   const selection = payoutSelection(filters)
-  const [balance, payouts] = await Promise.all([stripe.balance.retrieve({}, options), stripe.payouts.list({ ...selection.query, limit: 50, ...(after ? { starting_after: after } : {}) }, options)])
-  if (balance.livemode !== account.livemode || payouts.data.some(row => row.livemode !== account.livemode)) throw new Error('Stripe payout mode does not match connected account')
-  const nextCursor = payouts.has_more ? payouts.data.at(-1)?.id : null
-  if (nextCursor === undefined || nextCursor === '') throw new Error('Stripe payout list is missing its next cursor')
-  return { organization_id: organizationId, configured: true, balance, payouts: payouts.data.filter(selection.matches), next_cursor: nextCursor, source: 'Stripe', refreshed_at: new Date().toISOString() }
+  const read = await Promise.all(accounts.map(async ({ stripe_account_id: stripeAccount, livemode }) => {
+    const stripe = paymentsStripe(env, Boolean(livemode)), startingAfter = cursors.get(stripeAccount)
+    const [balance, payouts] = await Promise.all([stripe.balance.retrieve({}, { stripeAccount }), stripe.payouts.list({ ...selection.query, limit: PAYOUT_PAGE, ...(startingAfter ? { starting_after: startingAfter } : {}) }, { stripeAccount })])
+    if (balance.livemode !== Boolean(livemode) || payouts.data.some(row => row.livemode !== Boolean(livemode))) throw new Error('Stripe payout mode does not match connected account')
+    return { balance, payouts, stripeAccount }
+  }))
+  const merged = read.flatMap(({ payouts, stripeAccount }) => payouts.data.map(payout => ({ payout, stripeAccount }))).sort((a, b) => b.payout.created - a.payout.created)
+  const page = merged.slice(0, PAYOUT_PAGE)
+  for (const { payout, stripeAccount } of page) cursors.set(stripeAccount, payout.id)
+  const more = merged.length > page.length || read.some(({ payouts }) => payouts.has_more)
+  const total = (kind: 'available' | 'pending') => {
+    const amounts = new Map<string, number>()
+    for (const { currency, amount } of read.flatMap(({ balance }) => balance[kind])) amounts.set(currency, (amounts.get(currency) ?? 0) + amount)
+    return [...amounts].map(([currency, amount]) => ({ currency, amount }))
+  }
+  return { organization_id: organizationId, configured: true, balance: { available: total('available'), pending: total('pending') }, payouts: page.map(({ payout }) => payout).filter(selection.matches),
+    next_cursor: !more ? null : accounts.length === 1 ? cursors.get(accounts[0]!.stripe_account_id)! : [...cursors].map(entry => entry.join(':')).join(','), source: 'Stripe', refreshed_at: new Date().toISOString() }
 }
 
 /**
@@ -341,11 +363,12 @@ async function payoutItems(db: DbClient, stripe: Stripe, options: { stripeAccoun
 }
 
 /** One payout as Airbnb's sheet shows it: amount, sent date, the bank it went to, and what it carried. */
-export async function paymentPayoutDetail(db: DbClient, env: CloudflareEnv, principal: FinancialPrincipal, account: StripeConnectedAccount | null, payoutId: string): Promise<PayoutDetail> {
+export async function paymentPayoutDetail(db: DbClient, env: CloudflareEnv, principal: FinancialPrincipal, accounts: ServicedStripeAccount[], payoutId: string): Promise<PayoutDetail> {
   await authorizePayments(principal, 'payouts')
-  if (!account?.stripe_account_id) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment setup has not started' })
-  const stripe = paymentsStripe(env, account.livemode), options = { stripeAccount: account.stripe_account_id }
-  const payout = await stripe.payouts.retrieve(payoutId, {}, options)
+  if (!accounts.length) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment setup has not started' })
+  const held = await findOnStripeAccounts(env, accounts, (stripe, options) => stripe.payouts.retrieve(payoutId, {}, options))
+  if (!held) throw new HTTPError({ statusCode: 404, statusMessage: 'Payout not found', data: { code: 'PAYOUT_NOT_FOUND', field: 'payout_id' } })
+  const { found: payout, stripe, options } = held
   const destination = typeof payout.destination === 'string' ? payout.destination : payout.destination?.id
   if (!destination) throw new HTTPError({ statusCode: 502, statusMessage: 'This payout has no destination', data: { code: 'PAYOUT_DESTINATION_MISSING', field: 'payout.destination' } })
 

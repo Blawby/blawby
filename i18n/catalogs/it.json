@@ -10,6 +10,8 @@
   "cms.settlement_currency": "Valuta di regolamento",
   "cms.processing_fees_billed_separately": "Commissioni di elaborazione fatturate a parte",
   "cms.open_stripe_dashboard": "Apri la Dashboard Stripe",
+  "cms.previous_stripe_account": "Apri la Dashboard Stripe precedente",
+  "cms.previous_stripe_account_detail": "Per rimborsi, contestazioni e bonifici dell’account usato prima del cambio del metodo delle commissioni di pagamento, avvenuto il {value_1}.",
   "cms.payments_not_offered": "Blawby Payments è per le attività che accettano prenotazioni o vendono sul proprio sito web.",
   "cms.payment_terms_not_yet_published": "La configurazione dei pagamenti sarà disponibile dopo la pubblicazione dei termini aggiornati.",
   "cms.payment_fee_method": "Modalità di addebito delle commissioni",

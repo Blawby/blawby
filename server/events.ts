@@ -123,8 +123,8 @@ export function changedTaskIds(batch: readonly D1Result[]): string[] {
     isRecord(row) && typeof row.changed_task_id === 'string' ? [row.changed_task_id] : [])))]
 }
 
-export async function publishChangedJobs(env: EventsEnv, organizationId: string, taskIds: string[]): Promise<void> {
-  if (taskIds.length) await publishEvent(env, { type: 'jobs.changed', organization_id: organizationId, task_ids: taskIds })
+export async function publishChangedJobs(env: EventsEnv, organizationId: string, taskIds: string[], actorUserId?: string): Promise<void> {
+  if (taskIds.length) await publishEvent(env, { type: 'jobs.changed', organization_id: organizationId, task_ids: taskIds, ...actorUserId && { actor_user_id: actorUserId } })
 }
 
 /** React to one event. A throw is the delivery's failure: Cloudflare retries it. */

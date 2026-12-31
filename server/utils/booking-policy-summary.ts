@@ -31,6 +31,8 @@ export interface BookingPolicy {
   } | null
   /** The cancellation policy a guest paying for nights on the site booked under (shared/stay-cancellation.ts); null for any other booking. */
   cancellation: StayBookedPolicy | null
+  /** The offering's price when it was booked, which a booking that collected nothing online still owes; null when it had none. */
+  price?: { unit_amount: number; currency: string; basis: PaymentBasis } | null
 }
 
 /** The offering's terms as they stand now, at the price this booking is made at. */
@@ -52,6 +54,7 @@ export function bookingPolicy(config: BookingGuestTerms | (BookingGuestTerms & B
             ? { unit_amount: config.prepayment_minor, basis: config.prepayment_basis, refundable: config.prepayment_refundable } : null }
       : null,
     cancellation: null,
+    price: price && price.unit_amount > 0 && 'payment_basis' in config ? { unit_amount: price.unit_amount, currency: price.currency, basis: config.payment_basis } : null,
   }
 }
 
@@ -67,6 +70,8 @@ export function parseBookingPolicy(json: string): BookingPolicy {
       && isCurrencyCode(payment.currency) && (payment.tax_behavior === 'inclusive' || payment.tax_behavior === 'exclusive' || payment.tax_behavior === 'unspecified') && nullableCount(payment.min_party_size)
       // Terms frozen before deposits (#2179) carry no prepayment key: they took the whole price.
       && (payment.prepayment === undefined || payment.prepayment === null || isBookingPrepayment(payment.prepayment))))
+    // Terms frozen before the price was kept carry no price key.
+    || !(value.price === undefined || value.price === null || (isRecord(value.price) && Number.isSafeInteger(value.price.unit_amount) && isCurrencyCode(value.price.currency) && (value.price.basis === 'per_guest' || value.price.basis === 'per_booking')))
     || !(value.cancellation === null || STAY_BOOKED_POLICIES.includes(value.cancellation as StayBookedPolicy))) {
     throw new Error('A booking has an invalid frozen policy')
   }

@@ -46,7 +46,7 @@
           <BookingRecap
             v-if="timeSelection"
             :main-line="`${timeSelection.label} · ${formatTime(timeSelection.time, locale)}`"
-            :meta-line="allowTimezoneSelection ? (bookingTimezone ?? '') : showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : ''"
+            :meta-line="allowTimezoneSelection ? (bookingTimezone ? timezoneLabel(bookingTimezone) : '') : showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : ''"
             :edit-label="t('site.experience_detail.change')"
             @edit="bookingStep = 1"
           />
@@ -72,7 +72,7 @@ import BookingContactForm from '~/components/booking/BookingContactForm.vue'
 import BookingTimeStep from '~/components/booking/BookingTimeStep.vue'
 import BookingTimezoneSelect from '~/components/booking/BookingTimezoneSelect.vue'
 import type { SessionBookingController } from '~/composables/useSessionBooking'
-import { formatTime } from '~/utils/timezone'
+import { formatTime, timezoneLabel } from '~/utils/timezone'
 // A paid booking is not confirmed in the dialog: the guest goes on to pay, so the button says so.
 const props = defineProps<{ controller: SessionBookingController; submitText: string; phoneRequired?: boolean }>()
 const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, sessionsPending,

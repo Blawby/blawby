@@ -214,7 +214,7 @@ export default {
     "prepayment_per_guest": "A deposit of {amount} per guest is paid when you book. The rest of the price is paid to the business at the start.",
     "prepayment_per_booking": "A deposit of {amount} is paid when you book. The rest of the price is paid to the business at the start.",
     "cancel_deposit_kept": "The deposit of {amount} is non-refundable, so it won't be returned.",
-    "cancel_refund": "You'll get a full refund.",
+    "cancel_refund": "You'll get {amount} back.",
     "cancel_no_refund": "It's less than {window} before the start time, so your payment won't be refunded.",
     "cancel_closed": "Online cancellation closed {window} before the start time. Contact the business to cancel.",
     "reservation_heading": "Reservation policies",
@@ -228,6 +228,7 @@ export default {
     "accessibility": "Please contact us before booking if you need accessibility arrangements."
   },
   "stay": {
+    "sign_in_to_message_host": "Sign in to message your host",
     "all_day": "All day",
     "group_stays": "{group} stays for {count} more day | {group} stays for {count} more days",
     "phase_cancelled": "Reservation cancelled",
@@ -458,6 +459,8 @@ export default {
     "date_unavailable": "Date unavailable"
   },
   "booking": {
+    "due_at_venue": "Payment is due at the venue.",
+    "due_to_business": "Payment is due to {business}.",
     "refundable_deposit": "Refundable deposit of {amount}, paid to the host separately",
     "retainer_in_trust": "Retainer of {amount} held in trust, paid to the firm separately",
     "confirmed": "Booking confirmed",

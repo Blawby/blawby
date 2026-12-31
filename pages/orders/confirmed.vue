@@ -31,6 +31,8 @@ const order = ref<BuyerOrder | null>(null)
 const pending = ref(true)
 const loadError = ref<string | null>(null)
 onMounted(async () => {
+  // The link's fragment is its signature, not an anchor the router can scroll to.
+  window.scrollTo(0, 0)
   const id = typeof route.query.id === 'string' ? route.query.id : ''
   try {
     if (id) order.value = await publicApiRequest<BuyerOrder>(`/api/public/orders/${encodeURIComponent(id)}`, {

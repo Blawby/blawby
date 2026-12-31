@@ -26,6 +26,9 @@
       </template>
       <template #actions>
         <TenantButton v-if="confirmation.manageUrl" :href="confirmation.manageUrl" variant="outline">{{ t('booking.manage_account') }}</TenantButton>
+        <TenantButton v-if="confirmation.locationMapsUrl && confirmation.status !== 'cancelled'" :href="confirmation.locationMapsUrl" variant="outline" target="_blank" rel="noopener noreferrer">
+          {{ t('site.experience_detail.open_in_maps') }}
+        </TenantButton>
         <TenantButton v-if="confirmation.status !== 'cancelled'" variant="soft" @click="share">
           <TenantIcon name="share" class="mr-1.5 size-4" />
           {{ t(justCopied ? 'social_posts.link_copied' : 'social_posts.share') }}
@@ -52,9 +55,9 @@
 
 <script setup lang="ts">
 import { formatPhone } from '~/utils/phone'
-import { loadBookingConfirmation, usePaidBookingReceipt, type BookingConfirmation as BookingConfirmationData } from '~/composables/useBookingHandoff'
+import { loadBookingConfirmation, readGuestTimezone, usePaidBookingReceipt, type BookingConfirmation as BookingConfirmationData } from '~/composables/useBookingHandoff'
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
-import { formatTimestamp } from '~/utils/timezone'
+import { appointmentTime, bookingMoneyRows } from '~/utils/booking-receipt'
 import { paymentMoney } from '~/shared/payment-display'
 import { presentationForProduct, resolveProductPresentation } from '~/utils/product-presentation'
 import type { FormattedBookingPolicySummaryItem } from '~/server/utils/booking-policy-summary'
@@ -101,10 +104,12 @@ const receiptTitle = computed(() => {
   return isTable.value ? t('reservations.confirmed') : copy.value.bookingConfirmedLabel
 })
 const receiptDescription = computed(() => confirmation.value?.status === 'cancelled'
-  ? t('site.experience_cancel.cancelled_desc', { date: readableDate.value })
+  ? t('site.experience_cancel.cancelled_desc', { date: when.value.date })
   : t(confirmation.value?.status === 'pending' ? 'booking.pending_message' : 'booking.confirmed_message'))
 
+// The link's fragment is its signature, not an anchor: the router finds nothing to scroll to and would keep the last page's offset.
 onMounted(async () => {
+  window.scrollTo(0, 0)
   try {
     const link = {
       id: typeof route.query.id === 'string' ? route.query.id : '', token: route.hash.slice(1),
@@ -122,30 +127,28 @@ onMounted(async () => {
   }
 })
 
-// One instant plus one zone, formatted where the booking happens — the guest
-// reads the venue's clock, not their browser's.
-const readableDate = computed(() => confirmation.value
-  ? formatTimestamp(confirmation.value.startsAt, locale.value, confirmation.value.timezone, { dateStyle: 'full' })
-  : '')
-const readableTime = computed(() => confirmation.value
-  ? formatTimestamp(confirmation.value.startsAt, locale.value, confirmation.value.timezone, { timeStyle: 'short' })
-  : '')
-
 const organizationName = String((organization as ApiValue)?.name ?? '')
+// At a place the guest reads its clock; online, their own first.
+const when = computed(() => confirmation.value
+  ? appointmentTime({ startsAt: confirmation.value.startsAt, timezone: confirmation.value.timezone, locale: locale.value, businessName: organizationName,
+      guestTimezone: confirmation.value.locationId ? null : readGuestTimezone() })
+  : { date: '', time: '' })
 // Where it happens, under what was booked: the place, or online.
 const itemSubtitle = computed(() => !confirmation.value ? '' : !confirmation.value.locationId ? t('booking.online') : confirmation.value.locationName ?? '')
 const receiptRows = computed(() => {
   if (!confirmation.value) return []
   const rows: Array<{ label: string; value: string; wide?: boolean }> = []
-  rows.push({ label: copy.value.dateLabel, value: readableDate.value })
-  rows.push({ label: copy.value.timeLabel, value: readableTime.value })
-  if (!confirmation.value.locationId) rows.push({ label: t('booking.timezone'), value: confirmation.value.timezone })
+  rows.push({ label: copy.value.dateLabel, value: when.value.date })
+  rows.push({ label: copy.value.timeLabel, value: when.value.time })
+  if (confirmation.value.locationAddress) rows.push({ label: t('site.location.address'), value: confirmation.value.locationAddress, wide: true })
   if ((organization as { vertical?: string | null } | null)?.vertical !== 'service') {
     rows.push({ label: copy.value.guestsLabel, value: String(confirmation.value.guests) })
   }
   if (isTable.value) rows.push({ label: copy.value.nameLabel, value: confirmation.value.guestName })
   if (confirmation.value.requests) rows.push({ label: copy.value.specialRequestsLabel, value: confirmation.value.requests, wide: true })
-  if (confirmation.value.paid) rows.push({ label: t('payment.paid'), value: paymentMoney(confirmation.value.paid.amount, confirmation.value.paid.currency, locale.value) })
+  rows.push(...bookingMoneyRows(confirmation.value.paid, t, locale.value))
+  const due = confirmation.value.status === 'cancelled' ? null : confirmation.value.priceDue
+  if (due) rows.push({ label: t('payment.total'), wide: true, value: `${paymentMoney(due.amount, due.currency, locale.value)}\n${confirmation.value.locationId ? t('booking.due_at_venue') : t('booking.due_to_business', { business: organizationName })}` })
   return rows
 })
 
@@ -164,7 +167,7 @@ const policyLines = computed(() => (resolvedPolicySummary.value?.items ?? []).ma
 
 async function share() {
   if (!confirmation.value || confirmation.value.status === 'cancelled') return
-  const text = [receiptTitle.value, (isTable.value ? confirmation.value.locationName : confirmation.value.title) ?? confirmation.value.organizationName, readableDate.value, readableTime.value].join(' · ')
+  const text = [receiptTitle.value, (isTable.value ? confirmation.value.locationName : confirmation.value.title) ?? confirmation.value.organizationName, when.value.date, when.value.time.split('\n')[0]].join(' · ')
   if (import.meta.client && navigator.share) {
     try {
       await navigator.share({ title: receiptTitle.value, text, url: window.location.origin + localePath('/') })

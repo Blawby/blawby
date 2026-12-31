@@ -12,6 +12,11 @@ import { hashReservationCancelToken } from '~/server/utils/reservation-cancel-to
 import { withViewer } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil } from '~/shared/availability-settings'
+import { paidQuantity } from '~/shared/booking-payment'
+import { projectPublicLocation } from '~/shared/location-sharing'
+import { publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
+import { calculateMapUrl } from '~/utils/location-map'
+import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import type { ProductKind } from '~/shared/product-details'
 
 export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: string, token: string, requestedLocale?: string) {
@@ -19,7 +24,9 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
   const now = new Date().toISOString()
   const viewer = {
     query: `SELECT r.*, b.product_id AS receipt_product_id, b.location_id AS receipt_location_id,
-        b.policy_json, p.kind AS product_kind, p.name AS product_name, l.title AS location_title, l.slug AS location_slug
+        b.policy_json, p.kind AS product_kind, p.name AS product_name, l.title AS location_title, l.slug AS location_slug,
+        l.address AS location_address, l.maps_url AS location_maps_url, l.latitude AS location_latitude, l.longitude AS location_longitude,
+        ${publicLocationPrivacySql('l')}
       FROM conversations r JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
       JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       LEFT JOIN business_locations l ON l.id = b.location_id AND l.organization_id = b.organization_id
@@ -55,7 +62,8 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
     locale: string, source: boolean, [requestRows, records, mapping, media, payments, refunds, activity, translations]: D1Result[]) {
     const row = requestRows!.results[0] as Record<string, unknown> & {
       organization_id: string; product_kind: ProductKind; product_name: string; policy_json: string;
-      location_title: string | null; location_slug: string | null;
+      location_title: string | null; location_slug: string | null; location_address: string | null; location_maps_url: string | null;
+      location_latitude: number | null; location_longitude: number | null; stay_map_sharing: unknown; is_stay_location: unknown;
     } | undefined
     if (!row || row.organization_id !== organizationId) return null
     const request = await validateGuestRequest(db, row, Boolean(mapping!.results.length))
@@ -75,6 +83,9 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
     const [ownerType, ownerId] = product.kind === 'table' && record.location_id
       ? ['business_location', record.location_id] as const : ['product', record.product_id] as const
     const picture = ownerPicturesFromRows(organizationId, ownerType, [ownerId], media!.results).get(ownerId)
+    // The address as the business's own pages publish it.
+    const place = record.location_id ? projectPublicLocation({ title: row.location_title!, address: parsePostalAddress(row.location_address),
+      maps_url: row.location_maps_url, latitude: row.location_latitude, longitude: row.location_longitude }, row) : null
     const paid = paidOnlineFromRows(payments!.results)
     const policy = parseBookingPolicy(row.policy_json)
     // A deposit the guest's cancellation keeps (#2179): what they paid online.
@@ -88,8 +99,8 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       guests: `${record.party_size}${record.party_size_is_minimum ? '+' : ''}`,
       status: record.status,
       can_retry_cancellation: Boolean(refunds!.results.length),
-      refund_on_cancel: paid !== null && prepayment?.refundable !== false && now <= freeCancellationUntil(record.starts_at, record.advance_notice_minutes),
-      deposit_kept: paid !== null && prepayment?.refundable === false,
+      refund_on_cancel: paid !== null && paid.amount > 0 && prepayment?.refundable !== false && now <= freeCancellationUntil(record.starts_at, record.advance_notice_minutes),
+      deposit_kept: paid !== null && paid.amount > 0 && prepayment?.refundable === false,
       advance_notice_minutes: record.advance_notice_minutes,
       locale,
       product_id: record.product_id,
@@ -98,6 +109,10 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       location_id: record.location_id,
       location_name: displayedLocation?.title ?? null,
       location_slug: displayedLocation?.slug ?? null,
+      location_address: place ? formatPostalAddress(place.address) || place.public_area?.label || null : null,
+      location_maps_url: place ? calculateMapUrl({ title: place.title, address: place.address, latitude: place.latitude, longitude: place.longitude, maps_url: place.maps_url }) : null,
+      // Nothing was collected online for a priced booking: it is paid to the business.
+      price_due: paid === null && policy.price ? { amount: policy.price.unit_amount * paidQuantity(policy.price.basis, record.party_size), currency: policy.price.currency } : null,
       policy_summary: formatBookingPolicySummary(policy, locale, product.kind),
       paid,
       image_url: picture?.imageUrl ?? null,

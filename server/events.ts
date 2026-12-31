@@ -18,6 +18,8 @@ export type DomainEvent =
   | { type: 'business.created'; organization_id: string; visitor: Record<string, string> | null }
   | { type: 'booking.status_changed'; organization_id: string; conversation_id: string; message_id: string; delivery_id: string }
   | { type: 'booking.change'; organization_id: string; conversation_id: string; entry_id: string; proposal_id: string }
+  /** A booking given to another member at `version`; `from_name` is who held it, read before a departure removed them. */
+  | { type: 'booking.handover'; organization_id: string; booking_id: string; version: number; from_member_id: string | null; from_name: string | null; to_member_id: string }
   | { type: 'business.wake'; organization_id: string; kind: Exclude<BusinessWakeKind, 'calendar'>; due_at: number }
   | { type: 'domain.check_requested'; organization_id: string; domains: Array<{ id: string; cloudflare_hostname_id: string | null }>; actor?: { id: string; type: 'owner' | 'admin' } }
   | { type: 'deployment.adopt_pending_work' }
@@ -128,6 +130,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'booking.change') {
     const { deliverBookingChange } = await import('~/server/domain/guest-threads/booking-changes')
     await deliverBookingChange(env, event)
+    return
+  }
+  if (event.type === 'booking.handover') {
+    const { deliverBookingHandover } = await import('~/server/domain/guest-threads/booking-changes')
+    await deliverBookingHandover(env, event)
     return
   }
   if (event.type === 'booking.created') {

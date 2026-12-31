@@ -1,7 +1,8 @@
 import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
+import { keepsBookedMember } from '~/server/utils/provider-allocation'
 import { offersPayments } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -156,11 +157,12 @@ export const bookingDetailPane = (event: H3Event, slug: string, booking: string 
     const back = query.get('back') ?? undefined
     const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows) : undefined
     const guestReview = view === 'record' ? bookingGuestReviewFrom(event, rows[0]) : undefined
-    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, guestReview, request?.action)
+    const reassigns = await roleAllows({ organizationId: member.organization.id, role: member.organization.role, permissions: { operations: ['update'] } })
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, guestReview, request?.action, reassigns)
   }, view === 'manage' ? moneyRequestQueries(booking) : timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
-function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null): CatalogScreenDocument {
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null, reassigns = false): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -298,7 +300,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   ]
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = timed?.host
-  if (host) add({ id: 'host', group: 'host', label: host.name, avatar: true, image: host.photo_url })
+  // A booking manager gives an upcoming consultation or experience to someone else from its person.
+  const handsOver = Boolean(reassigns && timed?.product_kind && keepsBookedMember(timed.product_kind) && actions.includes('move'))
+  if (host || handsOver) add({ id: 'host', group: 'host', label: host?.name ?? t('unassigned'), avatar: true, image: host?.photo_url ?? null, ...(handsOver ? link('person') : {}) })
   // The guest's circle carries the channel the stay was booked through on its corner and the rest of the party beside it, as Vue's reservation.
   const others = partySize && partySize > 1 ? partySize - 1 : 0
   if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true,
@@ -471,7 +475,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   const labels: Record<string, string> = { summary: '', changes: tx('booking.change_review'), when: '', notes: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
-    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
+    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: legal && (host || handsOver) ? t('booking_attorney') : host ? t('hosted_by_value_1', { value_1: host.name }) : handsOver ? platformText(locale, 'vertical.host') : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,

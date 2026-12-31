@@ -30,6 +30,8 @@ export function isPublicProvider(value: unknown): value is PublicProvider {
 export const MEMBER_BUSY_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.freebusy'] as const
 /** Only the approved, authored profile is public identity; SQL joins it as `ms`. */
 export const PUBLISHED_PROFILE_SQL = `ms.public_approved=1 AND length(trim(ms.public_name))>0`
+/** Who can hold a booking of an offering of `kind` (member `m`, user `u`, member_scheduling `ms`): any member an experience, a verified account with a published profile a consultation. */
+export const BOOKABLE_PERSON_SQL = (kind: string) => `(${kind} <> 'service' OR (u.emailVerified=1 AND ${PUBLISHED_PROFILE_SQL}))`
 /** The same authored profile used on offerings, packed into a reservation's existing read. */
 export const PUBLIC_PROVIDER_JSON_SQL = `json_object('name', ms.public_name, 'photo_url', ms.public_photo_url, 'bio', ms.public_bio)`
 /** A reservation identifies its assigned account and displays its authored details when published. */

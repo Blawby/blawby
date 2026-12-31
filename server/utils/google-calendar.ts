@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import type { GoogleCalendarIntegration } from '~/shared/organization-settings'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { linkedAccountAccessToken, type CloudflareEnv } from './auth'
@@ -212,20 +213,22 @@ function calendarConnectionFromRow(row: CalendarConnectionRow | undefined) {
 // provider identity's lifecycle fences. The database bounds each result.
 export async function calendarSubjects(db: DbClient, organizationId: string, integration: Pick<GoogleCalendarIntegration, 'revision'>, identity?: Pick<EventLink, 'booking_id'>): Promise<CalendarSubject[]> {
   const now = new Date().toISOString()
+  const assigned = bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')
   return queryAll<CalendarSubject>(db, `WITH subjects AS (
-    SELECT b.id booking_id, (SELECT p.kind FROM products p WHERE p.id=b.product_id AND p.organization_id=b.organization_id) product_kind, r.id request_id,
+    SELECT b.id booking_id, p.kind product_kind, r.id request_id,
       CASE WHEN r.kind='booking' AND (${CURRENT_GUEST_SQL('r')}) THEN r.user_id END buyer_user_id, b.status,
       b.starts_at, b.ends_at, b.timezone, json_extract(r.payload_json, '$.guest.name') guest_name, member.name member_name,
-      json_extract(r.payload_json,'$.guest.email') guest_email, member.email member_email, c.assigned_member_id,
-      EXISTS(SELECT 1 FROM products p WHERE p.id=b.product_id AND p.organization_id=b.organization_id AND p.kind='service') is_consultation,
+      json_extract(r.payload_json,'$.guest.email') guest_email, member.email member_email, ${assigned} assigned_member_id,
+      p.kind='service' AS is_consultation,
       json_array(b.status, b.starts_at, b.ends_at, b.timezone, json_extract(r.payload_json,'$.guest.name'), member.name,
-        json_extract(r.payload_json,'$.guest.email'), member.email, c.assigned_member_id, r.id,
+        json_extract(r.payload_json,'$.guest.email'), member.email, ${assigned}, r.id,
         CASE WHEN r.kind='booking' AND (${CURRENT_GUEST_SQL('r')}) THEN 1 ELSE 0 END) revision
     FROM bookings b LEFT JOIN product_sessions s ON s.id=b.product_session_id AND s.organization_id=b.organization_id
+      JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
       JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id
       LEFT JOIN conversations r ON r.booking_id=b.id AND r.kind='booking' AND r.organization_id=b.organization_id
       LEFT JOIN (SELECT m.id, m.organizationId, ${MEMBER_NAME_SQL} name, CASE WHEN u.emailVerified=1 THEN u.email END email FROM member m JOIN user u ON u.id=m.userId
-        LEFT JOIN member_scheduling ms ON ms.member_id=m.id) member ON member.id=c.assigned_member_id AND member.organizationId=b.organization_id
+        LEFT JOIN member_scheduling ms ON ms.member_id=m.id AND ms.organization_id=m.organizationId) member ON member.id=${assigned} AND member.organizationId=b.organization_id
     WHERE b.organization_id=? AND b.status IN ('pending','confirmed')
       AND (b.product_session_id IS NULL OR s.status='scheduled') AND ${BOOKING_ENDS_SQL('b')}>? ${identity ? `AND b.id=? AND EXISTS (
         SELECT 1 FROM organization_integrations i WHERE i.organization_id=b.organization_id

@@ -154,10 +154,10 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const inboxReturn = new URL(automaticThreadDoc?.auto_open ?? automaticThread ?? inbox, baseURL).pathname
   const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
-  // The seeded in-progress stay keeps its place in Today when arrivals roll over at midnight.
+  // Today reads ahead its first conversation card.
   const todayConversation = actions(todayDoc.screen.layout.body).find(action =>
-    action.id.startsWith('today-item:staying:') && action.to.startsWith(inbox + '/'))
-  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation for an in-progress stay')
+    action.id.startsWith('today-item:') && action.to === todayDoc.screen.read_ahead?.[0] && action.to.startsWith(inbox + '/'))
+  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation')
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const address of new Set([todayThread, ...threads])) {

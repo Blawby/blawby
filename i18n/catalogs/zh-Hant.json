@@ -6392,5 +6392,14 @@
   "cms.first_message_reply_schedule": "有人首次傳訊息給你時",
   "cms.instagram_is_processing_the_video": "Instagram 正在處理影片",
   "cms.instagram_is_processing_the_photos": "Instagram 正在處理相片",
-  "cms.post_publishing_to_instagram_edit_later": "這則貼文正在發佈到 Instagram。發佈完成後即可編輯。"
+  "cms.post_publishing_to_instagram_edit_later": "這則貼文正在發佈到 Instagram。發佈完成後即可編輯。",
+  "error_page.status": "錯誤 {status}",
+  "error_page.not_found_title": "找不到頁面",
+  "error_page.gone_title": "此網站已停止服務",
+  "error_page.locked_title": "無法存取",
+  "error_page.failed_title": "發生問題",
+  "error_page.not_found_body": "您要找的頁面不存在，或已移動。",
+  "error_page.gone_body": "此網站網址已停用。",
+  "error_page.failed_body": "發生未預期的錯誤，請再試一次。",
+  "error_page.home": "返回首頁"
 }

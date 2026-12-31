@@ -1,7 +1,6 @@
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { platformLocale } from '~/shared/platform-locales'
 import { TENANT_NON_INDEXABLE_EXACT_PATHS } from '~/utils/site-routing'
-import type { TenantContext } from '~/composables/useTenantOrganization'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const state = useState<string>('public-locale', () => 'en')
@@ -21,6 +20,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     || to.name === 'booking-changes-threadId-requestId' || to.name === 'localized-booking-changes-threadId-requestId'
 
   if (import.meta.client) {
+    // An error page's language is error.vue's: the URL may name one the site does not publish.
+    if (useError().value) return
     const representations = useState<Array<{ locale: string; source: 'source' | 'localized' }>>('public-locale-representations', () => [])
     if (requested) {
       // A prefix naming no supported language is a URL that does not exist —
@@ -64,16 +65,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const event = useRequestEvent()
   const organizationId = event?.context.organizationId as string | null | undefined
-  if (!event) return
-  if (!organizationId) {
-    // Rendering an error reads no tenant; the failing request's organization arrives with the error.
-    const failed = (useError().value as { tenantContext?: TenantContext } | undefined)?.tenantContext?.organization
-    if (!failed) return
-    sourceLocale.value = failed.source_locale
-    state.value = failed.source_locale
-    await $setAppLocale(failed.source_locale)
-    return
-  }
+  // Rendering an error reads no tenant; error.vue chooses its language from the organization the error carries.
+  if (!event || !organizationId) return
   const [{ cloudflareEnv }, { readPublicOrganizationLanguage, readPublicSourceLocale }] = await Promise.all([
     import('~/server/utils/api-response'),
     import('~/server/utils/localization'),

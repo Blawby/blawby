@@ -6392,5 +6392,14 @@
   "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก",
   "cms.instagram_is_processing_the_video": "Instagram กำลังประมวลผลวิดีโอ",
   "cms.instagram_is_processing_the_photos": "Instagram กำลังประมวลผลรูปภาพ",
-  "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว"
+  "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว",
+  "error_page.status": "ข้อผิดพลาด {status}",
+  "error_page.not_found_title": "ไม่พบหน้านี้",
+  "error_page.gone_title": "เว็บไซต์นี้ไม่เปิดให้บริการแล้ว",
+  "error_page.locked_title": "ไม่สามารถเข้าถึงได้",
+  "error_page.failed_title": "เกิดข้อผิดพลาด",
+  "error_page.not_found_body": "หน้าที่คุณกำลังหาไม่มีอยู่หรืออาจถูกย้ายไปแล้ว",
+  "error_page.gone_body": "ที่อยู่ของเว็บไซต์นี้ถูกยกเลิกแล้ว",
+  "error_page.failed_body": "เกิดข้อผิดพลาดที่ไม่คาดคิด โปรดลองอีกครั้ง",
+  "error_page.home": "กลับหน้าแรก"
 }

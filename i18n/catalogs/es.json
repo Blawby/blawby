@@ -6392,5 +6392,14 @@
   "cms.first_message_reply_schedule": "Cuando alguien te escribe por primera vez",
   "cms.instagram_is_processing_the_video": "Instagram está procesando el video",
   "cms.instagram_is_processing_the_photos": "Instagram está procesando las fotos",
-  "cms.post_publishing_to_instagram_edit_later": "Esta publicación se está publicando en Instagram. Podrás editarla cuando termine."
+  "cms.post_publishing_to_instagram_edit_later": "Esta publicación se está publicando en Instagram. Podrás editarla cuando termine.",
+  "error_page.status": "Error {status}",
+  "error_page.not_found_title": "Página no encontrada",
+  "error_page.gone_title": "El sitio ya no está disponible",
+  "error_page.locked_title": "Acceso no disponible",
+  "error_page.failed_title": "Algo salió mal",
+  "error_page.not_found_body": "La página que buscas no existe o se ha movido.",
+  "error_page.gone_body": "La dirección de este sitio se ha retirado.",
+  "error_page.failed_body": "Se ha producido un error inesperado. Inténtalo de nuevo.",
+  "error_page.home": "Volver al inicio"
 }

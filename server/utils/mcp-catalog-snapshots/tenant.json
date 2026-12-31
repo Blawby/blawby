@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:682021f53953a8f239f848aab4dd81fb4575299cc183be1a1939e5d71c4561e0",
-  "documentationFingerprint": "sha256:6d8c0454795bea48c9c8afbc1f7bbc664416ce46490f30ae508debf1937648c8",
+  "fingerprint": "sha256:32cf9d98bd1a138a886118a268df1c79f7478270324ae2c99ce2e20cab04e3f5",
+  "documentationFingerprint": "sha256:3277cbba089ba299f87b58c5c5ac2bfe88a94497e588208b379f2ad8e05c450c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -84243,10 +84243,14 @@
     {
       "name": "remove_organization_member",
       "title": "Remove organization member",
-      "description": "Remove a teammate from this business.",
+      "description": "Remove a teammate from this business. Their upcoming consultations and experiences, and the consultations and experiences they run, go to assigned_member_id; without it, each booking goes to its offering’s person or the owner, and each offering to the owner. Refused, naming each one, when that person cannot hold it or has time off, a Google Calendar busy time or another booking then, or is outside their working hours for an offering they schedule.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "assigned_member_id": {
+            "description": "A current member who takes all their upcoming bookings and the offerings they run. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
+          },
           "member_id": {
             "type": "string"
           },
@@ -114235,7 +114239,7 @@
     {
       "name": "update_product_booking",
       "title": "Update product booking",
-      "description": "Edit a booking’s private notes, or a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
+      "description": "Edit a booking’s private notes, give an upcoming consultation or experience to another member, or edit a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -114298,6 +114302,11 @@
             "required": [
               "private_notes"
             ]
+          },
+          {
+            "required": [
+              "assigned_member_id"
+            ]
           }
         ],
         "properties": {
@@ -114313,6 +114322,10 @@
               "string",
               "null"
             ]
+          },
+          "assigned_member_id": {
+            "description": "From list_organization_members. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
           },
           "booking_id": {
             "description": "From list_product_bookings; not conversation_id.",
@@ -114498,6 +114511,12 @@
           },
           {
             "properties": {
+              "assigned_member_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "booking_id": {
                 "minLength": 1,
                 "type": "string"
@@ -114521,7 +114540,8 @@
               "booking_id",
               "unit",
               "version",
-              "private_notes"
+              "private_notes",
+              "assigned_member_id"
             ],
             "type": "object"
           }

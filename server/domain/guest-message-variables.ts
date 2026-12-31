@@ -109,10 +109,9 @@ const variableColumns = (at: { booking: string; location: string; attorney: stri
 const selectList = (columns: Record<string, string>) => Object.entries(columns).map(([key, column]) => `${column} AS ${key}`).join(', ')
 /** A booking's nights or its session slot, as BOOKING_RECORDS_SQL reads its unit. */
 const unitSql = (booking: string) => `CASE WHEN ${booking}.product_session_id IS NULL THEN 'nights' ELSE 'slot' END`
-/** The attorney assigned to a service booking's offering, as `attorney`. */
-const attorneyJoinsSql = (booking: string, attorney: string) => `LEFT JOIN product_booking_configs ${attorney}_config ON ${attorney}_config.product_id = ${booking}.product_id AND ${attorney}_config.organization_id = ${booking}.organization_id
-      LEFT JOIN products ${attorney}_product ON ${attorney}_product.id = ${booking}.product_id AND ${attorney}_product.organization_id = ${booking}.organization_id
-      LEFT JOIN member ${attorney}_member ON ${attorney}_member.id = ${attorney}_config.assigned_member_id AND ${attorney}_member.organizationId = ${booking}.organization_id AND ${attorney}_product.kind = 'service'
+/** The attorney the client booked, as `attorney`. */
+const attorneyJoinsSql = (booking: string, attorney: string) => `LEFT JOIN products ${attorney}_product ON ${attorney}_product.id = ${booking}.product_id AND ${attorney}_product.organization_id = ${booking}.organization_id
+      LEFT JOIN member ${attorney}_member ON ${attorney}_member.id = ${booking}.assigned_member_id AND ${attorney}_member.organizationId = ${booking}.organization_id AND ${attorney}_product.kind = 'service'
       LEFT JOIN user ${attorney} ON ${attorney}.id = ${attorney}_member.userId`
 /** A bookings row's message variables: its columns, and the joins they read, each alias named after the booking's. */
 const bookingVariables = (booking: string) => ({

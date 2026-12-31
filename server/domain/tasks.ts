@@ -2,6 +2,7 @@ import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
+import { bookingAssignedMemberSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
 import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
@@ -788,6 +789,15 @@ const viewerCanClaimSql = (task: string, user: string) => `EXISTS (SELECT 1 FROM
   WHERE claimant.organizationId = ${task}.organization_id AND claimant.userId = ${user} AND ${claimAudienceSql(task, 'claimant')})`
 
 function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string, operationsRole: string): string {
+  const responsibility = `(${alias}.assigned_member_id = m.id
+    OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
+      AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
+    OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))`
+  const offeringResponsibility = `CASE WHEN ${responsibility} THEN m.id END`
+  const bookedResponsibility = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0
+    ELSE ${alias}.assigned_member_id IS m.id OR ${bookingAssignedMemberSql('b', offeringResponsibility)} IS m.id END
+    FROM (SELECT ${taskBookingIdSql(alias)} AS id) subject
+    LEFT JOIN bookings b ON b.id = subject.id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
   return `(${assign} = 1
       OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
         AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
@@ -796,12 +806,9 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
         AND ${claimAudience})
       OR (${alias}.kind = 'booking_review' AND ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, 'm.id', 'update', operationsRole)})
       OR (${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
-        AND NOT (${alias}.kind = 'booking_review' AND EXISTS (SELECT 1 FROM bookings b WHERE b.id = ${alias}.subject_id
-          AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NULL))
-        AND (${alias}.assigned_member_id = m.id
-          OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
-            AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
-          OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))))`
+        AND (CASE WHEN ${alias}.kind IN ('booking_review', 'booking_change', 'message_delivery')
+          THEN ${bookedResponsibility}
+        ELSE ${responsibility} END)))`
 }
 
 export function taskScopeSql(alias: string, who: () => ViewerTerms): string {
@@ -1833,7 +1840,8 @@ const viewerDoesSql = (viewer: WorkViewer) => `CASE t.kind
   WHEN 'custom' THEN t.assigned_member_id IS ${viewer.member} OR (t.assigned_member_id IS NULL AND (${viewer.organizationWide} = 1 OR t.claim_role IS NOT NULL))
   WHEN 'maintenance' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
   WHEN 'order_fulfillment' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
-  WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR ${bookingListingScopeSql('t.organization_id', 't.product_id', viewer.member, viewer.role, 'update')}
+  WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = t.subject_id
+    AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', viewer.member, viewer.role, 'update', 'b')})
   ELSE 1 END`
 
 /** When open work falls. An untimed clean still starts on its checkout day. */

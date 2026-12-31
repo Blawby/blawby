@@ -11,6 +11,7 @@ import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "../../shared
 import { stayAmenities, STAY_MAP_SHARING_MODES, type StayAmenity } from "../../shared/stay-listing"
 import { stayPhotoRoomTypes, type StayPhotoRoomType } from "../../shared/stay-photos"
 import { STAY_HOME_ACCESSIBILITY_FEATURES, STAY_ROOM_ACCESSIBILITY_FEATURES, type StayHomeAccessibilityFeature, type StayRoomAccessibilityFeature } from "../../shared/stay-accessibility"
+import { PERSONAL_BOOKING_KINDS } from '../../shared/product-kinds'
 
 export const account = sqliteTable("account", {
 	id: text().primaryKey(),
@@ -1215,6 +1216,10 @@ export const bookings = sqliteTable("bookings", {
 	product_variant_id: text().notNull(),
 	// Slot kinds only; a nights booking has no session.
 	product_session_id: text(),
+	// The Better Auth member booked for a consultation or experience. One that
+	// is over keeps who did it; an upcoming one moves on when they leave
+	// (reconcileResponsibilities).
+	assigned_member_id: text(),
 	location_id: text(),
 	starts_at: text().notNull(),
 	ends_at: text().notNull(),
@@ -1320,6 +1325,21 @@ export const bookings = sqliteTable("bookings", {
 	index("bookings_org_created_idx").on(table.created_at),
 	index("bookings_org_user_idx").on(table.organization_id, table.user_id),
 ]);
+
+// Keep the insert atomic across booking paths, including the Worker still
+// serving during a schema-first deploy. A later offering edit has no trigger.
+export const bookingAssignedMemberTrigger = `
+CREATE TRIGGER bookings_assign_member AFTER INSERT ON bookings
+WHEN NEW.product_session_id IS NOT NULL AND NEW.assigned_member_id IS NULL
+BEGIN
+  UPDATE bookings
+  SET assigned_member_id = c.assigned_member_id
+  FROM product_booking_configs c
+  JOIN products p ON p.id = c.product_id AND p.organization_id = c.organization_id
+  WHERE bookings.id = NEW.id AND bookings.organization_id = NEW.organization_id
+    AND c.product_id = NEW.product_id AND c.organization_id = NEW.organization_id
+    AND c.assigned_member_id IS NOT NULL AND p.kind IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')});
+END;`.trim()
 
 // ---------------------------------------------------------------------------
 // Places to stay.

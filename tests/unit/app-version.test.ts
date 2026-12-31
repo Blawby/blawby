@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { H3Event } from 'nitro/h3'
 import appVersion from '../../server/middleware/00.app-version.ts'
-import { releasedApp } from '../../server/utils/app-version.ts'
+import { opensSeasonalRules, releasedApp } from '../../server/utils/app-version.ts'
 
 test('raising the iOS minimum blocks an older released iPhone build and admits Android', async () => {
   const headers = new Headers({ 'X-Blawby-App-Version': '1.0 (1)' })
@@ -28,4 +28,15 @@ test('the Swift builds read the earlier answers and the Expo app the current one
   }
   assert.equal(await reads('1.9.6 (74)'), true)
   assert.equal(await reads('2.0.0 (1)'), false)
+})
+
+test('only the website and the builds compiled with their routes are shown seasonal rules', () => {
+  const shown = (headers: Record<string, string>) => opensSeasonalRules(new H3Event(new Request('https://blawby.example/api/dashboard', { headers })))
+  assert.equal(shown({ cookie: 'session=1' }), true)
+  assert.equal(shown({ authorization: 'Bearer token' }), false)
+  assert.equal(shown({ authorization: 'Bearer token', 'X-Blawby-App-Version': '1.9.8 (76)' }), false)
+  for (const platform of ['ios', 'android']) {
+    const build = platform === 'ios' ? 83 : 2_000_083
+    assert.deepEqual(['2.0.0', '2.0.1', '2.0.2'].map(version => shown({ authorization: 'Bearer token', 'X-Blawby-App-Platform': platform, 'X-Blawby-App-Version': `${version} (${build})` })), [false, false, true])
+  }
 })

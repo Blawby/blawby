@@ -14,7 +14,6 @@ import {
 } from './inbox-screen'
 
 /** How often an open Today reads itself again. */
-export const TODAY_REFRESH_INTERVAL_SECONDS = 60
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
@@ -187,6 +186,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
+  'calendar/settings/seasonal-rules': { id: 'seasonal-rules', index: true },
+  'calendar/settings/seasonal-rules/:seasonal_rule_id': { id: 'seasonal-rule', index: false },
   'calendar/settings/availability': { id: 'calendar-availability', index: true },
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },
   'calendar/settings/availability/hours': { id: 'calendar-settings-hours', index: true },
@@ -269,6 +270,8 @@ const SPECIAL = ([
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules').document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules/:seasonal_rule_id', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules/' + encodeURIComponent(context.params.seasonal_rule_id!)).document.endpoint, slug)],
   ['calendar/settings/availability', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability').document.endpoint, slug)],
   ['calendar/settings/availability/google-calendar', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/google-calendar').document.endpoint, slug)],
   ['calendar/settings/availability/hours', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/hours').document.endpoint, slug)],

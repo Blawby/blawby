@@ -87,7 +87,7 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
       ) END AS picture_placements` : ''}
     FROM payments p
     LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id
-    ${pricing ? 'LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id AND a.stripe_account_id=p.stripe_account_id AND a.livemode=p.livemode' : ''}
+    ${pricing ? 'LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id' : ''}
     ${handoff ? `LEFT JOIN stripe_connected_customers customer ON customer.user_id=p.buyer_user_id AND customer.stripe_account_id=p.stripe_account_id AND customer.livemode=p.livemode
       LEFT JOIN conversations request ON request.id=h.conversation_id AND request.organization_id=p.organization_id AND request.kind='booking'
       LEFT JOIN products product ON product.organization_id=p.organization_id

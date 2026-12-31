@@ -287,6 +287,8 @@ export function resolveStayNightPolicy(home: { min_nights: number; base_price_mi
 }
 /** The percent a nights write may move each selected night's price by, either way. */
 export const NIGHT_PRICE_CHANGE_PERCENT = 50
+/** The percent a seasonal rule may move the listing's nightly price by. A peak season is often priced at a multiple of the ordinary night. */
+export const SEASONAL_PRICE_CHANGE = { min: -99, max: 500 } as const
 export const STAY_WEEKEND_ADJUSTMENT_MIN = -50
 export const STAY_WEEKEND_ADJUSTMENT_MAX = 50
 

@@ -4,7 +4,7 @@ import { execute, executeBatch, queryAll, queryAllPages, queryFirst, type BatchQ
 import { publishEvent } from '~/server/events'
 import { BusinessWakeFailure } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { paymentsStripe, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
+import { paymentsStripe, readStripeCheckoutSetup, servicedStripeAccount } from '~/server/utils/stripe-connect'
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { isChannelManagedStay } from '~/shared/bookings'
@@ -101,14 +101,16 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
   if (!period || period.amount_minor <= period.paid_minor || (!authorization && period.due_on > today && !input.allowFuture)) {
     throw new HTTPError({ statusCode: 409, message: 'This rent period is no longer eligible for this payment.' })
   }
-  if (authorization && (settings.autopay?.session_id !== authorization.sessionId || settings.autopay.stopping_at || setup.connected?.stripe_account_id !== authorization.stripeAccount)) {
+  if (authorization && (settings.autopay?.session_id !== authorization.sessionId || settings.autopay.stopping_at || settings.autopay.stripe_account_id !== authorization.stripeAccount)) {
     throw new HTTPError({ statusCode: 409, message: 'This automatic payment authorization has changed.' })
   }
   if (setup.missing.length || !setup.connected?.stripe_account_id || setup.livemode === null) {
     throw new HTTPError({ statusCode: 409, message: 'Set up payments to request rent.' })
   }
   const email = booking.guest_email ?? undefined
-  const account = { stripeAccount: setup.connected.stripe_account_id }
+  // The tenant's saved payment method is on the account they authorized, which a change of fee method leaves in service.
+  const seller = authorization ? await servicedStripeAccount(db, organizationId, authorization.stripeAccount) : { ...setup.connected, stripe_account_id: setup.connected.stripe_account_id }
+  const account = { stripeAccount: seller.stripe_account_id }
   const stripe = paymentsStripe(env, setup.livemode)
   const amount = period.amount_minor - period.paid_minor
   if (authorization && (amount !== authorization.expectedMinor || amount > authorization.maxMinor || (periodStart !== null && period.due_on !== authorization.expectedDate))) {
@@ -127,11 +129,11 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
   let id = own?.id ?? (request?.key ? await creationRequestHash([organizationId, bookingId, request.key, amount, email, booking.guest_name, booking.version, booking.rent_settings_json, money.paid_minor]) : crypto.randomUUID())
   let invoice: Stripe.Invoice
   if (own) {
-    if (own.amount !== amount || own.stripe_account_id !== account.stripeAccount) {
+    if (own.amount !== amount) {
       throw new HTTPError({ statusCode: 409, message: 'Rent changed while the payment link was being opened. Reload the reservation.' })
     }
     const stored = JSON.parse(own.price_snapshot_json) as RentSnapshot
-    invoice = await stripe.invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, account)
+    invoice = await stripe.invoices.retrieve(stored.invoice_id, { expand: ['payments.data.payment.payment_intent'] }, { stripeAccount: own.stripe_account_id })
     // The card on file did not pay this month: the same invoice stays payable on Stripe's page, and paying it ends Stripe's retries.
     if (!authorization && stored.autopay_session_id && (invoice.status !== 'open' || invoice.amount_remaining <= 0 || rentInvoiceProcessing(invoice))) {
       throw new HTTPError({ statusCode: 409, message: 'This month already has a different payment request.' })
@@ -142,7 +144,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
     const customer = authorization?.customer ?? (await stripe.customers.create({ ...(email ? { email } : {}),
       ...(booking.guest_name ? { name: booking.guest_name } : {}), metadata: { [BOOKING_KEY]: bookingId } },
     { ...account, idempotencyKey: `rent-customer:${id}` })).id
-    const { fee_mode: feeMode } = setup.connected
+    const { fee_mode: feeMode } = seller
     const create = async () => {
       const created = await stripe.invoices.create({
         customer, currency: stay.currency.toLowerCase(), pending_invoice_items_behavior: 'exclude', description,
@@ -163,7 +165,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
       invoice = await create()
     }
     if (!authorization && invoice.status === 'draft') invoice = await stripe.invoices.finalizeInvoice(invoice.id, { auto_advance: false }, account)
-    const snapshot = JSON.stringify({ fee_mode: setup.connected.fee_mode, fee_terms_version: setup.connected.fee_terms_version, rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description,
+    const snapshot = JSON.stringify({ fee_mode: feeMode, fee_terms_version: seller.fee_terms_version, rent_link: true, ...(authorization ? { autopay_session_id: authorization.sessionId } : {}), title: description,
       installment: { period_start: periodStart, period_end: period.period_end }, ...(request ? { request: { key: request.key, covers: request.covers } } : {}), invoice_id: invoice.id })
     const stamp = now.toISOString()
     const queries: BatchQuery[] = [

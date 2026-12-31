@@ -8,6 +8,7 @@ import { applicationLocale, translationControl } from '~/server/utils/localizati
 import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
+import { integrationDefinition } from '~/shared/integrations'
 import { hostawayScreenPane } from '~/server/utils/hostaway-screen'
 import { webhooksScreenPane } from '~/server/utils/reservation-webhook-settings'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
@@ -494,7 +495,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
       draftRow || { ...addHome, label: setup.manual.label, to: setup.manual.to },
-      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.can_connect ? undefined : setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
+      { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.can_connect ? undefined : setup.airbnb.detail, icon: integrationDefinition('airbnb', locale).logo, symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
   } else if (!location && draftRow) {

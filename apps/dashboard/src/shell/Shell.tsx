@@ -102,8 +102,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const pauseReadAhead = useRef<(destination?: string) => void>(undefined)
   const idleAfter = useRef(0)
   // A navigation reads its foreground document while the router commits the new pane.
-  // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
-  // only the list's fresh read says which one opens (Panes).
+  // A list's fresh read determines which row opens beside it.
   const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
     const chain = chosen.presentation === 'page' ? resolveDashboardLevels(chosen.to) : []
     const isShown = (path?: string) => shown.current.some(pane => pane.path === path)
@@ -116,17 +115,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const thread = chain.at(-2)
     const current = shown.current.at(-1)
     const sameWorkspace = level?.org === current?.org
-    // Native pushes a new visit to reveal the reservation already read beside this conversation.
-    if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
+    const opensReservation = level?.id === 'booking-details' && (!level.beside || widthNow('lg'))
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
     const openingLayout = (level?.id === 'today' || level?.id === 'organization-messages') && level.documentPath !== current?.documentPath
     const startsRead = web && level && level.documentPath !== current?.documentPath &&
-      (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || openingLayout ||
+      (level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || openingLayout ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
     const openingDocument = sameWorkspace ? (openingThread ?? level)?.documentPath : undefined
     pauseReadAhead.current?.(openingDocument ?? '')
-    const cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead))
+    const cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation)
     if (web && level && (openingLayout || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
@@ -170,11 +168,12 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   else if (prepared?.shown) preparedNight.current = undefined
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
-  /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
+  /** Reads ahead the rows a document opens beside it. Reservations read when their detail opens. */
   const follow = async (level: DashboardLevel, value: unknown, address: string, signal: AbortSignal, firstPaint = false) => {
     for (let hop = 0; hop < 3 && !signal.aborted; hop++) {
       const next = opensNext(level, value, address, true)
       if (!next) return
+      if (next.level.id === 'booking-details') return
       level = next.level
       address = next.to
       value = firstPaint
@@ -182,8 +181,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         : await store.prefetch(level.documentPath, signal)
     }
   }
-  // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
-  // page's, and goes out with the page's first draw rather than after the conversation has drawn.
+  // Follow the first paint's documents so their adjacent panes can open with them.
   useEffect(() => {
     const controller = new AbortController()
     const deepest = levels.at(-1)
@@ -319,8 +317,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         const leaf = chain.at(-1)
         return chain.slice(leaf?.beside && leaf.thirdPane ? -2 : -1)
       }).slice(0, DASHBOARD_READ_AHEAD_LIMIT)
-        // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
-        .filter(level => level.org === current?.org && (lg || !(level.beside && level.thirdPane))))
+        // A reservation reads when its detail opens. A phone shows only the conversation.
+        .filter(level => level.id !== 'booking-details' && level.org === current?.org && (lg || !(level.beside && level.thirdPane))))
       if (ready) pump()
     }
     const unwatch = store.watch(schedule)

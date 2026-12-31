@@ -1,8 +1,8 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, addLocalDays } from '~/utils/timezone'
+import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, localDateTimeToInstant, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
 import { executeBatch, mergeStatements, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
-import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
+import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, JOINED_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { bookingDay } from '~/server/domain/requests'
@@ -289,9 +289,9 @@ export function prepareAgenda(
     ? { query: `SELECT NULL AS organization_id, ${buyer.query} AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide`, params: buyer.params }
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
-  const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
+  const booked = bookedRecordsInRange(document ? { ...JOINED_VIEWER, organizationWide: roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ operations: ['read'] })) } : BATCH_VIEWER, {
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
-    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: true, sessionConversations: false,
+    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: wants('stay'), timedOnly: !wants('stay'), sessionConversations: false,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
@@ -480,7 +480,7 @@ export function prepareAgenda(
 }
 
 /** The reader's Today and Upcoming, scoped to the visits their account (a guest's included) owns; `document`, as the agenda screen. */
-export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date()): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
+export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date(), released = false): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
   const resolved_at = now.toISOString()
   const from = addLocalDays(resolved_at.slice(0, 10), -1)
   const query: AgendaQuery = range === 'today'
@@ -493,7 +493,10 @@ export function accountTodayPane(locale: string, range: 'today' | 'upcoming', do
         const agenda = await plan.read(rows, false)
         const items = range === 'today' ? agendaForToday(agenda, now).items : agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone))
         const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
-        return document ? { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items) } : feed
+        if (!document) return feed
+        const zones = new Set(['UTC', ...agenda.items.map(item => item.timezone)])
+        const nextDay = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(localDateAt(now, zone), 1), '00:00', zone, 'compatible').getTime()))
+        return { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items, new Date(nextDay).toISOString(), released) }
       } }
     } }
 }

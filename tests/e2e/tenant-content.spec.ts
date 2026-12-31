@@ -6,6 +6,7 @@ import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
+import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 
 // Tenant behaviour that writes content or reads local-only routing. Real
 // customer content is checked read-only against deployed sites in tests/deployed.
@@ -221,7 +222,14 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     expect(JSON.parse(stale.result.content[0].text)).toMatchObject({ status: 409 })
     expect((await guest.get(post.public_path)).status()).toBe(404)
 
-    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
+    const tomorrow = addLocalDays(localDateAt(new Date(), tenant.timezone), 1)
+    const scheduled = await request.patch(`/api/editor/organizations/${tenant.organizationId}/blog/${post.id}`, {
+      data: { updated_at: post.updated_at, published_at: `${tomorrow}T09:00` },
+    })
+    expect(scheduled.status()).toBe(200)
+    const { post: pending } = mcpData<{ post: { updated_at: string } }>(await call('get_blog_post', { post_id: post.id }))
+    expect(pending).toMatchObject({ status: 'scheduled', published_at: localDateTimeToInstant(tomorrow, '09:00', tenant.timezone).toISOString() })
+    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: pending.updated_at, status: 'published' })
     const published = mcpData<{ changed: boolean; post: { public_url: string } }>(receipt)
     expect(published).toMatchObject({ changed: true, post: { id: post.id, status: 'published', published: true, visibility: 'listed' } })
     expect(new URL(published.post.public_url).pathname).toBe(post.public_path)
@@ -266,9 +274,26 @@ test('MCP post publication keeps the website link when a social destination is d
     await reviewer.dispose()
   }
 
+  const tomorrow = addLocalDays(localDateAt(new Date(), tenant.timezone), 1)
+  const scheduled = await request.post(`/api/editor/organizations/${tenant.organizationId}/posts/${post.id}/publish`, {
+    data: { updated_at: post.updated_at, published_at: `${tomorrow}T09:00`, schedule_channels: ['organization'],
+      targets: [{ channel: 'organization' }, { channel: 'facebook', target_id: '1234', connection_revision: 'disconnected' }] },
+  })
+  expect(scheduled.status()).toBe(200)
+  const { updated_at: scheduledRevision } = await scheduled.json()
+  const pending = await mcpRequest(request, baseURL!, {
+    method: 'tools/call', toolName: 'get_post', args: { organization_id: tenant.organizationId, post_id: post.id },
+  })
+  expect(pending.status()).toBe(200)
+  expect(mcpData(await pending.json())).toMatchObject({ post: {
+    status: 'draft', updated_at: scheduledRevision, publication_schedule: {
+      status: 'scheduled', published_at: localDateTimeToInstant(tomorrow, '09:00', tenant.timezone).toISOString(), targets: [{ channel: 'organization' }],
+    },
+  } })
+
   const published = await mcpRequest(request, baseURL!, {
     method: 'tools/call', toolName: 'publish_post', args: {
-      organization_id: tenant.organizationId, post_id: post.id, updated_at: post.updated_at,
+      organization_id: tenant.organizationId, post_id: post.id, updated_at: scheduledRevision,
       targets: [{ channel: 'organization' }, { channel: 'facebook', target_id: '1234', connection_revision: 'disconnected' }],
     },
   })

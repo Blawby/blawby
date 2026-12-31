@@ -289,6 +289,50 @@ export const articleCategoryObject = {
   additionalProperties: false,
 } as const
 
+export const publishTargetSchema = {
+  anyOf: [
+    { type: 'object', additionalProperties: false, properties: { channel: { enum: ['organization'] } }, required: ['channel'], description: 'The organization\'s website.' },
+    {
+      type: 'object', additionalProperties: false,
+      properties: {
+        channel: { enum: ['facebook', 'instagram', 'discord'] },
+        target_id: { type: 'string', description: 'From get_social_connections.' },
+        connection_revision: { type: 'string', description: 'Returned with it.' },
+      },
+      required: ['channel', 'target_id', 'connection_revision'],
+    },
+  ],
+} as const
+
+export const publishOutcomeObject = {
+  type: 'object',
+  properties: {
+    channel: { type: 'string', enum: ['organization', 'facebook', 'instagram', 'discord'] },
+    target_id: { type: 'string' },
+    status: { type: 'string', enum: ['published', 'already_published', 'preparing', 'failed', 'skipped'] },
+    publication_id: { type: 'string' },
+    public_url: { type: ['string', 'null'] },
+    code: { type: 'string' },
+    message: { type: 'string' },
+  },
+  required: ['channel', 'target_id', 'status'],
+  additionalProperties: false,
+}
+
+export const publicationScheduleObject = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['scheduled', 'published', 'failed', 'cancelled'] },
+    published_at: { type: 'string' },
+    targets: { type: 'array', items: publishTargetSchema },
+    outcomes: { type: 'array', items: publishOutcomeObject },
+  },
+  required: ['status', 'published_at'],
+  additionalProperties: false,
+}
+
+const nullablePublicationSchedule = { anyOf: [publicationScheduleObject, { type: 'null' }] }
+
 export const blogPostObject = {
   type: 'object',
   properties: {
@@ -304,7 +348,8 @@ export const blogPostObject = {
     author_name: { type: ['string', 'null'] },
     published: { type: 'boolean' },
     published_at: { type: ['string', 'null'] },
-    status: { type: 'string', enum: ['draft', 'published'] },
+    status: { type: 'string', enum: ['draft', 'published', 'scheduled'] },
+    publication_schedule: nullablePublicationSchedule,
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
@@ -343,7 +388,8 @@ export const blogPostSummaryObject = {
     author_name: { type: ['string', 'null'] },
     published: { type: 'boolean' },
     published_at: { type: ['string', 'null'] },
-    status: { type: 'string', enum: ['draft', 'published'] },
+    status: { type: 'string', enum: ['draft', 'published', 'scheduled'] },
+    publication_schedule: nullablePublicationSchedule,
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
@@ -434,6 +480,7 @@ export const postObject = {
       },
     },
     publications: { type: 'array', items: postPublicationObject },
+    publication_schedule: nullablePublicationSchedule,
     created_at: { type: 'string' },
     updated_at: { type: 'string', description: 'The updated_at update_post and publish_post take.' },
   },
@@ -451,28 +498,14 @@ export const postMutationResultObject = {
   required: ['ok', 'post'],
 }
 
-export const publishOutcomeObject = {
-  type: 'object',
-  properties: {
-    channel: { type: 'string', enum: ['organization', 'facebook', 'instagram', 'discord'] },
-    target_id: { type: 'string' },
-    status: { type: 'string', enum: ['published', 'already_published', 'failed', 'skipped'] },
-    publication_id: { type: 'string' },
-    public_url: { type: ['string', 'null'] },
-    code: { type: 'string' },
-    message: { type: 'string' },
-  },
-  required: ['channel', 'target_id', 'status'],
-  additionalProperties: false,
-}
-
 export const postPublishResultObject = {
   type: 'object',
   properties: {
-    ok: { type: 'boolean', description: 'True only when every requested target is published or already published.' },
+    ok: { type: 'boolean', description: 'True when a schedule is saved or every requested destination is published.' },
     post_id: { type: 'string' },
     updated_at: { type: 'string' },
     outcomes: { type: 'array', items: publishOutcomeObject },
+    publication_schedule: publicationScheduleObject,
   },
   required: ['ok', 'post_id', 'updated_at', 'outcomes'],
   additionalProperties: false,
@@ -761,6 +794,10 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Maps listings onto homes in Airbnb through Channex and can merge one home into another.
   sync_airbnb_listings: { ...D, openWorldHint: true, idempotentHint: false },
   set_stay_nights: { ...D, openWorldHint: true, idempotentHint: false },
+  list_seasonal_rules: R,
+  // Saving or deleting a rule changes every coming night it is on, at each home's channel too.
+  save_seasonal_rule: { ...D, openWorldHint: true },
+  delete_seasonal_rule: { ...D, openWorldHint: true },
   list_message_templates: R,
   create_message_template: { ...D, openWorldHint: true },
   update_message_template: { ...D, openWorldHint: true },
@@ -772,7 +809,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   schedule_guest_reply: { ...D, openWorldHint: true },
   update_menu: { ...D, openWorldHint: true, idempotentHint: true },
   // Creating a home reports the live-home count to the business's Stripe subscription.
-  create_blog_post: D,
+  create_blog_post: { ...D, openWorldHint: true },
   create_location: { ...W, openWorldHint: true, idempotentHint: true },
   create_post: D,
   create_product: { ...W, openWorldHint: true, idempotentHint: true },
@@ -838,6 +875,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Emails every Product News subscriber through a Resend Broadcast.
   send_article_broadcast: { ...D, openWorldHint: true },
   publish_post: { ...D, openWorldHint: true },
+  list_scheduled_publications: R,
+  cancel_scheduled_publication: D,
   put_resource_localization: { ...D, openWorldHint: true },
   set_consultation_mode: { ...D, openWorldHint: true },
   set_media: { ...D, openWorldHint: true },

@@ -133,6 +133,11 @@ export async function executeBatch(
 
 export { rawClient }
 
+/** D1 reports its own failures with a `D1_` code ahead of the message (https://developers.cloudflare.com/d1/observability/debug-d1/#error-list). */
+export function isDatabaseFailure(error: unknown): boolean {
+  return error instanceof Error && /^D1_[A-Z_]+:/.test(error.message)
+}
+
 /** Every column of a table under an alias, named so a merged statement can read them back. */
 export function tableColumnsSql(table: Table, alias: string): string {
   return Object.values(getTableColumns(table)).map(column => `${alias}.${column.name}`).join(', ')

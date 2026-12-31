@@ -1567,6 +1567,39 @@ export const message_templates = sqliteTable("message_templates", {
 	check("message_templates_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at AND (schedule_enabled_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', schedule_enabled_at, '+0 days') IS schedule_enabled_at)`),
 ]);
 
+// Row meaning: a price change and stay rules the business named once ("Christmas") to
+//   put on date ranges at any of its homes. The nights it is on name it in
+//   product_nights.seasonal_rule_id and hold its values; those nights are its dates.
+// Null semantics: a null price change keeps each night's own price; a null
+//   minimum or maximum is the listing's. day_of_week_min_nights is Monday
+//   first, -1 where that check-in day takes min_nights. The restricted
+//   weekdays are 0 Sunday to 6 Saturday, as on product_booking_configs.
+// Deletion: server/domain/seasonal-rules.ts returns its coming nights to the listing's settings first.
+export const seasonal_rules = sqliteTable("seasonal_rules", {
+	id: text().primaryKey(),
+	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
+	idempotency_key: text(),
+	name: text().notNull(),
+	price_change_percent: integer(),
+	min_nights: integer(),
+	day_of_week_min_nights: text({ mode: "json" }).$type<number[]>(),
+	max_nights: integer(),
+	restricted_checkin_weekdays: text().default("[]").notNull(),
+	restricted_checkout_weekdays: text().default("[]").notNull(),
+	created_at: text().notNull(),
+	updated_at: text().notNull(),
+	created_by: text().notNull(),
+	updated_by: text().notNull(),
+}, (table) => [
+	unique("seasonal_rules_idempotency_unique").on(table.organization_id, table.idempotency_key),
+	check("seasonal_rules_name_check", sql`length(trim(name)) BETWEEN 1 AND 100`),
+	check("seasonal_rules_price_check", sql`price_change_percent IS NULL OR price_change_percent > -100`),
+	check("seasonal_rules_nights_check", sql`(min_nights IS NULL OR min_nights >= 1) AND (max_nights IS NULL OR max_nights >= 1)`),
+	check("seasonal_rules_weekdays_check", sql`(day_of_week_min_nights IS NULL OR json_array_length(day_of_week_min_nights) = 7)
+		AND json_type(restricted_checkin_weekdays) = 'array' AND json_type(restricted_checkout_weekdays) = 'array'`),
+	check("seasonal_rules_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
+]);
+
 // Row meaning: the host (or an imported channel calendar) set this night apart
 //   from the home's defaults. Absence of a row is the default: open, at the
 //   base nightly price, with the home's minimum stay.
@@ -1609,10 +1642,13 @@ export const product_nights = sqliteTable("product_nights", {
 	// reservation itself lands. Airbnb reports a host's block, and another
 	// listing's reservation shown through linked calendars, alike as 'busy'.
 	closed_for_reservation: integer({ mode: "boolean" }).default(false).notNull(),
+	// The seasonal rule whose price and stay rules this night holds; null once the host sets one of them on the night itself.
+	seasonal_rule_id: text().references(() => seasonal_rules.id),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_by: text().notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.product_id, table.date], name: "product_nights_pk" }),
+	index("product_nights_seasonal_rule_idx").on(table.seasonal_rule_id, table.product_id, table.date).where(sql`seasonal_rule_id IS NOT NULL`),
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_nights_home_scope_fk" }).onDelete("cascade"),
 	check("product_nights_date_check", sql`date(date, '+0 days') IS date`),
 	check("product_nights_flags_check", sql`closed IN (0, 1) AND closed_to_arrival IN (0, 1) AND closed_to_departure IN (0, 1)`),
@@ -2059,6 +2095,7 @@ export const stripe_connected_accounts = sqliteTable("stripe_connected_accounts"
 	fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
 	fee_terms_version: text(),
 	fee_terms_accepted_by: text(),
+	fee_terms_accepted_at: text(),
 	livemode: integer({ mode: "boolean" }).notNull(),
 	// 'creating' | 'creation_failed' | 'action_required' | 'pending_review' |
 	// 'restricted' | 'ready'. Derived only from an Accounts v2 retrieval.
@@ -2895,8 +2932,8 @@ export const content_documents = sqliteTable("content_documents", {
 	// as public, it is simply not listed.
 	check("content_documents_article_visibility_check", sql`kind NOT IN ('article','social_post') OR row_role <> 'root' OR (visibility IN ('listed','unlisted')) IS 1`),
 	check("content_documents_qa_state_check", sql`kind <> 'qa' OR row_role <> 'root' OR ((status IN ('published','hidden')) IS 1 AND (source IN ('manual','import','template')) IS 1)`),
-	// Articles and social posts are drafts or published. Nothing publishes on a
-	// clock: a client that wants a post out later calls publish then.
+	// Website visibility is independent of a pending publication schedule.
+	// A scheduled document becomes public when the business alarm publishes it.
 	check("content_documents_publication_check", sql`row_role <> 'root' OR kind NOT IN ('article', 'social_post') OR (status IN ('draft','published')) IS 1`),
 	// A published post has the instant it was published at, and a draft has
 	// none. An article draft may still carry the date it first went out.
@@ -3473,6 +3510,9 @@ export const payment_servicing_tenants = sqliteTable("payment_servicing_tenants"
  organization_id: text().notNull(),
  stripe_account_id: text().notNull(),
  fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
+ fee_terms_version: text(),
+ fee_terms_accepted_by: text(),
+ fee_terms_accepted_at: text(),
  livemode: integer({mode:"boolean"}).notNull(),
  retained_at: text().notNull(),
 },t=>[primaryKey({columns:[t.stripe_account_id,t.livemode]})]);

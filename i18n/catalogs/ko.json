@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "댓글 속 단어",
   "cms.comment_public_reply": "공개 답글",
   "cms.comment_reply_schedule": "댓글에 {value_1}이(가) 있으면",
-  "cms.first_message_reply_schedule": "처음 메시지를 받으면"
+  "cms.first_message_reply_schedule": "처음 메시지를 받으면",
+  "cms.instagram_is_processing_the_video": "Instagram에서 동영상을 처리하는 중입니다"
 }

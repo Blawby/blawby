@@ -68,7 +68,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     }
   }
   const scheduled = post?.publication_schedule
-  const pending = scheduled?.status === 'scheduled'
+  // Once its time has passed, a schedule shows each destination's own state, such as Instagram still processing.
+  const pending = scheduled?.status === 'scheduled' && Date.parse(scheduled.published_at) > Date.now()
   const destinationName = (channel: string) => channel === 'organization' ? t('website') : CHANNEL_NAMES[channel as keyof typeof CHANNEL_NAMES]
   if (typeof publicationId === 'string') {
     const publication = post?.publications.find(item => item.id === publicationId)
@@ -146,7 +147,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       const state = publication?.state
       destinations.push({ id: channel.channel, group: 'publish', label: name, ...(channel.target_name ? { value: channel.target_name } : {}),
         status: state === 'published' ? 'success' : unconfirmed || state === 'failed' || code ? 'error' : undefined,
-        summary: state === 'published' ? t('live') : unconfirmed ? t('not_confirmed_yet') : state === 'removed' ? t('removed_from_the_channel') : t('not_published'),
+        summary: state === 'published' ? t('live') : unconfirmed ? t('not_confirmed_yet') : state === 'removed' ? t('removed_from_the_channel')
+          : state === 'preparing' ? t('instagram_is_processing_the_video') : t('not_published'),
         lines: [publication?.message ?? '', reason ?? '', publication?.local_content_changed ? t('the_post_changed_here_after_it_was_sent_the_external_post_was_not_edited') : ''].filter(Boolean),
         ...(publication?.public_url ? { external_url: publication.public_url } : {}),
         ...(unconfirmed && publication ? { to: `${list}/${encodeURIComponent(post.id)}/publications/${encodeURIComponent(publication.id)}${tail}` } : {}),

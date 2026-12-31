@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "คำในความคิดเห็น",
   "cms.comment_public_reply": "ตอบกลับแบบสาธารณะ",
   "cms.comment_reply_schedule": "เมื่อความคิดเห็นมีคำว่า {value_1}",
-  "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก"
+  "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก",
+  "cms.instagram_is_processing_the_video": "Instagram กำลังประมวลผลวิดีโอ"
 }

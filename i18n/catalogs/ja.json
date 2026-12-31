@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "コメントに含まれる言葉",
   "cms.comment_public_reply": "公開返信",
   "cms.comment_reply_schedule": "コメントに「{value_1}」が含まれるとき",
-  "cms.first_message_reply_schedule": "初めてメッセージが届いたとき"
+  "cms.first_message_reply_schedule": "初めてメッセージが届いたとき",
+  "cms.instagram_is_processing_the_video": "Instagramが動画を処理しています"
 }

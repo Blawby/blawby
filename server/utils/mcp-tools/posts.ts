@@ -342,11 +342,13 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
       const labels = { organization: 'Website', facebook: 'Facebook', instagram: 'Instagram', discord: 'Discord' }
       const summary = result.outcomes.map(outcome => {
         const destination = labels[outcome.channel]
-        const status = outcome.status === 'already_published' ? 'already published' : outcome.status
+        const status = outcome.status === 'already_published' ? 'already published'
+          : outcome.status === 'preparing' ? 'is processing the media; it publishes when Instagram finishes' : outcome.status
         const line = `- ${destination} ${status}${outcome.code ? ` (${outcome.code})` : ''}.`
         return withMcpLink(line, `View on ${destination}`, outcome.public_url)
       }).join('\n')
-      return renderStructuredResponse(result, `${result.ok ? 'Publication complete.' : 'Publication incomplete.'}\n\n${summary}`, undefined, !result.ok)
+      const failed = result.outcomes.some(outcome => outcome.status === 'failed' || outcome.status === 'skipped')
+      return renderStructuredResponse(result, `${result.ok ? 'Publication complete.' : failed ? 'Publication incomplete.' : 'Publication started.'}\n\n${summary}`, undefined, failed)
     }
     case 'reconcile_post_publication': {
       const result = await reconcilePostPublication(env, organization.organizationId, requiredString(args, 'publication_id'), optionalString(args, 'provider_post_id') ?? null)

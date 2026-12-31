@@ -489,6 +489,16 @@ test('publication: one external post per target, and a lost provider reply needs
     const immediateRead = (await getPost(db, env, 'org-a', immediate.post.id))!
     assert.deepEqual([immediateRead.status, immediateRead.publication_schedule], ['published', null])
     assert.ok(Date.parse(immediateRead.published_at!) < exact + 60_000)
+    // Publishing one scheduled channel now takes only that channel out of the schedule; the website stays scheduled.
+    const partly = await create('publish-some-now', { body: 'Partly now' })
+    const partlyScheduled = await publishPost(env, 'org-a', partly.post.id, {
+      expectedUpdatedAt: partly.post.updated_at, targets: [targets.website, targets.facebook()], published_at: new Date(exact + 60_000).toISOString(),
+    }, 'owner')
+    const partlyNow = await publishPost(env, 'org-a', partly.post.id, { expectedUpdatedAt: partlyScheduled.updated_at, targets: [targets.facebook()] }, 'owner')
+    assert.equal(partlyNow.outcomes[0]!.status, 'published')
+    const partlyRead = (await getPost(db, env, 'org-a', partly.post.id))!
+    assert.deepEqual([partlyRead.status, partlyRead.publication_schedule?.status, partlyRead.publication_schedule?.targets], ['draft', 'scheduled', [targets.website]])
+    await publishedOnMeta(partly.post.id, 'facebook')
 
     const malformed = await create('malformed-schedule', { body: 'Malformed schedule' })
     const following = await create('following-schedule', { body: 'Later schedule' })
@@ -518,14 +528,34 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
     assert.equal(await publicationState(notReady.outcomes[0]!.publication_id), 'failed')
 
-    // The first status read is IN_PROGRESS. The same publish waits and uses the same container.
+    // Publish now returns while Instagram processes the video. The receipt stays preparing, and the business alarm's next check publishes that container.
     meta.reelProcessingReads = 1
     const processing = await create('key-processing', { media: [{ asset_id: 'v1', slot: 'cover' }] })
-    const processingInput = { expectedUpdatedAt: processing.post.updated_at, targets: [targets.instagram()] }
     const containersBeforeProcessing = meta.igContainers.size
-    assert.equal((await publishPost(env, 'org-a', processing.post.id, processingInput, 'owner')).outcomes[0]!.status, 'published')
+    const started = await publishPost(env, 'org-a', processing.post.id, { expectedUpdatedAt: processing.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.deepEqual([started.ok, started.outcomes[0]!.status], [false, 'preparing'])
+    assert.equal(await publicationState(started.outcomes[0]!.publication_id), 'preparing')
+    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
+    const checksFrom = Date.parse(await db.prepare("SELECT json_extract(provider_handles_json, '$.checks_from') AS at FROM post_publications WHERE id = ?")
+      .bind(started.outcomes[0]!.publication_id).first<string>('at') ?? '')
+    const check = await runScheduledPublications(env, 'org-a', Date.now())
+    assert.equal(check, checksFrom + 60_000)
+    assert.equal(await publicationState(started.outcomes[0]!.publication_id), 'preparing')
+    assert.equal(await runScheduledPublications(env, 'org-a', check!), null)
     assert.equal(meta.igContainers.size, containersBeforeProcessing + 1)
     await publishedOnMeta(processing.post.id, 'instagram')
+
+    // Five minutes after its containers were made, Meta's last check fails the destination visibly and opens the host's task.
+    meta.reelProcessingReads = 10
+    const slow = await create('key-slow', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const slowStart = await publishPost(env, 'org-a', slow.post.id, { expectedUpdatedAt: slow.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(slowStart.outcomes[0]!.status, 'preparing')
+    await db.prepare("UPDATE post_publications SET provider_handles_json = json_set(provider_handles_json, '$.checks_from', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-300 seconds')) WHERE id = ?")
+      .bind(slowStart.outcomes[0]!.publication_id).run()
+    assert.equal(await runScheduledPublications(env, 'org-a', Date.now()), null)
+    const slowReceipt = (await getPost(db, env, 'org-a', slow.post.id))!.publications[0]!
+    assert.deepEqual([slowReceipt.state, slowReceipt.code, slowReceipt.message], ['failed', 'provider_processing', 'Instagram is still processing this video'])
+    assert.match(await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${slow.post.id}`).first<string>('notes') ?? '', /instagram: Instagram is still processing this video/)
     meta.reelProcessingReads = 0
 
     // Instagram refusing media_publish is a failed publication with Meta's reason; the next call prepares new containers and publishes.
@@ -567,23 +597,28 @@ test('publication: one external post per target, and a lost provider reply needs
     meta.reelProcessingReads = 1
     const carousel = await create('scheduled-carousel', { body: 'Carousel at a set time',
       media: [{ asset_id: 'a1', slot: 'cover' }, { asset_id: 'v1', slot: 'gallery' }] })
-    const at = Date.now() + 20 * 60_000
+    const at = Date.now() + 1000
     const publishedAt = new Date(at).toISOString()
     await publishPost(env, 'org-a', carousel.post.id, { expectedUpdatedAt: carousel.post.updated_at,
       targets: [targets.website, targets.instagram()], published_at: publishedAt }, 'owner')
     const beforeCarousel = meta.igMedia.size
-    assert.equal(await runScheduledPublications(env, 'org-a', at - 600_001), at - 600_000)
-    assert.equal(await runScheduledPublications(env, 'org-a', at - 600_000), at - 300_000)
-    assert.equal(await runScheduledPublications(env, 'org-a', at - 300_000), at)
+    const containersBeforeCarousel = meta.igContainers.size
+    assert.equal(await runScheduledPublications(env, 'org-a', at - 1), at)
+    assert.equal(meta.igContainers.size, containersBeforeCarousel, 'nothing is sent to Instagram before the publish time')
+    // At its time the website publishes and Instagram receives the carousel's items; the video is still processing.
+    const firstCheck = await runScheduledPublications(env, 'org-a', at)
+    assert.ok(firstCheck! > at)
     assert.equal(meta.igMedia.size, beforeCarousel)
     const prepared = (await getPost(db, env, 'org-a', carousel.post.id))!
-    assert.equal(prepared.canonical_url, null)
+    assert.ok(prepared.canonical_url)
     assert.equal(prepared.publications[0]?.state, 'preparing')
+    assert.deepEqual([prepared.publication_schedule?.status, prepared.publication_schedule?.outcomes?.map(outcome => outcome.channel)], ['scheduled', ['organization']])
+    // An edit replaces what Instagram was given; the next check prepares the post as it is now.
     await updatePost(db, cardless, 'org-a', carousel.post.id, { changes: { body: 'Updated carousel' }, expectedUpdatedAt: prepared.updated_at }, 'owner')
     assert.deepEqual((await getPost(db, env, 'org-a', carousel.post.id))!.publications, [])
     meta.reelProcessingReads = 0
-    assert.equal(await runScheduledPublications(env, 'org-a', at), null)
-    assert.equal(await runScheduledPublications(env, 'org-a', at), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
     const delivered = (await getPost(db, env, 'org-a', carousel.post.id))!
     assert.equal(meta.igMedia.size, beforeCarousel + 1, JSON.stringify(delivered.publication_schedule))
     assert.equal(delivered.published_at, publishedAt)

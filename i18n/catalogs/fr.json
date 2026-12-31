@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "Mots du commentaire",
   "cms.comment_public_reply": "Réponse publique",
   "cms.comment_reply_schedule": "Quand un commentaire dit {value_1}",
-  "cms.first_message_reply_schedule": "Quand quelqu’un vous écrit pour la première fois"
+  "cms.first_message_reply_schedule": "Quand quelqu’un vous écrit pour la première fois",
+  "cms.instagram_is_processing_the_video": "Instagram traite la vidéo"
 }

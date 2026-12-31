@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "留言中的字詞",
   "cms.comment_public_reply": "公開回覆",
   "cms.comment_reply_schedule": "留言包含 {value_1} 時",
-  "cms.first_message_reply_schedule": "有人首次傳訊息給你時"
+  "cms.first_message_reply_schedule": "有人首次傳訊息給你時",
+  "cms.instagram_is_processing_the_video": "Instagram 正在處理影片"
 }

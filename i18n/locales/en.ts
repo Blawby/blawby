@@ -5187,6 +5187,7 @@ export default {
     "value_1_has_this_job_now": "{value_1} has this job now",
     "confirmed": "Confirmed",
     "not_confirmed_yet": "Not confirmed yet",
+    "instagram_is_processing_the_video": "Instagram is processing the video",
     "actions_for_value_1_s_message": "Actions for {value_1}'s message",
     "open_photo_value_1_of_value_2_from_value_3": "Open photo {value_1} of {value_2} from {value_3}",
     "sent_a_file_that_can_t_be_shown_here": "Sent a file that can’t be shown here",

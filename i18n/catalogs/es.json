@@ -6329,5 +6329,6 @@
   "cms.comment_reply_words": "Palabras del comentario",
   "cms.comment_public_reply": "Respuesta pública",
   "cms.comment_reply_schedule": "Cuando un comentario dice {value_1}",
-  "cms.first_message_reply_schedule": "Cuando alguien te escribe por primera vez"
+  "cms.first_message_reply_schedule": "Cuando alguien te escribe por primera vez",
+  "cms.instagram_is_processing_the_video": "Instagram está procesando el video"
 }

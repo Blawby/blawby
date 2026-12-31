@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:730823aeb4f758f28a9ba39f3f49dae9fb7ed84f084f480b550b3b39573d8b21",
-  "documentationFingerprint": "sha256:ce814ca57ba2569ac29eb818d5b14346b8fbad0d1f4defbef71e715e8579b440",
+  "documentationFingerprint": "sha256:0ed0e99b8fa4bf263d0d415869335f03b815a07be58da10c442cbd0f21c2f1df",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -8786,6 +8786,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -11540,6 +11541,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -36657,6 +36659,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -43616,6 +43619,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -64193,6 +64197,7 @@
                                 "enum": [
                                   "published",
                                   "already_published",
+                                  "preparing",
                                   "failed",
                                   "skipped"
                                 ],
@@ -68278,6 +68283,7 @@
                                 "enum": [
                                   "published",
                                   "already_published",
+                                  "preparing",
                                   "failed",
                                   "skipped"
                                 ],
@@ -70149,6 +70155,7 @@
                         "enum": [
                           "published",
                           "already_published",
+                          "preparing",
                           "failed",
                           "skipped"
                         ],
@@ -73290,6 +73297,7 @@
                   "enum": [
                     "published",
                     "already_published",
+                    "preparing",
                     "failed",
                     "skipped"
                   ],
@@ -73346,6 +73354,7 @@
                       "enum": [
                         "published",
                         "already_published",
+                        "preparing",
                         "failed",
                         "skipped"
                       ],
@@ -84833,6 +84842,7 @@
                 "enum": [
                   "published",
                   "already_published",
+                  "preparing",
                   "failed",
                   "skipped"
                 ],
@@ -101694,6 +101704,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -109923,6 +109934,7 @@
                               "enum": [
                                 "published",
                                 "already_published",
+                                "preparing",
                                 "failed",
                                 "skipped"
                               ],
@@ -125509,9 +125521,9 @@
         "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; failed with the provider's reason; or skipped."
       },
       "toolContracts": {
-        "create_post": "sha256:ff4bd4322d3f79d8fb38fc59721294b4888405b0d61c95988789f8073de3e16b",
+        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
         "get_social_connections": "sha256:7c0c99cd872a7e5868d32ffa473f0360a3de1cb14b3c4929b08032d35f0edc6e",
-        "publish_post": "sha256:c1e89fda5d5b36a70fc6a029961992f10fda5c0bf22b1481b9b00f496694be67"
+        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7"
       }
     },
     {
@@ -125592,7 +125604,7 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_post": "sha256:f116400d1cedee5b4722b9af4a684244ff26ebff66fbffd52930864cad7a388f",
+        "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
@@ -125671,7 +125683,7 @@
         "text": "Use get_workspace_context and get_organization_analytics (conversion/booking-conversion and conversion/sources) to read recent visits and the bookings they led to. Use list_products, get_product and list_product_booking_sessions for bookable offerings and availability, and list_conversations plus get_conversation for current guest demand. Recommend the most useful action supported by those records. Use send_message, update_product or create_post and publish_post for the action the user requests, then read back its actual outcome and report any incomplete delivery or dashboard handoff."
       },
       "toolContracts": {
-        "create_post": "sha256:ff4bd4322d3f79d8fb38fc59721294b4888405b0d61c95988789f8073de3e16b",
+        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
@@ -125679,7 +125691,7 @@
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "publish_post": "sha256:c1e89fda5d5b36a70fc6a029961992f10fda5c0bf22b1481b9b00f496694be67",
+        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
         "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
       }

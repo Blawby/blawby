@@ -1,4 +1,4 @@
-import { discardInstagramPreparation, publicationSchedule, refreshPublicationWake, type PublicationSchedule } from '~/server/domain/scheduled-publications'
+import { discardInstagramPreparation, publicationSchedule, type PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
@@ -394,6 +394,7 @@ export async function postMediaMutationQueries(db: DbClient, input: { organizati
   return [
     { query: `UPDATE content_documents SET updated_at = ? WHERE id = ? AND organization_id = ? AND kind = 'social_post' AND row_role = 'root'`,
       params: [updatedAt, input.ownerId, input.organizationId] },
+    discardInstagramPreparation(input.organizationId, input.ownerId),
   ]
 }
 
@@ -534,8 +535,6 @@ export async function updatePost(
     organizationId, refs: changedMedia, allowedKinds: ['image', 'video'], fieldName: 'media',
   })
   const changes: ContentDocumentChanges = { updated_by: updatedBy }
-  const planOfPost = publicationSchedule(existing.schedule, existing.published_at)
-  const preparesInstagram = planOfPost?.status === 'scheduled' && planOfPost.targets?.some(target => target.channel === 'instagram')
   if (data.title !== undefined) changes.title = data.title
   if (data.slug !== undefined) changes.slug = data.slug
   if (data.body !== undefined) changes.summary = data.body
@@ -563,7 +562,6 @@ export async function updatePost(
     updated_at: input.expectedUpdatedAt, changes,
     additionalQueriesAfter: [
       discardInstagramPreparation(organizationId, postId),
-      ...(preparesInstagram ? [{ query: "UPDATE content_documents SET metadata_json = json_remove(metadata_json, '$.publication_schedule.outcomes') WHERE id = ? AND organization_id = ?", params: [postId, organizationId] }] : []),
       // Removing the call to action removes the key; json_set would store a JSON null.
       ...(data.call_to_action === null ? [{ query: "UPDATE content_documents SET metadata_json = json_remove(metadata_json, '$.call_to_action') WHERE id = ? AND organization_id = ?", params: [postId, organizationId] }] : []),
       // The document revision also advances on standalone placement edits.
@@ -574,7 +572,6 @@ export async function updatePost(
       ...slugRenameQueries,
     ],
   })
-  if (preparesInstagram) await refreshPublicationWake(env, organizationId)
   // The card draws the title, the words and the location's name.
   if (refreshCard) {
     await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: postId }, actorId: updatedBy })

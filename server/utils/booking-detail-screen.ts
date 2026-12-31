@@ -394,7 +394,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const agreement = 'agreement' in record ? record.agreement : undefined
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   const kind = timed?.product_kind ?? 'stay'
-  if (conversation && agreement !== undefined && (agreement || signers)) {
+  // A free table reservation has a contract only where its offering has the business's own agreement; other bookings offer one to prepare.
+  const freeTable = timed?.product_kind === 'table' && timed.free_of_charge && !('agreement_template' in record && record.agreement_template)
+  if (conversation && agreement !== undefined && (agreement || (signers && !freeTable))) {
     add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }

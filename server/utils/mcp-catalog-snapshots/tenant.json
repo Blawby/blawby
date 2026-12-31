@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:f5cffa97ff59d64e4e110dca8525c95e398cb0bd600596897c9106a6ba699fbc",
-  "documentationFingerprint": "sha256:cd52e34c4874227d7bf7713b7f490b9a369c6158cbab3aac9539bcea231c5380",
+  "fingerprint": "sha256:31ecc9809786ece72c8d8e35982077781617b3fb6c8c70af2dcd6496a95e74d9",
+  "documentationFingerprint": "sha256:e88c57a08789cb91ce330a851d628cfa402b393f4f79e7ad5fd0ffaea2b3b73d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -125466,7 +125466,7 @@
     {
       "name": "update_task",
       "title": "Update task",
-      "description": "Reassign, reschedule or edit an open task, with version from list_tasks. A new assignee is told.",
+      "description": "Reassign, reschedule or edit an open task, with version from list_tasks. A booking change task keeps its time, which is when the proposal expires. A new assignee is told.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

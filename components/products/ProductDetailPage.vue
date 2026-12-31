@@ -135,6 +135,10 @@
                 <p class="text-xs text-muted">{{ stayCancellationTerms?.summary ?? t('stay.add_dates_for_policy') }}</p>
               </div>
             </div>
+            <div v-if="depositAmount" class="flex items-start gap-4 md:hidden">
+              <UIcon name="i-lucide-shield-check" class="size-5 text-default shrink-0 mt-0.5" aria-hidden="true" />
+              <DepositTerms :kind="product.kind" :amount="depositAmount" class="min-w-0 flex-1" />
+            </div>
           </div>
 
           <section v-if="(product.description || stayDescriptionDetails.length)" class="border-t border-default pt-8" data-testid="product-description">
@@ -218,6 +222,7 @@
             <UpcomingSessions v-else-if="upcomingSessions.length" class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" :pick-label="sessionPickLabel" control-id="product-booking-toggle" :show-remaining="vertical !== 'service'" @pick="openBookingAt" />
             <p v-else-if="sessionsPending" class="mt-4 text-sm text-muted">{{ t('site.experience_detail.processing') }}</p>
             <p v-else class="mt-4 text-sm text-muted">{{ t('site.experience_detail.no_availability', { count: AVAILABILITY_PAGE_DAYS }) }}</p>
+            <DepositTerms v-if="depositAmount" :kind="product.kind" :amount="depositAmount" class="mt-5" />
           </section>
 
           <section v-if="includedItems.length || whatToBring.length" class="mt-10 grid gap-8 border-t border-default pt-10 sm:grid-cols-2">
@@ -369,7 +374,7 @@
               </TenantButton>
             </div>
 
-            <p v-if="depositLabel && (canBook || canEnquire)" class="text-center text-xs text-muted" data-testid="product-deposit">{{ t(vertical === 'service' ? 'booking.retainer_in_trust' : 'booking.refundable_deposit', { amount: depositLabel }) }}</p>
+            <DepositTerms v-if="depositAmount && (canBook || canEnquire)" :kind="product.kind" :amount="depositAmount" />
             <p v-if="isStay && canBook" class="text-center text-xs text-muted">{{ stayBooking.needsApproval.value ? t('stay.pay_after_approval') : stayCheckoutAvailable ? 'You won\'t be charged yet' : t('stay.enquiry_note') }}</p>
 
             <!-- Airbnb's dates under the price: the next sessions, each one press from booking. -->
@@ -512,6 +517,7 @@ import ProductBuyPanel from '~/components/products/ProductBuyPanel.vue'
 import { useMounted } from '@vueuse/core'
 import { formatPhone } from '~/utils/phone'
 import WhoYouMeet from '~/components/booking/WhoYouMeet.vue'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import HostedBy from '~/components/booking/HostedBy.vue'
 import ShareButton from '~/components/tenant/ShareButton.vue'
 import UpcomingSessions from '~/components/booking/UpcomingSessions.vue'
@@ -521,6 +527,7 @@ import type { Accommodation, PropertyValue } from 'nuxt-schema-org/schema'
 import { useSchemaOrg } from '#imports'
 import { stayAmenities, stayAmenityGroups as stayAmenityGroupsRegistry, stayListingTypes, stayPropertySizeUnits, stayPropertyTypes } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { depositTermsKey } from '~/shared/deposits'
 import { freeCancellationNoticeMinutes, noticeDuration } from '~/shared/availability-settings'
 import { stayPhotoRoomName, stayPhotoTourReady } from '~/shared/stay-photos'
 import { stayRoomAccessibilityDefinitions, stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
@@ -610,7 +617,7 @@ const privateExperiencePreview = computed(() => previewAuthorized && props.produ
 /** A place to stay is booked by its nights, paid in full; its booking is not a session's. */
 const isStay = computed(() => props.product.kind === 'stay')
 // The refundable deposit each booking asks for (#1908), stated before booking as Vrbo states a damage deposit; it is paid to the business, not here.
-const depositLabel = computed(() => {
+const depositAmount = computed(() => {
   const minor = isStay.value ? props.product.stay?.deposit_minor : props.booking?.deposit_minor
   return minor ? formatProductMoney({ unit_amount: minor, currency: props.currency }) : null
 })
@@ -1171,6 +1178,7 @@ const stayStructuredData = computed(() => {
       ...(stay.total_floors !== null ? [{ '@type': 'PropertyValue' as const, name: 'totalFloors', value: stay.total_floors }] : []),
       ...(stay.listing_floor !== null ? [{ '@type': 'PropertyValue' as const, name: 'listingFloor', value: stay.listing_floor }] : []),
       ...(stay.year_built !== null ? [{ '@type': 'PropertyValue' as const, name: 'yearBuilt', value: stay.year_built }] : []),
+      ...(stay.deposit_minor !== null ? [{ '@type': 'PropertyValue' as const, name: 'refundableSecurityDeposit', value: minorAmountToMajor(stay.deposit_minor, props.currency), unitText: props.currency, description: t(depositTermsKey('stay')) }] : []),
     ] satisfies PropertyValue[],
     ...(price ? { offers: {
       '@type': 'Offer',

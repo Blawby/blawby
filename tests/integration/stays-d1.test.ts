@@ -946,6 +946,10 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     assert.deepEqual([await depositTask(), await owes()], ['open', [['deposit', 10_000]]])
     await cancelStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, reason: 'Guest changed plans' })
     assert.deepEqual([await depositTask(), await owes()], ['cancelled', []])
+    // A cancelled stay expects no deposit, and what was received and not given back is to be returned.
+    const afterCancel = await readBookingDeposit(db, ORG, stay.id)
+    assert.deepEqual([afterCancel?.required_minor, afterCancel?.cancelled], [null, true])
+    await assert.rejects(setBookingDeposit(db, env, depositor, stay.id, 70_000), code('BOOKING_CANCELLED'))
 
     // A guest who already paid: the stay and its first payment are one write, and a replay adds no second payment.
     const withPayment = { product_id: cabin.id, idempotency_key: 'paid-up-front', check_in_date: '2026-12-10', check_out_date: '2026-12-12', ...guest, payment: { amount_minor: 45_000, method: 'cash', paid_on: '2026-12-01', reference: 'cash at the door' } }

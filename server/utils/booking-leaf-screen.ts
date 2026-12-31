@@ -524,7 +524,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
         empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',
         rows: [
-          { id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') },
+          ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           { id: 'held', group: 'summary', label: t('held_now'), value: money(deposit.held_minor) },
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
             summary: [formatCalendarDate(entry.paid_on, locale), entry.kind === 'withheld' ? null : methods[entry.method], entry.reference, entry.note].filter(Boolean).join(' · '),

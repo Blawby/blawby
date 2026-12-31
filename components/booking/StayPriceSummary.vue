@@ -24,6 +24,7 @@
           </template>
           <div class="flex justify-between gap-4 border-t border-default pt-4 font-semibold"><dt>{{ t('stay.total') }}</dt><dd>{{ money(quote.total_minor) }}</dd></div>
         </dl>
+        <DepositTerms v-if="quote && depositAmount" kind="stay" :amount="depositAmount" class="mt-4 border-t border-default pt-4" />
         <template v-if="mobile">
           <div class="mt-6 flex items-center justify-between gap-4 border-t border-default pt-5 text-sm">
             <div><h3 class="font-semibold">{{ t('payment.dates') }}</h3><p class="mt-1">{{ dates }}</p></div>
@@ -42,10 +43,11 @@
 import { useMediaQuery } from '@vueuse/core'
 import { UDrawer, UPopover } from '#components'
 import type { StayBookingController } from '~/composables/useStayBooking'
+import DepositTerms from './DepositTerms.vue'
 import StayGuestFields from './StayGuestFields.vue'
 import StayRateChoice from './StayRateChoice.vue'
 const props = defineProps<{ controller: StayBookingController; large?: boolean }>()
-const { actionLabel, quote, quotePending, priceSummary, breakdown, money, checkout, enquiryPath, checkIn, checkOut } = props.controller
+const { actionLabel, quote, quotePending, priceSummary, breakdown, depositAmount, money, checkout, enquiryPath, checkIn, checkOut } = props.controller
 const { t, locale } = useI18n()
 const mobile = useMediaQuery('(max-width: 767px)')
 const open = ref(false)

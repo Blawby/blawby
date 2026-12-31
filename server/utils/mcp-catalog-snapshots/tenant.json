@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:61b34c987c7c7a2ff621d7c6a0c5da9cb6285725c89228ffcdcd2507c972edcc",
-  "documentationFingerprint": "sha256:adc99bee3debc3ff5f52b8c9c214c6f222de659eb24abc05f7a2629063f834ba",
+  "documentationFingerprint": "sha256:c6f129808c0b4a8422cbd925efbc89ac29cc277770540e1c3aeb2053e2beac24",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -30547,7 +30547,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -50028,7 +50028,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -50243,7 +50243,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -85269,7 +85269,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -88761,7 +88761,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -126213,7 +126213,7 @@
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
+        "get_product_booking": "sha256:89a3f9587535d71096c62cac576d1c365216b6c7dddb9cd95fc8f391199013dd",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",

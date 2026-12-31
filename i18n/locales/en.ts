@@ -458,8 +458,8 @@ export default {
     "date_unavailable": "Date unavailable"
   },
   "booking": {
-    "refundable_deposit": "Refundable deposit of {amount}, paid to the host separately",
-    "retainer_in_trust": "Retainer of {amount} held in trust, paid to the firm separately",
+    "deposit_terms": "Refundable. You pay it directly to the host after you book. It isn’t included in the price.",
+    "retainer_terms": "Held in trust. You pay it directly to the firm after you book. It isn’t included in the price.",
     "confirmed": "Booking confirmed",
     "request_received": "Request received",
     "request_declined": "Booking request declined",
@@ -5944,6 +5944,7 @@ export default {
     "send_reply": "Send reply",
     "deposit_kept_rest_returned": "{amount} kept, the rest returned",
     "deposit_not_received_yet": "{amount} not received yet",
+    "deposit_to_return": "{amount} received, to be returned",
     "agreement_copy_added": "Signed copy added {date}",
     "agreement_all_signed": "All parties signed on {date}",
     "agreement_waiting_on": "Waiting on {names}",

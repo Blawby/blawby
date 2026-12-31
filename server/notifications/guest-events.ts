@@ -3,6 +3,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { platformLocale, platformText } from '~/shared/platform-locales'
 import { formatPhone } from '~/utils/phone'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
+import { depositLabelKey, depositTermsKey } from '~/shared/deposits'
 import { bookedPolicyTerms, type StayBookedPolicy } from '~/shared/stay-cancellation'
 import { subjectExcerpt } from './events'
 
@@ -222,6 +223,8 @@ export interface GuestStayInput {
   guests: string
   total: string
   cancellation_policy?: StayBookedPolicy | null
+  /** The refundable deposit the host asks for apart from what was paid; null for none. */
+  deposit: string | null
   checkInInstructions: string | null
   contactPhone: string | null
   contactEmail: string | null
@@ -254,6 +257,7 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: labels['stay.arrival_guide']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,
     sections: [
+      ...(input.deposit ? [{ title: `${labels[depositLabelKey('stay')]} · ${input.deposit}`, body: labels[depositTermsKey('stay')]! }] : []),
       ...(input.checkInInstructions ? [{ title: labels['stay.check_in_instructions']!, body: input.checkInInstructions }] : []),
       ...contactSection({ ...input, date: input.checkIn, time: '', partySize: input.guests }),
     ],

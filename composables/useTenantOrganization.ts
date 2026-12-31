@@ -23,6 +23,10 @@ export interface TenantOrganizationInfo {
   /** The Stripe account the business is paid on, once it can take payments. */
   payments: PaymentAccount | null
   source_locale: string
+  /** Translated languages the site publishes. */
+  published_locales: string[]
+  /** Languages Blawby's privacy policy is published in, besides its own. */
+  platform_privacy_locales: string[]
   site: PublicSiteDefinition
   fontPreset: OrganizationFontPreset
   palette: SitePalette | null

@@ -91,7 +91,7 @@ export async function getPublicConfig(event: H3Event, organizationId: string, re
     ...organization ? [] : [{ query: `SELECT ${PUBLIC_CONFIG_COLUMNS}, o.default_currency FROM organization o
       WHERE o.id = ? AND ${publicTenantVisibilitySql('o', event.context.previewAuthorized === true)} LIMIT 1`, params: [organizationId] }],
     ...published === null ? [{ query: "SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?", params: [organizationId, locale] }] : [],
-    ...localizations ? [] : [publicLocalizationsQuery(organizationId, locale, true)],
+    ...localizations ? [] : [publicLocalizationsQuery(organizationId, locale, ['organization', 'business_location'])],
   ]
   if (queries.length) {
     const rows = await executeBatch(db, queries, { operation: 'Read localized public configuration' })

@@ -1,6 +1,17 @@
 import { enDashboardApp } from './en-dashboard-app.ts'
 
 export default {
+  "error_page": {
+    "status": "Error {status}",
+    "not_found_title": "Page not found",
+    "gone_title": "Site no longer available",
+    "locked_title": "Access unavailable",
+    "failed_title": "Something went wrong",
+    "not_found_body": "The page you're looking for doesn't exist or may have moved.",
+    "gone_body": "This site's address has been retired.",
+    "failed_body": "We hit an unexpected error. Please try again.",
+    "home": "Go back home"
+  },
   "email": {
     "reason": {
       "reservation": "You received this email because you made a reservation with {organization}.",

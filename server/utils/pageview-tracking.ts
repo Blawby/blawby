@@ -7,7 +7,7 @@ import { localDateAt } from '~/utils/timezone'
 import { resolveTenantLocalePath } from '~/utils/tenant-locale-path'
 import { parseSiteProductPath } from '~/utils/product-presentation'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { findPublishedProductAtRoute, getOrganizationVertical, parseProductRouteSegments, resolveLocalizedPublicRoute } from '~/server/utils/localization'
+import { findPublishedProductAtRoute, getOrganizationVertical, parseProductRouteSegments, publishedTranslatedLocalesQuery, resolveLocalizedPublicRoute } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite } from '~/utils/site-routing'
 import { siteRendersPageDocumentAt } from '~/shared/tenant-page-paths'
@@ -89,12 +89,6 @@ export interface PublicPageIdentity {
   productId: string | null
 }
 
-async function publishedTranslatedLocales(db: DbClient, organizationId: string): Promise<string[]> {
-  const rows = await queryAll<{ locale: string }>(db, `SELECT locale FROM organization_locales
-    WHERE organization_id = ? AND is_source = 0 AND status = 'published' ORDER BY locale`, [organizationId])
-  return rows.map(row => row.locale)
-}
-
 /**
  * Whether this is a valid public route of the organization, and what it identifies. A localized
  * visit is validated by the same authoritative resolver the public site serves it with (published
@@ -107,7 +101,8 @@ export async function resolvePublicPageIdentity(env: CloudflareEnv, db: DbClient
   organizationId: string; pagePath: string; requestedLocale: string | null; themeId: string | null | undefined; vertical: string | null | undefined
 }): Promise<PublicPageIdentity | null> {
   const { organizationId, pagePath } = input
-  const routing = resolveTenantLocalePath(pagePath.replace(/\/+$/, '') || '/', await publishedTranslatedLocales(db, organizationId))
+  const localesQuery = publishedTranslatedLocalesQuery(organizationId)
+  const routing = resolveTenantLocalePath(pagePath.replace(/\/+$/, '') || '/', (await queryAll<{ locale: string }>(db, localesQuery.query, localesQuery.params)).map(row => row.locale))
   const { sourcePath } = routing
   if (isPublicLocationPath(sourcePath) && !hasPublicLocationPages(input.vertical)) return null
   const site = resolvePublicSite({ themeId: input.themeId })

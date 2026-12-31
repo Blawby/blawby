@@ -80,6 +80,7 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   source_locale_rows: string;
   published_locales: string;
   payment_account: string | null;
+  platform_privacy_locales: string;
 }
 
 const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
@@ -104,6 +105,11 @@ const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
                FROM (${sourceLocaleQuery({ sql: 'o.id' }).query}) src) AS source_locale_rows,
              (SELECT json_group_array(locale) FROM (SELECT locale FROM organization_locales
                WHERE organization_id = o.id AND is_source = 0 AND status = 'published' ORDER BY locale)) AS published_locales,
+             (SELECT json_group_array(v.locale) FROM organization platform
+                JOIN content_documents p ON p.organization_id = platform.id AND p.kind = 'page' AND p.row_role = 'root' AND p.path = '/policies/privacy'
+                JOIN content_documents v ON v.root_id = p.id AND v.row_role = 'representation'
+                JOIN organization_locales l ON l.organization_id = platform.id AND l.locale = v.locale AND l.status = 'published' AND l.is_source = 0
+               WHERE platform.theme_id IN (${PLATFORM_THEME_IDS.map(id => `'${id}'`).join(', ')})) AS platform_privacy_locales,
              (SELECT i.target_id FROM organization_integrations i WHERE i.organization_id = o.id AND i.provider = 'facebook') AS facebook_page_id,
              (SELECT i.target_name FROM organization_integrations i WHERE i.organization_id = o.id AND i.provider = 'instagram') AS instagram_username,
              EXISTS (SELECT 1 FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'page' AND d.row_role = 'root' AND d.path = '/policies/privacy' AND ${publicTenantPageSql('d')}) AS privacy_policy,
@@ -628,6 +634,8 @@ function setResolvedTenantContext(
     timezone: tenant.timezone,
     payments: publicPaymentAccount(cloudflareEnv(event), tenant.payment_account),
     source_locale: sourceLocaleFromRows(tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[]).locale,
+    published_locales: JSON.parse(tenant.published_locales) as string[],
+    platform_privacy_locales: JSON.parse(tenant.platform_privacy_locales) as string[],
     site: resolvedSite,
     fontPreset,
     palette,

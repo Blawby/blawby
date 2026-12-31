@@ -6413,5 +6413,14 @@
   "cms.first_message_reply_schedule": "Khi có người nhắn tin cho bạn lần đầu",
   "cms.instagram_is_processing_the_video": "Instagram đang xử lý video",
   "cms.instagram_is_processing_the_photos": "Instagram đang xử lý ảnh",
-  "cms.post_publishing_to_instagram_edit_later": "Bài viết này đang được đăng lên Instagram. Bạn có thể chỉnh sửa khi quá trình hoàn tất."
+  "cms.post_publishing_to_instagram_edit_later": "Bài viết này đang được đăng lên Instagram. Bạn có thể chỉnh sửa khi quá trình hoàn tất.",
+  "error_page.status": "Lỗi {status}",
+  "error_page.not_found_title": "Không tìm thấy trang",
+  "error_page.gone_title": "Trang web không còn hoạt động",
+  "error_page.locked_title": "Không thể truy cập",
+  "error_page.failed_title": "Đã xảy ra lỗi",
+  "error_page.not_found_body": "Trang bạn đang tìm không tồn tại hoặc đã được chuyển đi.",
+  "error_page.gone_body": "Địa chỉ của trang web này đã ngừng sử dụng.",
+  "error_page.failed_body": "Đã xảy ra lỗi không mong muốn. Vui lòng thử lại.",
+  "error_page.home": "Về trang chủ"
 }

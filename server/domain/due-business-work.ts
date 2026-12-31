@@ -44,7 +44,8 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     ), saved_work AS MATERIALIZED (
       SELECT DISTINCT organization_id, 'publications' AS kind FROM content_documents WHERE ${scheduledPublicationSql}
       UNION ALL SELECT DISTINCT organization_id, 'outbox' FROM scheduled_guest_messages WHERE status = 'pending'
-      UNION ALL SELECT DISTINCT organization_id, 'delivery_expiry' FROM tasks WHERE kind = 'message_delivery' AND status = 'open'
+      UNION ALL SELECT DISTINCT organization_id, 'delivery_expiry' FROM tasks WHERE status = 'open'
+        AND (kind = 'message_delivery' OR kind = 'booking_change' AND starts_at IS NOT NULL)
       UNION ALL SELECT DISTINCT organization_id, 'rent' FROM bookings WHERE status = 'confirmed' AND owner = 'app' AND channel = 'direct'
         AND product_session_id IS NULL AND json_type(rent_settings_json, '$.rent_schedule.last_due_on') = 'null'
         AND json_extract(rent_settings_json, '$.rent_schedule.stopped_on') IS NULL

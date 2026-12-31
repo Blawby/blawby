@@ -877,7 +877,9 @@ const catalogScreenSchema = z.object({
     /** Asked when someone else changed what is written here: `keep` saves it over theirs, `load` takes theirs. */
     conflict_detail: z.string(), keep: z.string(), load: z.string(),
     /** Asked before leaving what is not saved, beside the form's own save. */
-    leave_title: z.string(), leave_detail: z.string(), discard: z.string() })),
+    leave_title: z.string(), leave_detail: z.string(), discard: z.string(),
+    /** What saving from that question is called, where it does more than the form's own save says. */
+    leave_save: z.optional(z.string()) })),
   require_valid_save: z.optional(z.literal(true)),
   /** Why the form cannot be sent yet: its save waits, and this is said above it. */
   save_blocked: z.optional(z.string()),

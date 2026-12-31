@@ -244,8 +244,8 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         next = await maintainOngoingRent(this.env.DB, this.env, organizationId, instant)
         changed = next !== null
       } else {
-        const { expireStayDeliveryTasks } = await import('~/server/domain/tasks')
-        const result = await expireStayDeliveryTasks(this.env.DB, organizationId, instant)
+        const { expireDueTasks } = await import('~/server/domain/tasks')
+        const result = await expireDueTasks(this.env.DB, organizationId, instant)
         next = result.next
         changed = result.changed
       }

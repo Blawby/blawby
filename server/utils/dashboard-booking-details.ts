@@ -42,6 +42,8 @@ interface BookingRow {
   /** A session paid by a deposit (#2179): its whole price and the money paid toward it, read as a stay's is. */
   total_minor: number | null
   total_currency: string | null
+  /** 1 where the booked variant's stored price is zero. */
+  free_of_charge: number | null
   owner: 'app' | 'channel'
   channel: StayChannel
   offline_payments_json: string | null
@@ -177,6 +179,8 @@ export interface DashboardBookingDetails {
   agreement_signers?: { key: string; name: string; role: 'guest' | 'host' }[]
   /** The listing has the business's own agreement template to fill from this booking. */
   agreement_template?: boolean
+  /** What was booked has a stored price of zero, whoever reads it; absent on a record that is no timed booking. */
+  free_of_charge?: boolean
   /** The booking's refundable deposit; absent where this read carries none. */
   deposit?: import('~/shared/deposits').BookingDeposit | null
 }
@@ -207,11 +211,13 @@ function bookingRowQuery(
     (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
     r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
-    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
+    record.total_minor, record.currency AS total_currency,
+    (SELECT pr.unit_amount = 0 FROM prices pr WHERE pr.organization_id = record.organization_id AND pr.product_variant_id = record.product_variant_id AND pr.active = 1
+      AND pr.type = 'one_time' AND (pr.location_id IS NULL OR pr.location_id = record.location_id) ORDER BY pr.location_id IS NULL LIMIT 1) AS free_of_charge, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, ${bookingAssignedMemberSql('b', 'cfg.assigned_member_id', 'p.kind')} AS assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, b.product_variant_id, p.name, b.product_session_id, ${bookingAssignedMemberSql('b', 'cfg.assigned_member_id', 'p.kind')} AS assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
         FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
@@ -419,7 +425,7 @@ async function composeBookingDetails(
   agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
@@ -453,6 +459,7 @@ async function composeBookingDetails(
     host: host_json === null ? null : JSON.parse(host_json) as PublicProvider,
     type,
     ...display,
+    free_of_charge: freeOfCharge === 1,
     location_address: formatPostalAddress(address) || null,
     location_pin: latitude === null || longitude === null ? null : { latitude, longitude },
     location_maps_url: calculateMapUrl({ title: location_title ?? '', address, latitude, longitude, maps_url: location_maps_url }),

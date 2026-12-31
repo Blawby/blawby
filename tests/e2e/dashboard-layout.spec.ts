@@ -1291,7 +1291,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
   expect((await page.reload())?.status()).toBe(200)
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
-  const dateTimes = list.locator('[data-testid^="inbox-time:"], [data-testid^="inbox-dates:"] [data-testid^="inbox-when:"]')
+  const dateTimes = list.locator('[data-testid^="inbox-time:"]')
   await expect(dateTimes.first()).toBeVisible()
   expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
   expect(await list.locator('[data-testid^="inbox-time:"]').evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth))).toBe(true)
@@ -6075,8 +6075,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   // The job is addressed to its cleaner, so it is not unread to the host signed in here.
   const clean = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2', exact: true })
   const expectCleanRow = async () => {
-    await expect(clean.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
-    await expect(clean.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
+    await expect(clean.locator('[data-testid^="inbox-about:"]')).toHaveText(`Cabin 60 · ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
     await expect(clean.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
     await expect(clean.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }

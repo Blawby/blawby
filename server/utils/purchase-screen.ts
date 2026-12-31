@@ -17,6 +17,7 @@ import { paymentDestinationFrom, paymentDestinationQuery, type PaymentDestinatio
 import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import type { CaptureBalance, PaymentFeeCredit } from '~/shared/earnings-display'
 import { platformText } from '~/shared/platform-locales'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
@@ -65,14 +66,14 @@ export function purchaseScreenPane(event: H3Event, slug: string, paymentId: stri
     return purchaseDocument(event, slug, paymentId, leaf, query, {
       purchase: details, order, canUpdate, canManageStripe, disputes,
       membership: details.membership_id ? recordedMembership(membershipRows!) : null,
-      destination: paymentDestinationFrom(destinationRows!.results[0], slug, paymentId), booked: destinationRows!.results[0] as PaymentDestinationRow,
+      destination: paymentDestinationFrom(destinationRows!.results[0], slug, paymentId), booked: destinationRows!.results[0] as PaymentDestinationRow, vertical: organization.vertical,
     })
   } }
 }
 
-function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination, booked }: {
+function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination, booked, vertical }: {
   purchase: Awaited<ReturnType<ReturnType<typeof preparePurchaseDetails>['read']>>; order: ReturnType<typeof orderRecordFromRow>; canUpdate: boolean; canManageStripe: boolean
-  disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string }; booked: PaymentDestinationRow
+  disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string }; booked: PaymentDestinationRow; vertical: string | null
 }): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
@@ -88,7 +89,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
     if (!booked.booking_id) return refundScreen(locale, slug, base, paid.payment, { name: paid.payer_name, image: purchase.guest_image_url })
-    const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : tx('cms_metadata.stay.value_guest_value_guests', { count: booked.party_size, value: booked.party_size })].filter(Boolean).join(' • ')
+    const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : resolveBookingPresentation(booked.booked_kind!, vertical, locale).formatCount(booked.party_size)].filter(Boolean).join(' • ')
     return refundScreen(locale, slug, base, paid.payment, { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip })
   }
   if (leaf === 'fulfil') {

@@ -443,6 +443,8 @@ export async function deliverBookingChange(env: CloudflareEnv, event: Extract<Do
     }
   }
   await reconcileConversationTasks(db, thread.id)
+  // The task of a change the business proposed closes when the proposal expires: the wake reads when that is.
+  if (status === 'requested') await scheduleBusinessWake(env, thread.organization_id, 'delivery_expiry', Date.now())
   if (status === 'accepted' || status === 'declined') {
     if (!entry.payload_json) throw new Error('A booking change answer has no recorded payload')
     const answered = JSON.parse(entry.payload_json) as { booking_id?: unknown }

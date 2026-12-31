@@ -11,7 +11,7 @@ import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplate
 import { guestMessageDueAt } from '../../server/domain/guest-message-schedule.ts'
 import { planSourceMessages, resendScheduledGuestMessage, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { prepareToday } from '../../server/domain/today.ts'
-import { closeTask, expireStayDeliveryTasks, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { closeTask, expireDueTasks, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, type ConversationPage } from '../../shared/messages-contract.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
@@ -299,7 +299,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(deliveredReview?.message_id).first(),
       { conversation_id: ana.conversation_id, body: 'Thanks for staying. We would love your feedback.' })
 
-    await expireStayDeliveryTasks(db, ORG, dee.ends_at)
+    await expireDueTasks(db, ORG, dee.ends_at)
     assert.deepEqual(await db.prepare('SELECT status, closed_at FROM tasks WHERE kind = ? AND subject_id = ?')
       .bind('message_delivery', dee.id).first(), { status: 'cancelled', closed_at: dee.ends_at })
     assert.deepEqual(await deeMessages(), [])

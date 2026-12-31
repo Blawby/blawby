@@ -20,6 +20,7 @@ import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/ho
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
+import { readBookingAgreement } from '../../server/domain/agreements.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { deleteSeasonalRule, saveSeasonalRule } from '../../server/domain/seasonal-rules.ts'
@@ -946,6 +947,10 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     assert.deepEqual([await depositTask(), await owes()], ['open', [['deposit', 10_000]]])
     await cancelStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, reason: 'Guest changed plans' })
     assert.deepEqual([await depositTask(), await owes()], ['cancelled', []])
+    // A cancelled stay expects no deposit, and what was received and not given back is to be returned.
+    const afterCancel = await readBookingDeposit(db, ORG, stay.id)
+    assert.deepEqual([afterCancel?.required_minor, afterCancel?.cancelled], [null, true])
+    await assert.rejects(setBookingDeposit(db, env, depositor, stay.id, 70_000), code('BOOKING_CANCELLED'))
 
     // A guest who already paid: the stay and its first payment are one write, and a replay adds no second payment.
     const withPayment = { product_id: cabin.id, idempotency_key: 'paid-up-front', check_in_date: '2026-12-10', check_out_date: '2026-12-12', ...guest, payment: { amount_minor: 45_000, method: 'cash', paid_on: '2026-12-01', reference: 'cash at the door' } }
@@ -1367,6 +1372,23 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.deepEqual(accountBooking.home.location, guestLocation)
     assert.equal((await accountRead(otherGuest.cookie)).status, 404)
     assert.equal((await accountRead()).status, 401)
+    // The guest reads what moved, never the business's reference or note on it; the business still does.
+    const receipt = { amount_minor: 50_000, method: 'cash', paid_on: '2026-11-02', reference: 'host-reference', note: 'host-note' } as const
+    const depositor = { organizationId: ORG, actorId: OWNER }
+    const { entry: heldEntry } = await recordDepositEntry(db, env, depositor, stay.id, { ...receipt, kind: 'received', idempotency_key: 'noted-deposit' })
+    const { payment: cash } = await recordStayPayment(db, env, manager, stay.id, { ...receipt, idempotency_key: 'noted-payment' })
+    for (const response of [await read(ORG, link), await accountRead(booker.cookie)]) {
+      assert.equal(response.status, 200)
+      const answer = await response.json() as GuestStay | GuestStayAccount
+      const { deposit, payments } = 'booking' in answer ? answer.booking : answer.stay
+      assert.deepEqual([deposit?.held_minor, deposit?.entries.map(entry => [entry.kind, entry.amount_minor, entry.paid_on])], [50_000, [['received', 50_000, '2026-11-02']]])
+      assert.deepEqual(payments.map(entry => [entry.amount_minor, entry.paid_on]), [[50_000, '2026-11-02']])
+      assert.doesNotMatch(JSON.stringify(answer), /host-reference|host-note/)
+    }
+    const hostDeposit = (await readBookingAgreement(env, { id: activityId, organization_id: ORG, booking_id: stay.id, kind: 'booking' }, { userId: OWNER, verifiedEmail: null, canManage: true, guest: false }, { userId: OWNER, name: OWNER })).deposit
+    for (const [entry] of [hostDeposit!.entries, (await getStay(db, manager, stay.id)).payments]) assert.deepEqual([entry!.reference, entry!.note], ['host-reference', 'host-note'])
+    await deleteDepositEntry(db, env, depositor, stay.id, heldEntry.id)
+    await deleteStayPayment(db, env, manager, stay.id, cash.id)
     // Better Auth owns the guest's portrait: the host reads it through the account the stay belongs to.
     assert.equal((await getStay(db, manager, stay.id)).guest_image_url, null)
     const portraitUrl = 'https://proof.example/platform/blawby-180.png'

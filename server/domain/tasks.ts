@@ -696,20 +696,28 @@ export function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends
     : stay.ends_at
 }
 
-export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<{ next: string | null; changed: boolean }> {
+/**
+ * Close the open work whose time has passed, and say when the next falls due: a stay's undelivered messages end with the reservation, and a
+ * change the business proposed (its `starts_at` is when it expires) leaves it nothing to do once the guest can no longer answer.
+ */
+export async function expireDueTasks(db: DbClient, organizationId: string, now: string): Promise<{ next: string | null; changed: boolean }> {
+  const lapsed = await execute(db, `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
+    WHERE organization_id = ? AND kind = 'booking_change' AND status = 'open' AND starts_at <= ?`, [now, now, organizationId, now])
+  const proposal = await queryFirst<{ next: string | null }>(db, `SELECT MIN(starts_at) AS next FROM tasks
+    WHERE organization_id = ? AND kind = 'booking_change' AND status = 'open'`, [organizationId])
   const rows = await queryAllPages<{
     id: string; version: number; booking_id: string; booking_version: number; timezone: string; ends_at: string
     actual_check_out_date: string | null; status: BookedRecord['status']
   }>(db, `SELECT t.id, t.version, b.id AS booking_id, b.version AS booking_version, b.timezone, b.ends_at,
       b.actual_check_out_date, b.status ${stayDeliveryTasksSql} AND t.organization_id = ? ORDER BY t.id`, [organizationId])
   const expired = []
-  let next: string | null = null
+  let next = proposal?.next ?? null
   for (const row of rows) {
     const end = stayDeliveryDeadline(row)
     if (row.status === 'cancelled' || end <= now) expired.push(row)
     else if (next === null || end < next) next = end
   }
-  if (!expired.length) return { next, changed: false }
+  if (!expired.length) return { next, changed: lapsed.meta.changes > 0 }
   const result = await execute(db, `WITH expired AS (
       SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.version') AS version,
         json_extract(value, '$.booking_id') AS booking_id, json_extract(value, '$.booking_version') AS booking_version
@@ -720,7 +728,7 @@ export async function expireStayDeliveryTasks(db: DbClient, organizationId: stri
       SELECT expired.id FROM expired JOIN bookings b ON b.id = expired.booking_id AND b.version = expired.booking_version
       JOIN tasks t ON t.id = expired.id AND t.version = expired.version
     )`, [JSON.stringify(expired), now, now, organizationId])
-  return { next, changed: result.meta.changes > 0 }
+  return { next, changed: result.meta.changes + lapsed.meta.changes > 0 }
 }
 
 // ---------------------------------------------------------------------------
@@ -1723,15 +1731,15 @@ const answerableReviewSql = (t: string, now: string) => `(${t}.kind <> 'booking_
 
 /**
  * The work a guest's conversation `c` owes its business, as `[kind, starts_at]` of the oldest open task about its booking or order that `visible` lets
- * its viewer see, as Airbnb's Priority. It reads `now` from a `clock` CTE. A request past its dates is not owed, nor a change the business proposed
- * while it waits on its guest. A class date's conversation owes none: no work is about a class date.
+ * its viewer see, as Airbnb's Priority. It reads `now` from a `clock` CTE. A request past its dates is not owed, nor a change the business
+ * proposed, which waits on its guest until it expires. A class date's conversation owes none: no work is about a class date.
  */
 export const owedTaskSql = (c: string, visible: string) => `CASE WHEN ${c}.kind NOT IN ('team', 'session') THEN (SELECT json_array(t.kind, t.starts_at) FROM tasks t
   WHERE t.subject_type = CASE WHEN ${c}.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
     AND t.subject_id = COALESCE(${c}.booking_id, (SELECT ord.id FROM orders ord WHERE ord.organization_id = ${c}.organization_id AND ord.conversation_id = ${c}.id))
     AND t.organization_id = ${c}.organization_id AND t.status = 'open' AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
     AND ${answerableReviewSql('t', '(SELECT now FROM clock)')}
-    AND (t.kind <> 'booking_change' OR t.starts_at IS NULL OR t.starts_at <= (SELECT now FROM clock))
+    AND (t.kind <> 'booking_change' OR t.starts_at IS NULL)
     AND ${visible}
   ORDER BY COALESCE(t.due_at, t.starts_at, t.created_at), t.id LIMIT 1) END`
 
@@ -2174,6 +2182,8 @@ export async function updateTask(db: DbClient, viewer: TaskViewer, taskId: strin
   const assigned = touchesAssignee ? await readTaskAssignee(db, viewer.principal.organizationId, body, current.kind === 'maintenance') : current.assigned_member_id
   if (assigned === null && isJobTask(current)) fail(422, 'JOB_ASSIGNEE_REQUIRED', 'A job always has someone doing it: choose a member', 'assigned_member_id')
   const startsAt = body.starts_at === undefined ? current.starts_at : instant(body.starts_at, 'starts_at')
+  // A change's task carries when the proposal expires, which closes it, so nobody reschedules it.
+  if (current.kind === 'booking_change' && startsAt !== current.starts_at) fail(422, 'INVALID_TASK_FIELD', 'This task expires with the change it is about', 'starts_at')
   const dueAt = dueInstant(body.due_at === undefined ? current.due_at : dueInput(body.due_at), startsAt, current.timezone)
   const notes = body.notes === undefined ? current.notes : text(body.notes, 'notes', isJobTask(current) ? JOB_NOTES_MAX : 5000)
   const title = body.title === undefined ? current.title : current.kind === 'custom' || current.kind === 'maintenance' ? text(body.title, 'title', 200, true) : fail(422, 'INVALID_TASK_FIELD', 'This task takes its title from what it is about', 'title')

@@ -435,7 +435,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
     return refundScreen(locale, slug, back, paid.payment, {
       name: timed.guest_name, image: timed.guest_image_url, listing: timed.name,
-      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: timed.party_size, value: timed.party_size })].filter(Boolean).join(' • '),
+      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size)].filter(Boolean).join(' • '),
     })
   }
 
@@ -524,7 +524,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
         empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',
         rows: [
-          { id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') },
+          ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           { id: 'held', group: 'summary', label: t('held_now'), value: money(deposit.held_minor) },
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
             summary: [formatCalendarDate(entry.paid_on, locale), entry.kind === 'withheld' ? null : methods[entry.method], entry.reference, entry.note].filter(Boolean).join(' · '),

@@ -593,7 +593,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,
       channel: row.reply_channel === 'email' ? 'direct' : row.reply_channel,
-      home: row.order_number === null ? row.location_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
+      // A booking made at no location (an online consultation) is headed by its offering, so the row never opens on where it stands.
+      home: row.order_number === null ? row.location_title ?? row.record_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
         row.order_status === 'paid' ? platformText(locale, 'cms_metadata.messages.paid') : row.order_status === 'cancelled' ? platformText(locale, 'cms_metadata.messages.canceled') : null].filter(Boolean).join(' · '),
       when: support || traveler ? null : when ?? (inquiry ? `${platformText(locale, 'cms_metadata.messages.inquiry')} · ${formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale)}`
         // A business's form message is an inquiry; a job application or a help case is not.
@@ -868,8 +869,8 @@ export function conversationTaskQueries(conversationId: string | BatchQuery, now
         AND (${CHANGE_ANSWERED_SQL} OR EXISTS (SELECT 1 FROM bookings cancelled WHERE cancelled.id = tasks.subject_id AND cancelled.status = 'cancelled'))`,
     params: [now, now, ...conversationParams],
   }, {
-    // A change that needs the business: one the guest asked for (now), or a business proposal on a booking
-    // (from when it expires unanswered).
+    // A change that needs the business: one the guest asked for, or a business proposal on a booking, open until
+    // its `starts_at`, when it expires unanswered (expireDueTasks).
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, starts_at, timezone, status, dedupe_key, version, created_at, updated_at)
       SELECT lower(hex(randomblob(16))), r.organization_id, 'booking_change', 'booking', record.id, record.product_id, r.location_id,
           CASE WHEN p.event_name = 'booking_change.requested' AND NOT (${GUEST_CAUSED_SQL('p', 'r')})

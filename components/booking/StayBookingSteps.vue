@@ -11,6 +11,7 @@
       :edit-label="t('site.experience_detail.change')"
       @edit="controller.openBooking(1)"
     />
+    <DepositTerms v-if="quote && depositAmount" kind="stay" :amount="depositAmount" class="mb-4" />
     <StayRateChoice :controller="controller" class="mb-4" />
     <StayGuestFields :controller="controller" class="mb-4" />
     <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
@@ -21,13 +22,14 @@
 
 <script setup lang="ts">
 import BookingRecap from '~/components/booking/BookingRecap.vue'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import BookingContactForm from '~/components/booking/BookingContactForm.vue'
 import StayGuestFields from '~/components/booking/StayGuestFields.vue'
 import StayRateChoice from '~/components/booking/StayRateChoice.vue'
 import type { StayBookingController } from '~/composables/useStayBooking'
 
 const props = defineProps<{ controller: StayBookingController }>()
-const { submittedRequest, needsApproval, contactForm, formQuestions, defaultPhoneCountry, rangeLabel, quote, quotePending, guestsLabel, bookingError, submitting, submitBooking, money, nightsLabel } = props.controller
+const { submittedRequest, needsApproval, contactForm, formQuestions, defaultPhoneCountry, rangeLabel, quote, quotePending, guestsLabel, depositAmount, bookingError, submitting, submitBooking, money, nightsLabel } = props.controller
 const { t } = useI18n()
 const platformOrigin = useRuntimeConfig().public.platformDomain
 const activityUrl = computed(() => submittedRequest.value ? new URL(submittedRequest.value.activity_path, platformOrigin).href : undefined)

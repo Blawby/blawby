@@ -29,6 +29,9 @@
           {{ t('site.experience_detail.open_in_maps') }}
         </TenantButton>
         <TenantButton v-if="guestStay.stay.conversation_id" :href="messageHostUrl" variant="outline">{{ t('stay.sign_in_to_message_host') }}</TenantButton>
+        <TenantButton v-if="guestStay.stay.available_actions.some(action => action === 'cancel' || action === 'withdraw')" :to="`${localePath('/bookings/cancel')}?id=${encodeURIComponent(String(route.query.id))}${route.hash}`" color="error" variant="ghost">
+          {{ t(guestStay.stay.available_actions.includes('withdraw') ? 'stay.withdraw_request' : 'site.reservation_cancel.title') }}
+        </TenantButton>
         <p v-if="guestStay.manage_url" class="w-full text-sm text-muted">{{ t('booking.manage_account_help') }}</p>
       </template>
       <template v-if="guestStay.home.arrival_guide" #details>

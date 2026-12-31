@@ -124,13 +124,23 @@ export function formatTime(value: string, locale: string): string {
 export function formatTimestampWithZone(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): string {
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
   const at = instantDate(value)
-  const format = (timeZoneName: 'shortGeneric' | 'short' | 'long') =>
-    dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone, timeZoneName }).format(at)
+  return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone, timeZoneName: zoneNameStyle(at, locale, timeZone) }).format(at)
+}
+
+/** The zone as formatTimestampWithZone names it, alone: "Thailand Time", "ET". */
+export function zoneNameAt(value: string | Date, locale: string, timeZone: string): string {
+  if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
+  const at = instantDate(value)
+  const part = dateTimeParts(dateTimeFormat(locale, { timeZone, timeZoneName: zoneNameStyle(at, locale, timeZone) }), at).find(entry => entry.type === 'timeZoneName')
+  if (!part) throw new Error(`${locale} has no name for ${timeZone}`)
+  return part.value
+}
+
+function zoneNameStyle(at: Date, locale: string, timeZone: string): 'shortGeneric' | 'short' | 'long' {
   for (const name of ['shortGeneric', 'short'] as const) {
-    const formatted = format(name)
-    if (!/(?:GMT|UTC)\s?[+\u2212-]\d/u.test(formatted)) return formatted
+    if (!/(?:GMT|UTC)\s?[+\u2212-]\d/u.test(dateTimeFormat(locale, { timeZone, timeZoneName: name }).format(at))) return name
   }
-  return format('long')
+  return 'long'
 }
 
 export function formatTimestamp(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {

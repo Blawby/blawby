@@ -19,6 +19,8 @@ export interface TenantOrganizationInfo {
   name: string
   theme_id: string
   vertical: string
+  /** The year where the business is, as the server rendered it: a browser elsewhere must not work out its own. */
+  copyright_year: number
   has_payment_account?: boolean
   source_locale: string
   site: PublicSiteDefinition

@@ -276,7 +276,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       return place.title
     })
     const scopes = locationId ? [locationId] : [null, ...locations.map(place => place.id)]
-    const price = formatProductPriceRange(summarizeProductPrices(product.variants, scopes.map(location_id => ({ currency, location_id }))))
+    const price = formatProductPriceRange(summarizeProductPrices(product.variants, scopes.map(location_id => ({ currency, location_id }))), locale)
     const note = product.details[PRICING_NOTE_HANDLE]
     return {
       id: product.id, label: internalName ?? product.stay?.internal_name ?? product.name,

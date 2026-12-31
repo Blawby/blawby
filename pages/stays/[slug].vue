@@ -15,7 +15,7 @@ const resolved = await usePublicProductDetail('stays')
 const organizationId = resolved.organizationId
 const detail = computed(() => resolved.detail.value)
 const presentation = STAY_PRESENTATION
-const { t } = useI18n()
+const { locale, t } = useI18n()
 /** The offer this page quotes: the home's location, the site currency, now. */
 const priceSelection = computed(() => ({
   currency: detail.value.currency,
@@ -29,6 +29,7 @@ useSocialMetadata(() => ({
     product: detail.value.product,
     locationTitle: detail.value.location?.title ?? detail.value.organization_name,
     priceSelection: priceSelection.value,
+    locale: locale.value,
   }, t),
   socialImage: detail.value.product.social_image,
   breadcrumbs: [

@@ -34,8 +34,8 @@ export function bookingMoneyRows(paid: { captured_amount: number; refunded_amoun
   ]
 }
 
-/** The words a booking's cancellation is described in: a table's reservation, a law practice's consultation, otherwise a booking. */
+/** The words a booking's cancellation is described in: a table's or a stay's reservation, a law practice's consultation, otherwise a booking. */
 export function cancelCopyPrefix(productKind: string | null | undefined, vertical: string | null | undefined): 'reservation_cancel' | 'consultation_cancel' | 'experience_cancel' {
-  if (productKind === 'table') return 'reservation_cancel'
+  if (productKind === 'table' || productKind === 'stay') return 'reservation_cancel'
   return isLegalPractice(vertical) ? 'consultation_cancel' : 'experience_cancel'
 }

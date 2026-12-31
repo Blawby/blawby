@@ -4,6 +4,7 @@ import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmati
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-routes'
+import { createReplayableReservationCancelToken, hashReservationCancelToken, TOKEN_TTL_DAYS } from '~/server/utils/reservation-cancel-token'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
@@ -4314,8 +4315,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
     if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
     const confirmed = stay.status === 'confirmed'
-    const showArrival = confirmed && ((stay.ongoing_rent && stay.actual_check_out_date === null) || (isBookingDay(stay.ends_at)
-      ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at)))
+    const showArrival = stayStillAhead(stay, now)
     const { internal_name: _internalName, ...house } = await home.read(env, homeRows, { showLocation: confirmed, showArrival })
     const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && house.check_in_time !== null ? paid.read(paidRows) : null
     const missingConfirmation = Boolean(paidStay && (!paidStay.confirmed_at || !isValidInstant(paidStay.confirmed_at)))
@@ -4332,6 +4332,26 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     ]
     return { organization_id: owned.organization_id, stay: { ...stay, private_notes: null, agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing }
   }
+}
+
+/**
+ * The stay a guest's emailed link names and signs: theirs as the account that booked it holds it, without that
+ * account's session. Null when the link names no stay.
+ */
+export async function readStayLink(env: CloudflareEnv, organizationId: string, activityId: string, tokenHash: string): Promise<{ userId: string; bookingId: string } | null> {
+  const expected = await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, activityId)
+  if (tokenHash !== await hashReservationCancelToken(expected.token)) return null
+  const owner = await queryFirst<{ id: string; user_id: string | null; created_at: string }>(env.DB, "SELECT b.id, b.user_id, b.created_at FROM conversations c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id WHERE c.organization_id = ? AND c.id = ? AND c.kind = 'booking' AND b.owner = 'app' AND b.product_session_id IS NULL", [organizationId, activityId])
+  if (!owner?.user_id) return null
+  // The link lasts as a booking's does, from when the stay was booked.
+  if (Date.parse(owner.created_at) + TOKEN_TTL_DAYS * 86_400_000 <= Date.now()) throw new HTTPError({ statusCode: 410, statusMessage: 'This link has expired. Your stay is in your Blawby account once you create one with the email you booked with.' })
+  return { userId: owner.user_id, bookingId: owner.id }
+}
+
+/** A confirmed stay the guest has not finished: they can still read its arrival guide, ask for a change or cancel it. */
+function stayStillAhead(stay: Pick<Stay, 'status' | 'ongoing_rent' | 'actual_check_out_date' | 'ends_at' | 'check_out_date' | 'timezone'>, now: Date): boolean {
+  return stay.status === 'confirmed' && ((stay.ongoing_rent && stay.actual_check_out_date === null) || (isBookingDay(stay.ends_at)
+    ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at)))
 }
 
 /** The account's stay by its activity ID, in its own round trip. */
@@ -4363,6 +4383,7 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
   const key = `guest-cancelled-stay:${stayId}`
   if (stay.status !== 'cancelled') {
     if (version !== undefined && stay.version !== version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+    if (!stayStillAhead(stay, new Date(now))) fail(409, 'STAY_NOT_CANCELLABLE', 'This stay can no longer be cancelled online. Contact the host.', 'booking_id')
     const quote = guestStayCancellationQuote(stay, payments, home, confirmed_at, now)
     const next = stay.version + 1
     const shares = guestStayRefundShares(payments, quote.refund_minor)

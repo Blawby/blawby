@@ -57,6 +57,14 @@ export function nonRefundableOffered(nights: number, enabled: boolean, policy: S
   return arrivalLeadDays >= nonRefundableLeadDays[policy]
 }
 
+/** The sentence a guest reads before cancelling: the catalog key under `cms.` and its values. */
+export function stayRefundSentence(quote: { refund_minor: number; paid_minor: number }, policy: StayBookedPolicy, locale: string, money: (minor: number) => string): { key: 'cancel_refund_full' | 'cancel_refund_partial' | 'cancel_refund_none'; values: Record<string, string> } {
+  if (quote.refund_minor === quote.paid_minor) return { key: 'cancel_refund_full', values: { amount: money(quote.paid_minor) } }
+  const { label } = bookedPolicyTerms(policy, 'guest', locale)
+  return quote.refund_minor > 0 ? { key: 'cancel_refund_partial', values: { policy: label, refund: money(quote.refund_minor), paid: money(quote.paid_minor) } }
+    : { key: 'cancel_refund_none', values: { policy: label, paid: money(quote.paid_minor) } }
+}
+
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 

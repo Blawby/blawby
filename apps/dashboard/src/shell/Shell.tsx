@@ -256,22 +256,28 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const reading = { level, intended: Boolean(intended), controller }
       running = reading
       const tab = tabLevels.has(level)
-      void readAhead(level, tab && !web, controller.signal).then(() => { done.add(level.documentPath) }, error => {
-        if (controller.signal.aborted) {
-          if (!visit.signal.aborted) (reading.intended ? preferred : tab ? tabsLeft : hinted).unshift(level)
-        } else {
-          done.add(level.documentPath)
-          readAheadError(error)
-        }
-      }).finally(() => {
+      const release = () => {
+        if (running !== reading) return
         running = undefined
         pump()
-      })
+      }
+      // A stopped read frees the queue at once, even while its screen code is still downloading.
+      controller.signal.addEventListener('abort', () => {
+        if (!visit.signal.aborted) (reading.intended ? preferred : tab ? tabsLeft : hinted).unshift(level)
+        release()
+      }, { once: true })
+      void readAhead(level, tab && !web, controller.signal).then(() => { done.add(level.documentPath) }, error => {
+        if (controller.signal.aborted) return
+        done.add(level.documentPath)
+        readAheadError(error)
+      }).finally(release)
     }
     // Wait for the page to draw and the main thread to be free; after a press, for input to settle as well.
+    let settled = 0
     const whenIdle = (settle: number) => {
       ready = false
       unscheduled()
+      settled = Math.max(settled, Date.now() + settle)
       timer = setTimeout(() => {
         frame = requestAnimationFrame(() => {
           frame = requestAnimationFrame(() => {
@@ -281,11 +287,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
             else start()
           })
         })
-      }, settle)
+      }, settled - Date.now())
     }
     const pressed = () => {
-      if (running && !running.intended) running.controller.abort()
       whenIdle(1000)
+      if (running && !running.intended) running.controller.abort()
     }
     prefer.current = level => {
       if (running?.level.documentPath === level.documentPath) {

@@ -384,7 +384,7 @@
               </TenantButton>
             </template>
 
-            <p v-if="vertical === 'service' && !isStay && !product.order_url && !inquiriesOnly" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
+            <p v-if="vertical === 'service' && !isStay && canBook" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
             <p v-if="!privateExperiencePreview && !canBook && !canEnquire && !canOrderExternally" class="rounded-lg bg-default px-4 py-3 text-center text-sm font-semibold text-muted">
               {{ scopeRequired ? t('booking.choose_location') : vertical === 'service' && !offer ? t('booking.price_unavailable') : t('site.common.temporarily_unavailable') }}
             </p>
@@ -466,7 +466,7 @@
       <!-- One booking surface, mounted outside the card so the mobile sheet and
            the desktop button open the same thing. -->
       <BookingModal
-        v-if="booking && !product.order_url && !inquiriesOnly"
+        v-if="!isStay && booking && !product.order_url && !inquiriesOnly"
         v-model="bookingOpen"
         target-id="product-booking"
         :title="displayTitle"

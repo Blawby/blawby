@@ -595,6 +595,83 @@ path.
 Never reseed or hand-edit production to hide a renderer, routing or migration
 bug. Fix the source.
 
+## Changing a business's payment fee method
+
+Not run for any business yet. Each one needs the owner's approval by name, and
+its own date.
+
+Stripe [fixes who collects fees](https://docs.stripe.com/connect/accounts-v2/connected-account-configuration)
+when a merchant account is configured, so a business moving between Standard and
+Separate fee billing gets a second Stripe account. New payments go to the new
+account. The earlier one stays connected with its own agreement: its refunds,
+disputes, membership renewals, scheduled rent and late Stripe costs are handled
+there. No charge is replayed or moved.
+
+`yarn payments:account` does each step. Pass `--staging` or `--production`, and
+that environment's `STRIPE_SECRET_KEY`: staging refuses a live key and
+production a test one. Rehearse on staging first with a
+business that takes test payments.
+
+1. **Read what is open.** `--org <slug>` prints both sides without writing:
+   Stripe's responsibilities and requirements, balance, payouts in transit, open
+   disputes, invoices still to collect, memberships, rent autopay, saved
+   payment methods, open checkouts, and the lines of the next Blawby invoice.
+   Keep the output private. Agree a date with the business that avoids open
+   checkouts and disputes needing a response. Check the known limits below
+   against what it prints.
+2. **Send the terms.** The Blawby Payments section of the Terms of Service must
+   be published in the current version. An owner or admin of the business
+   accepts it in writing for the new method. Keep when they did, with its
+   time zone. Tell the business that customers
+   with a saved card are asked for it again, and that memberships and rent
+   autopay continue on the earlier account until each customer signs up again.
+3. **Open the new account.** `--open <standard|separate> --email <contact>
+   --origin https://blawby.com` creates it for the method the business is moving
+   to and prints the onboarding link. The business completes verification
+   itself. `--link <acct> --origin https://blawby.com` prints a new link when
+   that one has expired. Payments still go to the current account.
+4. **Prepare the account at Stripe.** Match the payment methods, Stripe Tax
+   registrations, statement descriptor and payout schedule of the earlier
+   account. These settings do not carry over.
+5. **Move new payments.** `--move <acct> --fee-mode <standard|separate>
+   --accepted-by <member email> --accepted-at <time>` asks Stripe for the account again and refuses
+   one that is not ready, was opened for another business, or has other
+   responsibilities. It then records the agreement and switches checkout in one
+   write. Keep the printed `previous` account, which undoing needs, and its
+   `retained_at`, when the move took effect.
+6. **Check the first payment.** After a move to Standard, its Stripe charge has
+   the 1.4% application fee and the next Blawby invoice gains no Payments fee
+   for it. After a move to Separate, its charge has no application fee and the
+   next invoice gains the Payments fee and Stripe fees for it. In both, check
+   Earnings, the first payout, and a refund on a payment from the earlier
+   account.
+7. **Close the last metered period.** After a move to Standard, leave the
+   Payments fee and Stripe fees prices on the subscription. Captures before
+   `retained_at`, renewals on the earlier account and Stripe costs reported
+   later still bill there, and without usage they bill nothing. Read the first
+   command again after the period closes and compare its invoice with the
+   payments taken before the move.
+
+**Stop and undo.** To stop taking payments on the new account, run `--move
+<acct>` with the `previous` account and no other option. It restores that
+account and its agreement if Stripe still has it ready. Payments already taken
+on the new account stay there and are serviced from it.
+
+**Known limits.** Check each before a move:
+
+- A rent autopay invitation the tenant has not answered was sent from the
+  earlier account. Until the host stops it, asking that tenant for money fails.
+  Have the host stop open invitations first, and invite again after the move.
+- A business that moves to Standard, cancels its plan and subscribes again has
+  no Payments fee price on the new subscription. Renewals still on a Separate
+  earlier account then have nowhere to bill. Before a move, check for
+  memberships and rent autopay on the Separate account and whether the business
+  plans to cancel or change its subscription.
+- Stripe restricting the earlier account is not shown in Blawby. Read its
+  `card_payments` and `requirements` with the first command.
+- Whether released iPhone and Android builds open the right account from "Open
+  previous Stripe Dashboard" is unverified. Use the web dashboard for it.
+
 ## Incident recovery
 
 1. Identify the environment, the broken routes or MCP operations, and the

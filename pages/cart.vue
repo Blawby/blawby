@@ -185,6 +185,7 @@ async function priceDelivery() {
   } catch (cause) { if (request === deliveryRequest) rateError.value = getErrorMessage(cause, t(method.value === 'pickup' ? 'shop.cart' : 'shop.no_shipping')) }
 }
 watch([() => address.country, () => JSON.stringify(cart.lines.value), method, pickupLocationId], priceDelivery)
+usePayPagePreload(() => quote.value !== null)
 const summary = computed(() => deliveryQuote.value ?? quote.value!)
 
 const guest = reactive({ name: '', email: '', phone: '' })

@@ -160,7 +160,8 @@
 <script setup lang="ts">
 import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
-import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
+import type { ReleaseTrain, Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
+import { stripeClient } from '~/utils/stripe-client'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
@@ -176,7 +177,12 @@ import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } fro
 
 definePageMeta({ layout: 'standalone' })
 useResponseHeader('cache-control').value = 'private, no-store'
-useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }] })
+// The package adds Stripe.js only once the page's own code runs; this starts the same file with the document.
+const stripeRelease: ReleaseTrain = 'dahlia'
+useHead({
+  meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }],
+  link: import.meta.server ? [{ rel: 'preload', as: 'script', href: `https://js.stripe.com/${stripeRelease}/stripe.js` }] : [],
+})
 const { t, locale, localePath } = useI18n()
 const route = useRoute()
 const { organization } = useTenantOrganization()
@@ -189,6 +195,9 @@ const receiptContext = useState<string | null>(`payment-return-document:${paymen
   (useRequestEvent()?.context.paymentReturnDocument as string | undefined) ?? null)
 // Otherwise the claim the checkout handed this browser is in the fragment: no server, log or referrer sees it.
 const claim = computed(() => typeof route.query.claim === 'string' ? route.query.claim : route.hash.slice(1))
+
+// Stripe's own frames load beside the handoff, which mounts the form on this same account.
+if (import.meta.client && claim.value && !returned && organization?.payments) void stripeClient(organization.payments)
 
 type Handoff = Awaited<ReturnType<typeof paymentHandoff>>
 type Review = Awaited<ReturnType<typeof reviewPayment>>
@@ -378,7 +387,7 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
   if (!value || value.state !== 'open' || !container || mounting || import.meta.server) return
   mounting = true
   try {
-    stripe = await loadStripe(value.publishable_key, { stripeAccount: value.stripe_account_id })
+    stripe = await stripeClient(value)
     if (!stripe) throw new Error('Stripe could not be loaded')
     elements = stripe.elements({
       mode: 'payment', amount: value.subtotal, currency: value.currency.toLowerCase(),

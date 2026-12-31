@@ -1055,6 +1055,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(await db.prepare('SELECT count(*) FROM stay_nights').first('count(*)'), 0)
     let nativeStatus = 'processing'
     let cancellations = 0
+    let intentReads = 0
     const originalFetch = globalThis.fetch
     t.mock.method(globalThis, 'fetch', async (request, init) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
@@ -1068,7 +1069,10 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
         assert.equal(await db.prepare('SELECT count(*) FROM stay_nights').first('count(*)'), 0)
         cancellations++
         nativeStatus = 'canceled'
-      } else assert.equal(url.pathname, '/v1/payment_intents/pi_changing')
+      } else {
+        assert.equal(url.pathname, '/v1/payment_intents/pi_changing')
+        intentReads++
+      }
       return Response.json({ id: 'pi_changing', object: 'payment_intent', status: nativeStatus, amount: 20000, currency: 'usd', livemode: false, payment_method_types: ['card'], metadata: { krabiclaw_payment_id: 'changing' } })
     })
     const app = new H3()
@@ -1086,10 +1090,12 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(cancellations, 0)
     assert.equal(await db.prepare("SELECT status FROM payment_checkout_holds WHERE payment_id='changing'").first('status'), 'active')
     nativeStatus = 'requires_payment_method'
+    intentReads = 0
     const openHandoff = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/payments/changing?claim=${claims.get('changing')!}`), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(openHandoff.status, 200, await openHandoff.clone().text())
     assert.equal(openHandoff.headers.get('cache-control'), 'private, no-store')
     const open = await openHandoff.json()
+    assert.equal(intentReads, 0, 'the form opens without waiting on Stripe')
     assert.deepEqual(open, {
       payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000, deposit: null,
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
@@ -1097,7 +1103,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       billing_details: { name: 'Guest', email: 'guest@example.com' },
       kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
-      payment_method_configuration: 'pmc_child', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
+      payment_method_configuration: 'pmc_cabin', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })
     for (const column of ['checkout_expires_at', 'return_expires_at']) {
       const expiry = await db.prepare(`SELECT ${column} AS expires_at FROM payments WHERE id='changing'`).first<string>('expires_at')

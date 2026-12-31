@@ -14,7 +14,7 @@
       <CheckoutState v-if="screen" id="checkout-screen" v-bind="screen" :business="organization?.name ?? null" />
       <!-- Shown by the document itself when the page's own script does not load, as nothing else is running to say so. -->
       <div v-if="!mounted" id="checkout-load-failed" hidden>
-        <CheckoutState state="not_completed" :business="organization?.name ?? null" :title="t('checkout_state.load_failed')" :help="t('checkout_state.not_charged')" :action="{ label: t('checkout_state.try_again') }" />
+        <CheckoutState state="not_completed" :business="organization?.name ?? null" :title="t('checkout_state.load_failed')" :action="{ label: t('checkout_state.try_again') }" />
       </div>
       <!-- Hidden, not removed, while a state shows: Stripe's form keeps the method the buyer entered for Try again. -->
       <div v-show="!screen">
@@ -226,7 +226,6 @@ const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
 // The fragment never reaches the server, so a missing claim is known only once mounted.
 const mounted = useMounted()
-const loadError = computed(() => !claim.value ? t('payment.unavailable') : error.value ? getErrorMessage(error.value, t('payment.unavailable')) : '')
 useSocialMetadata(() => ({ path: route.path, title: t('payment.title'), description: t('payment.title'), socialImage: null, discoverability: 'private' }))
 
 const mount = ref<HTMLElement | null>(null)
@@ -246,7 +245,9 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props'] | null>(() 
   if (status.value === 'pending' || (status.value === 'idle' && !(mounted.value && !claim.value)) || (completing.value && !confirmed.value)) {
     return { state: 'reviewing', live: true, title: t('checkout_state.reviewing'), help: t('checkout_state.keep_open') }
   }
-  if (loadError.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
+  // A link this site refuses says so; anything else is a load that failed, with the server's reason when it gave one.
+  if (error.value && ![400, 404].includes(error.value.statusCode ?? 0)) return { state: 'not_completed', title: t('checkout_state.load_failed'), help: error.value.statusCode === 409 ? getErrorMessage(error.value, '') : null, action: { label: t('checkout_state.try_again'), onClick: () => loadHandoff() } }
+  if (!claim.value || error.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
   if (!value) return null
   const again = offeringPath.value ? { label: t('checkout_state.start_again'), to: offeringPath.value } : null
   if (confirmed.value) {
@@ -427,10 +428,8 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
   }
 }, { immediate: true })
 
-/** Stripe's form did not load: say why, and let Try again mount it afresh. */
+/** Stripe's form did not load, and Stripe has removed it: say why, and let Try again mount a new one. */
 function formFailed(cause: unknown) {
-  paymentElement?.destroy()
-  paymentElement = null
   stripe = null
   elements = null
   mounting = false

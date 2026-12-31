@@ -393,20 +393,22 @@ async function checkDepartureHandovers(db: DbClient, memberIds: string[], chosen
   const hours = await Promise.all([...takers].map(async ([organizationId, span]) => JSON.parse(await memberAvailabilityJson(db, organizationId, span, span.members)) as Record<string, unknown>))
   const availability = JSON.stringify(Object.assign({}, ...hours))
   const [bookings, offerings] = await executeBatch(db, [
-    { query: `${handovers.query} SELECT p.name AS offering, h.starts_at, h.timezone, ${recipientNameSql('h.recipient')} AS recipient_name
+    { query: `${handovers.query} SELECT p.name AS offering, p.kind, h.starts_at, h.timezone, ${recipientNameSql('h.recipient')} AS recipient_name
       FROM handovers h JOIN products p ON p.id = h.product_id AND p.organization_id = h.organization_id
       WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers', '?')} ORDER BY h.starts_at`, params: [...handovers.params, availability] },
-    { query: `SELECT p.name AS offering, ${recipientNameSql('o.recipient')} AS recipient_name
+    { query: `SELECT p.name AS offering, p.kind, ${recipientNameSql('o.recipient')} AS recipient_name
       FROM (${offeringHandoversSql('c.assigned_member_id IN (SELECT value FROM json_each(?))', '?')}) o JOIN products p ON p.id = o.product_id AND p.organization_id = o.organization_id
       WHERE o.on_sale AND NOT ${offeringPersonEligibleSql('o', 'o.recipient')} ORDER BY p.name`, params: [chosen ?? null, departing] },
   ], { operation: 'Check departure handovers' })
+  const refusedBookings = bookings!.results as Array<{ offering: string; kind: string; starts_at: string; timezone: string; recipient_name: string | null }>
+  const refusedOfferings = offerings!.results as Array<{ offering: string; kind: string; recipient_name: string | null }>
   const refused = [
-    ...(bookings!.results as Array<{ offering: string; starts_at: string; timezone: string; recipient_name: string | null }>).map(row =>
-      `${row.offering} on ${formatTimestamp(row.starts_at, 'en-US', row.timezone)} (to ${row.recipient_name ?? 'no one'})`),
-    ...(offerings!.results as Array<{ offering: string; recipient_name: string | null }>).map(row => `${row.offering} (to ${row.recipient_name ?? 'no one'})`),
+    ...refusedBookings.map(row => `${row.offering} on ${formatTimestamp(row.starts_at, 'en-US', row.timezone)} (to ${row.recipient_name ?? 'no one'})`),
+    ...refusedOfferings.map(row => `${row.offering} (to ${row.recipient_name ?? 'no one'})`),
   ]
   if (refused.length) {
-    throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: `${leaving ? 'Reassign these before you leave' : 'These can’t move to the person taking them'}, who is away, busy or can’t hold them: ${refused.join('; ')}. ${leaving ? 'Ask the owner to reassign them.' : 'Choose someone else, or move them first.'} An attorney needs a verified account and an approved public profile, and an offering booked in someone’s own hours needs their working hours.` })
+    const consultations = [...refusedBookings, ...refusedOfferings].some(row => row.kind === 'service')
+    throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: `${leaving ? 'Reassign these before you leave' : 'These can’t move to the person taking them'}, who is away, busy or can’t hold them: ${refused.join('; ')}. ${leaving ? 'Ask the owner to reassign them.' : 'Choose someone else, or move them first.'}${consultations ? ' An attorney needs a verified account, an approved public profile and, for consultations booked in their hours, working hours.' : ''}` })
   }
   const named = new Map((names!.results as Array<{ id: string; name: string }>).map(row => [row.id, row.name]))
   const { assertBookingBatchWrite } = await loadAvailability()

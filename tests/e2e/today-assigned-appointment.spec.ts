@@ -55,7 +55,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const consultationMode = async () => (await body<{ settings: { consultation_mode: string } }>(
     await page.request.get('/api/dashboard/settings', { params: { org: SLUG } }), 200)).settings.consultation_mode
   const previousMode = await consultationMode()
+  // A weekday at least two days out, inside the practice area attorney's Monday-to-Friday hours, so the consultation can be handed to them.
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
+  while (dayDate.getUTCDay() === 0 || dayDate.getUTCDay() === 6) dayDate.setUTCDate(dayDate.getUTCDate() + 1)
   const day = dayDate.toISOString().slice(0, 10)
   const guestName = `Maya Chen${Date.now()}`
   const guestFirstName = guestName.split(' ')[0]!
@@ -234,10 +236,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(ownerCalendarResponse.status()).toBe(200)
     const ownerCalendarDay = await embeddedDashboardDocument(page, await ownerCalendarResponse.text(), calendarPath, 'calendar-day')
     expect(ownerCalendarDay.rows.filter(row => row.id === `booking:${requestId}`)).toHaveLength(1)
-    const isWeekend = [0, 6].includes(dayDate.getUTCDay())
-    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject(isWeekend
-      ? { title: 'Blocked', detail: 'Closed in your regular hours.' }
-      : { title: 'Available', detail: 'This date is open in your calendar.' })
+    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject({ title: 'Available', detail: 'This date is open in your calendar.' })
 
     // The assigned member can open the consultation from its day.
     await memberPage.setViewportSize({ width: 1280, height: 900 })

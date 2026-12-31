@@ -3298,6 +3298,7 @@
   "cms.search_tasks": "Cerca attività",
   "cms.invalid_task_return": "Scegli dove tornare da questa attività.",
   "cms.task_conversation_unavailable": "La conversazione relativa a questo intervento non è disponibile.",
+  "cms.job_conversation_pending": "La conversazione è in preparazione",
   "cms.view_all": "Vedi tutto",
   "cms.search_by_guest_or_confirmation_code": "Cerca per ospite o codice di conferma",
   "cms.service_fee": "Costi del servizio",

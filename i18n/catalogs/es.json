@@ -3298,6 +3298,7 @@
   "cms.search_tasks": "Buscar tareas",
   "cms.invalid_task_return": "Elige adónde quieres volver desde esta tarea.",
   "cms.task_conversation_unavailable": "La conversación sobre este trabajo no está disponible.",
+  "cms.job_conversation_pending": "La conversación se está preparando",
   "cms.view_all": "Ver todo",
   "cms.search_by_guest_or_confirmation_code": "Buscar por huésped o código de confirmación",
   "cms.service_fee": "Tarifa de servicio",

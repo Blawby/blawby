@@ -830,7 +830,12 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     }
     const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
     const openFromCount = async (org: Org, bearer: string, range: TodayRange, category: TodayCategory, count: string, cardId: string) => {
-      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen
+      const agenda = async (path: string) => {
+        const { screen } = todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' }))
+        // Every card opens something: itself, or its lead above a Claim or Done strip.
+        for (const item of cards(screen.layout.body.children) ?? []) assert.equal((item.action ?? item.children?.[0]?.action)?.kind, 'route', item.id)
+        return screen
+      }
       const unfiltered = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=${range}`)).layout.body.children
       const links = unfiltered?.filter(node => node.role === 'heading').flatMap(node => node.children ?? []).filter(part => part.action)
       const allCards = cards(unfiltered)

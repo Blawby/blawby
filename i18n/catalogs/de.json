@@ -3298,6 +3298,7 @@
   "cms.search_tasks": "Aufgaben suchen",
   "cms.invalid_task_return": "Wähle, wohin du nach dieser Aufgabe zurückkehren möchtest.",
   "cms.task_conversation_unavailable": "Die Unterhaltung zu diesem Auftrag ist nicht verfügbar.",
+  "cms.job_conversation_pending": "Die Unterhaltung wird eingerichtet",
   "cms.view_all": "Alle anzeigen",
   "cms.search_by_guest_or_confirmation_code": "Nach Gast oder Bestätigungscode suchen",
   "cms.service_fee": "Servicegebühr",

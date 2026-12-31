@@ -501,9 +501,9 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, connect: 
   let record = existing
   // Containers are continued only from a receipt that says when they were made; any other is prepared again.
   const kept = existing?.state === 'preparing' ? JSON.parse(existing.provider_handles_json) as Partial<InstagramHandles> : null
-  let handles = kept?.checks_from ? kept as InstagramHandles : null
+  let handles = kept?.checks_from && (kept.container_id || kept.children) ? kept as InstagramHandles : null
   const save = async (state: 'preparing' | 'failed', fields: { containers?: Pick<InstagramHandles, 'children' | 'container_id'>; code?: PublicationCode; message?: string }) => {
-    const next: InstagramHandles | Record<string, never> = fields.containers
+    const next: InstagramHandles | Record<string, never> = state === 'preparing'
       ? { ...fields.containers, checks_from: nowIso(), connection_revision: target.connection_revision, actor_user_id: receipt.actorId } : {}
     const at = new Date(Math.max(Date.now(), record ? Date.parse(record.updated_at) + 1 : 0)).toISOString()
     const write = { query: `
@@ -529,6 +529,9 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, connect: 
     handles = fields.containers ? next as InstagramHandles : null
     return saved
   }
+  // The receipt reads `preparing` before Meta is asked for anything, so the post's words and media are not edited while its
+  // containers are made. The alarm it arms makes the containers of a receipt that still has none a minute later.
+  if (!handles) await save('preparing', {})
   try {
     const instagram = await connect()
     if (!handles) {

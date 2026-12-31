@@ -777,17 +777,14 @@ export function taskClaimRoleChoices(vertical: string | null, locale = 'en') {
 /** A clean offered to a home's cleaners that nobody has accepted: its host holds it, any of them may take it. */
 const OFFERED_SQL = (task: string) => `OR (${task}.kind = 'turnover' AND ${task}.status = 'open' AND ${task}.accepted_member_id IS NULL)`
 
-function claimAudienceSql(task: string, member: string, eligible = roleMatchesSql(`${member}.role`, claimRoles), roles = `',' || replace(${member}.role, ' ', '') || ','`) {
+function claimAudienceSql(task: string, member: string, role: string, eligible = roleMatchesSql(role, claimRoles), roles = `',' || replace(${role}, ' ', '') || ','`) {
   // Work someone added, or a home's clean offered to all its cleaners (#2091).
   return `${task}.kind IN ('custom', 'turnover') AND ${task}.claim_role IS NOT NULL
     AND ${eligible}
     AND instr(${roles}, ',' || ${task}.claim_role || ',') > 0
-    AND ${listingGrantSql(`${task}.organization_id`, `${task}.product_id`, `${member}.id`, 'task')}
-    AND (${task}.kind <> 'turnover' OR NOT ${turnoverDeclinedSql(task, `${member}.id`)})`
+    AND ${listingGrantSql(`${task}.organization_id`, `${task}.product_id`, member, 'task')}
+    AND (${task}.kind <> 'turnover' OR NOT ${turnoverDeclinedSql(task, member)})`
 }
-
-const viewerCanClaimSql = (task: string, user: string) => `EXISTS (SELECT 1 FROM member claimant
-  WHERE claimant.organizationId = ${task}.organization_id AND claimant.userId = ${user} AND ${claimAudienceSql(task, 'claimant')})`
 
 function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string, operationsRole: string): string {
   const responsibility = `(${alias}.assigned_member_id = m.id
@@ -815,7 +812,7 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
 export function taskScopeSql(alias: string, who: () => ViewerTerms): string {
   return `${alias}.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}')) AND EXISTS (
     SELECT 1 FROM member m WHERE m.id = ${who().member} AND m.organizationId = ${who().organization} AND m.userId = ${who().user}
-    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm'), 'm.role')})`
+    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm.id', 'm.role'), 'm.role')})`
 }
 
 /** `taskScopeSql` for a resolved viewer: every term is bound, in the order the SQL reads it. */
@@ -1135,7 +1132,8 @@ function taskContextParts(): BatchQuery[] {
       FROM ${listed} t CROSS JOIN messages m INDEXED BY messages_dedupe_key_unique
         ON ${declineMessagesSql('t', 'm')}
       WHERE t.kind = 'turnover' ORDER BY m.occurred_at`),
-    query(`SELECT t.id FROM ${listed} t WHERE t.status = 'open' AND ${viewerCanClaimSql('t', 'context.user_id')}`),
+    query(`SELECT t.id FROM ${listed} t WHERE t.status = 'open' AND EXISTS (SELECT 1 FROM member claimant
+      WHERE claimant.organizationId = t.organization_id AND claimant.userId = context.user_id AND ${claimAudienceSql('t', 'claimant.id', 'claimant.role')})`),
     query(`SELECT t.id FROM ${listed} t WHERE t.status = 'open' AND ${hostHoldsCleanSql('t')}`),
   ]
 }
@@ -1636,7 +1634,7 @@ export function taskListIdsQuery(query: TaskListQuery, now: Date, locale: string
   const candidates = `SELECT t.id${search ? `, t.closed_at, ${search.columns}` : ''}
     FROM task_access m CROSS JOIN tasks t ON t.organization_id = m.organization_id${search?.joins ?? ''}
     WHERE t.kind IN (SELECT value FROM json_each('${SUPPORTED_TASK_KINDS}'))
-      AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm', 'm.can_claim', 'm.claim_roles'), 'm.role')}
+      AND ${taskMemberScopeSql('t', 'm.can_assign', 'm.maintenance', 'm.assigned_operations', claimAudienceSql('t', 'm.id', 'm.role', 'm.can_claim', 'm.claim_roles'), 'm.role')}
       AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`
   // Stop D1 from expanding guest visibility checks into the Unicode folding expression.
   const selection = search
@@ -1836,12 +1834,12 @@ const nonPaymentWorkScopeSql = (viewer: WorkViewer) => `t.kind IN ('turnover', '
           AND ${taskScopeSql('t', () => viewer)}`
 
 /** Whether open work is the viewer's to do, so Today gives it a card of its own: theirs, theirs to take, or nobody's for a manager. Another person's job is not. */
-const viewerDoesSql = (viewer: WorkViewer) => `CASE t.kind
-  WHEN 'turnover' THEN t.assigned_member_id IS ${viewer.member} OR (t.claim_role IS NOT NULL AND (t.accepted_member_id IS NULL OR t.accepted_member_id IS NOT t.assigned_member_id) AND ${viewerCanClaimSql('t', viewer.user)})
-  WHEN 'custom' THEN t.assigned_member_id IS ${viewer.member} OR (t.assigned_member_id IS NULL AND (${viewer.organizationWide} = 1 OR t.claim_role IS NOT NULL))
-  WHEN 'maintenance' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
-  WHEN 'order_fulfillment' THEN t.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
-  WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = t.subject_id
+const viewerDoesSql = (viewer: WorkViewer, t = 't', canClaim = claimAudienceSql(t, viewer.member, viewer.role)) => `CASE ${t}.kind
+  WHEN 'turnover' THEN ${t}.assigned_member_id IS ${viewer.member} OR (${t}.claim_role IS NOT NULL AND (${t}.accepted_member_id IS NULL OR ${t}.accepted_member_id IS NOT ${t}.assigned_member_id) AND ${canClaim})
+  WHEN 'custom' THEN ${t}.assigned_member_id IS ${viewer.member} OR (${t}.assigned_member_id IS NULL AND (${viewer.organizationWide} = 1 OR ${t}.claim_role IS NOT NULL))
+  WHEN 'maintenance' THEN ${t}.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
+  WHEN 'order_fulfillment' THEN ${t}.assigned_member_id IS ${viewer.member} OR ${viewer.organizationWide} = 1
+  WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${t}.organization_id AND b.id = ${t}.subject_id
     AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', viewer.member, viewer.role, 'update', 'b')})
   ELSE 1 END`
 
@@ -1909,18 +1907,20 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
         CASE WHEN ${guestCard} THEN (SELECT u.image FROM user u WHERE u.id = r.user_id) END AS guest_image_url,
         p.kind AS product_kind, COALESCE(sc.internal_name, p.name) AS product_name, l.title AS location_title,
         r.id AS guest_conversation_id, sc.offer_cleans_on_decline OR sc.offer_cleans_to_all AS show_cleaning_assignment,
-        CASE WHEN ${guestCard} THEN ${conversationMemberSql('r', viewer.user)} ELSE 0 END AS viewer_seated,
+        CASE WHEN ${guestCard} THEN ${conversationMemberSql('r', viewer.user, 'booking')} ELSE 0 END AS viewer_seated,
         CASE WHEN ${guestCard} AND b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking,
+        ${viewerDoesSql(viewer, 'x', 'x.can_claim')} AS viewer_does,
         CASE WHEN x.kind IN ('maintenance', 'turnover') THEN (
           SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
           WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
             AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
           ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
-      FROM ${viewer.join ?? ''}(SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
-          ${viewerCanClaimSql('t', viewer.user)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
+      FROM ${viewer.join ?? ''}(-- LIMIT keeps SQLite from flattening this work into the query around it, which would plan each column again at every place it is read.
+        SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
+          ${claimAudienceSql('t', viewer.member, viewer.role)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,
           ${taskCardNotesSql(viewer.member)} AS notes,
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
-          t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer, ${viewerDoesSql(viewer)} AS viewer_does,
+          t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
           CASE t.kind WHEN 'message_delivery' THEN CASE t.subject_type WHEN 'booking' THEN t.subject_id ELSE g.booking_id END
             WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
@@ -1930,7 +1930,9 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
         FROM ${viewer.join ?? ''}tasks t
         LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
-        WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}) x
+        WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}
+          AND ${wideFrom === undefined ? `COALESCE(${WORK_AT_SQL}, '') <= ?` : `${WORK_AT_SQL} BETWEEN ? AND ?`}
+        LIMIT -1) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id
       -- A clean is of the home it was made for: a guest who changed homes leaves one behind.
       LEFT JOIN products p ON p.organization_id = x.organization_id AND p.id = COALESCE(CASE WHEN x.kind = 'turnover' THEN x.product_id END, b.product_id, x.product_id)
@@ -1938,7 +1940,6 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
       LEFT JOIN business_locations l ON l.organization_id = x.organization_id
         AND l.id = COALESCE(b.location_id, CASE WHEN x.kind IN ('maintenance', 'order_fulfillment') THEN x.location_id END, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-     WHERE ${wideFrom === undefined ? "COALESCE(x.work_at, '') <= ?" : 'x.work_at BETWEEN ? AND ?'}
      ORDER BY COALESCE(x.starts_at, x.due_at, x.work_at), x.id`,
     params: wideFrom === undefined ? [now, now, wideTo] : [now, now, wideFrom, wideTo],
   }
@@ -2214,7 +2215,7 @@ export const taskUpdatePath = (organizationId: string, taskId: string) =>
 async function claimTask(db: DbClient, viewer: TaskViewer, taskId: string, version: unknown): Promise<TaskView> {
   await assertRoleAllows({ ...viewer.principal, permissions: { task: ['claim'] } })
   const audience = `EXISTS (SELECT 1 FROM member m WHERE m.id = ? AND m.organizationId = t.organization_id
-    AND m.userId = ? AND ${claimAudienceSql('t', 'm')})`
+    AND m.userId = ? AND ${claimAudienceSql('t', 'm.id', 'm.role')})`
   const key = [viewer.principal.organizationId, taskId, viewer.memberId, viewer.principal.userId]
   const current = await queryFirst<TaskRow>(db, `SELECT t.* FROM tasks t WHERE t.organization_id = ? AND t.id = ? AND ${audience}`, key)
   // A clean offered to the home's cleaners is held by its host until one of them accepts it: taking it is accepting it.

@@ -518,7 +518,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         </View>
             {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
               {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
-        {entry.not_delivered && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null)
+        {(entry.not_delivered || entry.retryable) && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null, entry.not_delivered === true)
           : entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: ink.secondary }}>{entry.receipt}</Text> : null}
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
         {!team && entry.automatic && !data.personal && (!deliveryFailed || scheduledTo) ? <Text testID={deliveryFailed ? undefined : 'conversation-sent-automatically'} style={{ fontSize: 12, color: ink.secondary }}>

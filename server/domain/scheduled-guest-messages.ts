@@ -1,7 +1,7 @@
 import { planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { useNitroApp } from 'nitro/app'
-import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAllPages, queryFirst, type DbClient, type BatchQuery } from '~/server/db'
 import { guestContactKey, guestContactTaskQueries, stayDeliveryDeadline } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
 import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type BookingMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
@@ -226,7 +226,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
     && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return 'handled'
   const id = existing?.id ?? crypto.randomUUID()
-  await executeBatch(db, [existing ? {
+  await executeBatch(db, [{ ...planFailureAlert(values, source.organization_id, id), ...existing ? {
     query: `UPDATE scheduled_guest_messages SET product_id = ?, template_title = ?, template_version = ?, body = ?, due_at = ?, timezone = ?, status = ?, reason = ?, error_code = ?, error_field = ?, updated_at = ?
       WHERE id = ? AND status = 'pending' AND updated_at = ? AND ${templateGuard.query}`,
     params: [source.product_id, template.title, template.version, template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, existing.id, existing.updated_at, ...templateGuard.params],
@@ -237,9 +237,13 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
       ON CONFLICT DO NOTHING`,
     params: [id, source.organization_id, source.product_id, conversationId, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...templateGuard.params],
-  }], { operation: 'Plan a session’s scheduled message' })
+  } }], { operation: 'Plan a session’s scheduled message' })
   return 'handled'
 }
+
+/** A message that could not be planned is one nobody will send: the plan that records it alerts, as a failed send does. */
+const planFailureAlert = (values: Plan, organizationId: string, scheduledMessageId: string): Pick<BatchQuery, 'event'> =>
+  values.status === 'failed' ? { event: { type: 'message.not_delivered', organization_id: organizationId, scheduled_message_id: scheduledMessageId } } : {}
 
 async function savePlan(db: DbClient, template: MessageTemplateRow, source: BookedRecord, existing: ScheduledGuestMessageRow | null, values: Plan, now: string): Promise<void> {
   // Both observed sources are part of the write. A stale planner can neither
@@ -248,7 +252,7 @@ async function savePlan(db: DbClient, template: MessageTemplateRow, source: Book
   const scope = `EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) AND ${guard.query}`
   const guards = [template.id, template.organization_id, template.version, ...guard.params]
   const id = existing?.id ?? crypto.randomUUID()
-  await executeBatch(db, [existing ? {
+  await executeBatch(db, [{ ...source.conversation_id === null ? {} : planFailureAlert(values, source.organization_id, id), ...existing ? {
     query: `UPDATE scheduled_guest_messages SET product_id = ?, template_title = ?, template_version = ?, body = ?, due_at = ?, timezone = ?, status = ?, reason = ?, error_code = ?, error_field = ?, updated_at = ?
       WHERE id = ? AND status = 'pending' AND updated_at = ? AND ${scope}`,
     params: [source.product_id, template.title, template.version, template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, existing.id, existing.updated_at, ...guards],
@@ -259,7 +263,7 @@ async function savePlan(db: DbClient, template: MessageTemplateRow, source: Book
       ON CONFLICT(template_id, booking_id) DO NOTHING`,
     params: [id, source.organization_id, source.product_id, source.id, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...guards],
-  }], { operation: 'Plan scheduled guest message' })
+  } }], { operation: 'Plan scheduled guest message' })
 }
 
 // The reasons the planner itself cancels a check-in message. Only these come

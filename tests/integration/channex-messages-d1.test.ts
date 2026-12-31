@@ -806,9 +806,14 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     provider.refuseMessage = true
     assert.equal((await sendGuestThreadReply(db, { ...input, body: 'Refused, then answered on Airbnb', idempotencyKey: 'answered-elsewhere' })).ok, false)
     assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
+    // One that failed before it was posted is answered by the same reply.
+    const failedAt = new Date().toISOString()
+    await db.prepare(`INSERT INTO scheduled_guest_messages (id, organization_id, conversation_id, author_user_id, body, due_at, status, reason, error_code, error_field, started_at, created_at, updated_at)
+      VALUES ('never-posted', ?, ?, ?, 'Sent later', ?, 'failed', 'The provider failed.', 'DELIVERY_FAILED', 'delivery', ?, ?, ?)`).bind(ORG, result.conversation_id, OWNER, failedAt, failedAt, failedAt, failedAt).run()
     provider.messages.push(provider.message('host-answers', 'property', 'Answered on Airbnb', [], new Date(Date.now() + 60_000).toISOString().slice(0, -1)))
     await mirrorChannexThread(db, env, 'thread', 'property')
-    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
+    const answered = await hostConversation(db, env, result.conversation_id)
+    assert.deepEqual([answered.not_delivered, answered.failed_sends?.map(send => [send.id, send.not_delivered])], [false, [['never-posted', undefined]]])
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

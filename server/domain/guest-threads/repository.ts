@@ -6,7 +6,7 @@ import { isPlatformMessageAuthor, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/sh
 import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
-  MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
+  MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
   addressedToSql, archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestConversationMemberSql, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
@@ -930,13 +930,24 @@ export const unpostedSendSql = (conversation: string, scheduled: string) => `${s
   AND ${scheduled}.message_id IS NULL AND ${scheduled}.task_id IS NULL
   AND (${scheduled}.conversation_id = ${conversation}.id OR (${scheduled}.conversation_id IS NULL AND ${conversation}.kind = 'booking' AND ${scheduled}.booking_id = ${conversation}.booking_id))`
 
+/** The business's own reply that reached the conversation: typed here on the web, accepted by its provider, or written on the channel itself. */
+const successfulBusinessReplySql = (reply: string) => `(${reply}.author_kind = 'member' AND ${messageHasContentSql(reply)} AND (
+  (${reply}.event_name = '${MEMBER_REPLY_EVENT}' AND (${reply}.channel = 'web' OR EXISTS (SELECT 1 FROM guest_thread_deliveries sent
+    WHERE sent.message_id = ${reply}.id AND sent.purpose = 'member_reply' AND sent.provider <> 'log_only' AND sent.status IN ('accepted', 'sent', 'delivered', 'read'))))
+  OR ${reply}.event_name = '${MIRRORED_EVENT}'))`
+
+/** A scheduled message with no transcript entry is marked until it is dismissed or the business replies after it failed. */
+export const markedUnpostedSendSql = (conversation: string, scheduled: string) => `(${scheduled}.dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages reply
+  WHERE reply.conversation_id = ${conversation}.id AND ${successfulBusinessReplySql('reply')}
+    AND julianday(COALESCE(json_extract(reply.payload_json, '$.provider_inserted_at'), reply.occurred_at)) > julianday(${scheduled}.updated_at)))`
+
 /**
  * Whether a message in this conversation was not delivered, as iOS Messages marks the conversation: a reply with any delivery still
  * marked (markedDeliverySql), or a scheduled message that never reached it. Sending it again, or dismissing it, takes the mark away.
  */
 export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM messages fm JOIN guest_thread_deliveries fd ON fd.message_id = fm.id
     WHERE fm.conversation_id = ${conversation}.id AND ${markedDeliverySql('fd')})
-  OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${unpostedSendSql(conversation, 'fs')} AND fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND fs.dismissed_at IS NULL))`
+  OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${unpostedSendSql(conversation, 'fs')} AND fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND ${markedUnpostedSendSql(conversation, 'fs')}))`
 
 /** Clear the Inbox mark while keeping each message and its delivery failure in the thread. */
 export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string; guard: ConversationGuard }): Promise<{ not_delivered: boolean }> {

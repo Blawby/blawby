@@ -514,6 +514,18 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const resent = await resendScheduledGuestMessage(db, env, manager, providerFailed.id!)
     assert.equal(resent.status, 'sent')
     assert.equal(await db.prepare('SELECT m.body FROM scheduled_guest_messages s JOIN messages m ON m.id = s.message_id WHERE s.id = ?').bind(providerFailed.id).first('body'), 'Hey Eve, thanks for booking.')
+
+    // A message that fails while it is planned alerts the business: here the day before arrival skips 02:30.
+    const march = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2, 1))
+    const springForward = addLocalDays(march.toISOString().slice(0, 10), (7 - march.getUTCDay()) % 7 + 7)
+    const gus = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gus', check_in_date: addLocalDays(springForward, 1), check_out_date: addLocalDays(springForward, 2), adults: 1, guest_name: 'Gus', guest_email: 'gus@example.test', total_minor: 15_000 })
+    await queue.drain(env, 'stay.changed')
+    const alerts = () => db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries WHERE purpose = 'owner_alert'").first<number>('n')
+    const early = await saveMessageTemplate(db, env, manager, null, { title: 'Early note', body: 'Safe travels.', schedule: { trigger: 'check_in', offset_days: -1, local_time: '02:30', product_ids: [cabin.id] } })
+    assert.equal((await planned(gus.id, early.id))?.error_code, 'SCHEDULE_TIME_DOES_NOT_EXIST')
+    const before = (await alerts())!
+    await queue.runNext(env, 'message.not_delivered')
+    assert.ok((await alerts())! > before)
   } finally {
     await runtime.dispose()
   }

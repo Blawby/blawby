@@ -120,7 +120,13 @@ test('listing pricing separates discount types and opens help from the price doc
         }
         if (section === 'early-bird') {
           const requests: string[] = []
-          const onRequest = (request: { url(): string }) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()) }
+          // Help comes from the price document. The other tabs' documents can be read ahead while the page is idle.
+          const tabReads = new Set((await page.getByTestId('dashboard-nav').getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))))
+            .flatMap(to => { const level = to ? resolveDashboardRoute(to) : undefined; return level ? [new URL(level.documentPath, page.url()).href] : [] }))
+          const onRequest = (request: { url(): string; method(): string }) => {
+            const url = request.url()
+            if (new URL(url).pathname.startsWith('/api/') && !(request.method() === 'GET' && tabReads.has(url))) requests.push(url)
+          }
           page.on('request', onRequest)
           await page.getByTestId('catalog-learn-more').click()
           await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')

@@ -6,7 +6,7 @@ import { resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } fr
 import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean; read: number }
-interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number }
+interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number; speculative: boolean }
 interface SelectedNightsRefresh { origin: symbol; summary: string; grid: string }
 type ChangeListener = (scope: DocumentChange, paired?: SelectedNightsRefresh) => void
 const changes = new Set<ChangeListener>()
@@ -46,6 +46,12 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   let navigation = 0
   let changed = 0
   let opening: { path: string; grid?: string; controller: AbortController; take(): Promise<unknown> } | undefined
+  // Foreground flights can outlast their pane. Read-ahead waits for the requests to finish.
+  let foreground = 0
+  const quiet = new Set<() => void>()
+  function finishForeground() {
+    if (!--foreground) for (const listener of quiet) listener()
+  }
   const generation = (path: string) => generations.get(path) ?? 0
   function forget(path: string) {
     held.delete(path)
@@ -76,7 +82,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      navigation, controller, waiting: 0, discard: () => { discard(); controller.abort() },
+      navigation, controller, waiting: 0, speculative: low, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         read ? read(controller.signal) : request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
@@ -93,9 +99,11 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       }).finally(() => {
         if (reading.get(path) === flight) reading.delete(path)
         trimGeneration(path)
+        if (!flight.speculative) finishForeground()
       }),
     }
     reading.set(path, flight)
+    if (!low) foreground++
     return flight
   }
 
@@ -135,13 +143,30 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     store.open(summary, true, grid)
   }
 
-  /** A request on the wire is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
-   * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it, and each screen still waiting then asks again. */
+  /** A request a screen asked for is finished when its callers leave: its answer is held as if they were still there, so a screen that closes or
+   * re-subscribes does not cost the next reader a second request, and its failure is reported. Only an invalidation discards it, and each screen still waiting then asks again.
+   * A read ahead nobody waits for any more is cancelled. */
   async function join(path: string, signal: AbortSignal | undefined, low: boolean, flight: Reading): Promise<unknown> {
     flight.waiting++
+    if (!low && flight.speculative) {
+      foreground++
+      flight.speculative = false
+    }
     let abort: (() => void) | undefined
+    let joined = true
+    const leave = () => {
+      if (!joined) return
+      joined = false
+      flight.waiting--
+      if (abort) signal?.removeEventListener('abort', abort)
+      if (flight.speculative && !flight.waiting && signal?.aborted && reading.get(path) === flight) {
+        reading.delete(path)
+        flight.discard()
+        trimGeneration(path)
+      }
+    }
     const waiting = signal ? new Promise<unknown>((resolve, reject) => {
-      abort = () => reject(aborted(signal))
+      abort = () => { reject(aborted(signal)); leave() }
       signal.addEventListener('abort', abort, { once: true })
       flight.promise.then(resolve, reject)
     }) : flight.promise
@@ -157,8 +182,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (!low && !held.get(path)?.opened) remember(path, value, true, flight.navigation)
       return value
     } finally {
-      flight.waiting--
-      if (abort) signal?.removeEventListener('abort', abort)
+      leave()
     }
   }
 
@@ -255,6 +279,18 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       const subscription = { id, path, refresh }
       listeners.add(subscription)
       return () => { listeners.delete(subscription); trimGeneration(path) }
+    },
+    /** Track a host request that does not go through a document flight. */
+    async foregroundRequest(request: () => Promise<unknown>) {
+      foreground++
+      try { return await request() } finally { finishForeground() }
+    },
+    /** Whether a foreground request is in flight. */
+    busy: () => foreground > 0,
+    /** `listener` hears when the last foreground request finishes. */
+    whenQuiet(listener: () => void) {
+      quiet.add(listener)
+      return () => { quiet.delete(listener) }
     },
     watch(listener: (path: string, value: unknown) => void) {
       watchers.add(listener)

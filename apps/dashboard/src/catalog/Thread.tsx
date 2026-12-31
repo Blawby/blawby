@@ -328,6 +328,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const sentPhotos = new Set(sendingPhotos)
       setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
     }
+    // A retry borrows the attempt: a message still waiting in the composer keeps its own key.
+    const composed = again ? attempt.current : null
     try {
       if (sendAt && !again) {
         const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
@@ -347,14 +349,14 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: JSON.stringify(current.suggestion) } : {}) }, current.photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
         : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: current.suggestion } : {}) }))
       if ((!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
-      attempt.current = null
+      attempt.current = composed
       if (!again) clearComposer()
       if (requestingChange) setChangeSent(true)
       await refresh(true)
     } catch (cause) {
       const refused = attempt.current
       if (refused?.photos.length) {
-        attempt.current = null
+        attempt.current = composed
         setUnsent(current => [...current, refused])
         if (!again) clearComposer()
       }
@@ -462,7 +464,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {marked ? <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View> : null}
     </Pressable>
-    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null, 'conversation-try-again') : null}
+    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null || sending, 'conversation-try-again') : null}
   </View>
 
   const renderNotificationFailures = (entry: ConversationMessage, mine: boolean) => {

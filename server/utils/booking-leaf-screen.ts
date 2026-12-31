@@ -435,7 +435,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
     return refundScreen(locale, slug, back, paid.payment, {
       name: timed.guest_name, image: timed.guest_image_url, listing: timed.name,
-      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: timed.party_size, value: timed.party_size })].filter(Boolean).join(' • '),
+      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size)].filter(Boolean).join(' • '),
     })
   }
 

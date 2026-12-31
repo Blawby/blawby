@@ -149,20 +149,13 @@ export async function publicLocationOffersSection(env: CloudflareEnv, db: DbClie
   return publicSections(vertical, catalog, content, false).location(locationId)[section]
 }
 
-type PublicSqlScope = string | { sql: string }
-type PublicLocationScope = string | { sql: string; params: unknown[] }
-
 function appendPublicShellQueries(
   queries: BatchQuery[],
-  organizationId: PublicSqlScope,
+  organizationId: string,
   previewMenu = false,
 ): PublicShellQueryIndexes {
   const push = (query: string, params: unknown[]) => {
-    const index = queries.length
-    queries.push(typeof organizationId === 'string'
-      ? { query, params }
-      : { query: query.replaceAll('?', organizationId.sql) })
-    return index
+    return queries.push({ query, params }) - 1
   }
 
   return {
@@ -213,11 +206,6 @@ export function readPublicShellRows(
 ) {
   const organizationId = organization.id
   return oncePerRequest(event, `public-shell-rows:${organizationId}:${locale}:${previewMenu}:${includeReviews}:${collectionKind}`, async () => {
-    const preloaded = event.context.publicDocumentShell as PublicDocumentShell | undefined
-    if (!previewMenu && preloaded?.organizationId === organizationId && preloaded.locale === locale
-      && preloaded.includeReviews === includeReviews && preloaded.collectionKind === collectionKind) {
-      return preloaded.plan.read(db, cloudflareEnv(event), organization, preloaded.results)
-    }
     const plan = preparePublicShellRows(organizationId, locale, { previewMenu, includeReviews, collectionKind })
     return plan.read(db, cloudflareEnv(event), organization, await executeBatch(db, plan.queries, {
       operation: includeReviews ? 'Read public shell and reviews' : 'Read public shell',
@@ -225,17 +213,8 @@ export function readPublicShellRows(
   })
 }
 
-export interface PublicDocumentShell {
-  organizationId: string
-  locale: string
-  includeReviews: boolean
-  collectionKind: PublicDocumentCollectionKind | undefined
-  plan: ReturnType<typeof preparePublicShellRows>
-  results: D1Result[]
-}
-
 export function preparePublicShellRows(
-  organizationId: PublicSqlScope, locale: PublicSqlScope,
+  organizationId: string, locale: string,
   { previewMenu, includeReviews, collectionKind }: { previewMenu: boolean; includeReviews: boolean; collectionKind?: PublicDocumentCollectionKind },
 ) {
   const queries: BatchQuery[] = []
@@ -243,8 +222,7 @@ export function preparePublicShellRows(
   indexes.pageLinks = queries.push(publishedTenantPagePathsQuery(organizationId, locale)) - 1
   if (includeReviews) {
     indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
-    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery(`organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
-      typeof organizationId === 'string' ? [organizationId] : [])) - 1
+    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery('organization_id = ?', [organizationId])) - 1
   }
   const collection = collectionKind ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
   const experiences = preparePublicExperiences(organizationId)
@@ -264,17 +242,17 @@ export function preparePublicShellRows(
   }
 }
 
-export function publicProductMediaQuery(organizationId: PublicSqlScope, kind: string | undefined, cards: boolean, locationId?: PublicLocationScope): BatchQuery {
+export function publicProductMediaQuery(organizationId: string, kind: string | undefined, cards: boolean, locationId?: string): BatchQuery {
   return {
     query: `SELECT ma.*, mp.owner_id AS product_id, mp.slot, mp.sort_order
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
-      WHERE mp.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND mp.owner_type = 'product'
+      WHERE mp.organization_id = ? AND mp.owner_type = 'product'
         AND ${cards ? "mp.slot = 'image'" : "mp.slot IN ('image', 'gallery')"} AND mp.status = 'active'
         ${kind ? 'AND EXISTS (SELECT 1 FROM products p WHERE p.id = mp.owner_id AND p.organization_id = mp.organization_id AND p.kind = ?)' : ''}
-        ${locationId ? `AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = mp.organization_id AND pl.product_id = mp.owner_id AND pl.location_id = ${typeof locationId === 'string' ? '?' : locationId.sql})` : ''}
+        ${locationId ? `AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = mp.organization_id AND pl.product_id = mp.owner_id AND pl.location_id = ?)` : ''}
       ORDER BY mp.owner_id, mp.slot, mp.sort_order, mp.id`,
-    params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(kind ? [kind] : []), ...(typeof locationId === 'string' ? [locationId] : locationId?.params ?? [])],
+    params: [organizationId, ...(kind ? [kind] : []), ...(locationId ? [locationId] : [])],
   }
 }
 
@@ -285,7 +263,7 @@ export function publicDocumentCollectionKind(path: string): PublicDocumentCollec
   if (path === '/reservations') return 'table'
 }
 
-export function preparePublicCollectionRows(organizationId: PublicSqlScope, kind: PublicDocumentCollectionKind, previewMenu: boolean, locationId?: PublicLocationScope) {
+export function preparePublicCollectionRows(organizationId: string, kind: PublicDocumentCollectionKind, previewMenu: boolean, locationId?: string) {
   const products = preparePublicProductSelection(organizationId, kind, kind !== 'dish' || !previewMenu, locationId)
   const merged = mergeStatements(products.ids, products.queries)
   const sections = prepareCollectionList({ organizationId })
@@ -293,7 +271,7 @@ export function preparePublicCollectionRows(organizationId: PublicSqlScope, kind
     queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), merged.query, ...sections.queries],
     read([media, productRows, ...rows]: D1Result[]) {
       return { media: media!.results, products: products.read(merged.read(productRows!)),
-        collections: sections.read(rows).filter(row => typeof locationId !== 'string' || row.location_id === null || row.location_id === locationId) }
+        collections: sections.read(rows).filter(row => !locationId || row.location_id === null || row.location_id === locationId) }
     },
   }
 }

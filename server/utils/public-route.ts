@@ -1,27 +1,29 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { setHeader } from 'nitro/h3'
-import { executeBatch, queryFirst } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { selectPrice } from '~/shared/prices'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { getPublishedBlogPost } from '~/server/utils/content/publishing'
-import { listQa } from '~/server/utils/location-qa'
+import { listQa, qaListQuery } from '~/server/utils/location-qa'
 import { assertExactCanonicalLocale, publicTenantLocaleNames, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import { mediaPlacementsQuery, toResolvedMediaAsset, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { preparePublicLocationReviews, readPublicLocationReviews, visiblePublicReview } from '~/server/utils/organization-reviews'
-import { hydrateProductMedia, listCollections, listOrganizationProducts, publicProduct } from '~/server/utils/product-management'
+import { hydrateProductMedia, prepareCollectionList, preparePublicProducts, publicExperienceIds, publicProduct } from '~/server/utils/product-management'
 import { previewSecretOf, resolvePreviewAuthorization } from '~/server/utils/preview-token'
 import { loadPublicBase } from '~/server/utils/public-base'
-import { listPublicLocaleRepresentations, publicResourceLocaleQuery, type LocalizedRouteCandidate } from '~/server/utils/public-locale-representations'
-import { indexStoredPublicLocalizations, loadExactPublicLocalizations, preloadedPublicLocalizations, projectExactLocalizedCollection, projectLocalizedMediaAlt } from '~/server/utils/public-localization'
+import { listPublicLocaleRepresentations, publicResourceLocaleQuery } from '~/server/utils/public-locale-representations'
+import { loadExactPublicLocalizations, projectExactLocalizedCollection, projectLocalizedMediaAlt } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { preparePublicCollectionRows, publicDocumentCollectionKind, readPublicShellRows } from '~/server/utils/public-shell-query'
-import { getPublicTenantPageForPath } from '~/server/utils/public-tenant-pages'
-import type { PublicMenuProduct, PublicProduct } from '~/server/types/products'
+import { getPublicTenantPageForPath, preparePublicAuthoredPage } from '~/server/utils/public-tenant-pages'
+import type { Product, PublicMenuProduct, PublicProduct } from '~/server/types/products'
 import { siteRendersPageDocumentAt } from '~/shared/tenant-page-paths'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
-import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
+import { preparePublicSocialMedia } from '~/server/utils/public-social-image'
+import type { CloudflareEnv } from '~/server/utils/auth'
+import type { PublicPageRequest } from '~/utils/public-page-request'
 
 const pages = new Set(['home', 'locations', 'location', 'about', 'contact', 'reservations', 'qa', 'reviews', 'posts', 'photos', 'menu', 'products', 'experiences', 'stays', 'blog'])
 const datasets = new Set(['content', 'location', 'products', 'reviews', 'photos', 'qa', 'menu_cards', 'blog_post'])
@@ -29,49 +31,65 @@ const slugPattern = /^[a-z0-9_-]+$/
 const photoCategories = new Set(['EXTERIOR', 'INTERIOR', 'FOOD', 'MENU', 'TEAM'])
 type MediaRow = MediaAsset & { product_id: string; slot: string }
 type Location = { id: string; slug: string; title: string }
-type LocationDocumentRoute = { slug: string; page: string; locale: string }
+type PhotoRow = MediaAsset & { placement_id: string; owner_id: string; owner_type: string; slot: string; sort_order: number }
 
-function publicLocationBySlug(organization: string | { sql: string }, slug: string, translation?: string) {
-  const localeFilter = translation ? `AND EXISTS (
-    SELECT 1 FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
-    WHERE rl.organization_id = bl.organization_id AND rl.resource_type = 'business_location'
-      AND rl.resource_id = bl.id AND rl.locale = ?
-  )` : ''
-  return {
-    selection: `FROM business_locations bl
-      WHERE bl.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
-        AND bl.slug = ? AND ${publicLocationSql('bl')} ${localeFilter} LIMIT 1`,
-    params: [...(typeof organization === 'string' ? [organization] : []), slug, ...(translation ? [translation] : [])],
-  }
+const publicLocationQuery = (organizationId: string, slug: string): BatchQuery => ({ query: `SELECT bl.id, bl.slug, bl.title FROM business_locations bl
+  WHERE bl.organization_id = ? AND bl.slug = ? AND ${publicLocationSql('bl')} LIMIT 1`, params: [organizationId, slug] })
+
+const publicLocationsQuery = (organizationId: string): BatchQuery => ({
+  query: `SELECT bl.id, bl.slug, bl.title FROM business_locations bl WHERE bl.organization_id = ? AND ${publicLocationSql('bl')}`, params: [organizationId] })
+
+function publicPhotosQuery(organizationId: string, locationId?: string): BatchQuery {
+  const plan = mediaPlacementsQuery({ organizationId, ownerType: 'business_location', slot: 'gallery',
+    owners: locationId ? [locationId] : { sql: `SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ? AND ${publicLocationSql('bl')}`, params: [organizationId] } })
+  return { ...plan, query: `SELECT * FROM (${plan.query}) WHERE kind = 'image' ORDER BY owner_id, sort_order, placement_id LIMIT 100` }
 }
 
-export interface PublicLocationDocument extends LocationDocumentRoute {
-  organization_id: string
-  location: Location | undefined
-  plan: ReturnType<typeof preparePublicLocationDocument>
-  results: D1Result[]
-}
+const catalogKind = (page: string) => page === 'experiences' ? 'experience' : page === 'stays' ? 'stay' : undefined
 
-export function preparePublicLocationDocument(organization: { sql: string }, route: LocationDocumentRoute, sourceLocale: string) {
-  const { slug, page, locale } = route
-  const location = publicLocationBySlug(organization, slug, locale === sourceLocale ? undefined : locale)
-  const scope = { sql: `(SELECT bl.id ${location.selection})`, params: location.params }
-  const collection = page === 'menu' ? preparePublicCollectionRows(organization, 'dish', false, scope) : null
-  const reviews = page === 'menu' ? null : preparePublicLocationReviews(organization, scope, page === 'reviews')
+/** A page's products and collections. The site's experiences are the shell's own read, so `/experiences` reads only their pictures. */
+function preparePublicCatalog(organizationId: string, page: string, locationId?: string) {
+  const collections = prepareCollectionList({ organizationId })
+  const products = page === 'experiences' && !locationId ? null
+    : preparePublicProducts({ organizationId, locationId, kind: catalogKind(page), publishedOnly: true })
+  const { query: sql, params } = publicExperienceIds(organizationId)
+  const pictures = products ? null : preparePublicSocialMedia(organizationId, 'product', { sql, params })
   return {
-    queries: [
-      publicResourceLocaleQuery(organization, 'business_location', scope),
-      ...(collection?.queries ?? reviews?.queries ?? []),
-    ],
-    read([localizedRows, ...contentRows]: D1Result[], organizationId: string, locationId: string) {
-      const catalog = collection?.read(contentRows)
-      return {
-        candidates: localizedRows!.results as LocalizedRouteCandidate[],
-        collection: catalog ? { ...catalog, collections: catalog.collections.filter(row => row.location_id === null || row.location_id === locationId) } : null,
-        reviews: reviews?.read(contentRows, organizationId),
-      }
+    queries: [...collections.queries, ...products?.queries ?? pictures!.queries],
+    async read(rows: D1Result[], db: DbClient, env: CloudflareEnv, experiences: () => Promise<Product[]>) {
+      const catalog = rows.slice(collections.queries.length)
+      const items = products ? (await products.read(catalog, db, env)).ready : await experiences()
+      return { collections: collections.read(rows.slice(0, collections.queries.length)), media: [], products: pictures
+        ? await hydrateProductMedia(db, organizationId, items, pictures.read(catalog, organizationId, items.map(item => item.id))) : items }
     },
   }
+}
+
+/** The page document a public page shows its own content from, or none. */
+function publicPageDocumentPath(site: ReturnType<typeof resolvePublicSite>, page: string, sourcePath: string) {
+  return page === 'location' && siteRendersPageDocumentAt(site, sourcePath) ? sourcePath : site.pageDocuments.recipes[page] ?? null
+}
+
+/** What `readPublicRoute` reads for a page beside the shell, given the location its URL names and its own path when no document is there. */
+export function publicRouteQueries(organizationId: string, request: Omit<PublicPageRequest, 'locale'>, context: { themeId: string | null; sourcePath: string; undocumentedPath: string | null; locale: string; locationId: string | null }): BatchQuery[] {
+  const { datasets, location: slug } = request
+  const { locationId, locale } = context
+  const page = request.page ?? 'home'
+  const reads = (dataset: PublicPageRequest['datasets'][number]) => datasets.includes(dataset)
+  if (slug && !locationId) return [publicLocationQuery(organizationId, slug)]
+  const collectionKind = publicDocumentCollectionKind(`/${page}`)
+  const documentPath = reads('content') ? publicPageDocumentPath(resolvePublicSite({ themeId: context.themeId }), page, context.sourcePath) : null
+  return [
+    ...slug && locationId ? [publicLocationQuery(organizationId, slug), publicResourceLocaleQuery(organizationId, 'business_location', locationId)] : [],
+    ...!reads('products') ? [] : collectionKind ? locationId ? preparePublicCollectionRows(organizationId, collectionKind, false, locationId).queries : [] : [
+      ...preparePublicCatalog(organizationId, page, locationId ?? undefined).queries,
+      ...locationId || page === 'experiences' ? [] : [publicLocationsQuery(organizationId)],
+    ],
+    ...locationId && reads('reviews') ? preparePublicLocationReviews(organizationId, locationId, page !== 'location').queries : [],
+    ...reads('photos') ? [publicPhotosQuery(organizationId, locationId ?? undefined)] : [],
+    ...reads('qa') ? [qaListQuery(organizationId, locationId, locale, true, null)] : [],
+    ...documentPath && documentPath !== context.undocumentedPath ? preparePublicAuthoredPage(organizationId, documentPath, locale).queries : [],
+  ]
 }
 
 export async function readPublicRoute(
@@ -102,57 +120,42 @@ export async function readPublicRoute(
   ])
   if ((slug || page === 'locations') && !hasPublicLocationPages(organization.vertical)) throw new HTTPError({ statusCode: 404, statusMessage: 'Page not found' })
   const language = await readPublicOrganizationLanguage(event, db, organizationId, locale ?? source.locale, source)
-  const documentLocation = event.context.publicLocationDocument as PublicLocationDocument | undefined
-  const locationDocument = !preview && documentLocation?.organization_id === organizationId && documentLocation.slug === slug
-    && documentLocation.page === page && documentLocation.locale === language.locale ? documentLocation : undefined
-  const locationQuery = slug && !locationDocument ? publicLocationBySlug(organizationId, slug) : null
-  const location = locationDocument ? locationDocument.location
-    : locationQuery ? await queryFirst<Location>(db, `SELECT bl.id, bl.slug, bl.title ${locationQuery.selection}`, locationQuery.params) : null
+  const locationQuery = slug ? publicLocationQuery(organizationId, slug) : null
+  const location = locationQuery ? await queryFirst<Location>(db, locationQuery.query, locationQuery.params) : null
   if (slug && !location) throw new HTTPError({ statusCode: 404, statusMessage: 'Location not found' })
-  const stored = language.source ? undefined : preloadedPublicLocalizations(event, organizationId, language.locale)
-  const translations = language.source ? []
-    : stored ? indexStoredPublicLocalizations(stored) : await loadExactPublicLocalizations(env, db, organizationId, language.locale)
+  const translations = language.source ? [] : await loadExactPublicLocalizations(env, db, organizationId, language.locale)
   // A location's page in another language is its translation, at the same slug.
   if (location && !language.source && !translations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Localized location was not found' })
   }
-  const locationContent = locationDocument && location
-    ? locationDocument.plan.read(locationDocument.results, organizationId, location.id) : null
 
   const previewMenu = preview && organization.vertical === 'restaurant'
   const collectionKind = includesProducts && (page === 'menu' || page === 'reservations') ? publicDocumentCollectionKind(`/${page}`) : undefined
   const globalReviews = requested.has('reviews') && !slug
-  const kind = page === 'experiences' ? 'experience' : page === 'stays' ? 'stay' : undefined
-  // These documents already have the queries in the tenant batch. The shell and
-  // page consume the same results. Other routes call their own readers directly.
-  const documentRows = !slug && (globalReviews || collectionKind || (includesProducts && kind === 'experience'))
+  // The shell and these pages consume the same results.
+  const documentRows = !slug && (globalReviews || collectionKind || (includesProducts && page === 'experiences'))
     ? readPublicShellRows(event, db, organization, language.locale, previewMenu, globalReviews, collectionKind)
     : null
   const locationsRead = !includesProducts ? [] : location ? [location] : documentRows
     ? documentRows.then(({ results, indexes }) => results[indexes.locations]!.results as Location[])
-    : executeBatch(db, [{
-      query: `SELECT bl.id, bl.slug, bl.title FROM business_locations bl WHERE bl.organization_id = ? AND ${publicLocationSql('bl')}`,
-      params: [organizationId],
-    }], { operation: 'Read catalog locations' }).then(([rows]) => rows!.results as Location[])
+    : executeBatch(db, [publicLocationsQuery(organizationId)], { operation: 'Read catalog locations' }).then(([rows]) => rows!.results as Location[])
   signal?.throwIfAborted()
 
   const sourcePath = location ? `/locations/${location.slug}${page === 'location' ? '' : `/${page}`}` : page === 'home' ? '/' : `/${page}`
   const site = resolvePublicSite({ themeId: organization.theme_id })
-  const documentPath = requested.has('content') ? page === 'location' && siteRendersPageDocumentAt(site, sourcePath)
-    ? sourcePath : site.pageDocuments.recipes[page] ?? null : null
+  const documentPath = requested.has('content') ? publicPageDocumentPath(site, page, sourcePath) : null
   const loadRepresentations = () => listPublicLocaleRepresentations(env, db, {
     organizationId, sourcePath, sourceLocale: source, publishedLocaleRoute: !location,
     publishedLocales: publicTenantLocaleNames(event, organizationId),
-    candidates: locationContent?.candidates,
     ...(location ? { resource: { type: 'business_location' as const, id: location.id } } : {}),
   })
   const collectionRead = !includesProducts ? null : collectionKind
-    ? locationContent?.collection ?? (documentRows ? documentRows.then(value => value.collection!) : readScopedCollection(collectionKind))
+    ? documentRows ? documentRows.then(value => value.collection!) : readScopedCollection(collectionKind)
     : readCatalog()
   const fullLocationReviews = page !== 'location'
   const [catalog, reviewRows, media, qa, tenantPage, article, routeRepresentations, locations] = await Promise.all([
     collectionRead,
-    location && requested.has('reviews') ? locationContent?.reviews ?? readPublicLocationReviews(db, organizationId, location.id, fullLocationReviews)
+    location && requested.has('reviews') ? readPublicLocationReviews(db, organizationId, location.id, fullLocationReviews)
       : globalReviews && documentRows ? documentRows.then(({ results, indexes }) => ({
         reviews: (results[indexes.reviews!]!.results as Record<string, unknown>[]).map(visiblePublicReview),
         aggregate: readPublicReviewAggregate(results[indexes.reviewsAggregate!]!.results as Record<string, unknown>[]),
@@ -214,16 +217,10 @@ export async function readPublicRoute(
   }
 
   async function readCatalog() {
-    const [items, collections] = await Promise.all([
-      kind === 'experience' && documentRows ? documentRows.then(row => row.experiences)
-        : listOrganizationProducts(db, { organizationId, locationId: location?.id, kind, publishedOnly: true, env }),
-      listCollections(db, { organizationId }),
-    ])
-    return {
-      products: await hydrateProductMedia(db, organizationId, items),
-      collections: location ? collections.filter(row => row.location_id === null || row.location_id === location.id) : collections,
-      media: [],
-    }
+    const plan = preparePublicCatalog(organizationId, page, location?.id)
+    const read = await plan.read(await executeBatch(db, plan.queries, { operation: 'Read a public catalog' }), db, env,
+      async () => (await documentRows!).experiences)
+    return location ? { ...read, collections: read.collections.filter(row => row.location_id === null || row.location_id === location.id) } : read
   }
 
   function localizeProducts<T extends (typeof sourceProducts)[number]>(products: T[]): T[] {
@@ -237,12 +234,8 @@ export async function readPublicRoute(
   }
 
   async function readPhotos() {
-    const plan = mediaPlacementsQuery({ organizationId, ownerType: 'business_location', slot: 'gallery',
-      owners: location ? [location.id] : { sql: `SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ? AND ${publicLocationSql('bl')}`, params: [organizationId] } })
-    const [result] = await executeBatch(db, [{
-      ...plan, query: `SELECT * FROM (${plan.query}) WHERE kind = 'image' ORDER BY owner_id, sort_order, placement_id LIMIT 100`,
-    }], { operation: 'Read public gallery' })
-    const photos = (result!.results as (MediaAsset & { placement_id: string; owner_id: string; owner_type: string; slot: string; sort_order: number })[]).map(row => {
+    const { query, params } = publicPhotosQuery(organizationId, location?.id)
+    const photos = (await queryAll<PhotoRow>(db, query, params)).map(row => {
       const category = row.category?.toUpperCase()
       return {
         ...toResolvedMediaAsset(row), asset_id: row.id, placement_id: row.placement_id, owner_type: row.owner_type,

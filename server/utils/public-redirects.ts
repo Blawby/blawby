@@ -1,3 +1,5 @@
+import type { BatchQuery } from '~/server/db'
+
 export interface PublicTenantRedirect {
   toPath: string | null
   statusCode: number | null
@@ -25,4 +27,47 @@ export function publicTenantRedirectQuery(organization: string | { sql: string }
        AND p.organization_id = r.organization_id AND p.locale = r.locale AND root.path = r.page_path
    )
    LIMIT 1`, params: [...(typeof organization === 'string' ? [organization] : []), path, path.split('/')[1] ?? ''] }
+}
+
+/**
+ * Blawby's own articles used to carry their category between the prefix and
+ * the slug — /blog/{category}/{slug}, /docs/{category}/{slug}, and the same
+ * shape for both markdown mirrors. They are addressed by slug now, so any URL
+ * published under the old shape keeps working by dropping the segment that
+ * stopped meaning anything. Listing the moved articles instead would go stale
+ * the first time one is renamed. `/{blog,docs}/category/{slug}` is a category's
+ * own page now, and no old category was named "category", so it is not one.
+ */
+const ARTICLE_CATEGORY_PATH = /^\/(blog|docs|blog-md|docs-md)\/(?!category\/)[^/]+\/([^/]+)$/
+
+export function articlePathWithoutCategory(pathname: string): string | null {
+  const match = ARTICLE_CATEGORY_PATH.exec(pathname)
+  return match ? `/${match[1]}/${match[2]}` : null
+}
+
+/** Blawby's own redirect rows, by the address an old categorized article URL shortens to. */
+export function platformRedirectQuery(organizationId: string, pathname: string): BatchQuery {
+  return { query: `SELECT to_path FROM organization_redirects
+    WHERE organization_id = ? AND locale = (SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1) AND from_path = ? AND behavior = 'redirect' LIMIT 1`,
+  params: [organizationId, organizationId, articlePathWithoutCategory(pathname) ?? pathname] }
+}
+
+/** The offering an old location-scoped product address names, when its page is now the site's own; none for any other path. */
+export function retiredProductQuery(organizationId: string, path: string): BatchQuery[] {
+  const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
+  if (!moved) return []
+  // A stale link can carry anything; a pathname the URL parser kept but
+  // percent-decoding rejects is simply not a slug we ever issued.
+  let slug: string
+  try {
+    slug = decodeURIComponent(moved[1]!)
+  } catch {
+    return []
+  }
+  // Product kind owns the route. A service can take bookings while retaining
+  // its branch's product URL.
+  return [{ query: `SELECT p.slug, p.kind FROM products p
+      JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ? AND pp.published = 1
+     WHERE p.slug = ? AND p.active = 1 AND p.kind IN ('experience', 'stay', 'item')
+     LIMIT 1`, params: [organizationId, slug] }]
 }

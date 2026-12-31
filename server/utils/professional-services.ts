@@ -1,6 +1,6 @@
 import { consultationChoiceDefinitions } from '~/shared/organization-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { HTTPError } from 'nitro';
 import { z } from 'zod'
 import type {
@@ -54,14 +54,14 @@ export async function setPublicConsultationMode(db: DbClient, organizationId: st
   return { ...settings, mode, external_url: external }
 }
 
-export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
-  const row = await queryFirst<{ consultation_settings_json: string }>(db, `
-    SELECT consultation_settings_json
-      FROM organization
-     WHERE id = ? AND json_type(consultation_settings_json) = 'object'
-     LIMIT 1
-  `, [organizationId])
+export function publicConsultationSettingsQuery(organizationId: string) {
+  return { query: `SELECT consultation_settings_json FROM organization
+    WHERE id = ? AND json_type(consultation_settings_json) = 'object' LIMIT 1`, params: [organizationId] }
+}
 
+export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
+  const { query, params } = publicConsultationSettingsQuery(organizationId)
+  const row = await queryFirst<{ consultation_settings_json: string }>(db, query, params)
   return publicConsultationFromJson(row?.consultation_settings_json ?? null)
 }
 
@@ -90,8 +90,8 @@ export async function getPublicConsultationSettings(db: DbClient, organizationId
   return requireConsultationSettings(await getOptionalPublicConsultationSettings(db, organizationId))
 }
 
-export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {
-  const row = await queryFirst<ApiRecord>(db, `
+export function publicComplianceQueries(organizationId: string) {
+  return [{ query: `
     SELECT json_extract(settings_json, '$.compliance.entity_name') AS entity_name,
            json_extract(settings_json, '$.compliance.dba_name') AS dba_name,
            json_extract(settings_json, '$.compliance.entity_type') AS entity_type,
@@ -109,9 +109,7 @@ export async function getPublicCompliance(db: DbClient, organizationId: string):
       FROM organization
      WHERE id = ? AND json_type(settings_json, '$.compliance') = 'object'
      LIMIT 1
-  `, [organizationId])
-  if (!row) return null
-  const mediaRows = await queryAll<ApiRecord>(db, `
+  `, params: [organizationId] }, { query: `
     SELECT ma.id, ma.public_url, ma.kind, ma.alt_text, ma.file_name,
            mp.slot
       FROM media_placements mp
@@ -119,7 +117,14 @@ export async function getPublicCompliance(db: DbClient, organizationId: string):
      WHERE mp.organization_id = ? AND mp.owner_type = 'organization' AND mp.owner_id = ?
        AND mp.slot = 'compliance_document' AND mp.status = 'active'
      ORDER BY mp.sort_order
-  `, [organizationId, organizationId])
+  `, params: [organizationId, organizationId] }]
+}
+
+export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {
+  const [compliance, documents] = await executeBatch(db, publicComplianceQueries(organizationId), { operation: 'Read public compliance' })
+  const row = compliance!.results[0] as ApiRecord | undefined
+  if (!row) return null
+  const mediaRows = documents!.results as ApiRecord[]
   return {
     entity_name: typeof row.entity_name === 'string' ? row.entity_name : null,
     dba_name: typeof row.dba_name === 'string' ? row.dba_name : null,

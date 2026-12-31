@@ -1,6 +1,6 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, readInstant, type BatchQuery, type DbClient } from '~/server/db'
 import { bookableSessions, slotCalendars, slotReadQueries, type SlotCalendar, type SlotRead } from '~/server/utils/availability'
 import { listOrganizationProducts } from '~/server/utils/product-management'
 import type { PublicProduct } from '~/server/types/products'
@@ -112,6 +112,15 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
 
 export type PublicAvailabilityRead = { slug: string; plan: ReturnType<typeof preparePublicProductAvailability>; rows: D1Result[] }
 
+const productRead = (product: { id: string }): BatchQuery => ({ query: 'SELECT ?', params: [product.id] })
+
+/** What a product's first sessions are read from. The place asked for narrows the rows once read, so the statements are the same for each. */
+export function publicBookingSessionQueries(organizationId: string, product: Pick<PublicProduct, 'id' | 'kind'>, now: Date, input: AvailabilityInput = {}, preview = false): BatchQuery[] {
+  const request = { ...availabilityRequest(input, now), locationId: undefined }
+  return [...slotReadQueries(slotRead(organizationId, productRead(product), request, now, preview ? 'editor' : 'bookable')),
+    ...product.kind === 'service' ? [{ query: 'SELECT consultation_settings_json FROM organization WHERE id=?', params: [organizationId] }] : []]
+}
+
 /**
  * The product page's first render: the same times the availability feed
  * returns. A preview of an experience not yet on sale reads what its saved
@@ -124,20 +133,15 @@ export async function readPublicBookingSessions(db: DbClient, organizationId: st
   const identity = { id: product.id, name: product.name, slug: product.slug }
   const needsConsultationMode = product.kind === 'service'
   if (product.order_url && !needsConsultationMode) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
-  const now = new Date()
+  const now = readInstant(db)
   const request = availabilityRequest(input, now)
-  const read = slotRead(organizationId, { query: 'SELECT ?', params: [product.id] }, request, now, preview ? 'editor' : 'bookable')
-  const queries = slotReadQueries(read)
-  if (needsConsultationMode) queries.push({
-    query: 'SELECT consultation_settings_json FROM organization WHERE id=?', params: [organizationId],
-  })
-  const rows = await executeBatch(db, queries, { operation: 'Read product sessions' })
+  const rows = await executeBatch(db, publicBookingSessionQueries(organizationId, product, now, input, preview), { operation: 'Read product sessions' })
   if (needsConsultationMode) {
     const organization = rows.pop()!.results[0] as { consultation_settings_json: string | null } | undefined
     if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     if (!acceptsPublicConsultationBookings(organization.consultation_settings_json) || product.order_url) return { unit: 'slot' as const, product: identity, timezone: null, sessions: [] }
   }
-  const calendar = slotCalendars(read, rows).get(product.id)
+  const calendar = slotCalendars(slotRead(organizationId, productRead(product), request, now, preview ? 'editor' : 'bookable'), rows).get(product.id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
   return publicSessions(calendar, identity, request, now)
 }

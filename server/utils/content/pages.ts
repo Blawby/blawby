@@ -293,7 +293,7 @@ export function pageRepresentationQuery(
   }
 }
 
-function configuredPageLocaleQuery(organizationId: string | { sql: string }, locale: string): BatchQuery {
+export function configuredPageLocaleQuery(organizationId: string | { sql: string }, locale: string): BatchQuery {
   const org = typeof organizationId === 'string' ? bound(organizationId) : { query: organizationId.sql, params: [] }
   // Authoring can read and write a configured language before it is published.
   return { query: `SELECT locale FROM organization_locales WHERE organization_id = ${org.query} AND locale = ?`, params: [...org.params, locale] }

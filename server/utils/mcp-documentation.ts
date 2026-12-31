@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { queryFirst, type DbClient } from '~/server/db'
+import { queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { canonicalCatalogSnapshot } from '~/server/utils/mcp-catalog'
-import { getPlatformOrganization } from '~/server/utils/platform-organization'
+import { platformOrganizationQuery } from '~/server/utils/platform-organization'
 import type { McpToolDefinition } from '~/server/utils/mcp-tools/shared'
 
 /** An entire source-mode Markdown block opts a CMS article into the deployed reference. */
@@ -220,17 +220,24 @@ export function expandMcpDocumentationBlocks<T extends DocumentationBlock>(block
     : block)
 }
 
-export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
-  if (!hasMcpToolReference(blocks)) return blocks
-  const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null }>(db, `
-    SELECT root.organization_id, root.kind, (root.metadata_json ->> '$.collection') AS collection
+/** A documentation article's owner beside the platform organization, which alone may show the tool reference. */
+export function mcpDocumentationScopeQuery(documentId: string): BatchQuery {
+  const platform = platformOrganizationQuery()
+  return { query: `SELECT root.organization_id, root.kind, (root.metadata_json ->> '$.collection') AS collection,
+      (${platform.query}) AS platform_organization_id
       FROM content_documents document
       JOIN content_documents root ON root.id = COALESCE(document.root_id, document.id)
         AND root.organization_id = document.organization_id AND root.row_role = 'root'
-     WHERE document.id = ?`, [documentId])
+     WHERE document.id = ?`, params: [...platform.params ?? [], documentId] }
+}
+
+export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
+  if (!hasMcpToolReference(blocks)) return blocks
+  const { query, params } = mcpDocumentationScopeQuery(documentId)
+  const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null; platform_organization_id: string | null }>(db, query, params)
   if (!scope) throw new Error('The MCP documentation content owner is missing')
-  const platformOrganizationId = (await getPlatformOrganization(db)).id
-  return expandDeployedMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId,
+  if (!scope.platform_organization_id) throw new Error('No active organization runs the platform site')
+  return expandDeployedMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId: scope.platform_organization_id,
     kind: scope.kind, collection: scope.collection })
 }
 

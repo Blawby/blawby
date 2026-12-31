@@ -13,7 +13,6 @@ import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media
 import { assertExactCanonicalLocale, assertPublicOrganizationLanguage, getPersistedSourceLocale, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import {
   indexStoredPublicLocalizations,
-  preloadedPublicLocalizations,
   publicLocalizationsQuery,
   type StoredPublicLocalizationRow,
   projectExactLocalizedCollection,
@@ -560,9 +559,7 @@ type AuthoredPageLocation = PublicLocationPrivacySource & {
   thumbnail_url: string | null; kind: string | null; alt_text: string | null;
 }
 
-export function preparePublicAuthoredPage(
-  organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false,
-) {
+export function preparePublicAuthoredPage(organization: string, path: string, locale: string, preview = false) {
   const page = prepareTenantPageAtPath(organization, path, locale, preview)
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
@@ -646,20 +643,16 @@ export async function getPublicTenantPageForPath(
   const translated = locale !== source.locale
   if (translated) await (event ? readPublicOrganizationLanguage(event, db, organizationId, locale, source)
     : assertPublicOrganizationLanguage(db, organizationId, locale, source))
-  const preloaded = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string;
-    exists: boolean; plan: ReturnType<typeof preparePublicAuthoredPage>; rows: D1Result[] } | undefined
-  const reuse = !preview && preloaded?.organizationId === organizationId && preloaded.locale === locale && preloaded.path === path
-  if (reuse && preloaded.exists === false) return null
-  const stored = translated && !options.localizations && event ? preloadedPublicLocalizations(event, organizationId, locale) : undefined
-  const plan = reuse ? preloaded.plan : preparePublicAuthoredPage(organizationId, path, locale, preview)
-  const localizationRead = translated && !options.localizations && !stored ? publicLocalizationsQuery(organizationId, locale) : null
-  const rows = reuse && !localizationRead ? preloaded.rows
-    : await executeBatch(db, [...plan.queries, ...localizationRead ? [localizationRead] : []], { operation: 'Read authored public page' })
+  const known = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string; exists: boolean } | undefined
+  if (!preview && known?.organizationId === organizationId && known.locale === locale && known.path === path && !known.exists) return null
+  const plan = preparePublicAuthoredPage(organizationId, path, locale, preview)
+  const localizationRead = translated && !options.localizations ? publicLocalizationsQuery(organizationId, locale) : null
+  const rows = await executeBatch(db, [...plan.queries, ...localizationRead ? [localizationRead] : []], { operation: 'Read authored public page' })
   const record = plan.read(rows)
   if (!record) return null
   const { page, site, social, sourcePath, candidates } = record
   const localizations = translated ? options.localizations ?? indexStoredPublicLocalizations(
-    stored ?? rows.at(-1)!.results as StoredPublicLocalizationRow[]) : null
+    rows.at(-1)!.results as StoredPublicLocalizationRow[]) : null
   const [blocks, locale_representations] = await Promise.all([
     record.catalog({ db, env, localizations }).then(catalog =>
       projectBlocks(page.path, page.locale, page.blocks, site, catalog, record.locations,

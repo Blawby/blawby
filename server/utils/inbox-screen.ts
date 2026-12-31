@@ -152,7 +152,7 @@ const styles: DashboardLayout['styles'] = {
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
     preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 2 },
     preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: p.body_size, font_weight: 400, line_height: 21, max_lines: 2 },
-    about: { grow: true, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 2 },
+    about: { grow: true, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19 },
     row_time: { grow: false, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 1 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
@@ -294,7 +294,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const said = thread.owed ?? [from, thread.preview].filter(Boolean).join(': ')
     const preview = said ? [label('inbox-preview:' + id, said, thread.unread ? 'preview_unread' : 'preview')] : []
     const home = thread.home === thread.title ? null : thread.home
-    // One line of text, so the home's name is always said first and wraps ahead of where its booking stands.
+    // One run of text that wraps at any width, so neither the home's name nor where its booking stands is ever squeezed out.
     const about = [home, thread.when].filter(Boolean).join(' · ')
     const name = label('inbox-name:' + id, thread.title, 'title')
     const sentAt: Node = { kind: 'text', id: 'inbox-time:' + id, style: 'row_time', local_timestamp: { at: thread.sent_at!, locale, words: messageDayWords(locale) } }

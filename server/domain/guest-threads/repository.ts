@@ -606,7 +606,8 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,
       channel: row.reply_channel === 'email' ? 'direct' : row.reply_channel,
-      home: row.order_number === null ? row.location_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
+      // A booking made at no location (an online consultation) is headed by its offering, so the row never opens on where it stands.
+      home: row.order_number === null ? row.location_title ?? row.record_title : [platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
         row.order_status === 'paid' ? platformText(locale, 'cms_metadata.messages.paid') : row.order_status === 'cancelled' ? platformText(locale, 'cms_metadata.messages.canceled') : null].filter(Boolean).join(' · '),
       when: support || traveler ? null : when ?? (inquiry ? `${platformText(locale, 'cms_metadata.messages.inquiry')} · ${formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale)}`
         // A business's form message is an inquiry; a job application or a help case is not.

@@ -520,13 +520,11 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const thisYear = new Date().getUTCFullYear()
     const springForward = secondSundayOfMarch(thisYear) > addLocalDays(localDateAt(new Date(), zone), 2) ? secondSundayOfMarch(thisYear) : secondSundayOfMarch(thisYear + 1)
     const gus = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gus', check_in_date: addLocalDays(springForward, 1), check_out_date: addLocalDays(springForward, 2), adults: 1, guest_name: 'Gus', guest_email: 'gus@example.test', total_minor: 15_000, overbooking: true })
-    await queue.drain(env, 'stay.changed')
-    const alerts = () => db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries WHERE purpose = 'owner_alert'").first<number>('n')
     const early = await saveMessageTemplate(db, env, manager, null, { title: 'Early note', body: 'Safe travels.', schedule: { trigger: 'check_in', offset_days: -1, local_time: '02:30', product_ids: [cabin.id] } })
-    assert.equal((await planned(gus.id, early.id))?.error_code, 'SCHEDULE_TIME_DOES_NOT_EXIST')
-    const before = (await alerts())!
-    await queue.runNext(env, 'message.not_delivered')
-    assert.ok((await alerts())! > before)
+    const unplanned = (await planned(gus.id, early.id))!
+    assert.equal(unplanned.error_code, 'SCHEDULE_TIME_DOES_NOT_EXIST')
+    await queue.drain(env, 'message.not_delivered')
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE instr(dedupe_key, ?) = 1").bind(`alert:message_not_delivered:${unplanned.id}:`).first('n'), 1)
   } finally {
     await runtime.dispose()
   }

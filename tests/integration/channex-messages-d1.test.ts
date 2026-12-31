@@ -778,7 +778,9 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     const photoStarted = new Promise<void>(resolve => { provider.onSend = resolve })
     provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
     const photoRetry = sendGuestThreadReply(db, { ...photo, retryMessageId: failedPhoto.id, retryPhotoCount: failedPhoto.photos.length })
-    await photoStarted
+    await Promise.race([photoStarted, photoRetry.then(outcome => {
+      throw new Error(outcome.ok ? 'Photo retry completed without the provider wait' : `Photo retry stopped before dispatch: ${outcome.reason}`)
+    })])
     assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
     releaseRetry!()
     const acceptedPhoto = await photoRetry

@@ -342,11 +342,11 @@ export async function advanceDeliveryStatus(
 /**
  * A person's Send again on a reply a provider refused: its failed receipt is
  * the one send that is made again, once, as that person asked. A receipt that
- * did not fail, or that another Send again already took, is not sent again.
+ * did not fail, was accepted under a provider ID, or is already being retried stays intact.
  */
 export async function reopenFailedDelivery(db: DbClient, deliveryId: string): Promise<boolean> {
   const reopened = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', error = NULL, dismissed_at = NULL, updated_at = ?
-    WHERE id = ? AND status = 'failed'`, [new Date().toISOString(), deliveryId])
+    WHERE id = ? AND status = 'failed' AND provider_message_id IS NULL`, [new Date().toISOString(), deliveryId])
   return reopened.meta.changes === 1
 }
 

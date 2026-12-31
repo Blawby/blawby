@@ -366,12 +366,15 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 }
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
   const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
   [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, new Date().toISOString(), row.id])
   if (result.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
-  if (row.conversation_id !== null) await publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
+  await Promise.all([
+    ...(row.conversation_id === null ? [] : [publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')]),
+    ...(shouldNotify && values.status === 'failed' ? [notifyMessageNotDelivered(env, db, row.organization_id, { scheduledMessageId: row.id })] : []),
+  ])
 }
 
 /** The idempotency key a row is sent under: a reply's is its author's own, which Inbox Retry reuses. */
@@ -412,6 +415,7 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
 async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow & { conversation_id: string; started_at: string }, resend?: { reminder: Awaited<ReturnType<typeof rentReminderMessage>>; body: string | null }): Promise<'sent' | 'failed' | 'not_due'> {
   const conversationId = sending.conversation_id
   const idempotencyKey = sendKey(sending)
+  const shouldNotify = resend === undefined && sending.author_user_id === null
   let sent: Awaited<ReturnType<typeof sendScheduledGuestReply>>
   // A booking's reply operation records a send-later reply's own outcome; a session's send is recorded here.
   const session = await readConversation(db, sending.organization_id, conversationId)
@@ -452,7 +456,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
     // the sent outcome; the thrown error still fails the run for the caller.
     const latest = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE id = ?', [sending.id])
     if (latest?.status === 'skipped' || (latest?.status === 'sent' && latest.message_id === entry?.id)) throw error
-    await finishSend(db, env, sending, { ...didNotSend(error instanceof Error ? error.message : String(error)), message_id: entry?.id ?? null, sent_at: null })
+    await finishSend(db, env, sending, { ...didNotSend(error instanceof Error ? error.message : String(error)), message_id: entry?.id ?? null, sent_at: null }, shouldNotify)
     if (!(error instanceof HTTPError || error instanceof ChannexError)) throw error
     return 'failed'
   }
@@ -462,7 +466,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
     if (sending.author_user_id === null || session?.kind === 'session') await finishSend(db, env, sending, { status: 'sent', reason: null, error_code: null, error_field: null, message_id: sent.messageId, sent_at: new Date().toISOString() })
     return 'sent'
   }
-  await finishSend(db, env, sending, { ...didNotSend('message' in sent.outcome ? sent.outcome.message : sent.outcome.reason), message_id: sent.messageId, sent_at: null })
+  await finishSend(db, env, sending, { ...didNotSend('message' in sent.outcome ? sent.outcome.message : sent.outcome.reason), message_id: sent.messageId, sent_at: null }, shouldNotify)
   return 'failed'
 }
 
@@ -510,8 +514,6 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       if (row.task_id !== null) { await sendTaskSend(env, db, { ...row, task_id: row.task_id }, now); continue }
       const result = await sendScheduledGuestMessage(db, env, row, now)
       if (result !== 'not_due') counts[result] += 1
-      // Nobody is looking when an automatic message fails in the outbox: the people who answer its conversation are told, and it opens there.
-      if (result === 'failed' && row.author_user_id === null) await notifyMessageNotDelivered(env, db, organizationId, { scheduledMessageId: row.id })
     } catch (error) {
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }

@@ -2,13 +2,12 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { queryAll, queryFirst, type DbClient } from '~/server/db'
+import { queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { channexAccount, type ChannexEnv } from '~/server/integrations/channex/client'
 import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notifications'
 import { stayChangeDifferences } from '~/server/notifications/events'
-import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { readAlterationRequest, resolveAlterationRequest, type AlterationRequest } from '~/server/integrations/channex/live-feed'
 import { formatMinorAmount } from '~/shared/prices'
@@ -224,34 +223,13 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
 }
 
 /** A channel decides when its request closes. Until its recorded answer arrives, show it on the authorized stay. */
-export function pendingStayChangesQuery(input: {
-  bookingId: string | { sql: string }
-  conversationId: string | { sql: string }
-  organizationId: string | { sql: string }
-  userId: string | { sql: string }
-}) {
-  const { bookingId, conversationId, organizationId, userId } = input
-  const conversation = typeof conversationId === 'string' ? '?' : conversationId.sql
-  const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const user = typeof userId === 'string' ? '?' : userId.sql
-  const booking = typeof bookingId === 'string' ? '?' : bookingId.sql
+export function pendingStayChangesQuery(input: Record<'bookingId' | 'conversationId' | 'organizationId' | 'userId', { sql: string }>): BatchQuery {
   return { query: `SELECT proposal.id, proposal.payload_json
     FROM conversations c JOIN messages proposal ON proposal.conversation_id = c.id
-    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ${booking} AND ${conversationMemberSql('c', user)}
-      AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
+    WHERE c.id = ${input.conversationId.sql} AND c.organization_id = ${input.organizationId.sql} AND c.booking_id = ${input.bookingId.sql} AND c.kind = 'booking'
+      AND ${conversationMemberSql('c', input.userId.sql, 'booking')} AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
       AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = c.id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
-    ORDER BY proposal.sequence DESC`, params: [
-    ...(typeof conversationId === 'string' ? [conversationId] : []), ...(typeof organizationId === 'string' ? [organizationId] : []),
-    ...(typeof bookingId === 'string' ? [bookingId] : []), ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
-  ] }
-}
-
-export async function pendingStayChanges(db: DbClient, input: { bookingId: string; conversationId: string; organizationId: string; userId: string }) {
-  const { query, params } = pendingStayChangesQuery(input)
-  const entries = await queryAll<Pick<MessageRow, 'id' | 'payload_json'>>(db, query, params)
-  if (!entries.length) return []
-  const { locale } = await getPersistedSourceLocale(db, input.organizationId)
-  return pendingStayChangesFromRows(entries, input.bookingId, locale)
+    ORDER BY proposal.sequence DESC`, params: [`${PREFIX}*`] }
 }
 
 export function pendingStayChangesFromRows(rows: unknown[], bookingId: string, locale: string, canReadTotal = true) {

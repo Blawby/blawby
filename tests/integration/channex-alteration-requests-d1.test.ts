@@ -176,7 +176,7 @@ async function boot() {
       const response = await request(`bookings/${bookingId}`, user)
       const body = await response.text()
       assert.equal(response.status, 200, body)
-      return JSON.parse(body) as { booking: { pending_changes?: Awaited<ReturnType<typeof import('../../server/domain/guest-threads/stay-change-requests.ts').pendingStayChanges>> }; manage: boolean }
+      return JSON.parse(body) as { booking: { pending_changes?: ReturnType<typeof import('../../server/domain/guest-threads/stay-change-requests.ts').pendingStayChangesFromRows> }; manage: boolean }
     }
     const answer = (bookingId: string, requestId: string, action: 'accept_change' | 'decline_change', user = OWNER) =>
       request(`bookings/${bookingId}/${action}`, user, { message_id: requestId })

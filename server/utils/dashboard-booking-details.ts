@@ -8,7 +8,7 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
-import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
+import { outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
@@ -21,7 +21,7 @@ import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery, paymentTimezoneSql } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
+import { canRetryGuestVisitRefund, guestCancellationRefunds } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
 import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
@@ -472,7 +472,7 @@ async function composeBookingDetails(
     // does not offer a cancellation the write would refuse.
     guest_can_cancel: guestCanCancel,
     guest_can_retry_cancellation: guestCanRetryCancellation,
-    guest_cancel_refunds: policy.payment?.prepayment?.refundable !== false && now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    guest_cancel_refunds: guestCancellationRefunds(row.starts_at, policy.advance_notice_minutes, policy, now),
     // The team reads the balance with payment access; the guest reads their own amounts, never the team's receipts.
     balance: totalMinor === null || (!reader.buyerUserId && !reader.canReadPayments) ? null
       : depositBalance({ ...row, total_minor: totalMinor }, Boolean(reader.buyerUserId)),

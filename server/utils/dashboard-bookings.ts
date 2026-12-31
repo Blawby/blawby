@@ -22,7 +22,7 @@ import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agre
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, desktopDashboardRequest, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
 import { localDatesAt, requestNow } from '~/server/utils/request-scope'
-import { assignedMemberSql, BATCH_VIEWER, bookingOperationsScope, memberAccessPrincipal, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assignedMemberSql, BATCH_VIEWER, JOINED_VIEWER, bookingOperationsScope, memberAccessPrincipal, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
@@ -126,16 +126,16 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
   const booking = bound(bookingId)
   return {
     query: `SELECT b.id AS booking_id, b.organization_id, b.unit,
-        ${BATCH_VIEWER.organizationWide} AS manages,
-        ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))} AS can_read_payments, c.id AS conversation_id, c.location_id AS conversation_location_id, b.status, b.respond_by, b.product_id, b.location_id, b.product_kind,
-        ${conversationMemberSql('c', BATCH_VIEWER.user)} AS can_open_conversation,
-        (${roleMatchesSql(BATCH_VIEWER.role!, assignedOperationsRoles)} AND ${assignedMemberSql('b', BATCH_VIEWER.user)}) AS assigned,
-        ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'details', BATCH_VIEWER.role)} AS granted,
-        (b.unit = 'nights' AND ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'cleaning_calendar', BATCH_VIEWER.role)}) AS cleaning,
-        ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
-      FROM ${BOOKING_RECORDS_SQL} b
+        ${JOINED_VIEWER.organizationWide} AS manages,
+        ${roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ payments: ['read'] }))} AS can_read_payments, c.id AS conversation_id, c.location_id AS conversation_location_id, b.status, b.respond_by, b.product_id, b.location_id, b.product_kind,
+        ${conversationMemberSql('c', JOINED_VIEWER.user, 'booking')} AS can_open_conversation,
+        (${roleMatchesSql(JOINED_VIEWER.role, assignedOperationsRoles)} AND ${assignedMemberSql('b', JOINED_VIEWER.user)}) AS assigned,
+        ${listingGrantSql('b.organization_id', 'b.product_id', JOINED_VIEWER.member, 'details', JOINED_VIEWER.role)} AS granted,
+        (b.unit = 'nights' AND ${listingGrantSql('b.organization_id', 'b.product_id', JOINED_VIEWER.member, 'cleaning_calendar', JOINED_VIEWER.role)}) AS cleaning,
+        ${listingGrantSql('b.organization_id', 'b.product_id', JOINED_VIEWER.member, 'update', JOINED_VIEWER.role)} AS operates
+      FROM ${JOINED_VIEWER.join}${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
-      WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ${booking.query}`,
+      WHERE b.organization_id = ${JOINED_VIEWER.organization} AND b.id = ${booking.query}`,
     params: booking.params,
   }
 }

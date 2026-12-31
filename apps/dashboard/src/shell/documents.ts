@@ -44,6 +44,8 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   const watchers = new Set<(path: string, value: unknown) => void>()
   let visit = 0
   let changed = 0
+  // The documents one navigation read together. One that answered before its pane mounted waits for it in `ready`, so the pane sends no request of its own.
+  let together: { paths: string[]; ready: Set<string> } | undefined
   let opening: { path: string; grid?: string; controller: AbortController; take(): Promise<unknown> } | undefined
   // Foreground flights can outlast their pane. Read-ahead waits for the requests to finish.
   let foreground = 0
@@ -87,6 +89,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         discardedRead,
       ]).then(value => {
         if (value === discarded || reading.get(path) !== flight) return discarded
+        if (!flight.waiting && together?.paths.includes(path)) together.ready.add(path)
         return remember(path, value)
       }, cause => {
         if (reading.get(path) === flight && [401, 403, 404].includes(responseStatus(cause) ?? 0)) forget(path)
@@ -106,6 +109,21 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     return flight
   }
 
+  /** One request answers several documents: each is a flight of its own, and the request ends once every flight has. */
+  function flightsFrom(paths: string[], read: (signal: AbortSignal) => Promise<unknown>) {
+    const controller = new AbortController()
+    const response = read(controller.signal)
+    let readers = paths.length
+    return paths.map(path => flightFor(path, false, async signal => {
+      signal.addEventListener('abort', () => { if (!--readers) controller.abort() }, { once: true })
+      const value = await response as { documents: Record<string, unknown>; refusals?: Record<string, { status: number; message: string }> }
+      const refused = value.refusals?.[path]
+      if (refused) throw Object.assign(new Error(refused.message), { statusCode: refused.status })
+      if (value.documents[path] === undefined) throw new Error('A combined read did not return one of its documents')
+      return value.documents[path]
+    }))
+  }
+
   function selectedNightsRefresh(scope: DocumentChange, returnTo?: string): SelectedNightsRefresh | undefined {
     const source = scope.documents[0]
     if (scope.kind !== 'stay-nights' || !scope.writer || !source) return
@@ -121,23 +139,11 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   }
 
   function refreshSelectedNights({ summary, grid }: SelectedNightsRefresh) {
-    const controller = new AbortController()
-    const response = request()(summary + '&include_calendar=true', undefined, undefined, controller.signal).catch((cause: unknown) => {
+    flightsFrom([summary, grid], signal => request()(summary + '&include_calendar=true', undefined, undefined, signal).catch((cause: unknown) => {
       const refused = refusal(cause)
       if (refused?.code !== 'SELECTED_NIGHTS_REFRESH_REFUSED') throw cause
       return refused.data
-    })
-    let readers = 2
-    for (const path of [summary, grid]) {
-      flightFor(path, false, async signal => {
-        signal.addEventListener('abort', () => { if (!--readers) controller.abort() }, { once: true })
-        const value = await response as { documents: Record<string, unknown>; refusals?: Record<string, { status: number; message: string }> }
-        const refused = value.refusals?.[path]
-        if (refused) throw Object.assign(new Error(refused.message), { statusCode: refused.status })
-        if (value.documents[path] === undefined) throw new Error('The selected nights refresh did not return its document')
-        return value.documents[path]
-      })
-    }
+    }))
     // The mounted grid refreshes now. Use the ordinary opening read for the summary, even if it arrives before navigation.
     store.open(summary, true, grid)
   }
@@ -192,7 +198,16 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       opening = undefined
       return prepared.take()
     }
+    const entry = together?.ready.delete(path) ? held.get(path) : undefined
+    if (entry) return entry.value
     return join(path, signal, false, flightFor(path, false))
+  }
+  /** Drops what is held and on the wire for a document, which its next read then asks for anew. */
+  function startOver(path: string) {
+    const previous = reading.get(path)
+    reading.delete(path)
+    forget(path)
+    previous?.discard()
   }
   function closeOpening() {
     opening?.controller.abort()
@@ -213,6 +228,14 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         flight?.discard()
       }
     },
+    /** A message changed the inbox and one of its conversations: a read of either that began before it may not have it, so whoever waits or opens one next gets a read that starts now. */
+    messaged(inbox: string) {
+      for (const path of new Set([...reading.keys(), ...together?.ready ?? []])) {
+        if (path !== inbox && !/^\/api\/messages\/[^/]+\/screen\?/.test(path)) continue
+        together?.ready.delete(path)
+        startOver(path)
+      }
+    },
     changed(scope: DocumentChange, returnTo?: string) {
       const paired = selectedNightsRefresh(scope, returnTo)
       const change = paired && !scope.documents.includes(paired.summary) ? { ...scope, documents: [...scope.documents, paired.summary] } : scope
@@ -228,21 +251,31 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
     finishNavigation(path?: string, foreground?: string) {
+      if (together && !together.paths.includes(path ?? '')) together = undefined
       if (opening && opening.path !== path && opening.path !== foreground) closeOpening()
     },
-    open(path?: string, eager = true, grid?: string, fresh = false) {
+    /** Reads the documents of the panes a navigation opens in one request, before the panes mount. A list that then opens its row in the address's place (`continued`) keeps the read that already asked for that row. A `fresh` document is read again even if a read of it is on the wire. */
+    openTogether(org: string, paths: string[], continued = false, fresh?: string) {
+      closeOpening()
+      if (continued && paths.every(path => together?.ready.has(path) || reading.has(path))) {
+        together = { paths: [...together?.paths ?? [], ...paths], ready: together?.ready ?? new Set() }
+        return
+      }
+      if (fresh) startOver(fresh)
+      const wanted = paths.filter(path => !reading.has(path))
+      together = { paths, ready: new Set() }
+      if (wanted.length) flightsFrom(wanted, signal => request()('/api/dashboard/documents?' + new URLSearchParams([['org', org], ...wanted.map(path => ['path', path])]), undefined, undefined, signal))
+    },
+    open(path?: string, eager = true, grid?: string, fresh = false, continued = false) {
+      // What an earlier navigation read is not this one's, unless a list is opening the row it read.
+      if (!continued) together = undefined
       if (path && opening?.path === path) {
         const prepared = opening
         return prepared.grid ? () => { if (opening === prepared) closeOpening() } : undefined
       }
       closeOpening()
       if (!path || !fresh && held.has(path) || (!eager && !reading.has(path))) return
-      if (fresh) {
-        const previous = reading.get(path)
-        reading.delete(path)
-        forget(path)
-        previous?.discard()
-      }
+      if (fresh) startOver(path)
       const controller = new AbortController()
       const result = currentRead(path, controller.signal).then(value => ({ value }), error => ({ error }))
       opening = { path, grid, controller, async take() {
@@ -260,6 +293,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         const outdated = reading.get(path)
         reading.delete(path)
         held.delete(path)
+        together?.ready.delete(path)
         trimGeneration(path)
         outdated?.discard()
       }

@@ -719,9 +719,10 @@ export function prepareStayEditorHomes() {
 
 const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
 
+/** The homes' cards. A page's homes are chosen beside the `viewer` row, whose columns `org` may read; its parts read that row beside the set. */
 export function prepareStayHomeCards(page: { size: number; after?: [string, string]; search?: string; locationId?: string } | undefined, org: string) {
-  const scope = viewerHomes()
-  if (!page) return prepareStayHomeSelection({ sql: org }, null, scope, true)
+  if (!page) return prepareStayHomeSelection({ sql: org }, null, viewerHomes(), true)
+  const scope = viewerHomes(undefined, JOINED_VIEWER)
   const match = page.search ? homeNameAndAddressMatch(page.search, true) : null
   const homeIds = {
     query: `SELECT c.product_id AS id FROM product_stay_configs c
@@ -734,13 +735,14 @@ export function prepareStayHomeCards(page: { size: number; after?: [string, stri
       ${page.after ? `AND (${homeDisplayNameSql}, c.product_id) > (?, ?)` : ''}
       ORDER BY ${homeDisplayNameSql}, c.product_id LIMIT ?`,
     params: [...scope.params, ...page.locationId ? [page.locationId] : [], ...match?.params ?? [], ...page.after ?? [], page.size + 1],
+    context: 'viewer',
   }
   const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const organization = { query: org, params: [] }
+  const organization = { query: 'merged_set.organization_id', params: [] }
   const priceAt = new Date().toISOString()
   const selection = mergeStatements(homeIds, [
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'card', true, priceAt),
-    mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: stayCoverPlacementIds(organization, shown) }),
+    mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: stayCoverPlacementIds(organization, shown) }),
   ])
   return { queries: [selection.query], read: (rows: D1Result[]) => homesWithPhotosFrom(selection.read(rows[0]!), (home, row) => ({
     ...home, ...stayHomeCardState(row),
@@ -786,13 +788,13 @@ export function stayHomeNeeds(home: Pick<StayHome, 'base_price_minor' | 'host_pr
   ]
 }
 
-export function prepareStayHomeDraftTargets(locationId: string | undefined, organization: string): BatchQuery {
+export function prepareStayHomeDraftTargets(locationId: string | undefined, organization: string, role: string): BatchQuery {
   return { query: `SELECT c.product_id, c.internal_name AS label,
     (SELECT json_group_array(listing_id ORDER BY listing_id) FROM product_airbnb_listings
       WHERE organization_id = c.organization_id AND product_id = c.product_id) AS airbnb_listing_ids
     FROM product_stay_configs c
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-    WHERE c.organization_id = CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} THEN ${organization} END
+    WHERE c.organization_id = CASE WHEN ${roleMatchesSql(role, rolesAllowing({ operations: ['update'] }))} THEN ${organization} END
       AND p.active = 1 AND ${presentProductSql('p')} AND NOT ${liveHomeSql('p')}
       ${locationId ? `AND ${homeListedAtSql}` : ''}
     ORDER BY c.internal_name, c.product_id`, params: locationId ? [locationId] : [] }

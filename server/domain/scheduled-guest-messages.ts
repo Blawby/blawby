@@ -14,7 +14,7 @@ import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } 
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { StayAccess } from './stays'
 import { sendTaskSend } from './cleaner-jobs'
-import { notifyMessageNotDelivered } from '~/server/utils/notifications'
+import { notifyMessageNotDelivered, raiseSettledFailures } from '~/server/utils/notifications'
 import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
 type Plan = Pick<ScheduledGuestMessageRow, 'due_at' | 'status' | 'reason' | 'error_code' | 'error_field'>
@@ -366,15 +366,15 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 }
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow & { conversation_id: string }, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
   const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
   [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, new Date().toISOString(), row.id])
   if (result.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
-  await Promise.all([
-    ...(row.conversation_id === null ? [] : [publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')]),
-    ...(shouldNotify && values.status === 'failed' ? [notifyMessageNotDelivered(env, db, row.organization_id, { scheduledMessageId: row.id })] : []),
-  ])
+  const publication = publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
+  if (!shouldNotify || values.status !== 'failed') return publication
+  const outcomes = await Promise.allSettled([publication, notifyMessageNotDelivered(env, db, row.organization_id, { scheduledMessageId: row.id })])
+  raiseSettledFailures('Scheduled message failure', row.id, outcomes, ['publish conversation change', 'notify responsible members'])
 }
 
 /** The idempotency key a row is sent under: a reply's is its author's own, which Inbox Retry reuses. */

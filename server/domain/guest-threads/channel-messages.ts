@@ -606,7 +606,6 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   const entry = await input.commit()
   const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) fail(500, 'CHANNEL_RECEIPT_INVALID', 'The reply has no matching delivery receipt', 'delivery')
-  if (resend && !await reopenFailedDelivery(db, deliveryId)) fail(409, 'DELIVERY_RESEND_STARTED', 'This reply is already being sent again', 'delivery')
   if (!resend && (entry.id !== input.messageId || receipt.status !== 'pending')) return recordedProviderReply(entry, receipt)
   let photo: ReturnType<typeof assertMessagePhotos>[number] | undefined
   if (input.photoCount) {
@@ -632,6 +631,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     if (asset.provider === 'cloudflare_r2' && photo.contentType !== asset.mime_type) fail(409, 'CHANNEL_REPLY_PHOTO_UNAVAILABLE', 'The saved reply photo type differs from its recorded file', 'photos')
   }
   await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
+  if (resend && !await reopenFailedDelivery(db, deliveryId)) fail(409, 'DELIVERY_RESEND_STARTED', 'This reply is already being sent again', 'delivery')
   // Store acceptance and remove any copy that arrived before the provider replied
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage

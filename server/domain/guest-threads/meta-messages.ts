@@ -458,9 +458,9 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   const entry = await input.commit(resend ? undefined : await replyTarget(db, address, input.replyTo, input.metaInbound))
   const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
-  if (resend && !await reopenFailedDelivery(db, deliveryId)) throw new HTTPError({ statusCode: 409, message: 'This reply is already being sent again', data: { code: 'DELIVERY_RESEND_STARTED', field: 'delivery' } })
   if (!resend && (entry.id !== input.messageId || receipt.status !== 'pending')) return recordedProviderReply(entry, receipt)
   await assertMessageWriteAccess(db, address.conversation_id, input.guard)
+  if (resend && !await reopenFailedDelivery(db, deliveryId)) throw new HTTPError({ statusCode: 409, message: 'This reply is already being sent again', data: { code: 'DELIVERY_RESEND_STARTED', field: 'delivery' } })
   let providerMessageId: string
   try {
     providerMessageId = await sendToMeta(env, connected, address, recordedTarget(entry), input.body)

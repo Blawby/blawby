@@ -6,6 +6,19 @@ import { seededTenant } from './seed/manifest'
 import { contentScreenEndpoint, websiteScreenEndpoint } from '../../shared/catalog-routes'
 import type { CatalogScreenDocument } from '../../shared/catalog-screen'
 
+test('the demo owner sees the newsletter sending limit as text', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('restaurant')
+  await loginAs(page.request, baseURL!, 'user-e2e-demo-owner')
+  await page.goto(`/dashboard/${tenant.slug}/website/newsletter`)
+  const notice = 'Newsletter sending is not available on demo businesses.'
+  const pane = page.locator('#dashboard-panel-newsletter')
+  const message = pane.getByText(notice, { exact: true })
+  await expect(message).toBeVisible()
+  expect(await message.evaluate(element => element.closest('a[href], button, [role="button"], [role="link"]')?.tagName ?? null)).toBeNull()
+  await expect(pane.getByRole('textbox', { name: 'Sender email' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('newsletter-demo-owner.png') })
+})
+
 test('demo website and language writes return readable coded refusals without changing saved state', async ({ page, baseURL }, testInfo) => {
   const { request } = page
   const tenant = seededTenant('restaurant')

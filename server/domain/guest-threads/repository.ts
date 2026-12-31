@@ -933,7 +933,7 @@ export const unpostedSendSql = (conversation: string, scheduled: string) => `${s
 /** The business's own reply that reached the conversation: typed here on the web, accepted by its provider, or written on the channel itself. */
 const successfulBusinessReplySql = (reply: string) => `(${reply}.author_kind = 'member' AND ${messageHasContentSql(reply)} AND (
   (${reply}.event_name = '${MEMBER_REPLY_EVENT}' AND (${reply}.channel = 'web' OR EXISTS (SELECT 1 FROM guest_thread_deliveries sent
-    WHERE sent.message_id = ${reply}.id AND sent.purpose = 'member_reply' AND sent.provider <> 'log_only' AND sent.status IN ('accepted', 'sent', 'delivered', 'read'))))
+    WHERE sent.message_id = ${reply}.id AND sent.purpose = 'member_reply' AND sent.status IN ('accepted', 'sent', 'delivered', 'read'))))
   OR ${reply}.event_name = '${MIRRORED_EVENT}'))`
 
 /** A scheduled message with no transcript entry is marked until it is dismissed or the business replies after it failed. */

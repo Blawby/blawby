@@ -122,6 +122,12 @@ test('the platform publishes its localized homepage and includes its canonical U
       await expect(page.locator(`link[rel="alternate"][hreflang="${alternate}"]`)).toHaveAttribute('href', new URL(`/${alternate}`, baseURL).href)
     }
     expect(xml).toContain(`<loc>${canonical}</loc>`)
+    // A collection index is a published page in every language, so a visit to it is counted.
+    const visit = await request.post('/api/analytics/track', {
+      headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140 Safari/537.36' },
+      data: { event_id: crypto.randomUUID(), event_type: 'pageview', page_path: `/${locale}/docs` },
+    })
+    expect(visit.status()).toBe(200)
   }
   expect(xml).not.toContain(`<loc>${new URL('/zz', baseURL).href}</loc>`)
   const unknown = await request.get('/zz/')

@@ -590,7 +590,7 @@ async function presentToday(
       to: recordPath(bookingId, row.conversation_id, row.viewer_seated, 1), draft: null, ...collect })
   }
 
-  const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone)])
+  const zones = new Set([viewer.timezone, ...records.map(record => record.timezone), ...works.map(work => work.timezone), ...[...owing.values()].map(row => row.timezone)])
   let staleAt = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(today(zone), 1), '00:00', zone, 'compatible').getTime()))
   // A clean becomes overdue at its due time, and a proposed change expires at its start.
   for (const work of works) {

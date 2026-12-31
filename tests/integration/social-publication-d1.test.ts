@@ -579,6 +579,7 @@ test('publication: one external post per target, and a lost provider reply needs
     const mixedResult = await publishPost(env, 'org-a', mixed.post.id, { expectedUpdatedAt: mixed.post.updated_at, targets: [targets.instagram(), targets.facebook()] }, 'owner')
     assert.deepEqual(mixedResult.outcomes.map(outcome => [outcome.channel, outcome.status]), [['instagram', 'failed'], ['facebook', 'published']])
     assert.equal(await publicationState(mixedResult.outcomes[0]!.publication_id), 'failed')
+    await publishedOnMeta(mixed.post.id, 'facebook')
     await run(`UPDATE account SET accessTokenExpiresAt = ${expiry} WHERE id = 'ig-account'`)
     meta.reelProcessingReads = 0
 
@@ -623,10 +624,10 @@ test('publication: one external post per target, and a lost provider reply needs
       media: [{ asset_id: 'a1', slot: 'cover' }, { asset_id: 'v1', slot: 'gallery' }] })
     const at = Date.now() + 1000
     const publishedAt = new Date(at).toISOString()
-    await publishPost(env, 'org-a', carousel.post.id, { expectedUpdatedAt: carousel.post.updated_at,
-      targets: [targets.website, targets.instagram()], published_at: publishedAt }, 'owner')
     const beforeCarousel = meta.igMedia.size
     const containersBeforeCarousel = meta.igContainers.size
+    await publishPost(env, 'org-a', carousel.post.id, { expectedUpdatedAt: carousel.post.updated_at,
+      targets: [targets.website, targets.instagram()], published_at: publishedAt }, 'owner')
     assert.equal(await runScheduledPublications(env, 'org-a', at - 1), at)
     assert.equal(meta.igContainers.size, containersBeforeCarousel, 'nothing is sent to Instagram before the publish time')
     // At its time the website publishes and Instagram receives the carousel's items; the video is still processing.
@@ -656,6 +657,33 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.ok(publishedContainer)
     assert.equal(meta.igContainers.get(publishedContainer)?.caption, 'Carousel at a set time')
     await publishedOnMeta(carousel.post.id, 'instagram')
+
+    // The post's words are not edited while Instagram's containers are being made, and the publication goes through.
+    const editedMeanwhile = await create('key-edited-meanwhile', { body: 'As published', media: [{ asset_id: 'a1', slot: 'cover' }] })
+    let editRefused = false
+    meta.instagramResponseGate = async request => {
+      if (request.method !== 'POST' || !request.path.endsWith('/media')) return
+      meta.instagramResponseGate = null
+      await assert.rejects(updatePost(db, cardless, 'org-a', editedMeanwhile.post.id, { changes: { body: 'Changed meanwhile' }, expectedUpdatedAt: editedMeanwhile.post.updated_at }, 'owner'), refusal)
+      editRefused = true
+    }
+    const publishedMeanwhile = await publishPost(env, 'org-a', editedMeanwhile.post.id, { expectedUpdatedAt: editedMeanwhile.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.deepEqual([editRefused, publishedMeanwhile.outcomes[0]!.status], [true, 'published'])
+    assert.equal((await getPost(db, env, 'org-a', editedMeanwhile.post.id))!.body, 'As published')
+    await publishedOnMeta(editedMeanwhile.post.id, 'instagram')
+
+    // A destination Publish now refused stays scheduled, and is sent at its time once the post can go.
+    const refusedNow = await create('key-refused-now', { body: '#tag '.repeat(31), media: [{ asset_id: 'a1', slot: 'cover' }] })
+    const later = Date.now() + 60_000
+    const scheduledLater = await publishPost(env, 'org-a', refusedNow.post.id, { expectedUpdatedAt: refusedNow.post.updated_at,
+      targets: [targets.instagram()], published_at: new Date(later).toISOString() }, 'owner')
+    const early = await publishPost(env, 'org-a', refusedNow.post.id, { expectedUpdatedAt: scheduledLater.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(early.outcomes[0]!.code, 'too_many_hashtags')
+    await updatePost(db, cardless, 'org-a', refusedNow.post.id, { changes: { body: 'One #tag' }, expectedUpdatedAt: early.updated_at }, 'owner')
+    await runScheduledPublications(env, 'org-a', later)
+    const sentLater = (await getPost(db, env, 'org-a', refusedNow.post.id))!
+    assert.deepEqual([sentLater.publication_schedule?.status, sentLater.publications[0]?.state], ['published', 'published'])
+    await publishedOnMeta(refusedNow.post.id, 'instagram')
     assert.equal(await db.prepare('PRAGMA foreign_key_check').all().then(result => result.results.length), 0)
   } finally {
     restore()

@@ -2899,8 +2899,8 @@ export const content_documents = sqliteTable("content_documents", {
 	// as public, it is simply not listed.
 	check("content_documents_article_visibility_check", sql`kind NOT IN ('article','social_post') OR row_role <> 'root' OR (visibility IN ('listed','unlisted')) IS 1`),
 	check("content_documents_qa_state_check", sql`kind <> 'qa' OR row_role <> 'root' OR ((status IN ('published','hidden')) IS 1 AND (source IN ('manual','import','template')) IS 1)`),
-	// Articles and social posts are drafts or published. Nothing publishes on a
-	// clock: a client that wants a post out later calls publish then.
+	// Website visibility is independent of a pending publication schedule.
+	// A scheduled document becomes public when the business alarm publishes it.
 	check("content_documents_publication_check", sql`row_role <> 'root' OR kind NOT IN ('article', 'social_post') OR (status IN ('draft','published')) IS 1`),
 	// A published post has the instant it was published at, and a draft has
 	// none. An article draft may still carry the date it first went out.

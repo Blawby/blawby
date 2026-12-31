@@ -1,3 +1,4 @@
+import type { BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { ChannelStayTerms } from '~/server/domain/stays'
 import type { PaymentFinancialEvent } from '~/server/domain/payments/notifications'
@@ -19,7 +20,7 @@ export type DomainEvent =
   | { type: 'booking.change'; organization_id: string; conversation_id: string; entry_id: string; proposal_id: string }
   /** A booking given to another member at `version`; `from_name` is who held it, read before a departure removed them. */
   | { type: 'booking.handover'; organization_id: string; booking_id: string; version: number; from_member_id: string | null; from_name: string | null; to_member_id: string }
-  | { type: 'business.wake'; organization_id: string; kind: 'outbox' | 'reviews' | 'retention' | 'checkout' | 'ad_spend' | 'channex_ari' | 'busy_calendars'; due_at: number }
+  | { type: 'business.wake'; organization_id: string; kind: Exclude<BusinessWakeKind, 'calendar'>; due_at: number }
   | { type: 'domain.check_requested'; organization_id: string; domains: Array<{ id: string; cloudflare_hostname_id: string | null }>; actor?: { id: string; type: 'owner' | 'admin' } }
   | { type: 'deployment.adopt_pending_work' }
   | { type: 'site.cache_changed'; organization_id: string; invalidation_id: string | null }
@@ -148,8 +149,13 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   }
   if (event.type === 'calendar.changed' || event.type === 'calendar.cleanup') {
     const calendar = await import('~/server/utils/google-calendar')
-    if (event.type === 'calendar.changed') await calendar.drainCalendarChange(env, event.organization_id, event.booking_id)
-    else await calendar.drainCalendarCleanup(env, event.organization_id)
+    if (event.type === 'calendar.changed') {
+      if (event.booking_id !== null) {
+        const { enqueueReservationWebhooks } = await import('~/server/domain/reservation-webhooks')
+        await enqueueReservationWebhooks(env, event.organization_id)
+      }
+      await calendar.drainCalendarChange(env, event.organization_id, event.booking_id)
+    } else await calendar.drainCalendarCleanup(env, event.organization_id)
     return
   }
   if (event.type === 'business.wake') {

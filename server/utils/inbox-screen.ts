@@ -12,7 +12,7 @@ import { INBOX_FILTER_KEYS, conversationListEndpoint, conversationPath, schedule
 import type { InboxListPage, InboxRow } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
-import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
+import { STAY_CHANNELS, STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
 import { isScheduledCancellationCode, isSocialReplySchedule, SCHEDULE_LIMITS, SOCIAL_REPLY_PROVIDERS, scheduledCancellationReason, parseMessageListQuery, type BookingMessageSchedule, type SocialReplyProvider } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
@@ -164,6 +164,7 @@ const styles: DashboardLayout['styles'] = {
     // A home's photo is a rounded square, as Airbnb's; a person's initial stays a circle.
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     job_art: { width: 56, height: 56, image_fit: 'contain' },
+    support_logo: { width: 56, height: 56, radius: 28, image_fit: 'cover' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
@@ -305,18 +306,21 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const initial = group('column', 'inbox-initial:' + id, 'avatar', [
       label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
     ])
-    const portrait: Node = thread.image_url
+    // Airbnb Support is Airbnb writing, so its logo is the whole avatar; a help-page case in the same filter is its sender's and keeps theirs.
+    const airbnbSupport = thread.kind === 'support' && thread.channel === 'airbnb'
+    const portrait: Node = airbnbSupport ? { kind: 'image', id: 'inbox-photo:' + id, url: stayChannelBadge('airbnb'), accessibility_label: thread.title, style: 'support_logo', children: [initial] }
+      : thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo', children: [initial] }
       : thread.job_icon ? { kind: 'image', id: 'inbox-photo:' + id, url: todayIllustration[thread.job_icon], accessibility_label: thread.home ?? thread.title, style: 'job_art' }
       : initial
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
-    const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
-    if (thread.kind !== 'team' && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
+    const marked = !airbnbSupport && thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
+    if (thread.kind !== 'team' && !airbnbSupport && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
     // A message that was not delivered marks the row with "!" on its picture's corner, as iOS Messages marks the conversation.
     const notDelivered = platformText(locale, 'cms_metadata.messages.not_delivered')
     const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
       ...thread.not_delivered ? [{ ...group('column', 'inbox-not-delivered:' + id, 'not_delivered', [label('inbox-not-delivered-mark:' + id, '!', 'not_delivered_mark')]), accessibility_label: notDelivered }] : [],
-      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: `/images/channels/${thread.channel}.png`, style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? 'Airbnb' : t('insights_direct') }] : []])
+      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: stayChannelBadge(thread.channel as 'airbnb' | 'direct'), style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? STAY_CHANNEL_LABELS.airbnb : t('insights_direct') }] : []])
     // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),

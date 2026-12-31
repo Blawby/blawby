@@ -23,6 +23,8 @@ import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../
 import { ChecklistCard, ChecklistDetail, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
 import { ThreadSheet } from './ThreadSheet'
+import { Avatar } from './Rows'
+import { stayChannelBadge } from '../../../../shared/stay-channels'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isPage = (value: unknown): value is ConversationPage => isRecord(value) && isRecord(value.conversation) && Array.isArray(value.entries) && isRecord(value.page)
@@ -92,19 +94,9 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
 
 /** A moment as this device's wall clock, YYYY-MM-DDTHH:MM, which a date-and-time field shows and `new Date` reads back as local time. */
 const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
-const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
 /** A web link in a message opens: text is split around https:// addresses, never rendered as markup. Blawby's own link is drawn as its label. */
 const linkParts = (text: string, links: ConversationMessage['links'] = []) => links.reduce((body, { label, url }) => body.replace(`${label}:\n${url}`, () => url), text)
   .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: part.startsWith('https://') ? part : undefined }))
-
-/** A person's circle, as Vue's InboxAvatar: their photo or initial; an Airbnb Support case is Airbnb's own mark, its name on the inverted ground. */
-export function Avatar({ name, image, ink, size = 32, support = false }: { name: string; image: string | null; ink: CatalogInk; size?: number; support?: boolean }) {
-  if (support) return <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.text, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
-    <Text style={{ color: ink.background, fontWeight: '600', fontSize: Math.round(size * 0.28) }}>Airbnb</Text></View>
-  return image ? <Image accessibilityLabel={name} source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.muted, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: ink.text, fontWeight: '600' }}>{initialOf(name)}</Text></View>
-}
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
 export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
@@ -421,7 +413,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
-  const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
+  // Airbnb Support is Airbnb writing: its one logo heads the case and stands beside its messages, never beside a teammate's.
+  const supportFace = { name: L('cms.airbnb_support'), image: stayChannelBadge('airbnb') }
+  const headerPeople = airbnbSupport ? [supportFace] : conversation.kind === 'team' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => {
     const filters = new URLSearchParams([...query].filter(([key]) => INBOX_FILTER_KEYS.some(filter => filter === key)))
     void host.openRoute({ to: to === reservationTo ? screenAddress(to, filters) : to, presentation: 'page' })
@@ -481,6 +475,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
+    const face = airbnbSupport && first.side === 'guest' ? supportFace : { name: first.author, image: person?.image ?? null }
     return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
@@ -499,7 +494,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
-        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={airbnbSupport} /></View>}
+        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><View role="img" accessibilityLabel={face.name}><Avatar label={face.name} image={face.image} ink={ink} size={32} /></View></View>}
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
@@ -541,7 +536,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
       {back}
       <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={airbnbSupport} /></View>)}</View>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} role="img" accessibilityLabel={person.name}
+          // A ring of the page's ground parts each face from the one it overlaps.
+          style={{ marginLeft: index ? -10 : 0, borderRadius: 16, borderWidth: index ? 2 : 0, borderColor: ink.background }}><Avatar label={person.name} image={person.image} ink={ink} size={28} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
           {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}

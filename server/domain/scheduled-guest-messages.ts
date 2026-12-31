@@ -1,15 +1,15 @@
-import { maintainOngoingRent, planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
+import { planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { useNitroApp } from 'nitro/app'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
-import { expireStayDeliveryTasks, guestContactKey, guestContactTaskQueries, stayDeliveryDeadline } from './tasks'
+import { guestContactKey, guestContactTaskQueries, stayDeliveryDeadline } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
 import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type BookingMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
 import { bookingSchedule, scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
 import { deliverSessionReply } from './session-conversations'
-import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { BusinessWakeFailure, publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { ChannexError } from '~/server/integrations/channex/client'
 import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, type BookedRecord } from './requests'
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -466,11 +466,16 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   }
   const current = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [row.organization_id, row.id])
   if (!current || current.status !== 'pending' || current.due_at === null || current.due_at > now) return 'not_due'
-  if (current.conversation_id === null) messagingError(500, 'INVALID_MESSAGE_BOOKING', 'The scheduled message has no conversation to send through', 'conversation_id')
   const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
     [now, now, current.id, current.updated_at])
   if (claim.meta.changes !== 1) return 'not_due'
+  if (current.conversation_id === null) {
+    reportUnlistedFailure('INVALID_MESSAGE_BOOKING', new Error(`Scheduled message ${current.id} has no conversation`))
+    await finishSend(db, env, current, { status: 'failed', reason: 'The scheduled message has no conversation to send through',
+      error_code: 'INVALID_MESSAGE_BOOKING', error_field: 'conversation_id', message_id: null, sent_at: null })
+    return 'failed'
+  }
   return await deliverClaimed(db, env, { ...current, conversation_id: current.conversation_id, status: 'sending', started_at: now, updated_at: now })
 }
 
@@ -589,10 +594,11 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }
   }
-  const expiry = await expireStayDeliveryTasks(db, organizationId, now)
-  if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}): ${failures.map(error => error.message).join('; ')}`)
-  const nextRent = await maintainOngoingRent(db, env, organizationId, now)
-  const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  const wakes = [expiry, next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
-  return { ...counts, next: wakes[0] ?? null }
+  // A guest message still pending has never reached delivery. Team alerts can
+  // still be pending after an attempted send, so a failed wake leaves them alone.
+  const next = await queryFirst<{ next: string | null }>(db, `SELECT MIN(due_at) AS next FROM scheduled_guest_messages
+    WHERE organization_id = ? AND status = 'pending' AND (? = 0 OR task_id IS NULL OR due_at > ?)`, [organizationId, failures.length, now])
+  if (failures.length) throw new BusinessWakeFailure(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}): ${failures.map(error => error.message).join('; ')}`,
+    next?.next == null ? null : Date.parse(next.next))
+  return { ...counts, next: next?.next ?? null }
 }

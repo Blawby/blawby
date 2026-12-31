@@ -1396,40 +1396,39 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const show = page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true })
       const detail = page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })
       await expect(show).toBeVisible()
-      await waitForReads(conversationReads)
+      const [detailRead, scheduledRead] = conversationReads as [string, string]
+      await waitForReads([scheduledRead])
       await expect(detail).not.toBeVisible()
-      // The conversation prepares Detail and Scheduled while the reservation is hidden.
+      // The reservation read starts when the host opens it.
       expect(journeyRequests.filter(path => {
         const url = new URL(path, origin)
         return url.pathname === '/api/dashboard/scheduled-guest-messages'
           || (url.pathname === '/api/dashboard/catalog' && url.searchParams.get('booking') === booking)
-      }).sort()).toEqual(conversationReads.slice().sort())
+      }).sort()).toEqual([scheduledRead])
       const beforeShow = journeyRequests.length
       await show.click()
       await expect(page).toHaveURL(reservationPath)
       await expect(detail).toBeVisible()
-      // Showing the held Detail starts its Dates and Manage reads and records the interaction.
+      // Opening the reservation reads the detail and then its Dates and Manage screens.
       const interaction = '/api/analytics/interactions'
       await waitForReads(editReads)
       await expect.poll(() => journeyRequests.slice(beforeShow)).toContain(interaction)
       const reservationReads = journeyRequests.slice(beforeShow)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.slice().sort()).toEqual([...editReads, interaction].sort())
+      expect(reservationReads.slice().sort()).toEqual([detailRead, ...editReads, interaction].sort())
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText(left, { exact: true })).toBeVisible()
     page.off('request', observeJourney)
-    const bookingId = reservationPath.split('/').at(-1)
-    // The observer starts at the tap, after Today's read-ahead. Entering the
-    // paired visit reads the detail once at either width. Revealing it on the
-    // phone must reuse that response, as checked separately above.
-    expect(journeyRequests.filter(path => {
-      const query = new URLSearchParams(path.split('?')[1])
-      return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
-    })).toHaveLength(1)
-    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
+    // Count across the whole visit so a speculative request would also count.
+    const detailPath = resolveDashboardRoute(reservationPath)!.documentPath
+    const detailReads = await page.evaluate(path => performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name))
+      .map(url => url.pathname + url.search)
+      .filter(url => url === path), detailPath)
+    expect(detailReads).toEqual([detailPath])
+    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify({ detailReads, journeyRequests }, null, 2))
 
-    await expect(record.getByText(left, { exact: true })).toBeVisible()
     // Check-in and checkout name the home's zone as Today does, never its offset.
     await expect(record.getByText(/\d{1,2}:\d{2}\s[AP]M Thailand Time$/)).toHaveCount(2)
     await expect(record.getByText(/GMT[+\u2212-]\d/)).toHaveCount(0)

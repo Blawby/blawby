@@ -679,7 +679,7 @@ export function guestContactTaskQueries(stay: BookedRecord, input: { message: st
         product_id = excluded.product_id, location_id = excluded.location_id, version = tasks.version + 1, updated_at = excluded.updated_at
         WHERE tasks.status IN ('done', 'cancelled') OR (tasks.status = 'open' AND (tasks.title IS NOT excluded.title OR tasks.product_id IS NOT excluded.product_id))`,
     params: [crypto.randomUUID(), stay.organization_id, stay.id, stay.product_id, stay.location_id, message, stay.timezone, guestContactKey(stay.id), now, now],
-    event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'outbox', due_at: Date.parse(deadline) },
+    event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'delivery_expiry', due_at: Date.parse(deadline) },
   }]
 }
 
@@ -696,7 +696,7 @@ export function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends
     : stay.ends_at
 }
 
-export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<string | null> {
+export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<{ next: string | null; changed: boolean }> {
   const rows = await queryAllPages<{
     id: string; version: number; booking_id: string; booking_version: number; timezone: string; ends_at: string
     actual_check_out_date: string | null; status: BookedRecord['status']
@@ -709,7 +709,8 @@ export async function expireStayDeliveryTasks(db: DbClient, organizationId: stri
     if (row.status === 'cancelled' || end <= now) expired.push(row)
     else if (next === null || end < next) next = end
   }
-  if (expired.length) await execute(db, `WITH expired AS (
+  if (!expired.length) return { next, changed: false }
+  const result = await execute(db, `WITH expired AS (
       SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.version') AS version,
         json_extract(value, '$.booking_id') AS booking_id, json_extract(value, '$.booking_version') AS booking_version
       FROM json_each(?)
@@ -719,7 +720,7 @@ export async function expireStayDeliveryTasks(db: DbClient, organizationId: stri
       SELECT expired.id FROM expired JOIN bookings b ON b.id = expired.booking_id AND b.version = expired.booking_version
       JOIN tasks t ON t.id = expired.id AND t.version = expired.version
     )`, [JSON.stringify(expired), now, now, organizationId])
-  return next
+  return { next, changed: result.meta.changes > 0 }
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@ import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRe
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
-import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
@@ -67,7 +67,7 @@ const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', 
 const unitless: ReadonlySet<keyof ViewStyle> = new Set(['flexGrow', 'flexShrink', 'zIndex'])
 
 /** A pane is one screen at one path: two products are two panes of the same name. */
-const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
+const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path + (level.id === 'booking-details' && level.beside ? ' beside' : '')
 
 /** A screen's primary action beside its large title: filled, its picture and its label. */
 function Pill({ ink, label, testID, to, disabled, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void; children: ReactNode }) {
@@ -153,8 +153,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const sheetable = sheet !== 'none'
   /** A style's value as a sheet and as a pane: the page's CSS chooses where the pane is a sheet only below the pane width. */
   const asSheet = <T,>(yes: T, no: T, unitless?: boolean): T => sheet === 'flex' ? yes : sheet === 'none' ? no : at('lg', yes, no, unitless)
-  // Keep an addressed side pane warm for its explicit open while the thread occupies the phone's frame.
-  const [drawn, whenShown] = useShown(frameRef, foreground || addressed && level.beside === true)
+  const [drawn, whenShown] = useShown(frameRef, foreground || addressed && level.beside === true && level.id !== 'booking-details')
   // A hidden pane's reads (its refreshes, and the intervals its screen keeps) wait until it shows, then go out once per address.
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')
@@ -268,8 +267,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     if (query.has('editMode') || level.autoOpenOnce && been.current) return
     const target = create ? opens : besideAt(opens)
     if (!target || target.split('?')[0] === level.path) return
-    const beside = resolveDashboardRoute(target)
-    if (beside?.thirdPane) store.openBeside(beside.documentPath)
     openingFrom(level, target)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }
@@ -663,7 +660,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
-    const earlier = served === undefined ? store.held(level.documentPath) : undefined
+    const earlier = served === undefined && level.id !== 'booking-details' ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     const inside: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...modal && sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } }
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
@@ -700,6 +697,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const mounted = new Set<string>()
   const panes = levels.map((level, index) => {
     if (!native) return pane(index)
+    if (level.id === 'booking-details' && level.beside && !arrangement.inline.includes(index)) return null
     const key = keyOf(level)
     const shown = index === end || !native.overOpener && arrangement.inline.includes(index)
     if (!shown && (!retained.current.has(key) || native.overOpener && Platform.OS !== 'ios')) return null

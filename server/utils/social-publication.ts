@@ -496,7 +496,9 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, instagram
   const { post } = context
   const base = { channel: 'instagram' as const, target_id: target.target_id }
   let record = existing
-  let handles = existing?.state === 'preparing' && existing.payload_hash === receipt.payloadHash ? JSON.parse(existing.provider_handles_json) as InstagramHandles : null
+  // Containers are continued only from a receipt that says when they were made; any other is prepared again.
+  const kept = existing?.state === 'preparing' && existing.payload_hash === receipt.payloadHash ? JSON.parse(existing.provider_handles_json) as Partial<InstagramHandles> : null
+  let handles = kept?.checks_from ? kept as InstagramHandles : null
   const save = async (state: 'preparing' | 'failed', fields: { containers?: Pick<InstagramHandles, 'children' | 'container_id'>; code?: PublicationCode; message?: string }) => {
     const next: InstagramHandles | Record<string, never> = fields.containers
       ? { ...fields.containers, checks_from: nowIso(), connection_revision: target.connection_revision, actor_user_id: receipt.actorId } : {}
@@ -790,9 +792,16 @@ export async function publishPost(
       outcomes.push(staleOutcome('organization', organizationId))
     }
   }
+  let announced = false
   for (const { target, record } of external) {
     try {
-      outcomes.push(await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId))
+      const outcome = await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId)
+      outcomes.push(outcome)
+      // A destination Instagram is still processing is checked by the business alarm, armed before anything else can fail.
+      if (outcome.status === 'preparing' && !input.schedule_created_at && !input.alarm && !announced) {
+        await refreshPublicationWake(env, organizationId)
+        announced = true
+      }
     } catch (error) {
       if (!input.schedule_created_at) throw error
       outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...failureOf(error) })
@@ -803,9 +812,7 @@ export async function publishPost(
   outcomes.sort((a, b) => order.indexOf(a.channel) - order.indexOf(b.channel))
   const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE organization_id = ? AND id = ?', [organizationId, postId])
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
-  // A destination Instagram is still processing is checked by the business alarm, which announces its result.
-  if (!input.schedule_created_at && !input.alarm && outcomes.some(outcome => outcome.status === 'preparing')) await refreshPublicationWake(env, organizationId)
-  else if (replacingSchedule) await publishBusinessInvalidation(env, organizationId)
+  if (replacingSchedule && !announced) await publishBusinessInvalidation(env, organizationId)
   return {
     ok: outcomes.length === input.targets.length && outcomes.every(item => item.status === 'published' || item.status === 'already_published'),
     post_id: postId,

@@ -25,6 +25,8 @@ type Document = {
   schedule_created_at: string | null
   schedule: string
   checks_from: string | null
+  preparation_id: string | null
+  preparation_updated_at: string | null
 }
 
 const schedulePath = '$.publication_schedule'
@@ -40,7 +42,7 @@ const firstCheckSql = (from: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${from},
 // The next whole minute after `from`, and never past Meta's last check.
 const nextCheckSql = (from: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', MIN(unixepoch(${from}, 'subsec') + ${INSTAGRAM_CHECK_LIMIT_SECONDS},
   unixepoch(${from}, 'subsec') + ${INSTAGRAM_CHECK_SECONDS} * (CAST(MAX(0, unixepoch('now', 'subsec') - unixepoch(${from}, 'subsec')) / ${INSTAGRAM_CHECK_SECONDS} AS INTEGER) + 1)), 'unixepoch')`
-const processingSql = `CASE WHEN kind = 'social_post' AND ${instagramTargetSql('d')} THEN (SELECT ${checksFrom('p')} FROM post_publications p
+const preparationSql = (column: string) => `CASE WHEN kind = 'social_post' AND ${instagramTargetSql('d')} THEN (SELECT ${column} FROM post_publications p
   WHERE p.organization_id = d.organization_id AND p.post_id = d.id AND p.channel = 'instagram' AND p.state = 'preparing') END`
 
 // Articles use their existing date column. A short post's website date comes
@@ -168,18 +170,18 @@ function failureTask(post: { id: string; title: string | null }, organizationId:
   }
 }
 
-/** A destination the alarm could not continue: its receipt fails with the same reason, so the host can publish it again. */
-function failPreparation(organizationId: string, postId: string, now: string, failure: PublishOutcome | undefined): BatchQuery[] {
-  if (!failure) return []
+/** The preparation the alarm read and could not continue fails with the same reason, so the host can publish it again; a newer one is left alone. */
+function failPreparation(organizationId: string, now: string, failure: PublishOutcome | undefined, preparation: { id: string | null; updated_at: string | null }): BatchQuery[] {
+  if (!failure || !preparation.id) return []
   return [{ query: `UPDATE post_publications SET state = 'failed', error_code = ?, error_message = ?, provider_handles_json = '{}', updated_at = ?
-    WHERE organization_id = ? AND post_id = ? AND channel = 'instagram' AND state = 'preparing'`,
-  params: [failure.code ?? 'not_published', (failure.message ?? 'Instagram did not publish this post').slice(0, 1000), now, organizationId, postId] }]
+    WHERE organization_id = ? AND id = ? AND state = 'preparing' AND updated_at = ?`,
+  params: [failure.code ?? 'not_published', (failure.message ?? 'Instagram did not publish this post').slice(0, 1000), now, organizationId, preparation.id, preparation.updated_at] }]
 }
 
-type Processing = { post_id: string; title: string | null; updated_at: string; target_id: string; connection_revision: string; actor_user_id: string | null }
+type Processing = { id: string; publication_updated_at: string; post_id: string; title: string | null; updated_at: string; target_id: string; connection_revision: string; actor_user_id: string | null }
 
 /** Instagram destinations published now, outside any schedule, whose containers Meta is still processing. */
-const processingQuery = `SELECT p.post_id, d.title, d.updated_at, p.provider_target_id AS target_id,
+const processingQuery = `SELECT p.id, p.updated_at AS publication_updated_at, p.post_id, d.title, d.updated_at, p.provider_target_id AS target_id,
     json_extract(p.provider_handles_json, '$.connection_revision') AS connection_revision, json_extract(p.provider_handles_json, '$.actor_user_id') AS actor_user_id,
     ${checksFrom('p')} AS checks_from
   FROM post_publications p JOIN content_documents d ON d.organization_id = p.organization_id AND d.id = p.post_id AND d.kind = 'social_post' AND d.row_role = 'root'
@@ -188,7 +190,8 @@ const processingQuery = `SELECT p.post_id, d.title, d.updated_at, p.provider_tar
 
 export async function runScheduledPublications(env: CloudflareEnv, organizationId: string, now: number, announceRetry = false): Promise<number | null> {
   const cutoff = new Date(now).toISOString()
-  const schedule = `SELECT ${columns}, ${processingSql} AS checks_from FROM content_documents d
+  const schedule = `SELECT ${columns}, ${preparationSql(checksFrom('p'))} AS checks_from, ${preparationSql('p.id')} AS preparation_id,
+      ${preparationSql('p.updated_at')} AS preparation_updated_at FROM content_documents d
     WHERE organization_id = ? AND kind IN ('article', 'social_post') AND ${scheduledPublicationSql}`
   // A destination Instagram is processing is checked a minute after its containers were made, then each minute; the rest run at their time.
   const dueAt = `CASE WHEN checks_from IS NULL THEN published_at ELSE MAX(published_at, ${firstCheckSql('checks_from')}) END`
@@ -239,8 +242,10 @@ async function continueInstagram(env: CloudflareEnv, organizationId: string, des
   const failure = outcome?.status === 'failed' || outcome?.status === 'skipped' ? outcome : undefined
   if (failure) {
     const now = new Date().toISOString()
-    await executeBatch(env.DB, [...failPreparation(organizationId, destination.post_id, now, failure),
-      failureTask({ id: destination.post_id, title: destination.title }, organizationId, now, [failure], false)])
+    const post = { id: destination.post_id, title: destination.title }
+    // A failure from Instagram's own step is already on the receipt; any other fails the preparation this check read, if it is still that one.
+    await executeBatch(env.DB, failure.publication_id === destination.id ? [failureTask(post, organizationId, now, [failure], false)]
+      : [...failPreparation(organizationId, now, failure, { id: destination.id, updated_at: destination.publication_updated_at }), failureTask(post, organizationId, now, [failure])])
   }
   return true
 }
@@ -274,7 +279,8 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
   if (outcomes.some(outcome => outcome.status === 'preparing')) {
     // Instagram is processing the media: the schedule keeps the other destinations' results and runs again at the next check.
     const settled = outcomes.filter(outcome => outcome.status !== 'preparing')
-    if (settled.length === earlier.length) return false
+    // A new preparation is announced; a check that found Instagram still processing changed nothing.
+    if (settled.length === earlier.length) return document.checks_from === null
     await executeBatch(env.DB, [{ query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}.outcomes', json(?)) WHERE ${where}`,
       params: [JSON.stringify(settled), organizationId, document.id, document.published_at] }])
     return true
@@ -282,7 +288,7 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
   const failures = outcomes.filter(outcome => outcome.status === 'failed' || outcome.status === 'skipped')
   const committedAt = new Date().toISOString()
   const instagramFailure = failures.find(outcome => outcome.channel === 'instagram')
-  await executeBatch(env.DB, [...failPreparation(organizationId, document.id, committedAt, instagramFailure), {
+  await executeBatch(env.DB, [...failPreparation(organizationId, committedAt, instagramFailure, { id: document.preparation_id, updated_at: document.preparation_updated_at }), {
     query: `UPDATE content_documents SET metadata_json = json_set(
         CASE WHEN kind = 'social_post' AND ? THEN json_remove(metadata_json, '${schedulePath}.targets')
           WHEN kind = 'social_post' AND status = 'published' AND published_at = ${instantSql} THEN json_remove(metadata_json, '${schedulePath}.published_at')

@@ -10,6 +10,8 @@
   "cms.settlement_currency": "สกุลเงินที่ใช้ชำระยอด",
   "cms.processing_fees_billed_separately": "ค่าประมวลผลที่เรียกเก็บแยก",
   "cms.open_stripe_dashboard": "เปิดแดชบอร์ด Stripe",
+  "cms.previous_stripe_account": "เปิดแดชบอร์ด Stripe ก่อนหน้า",
+  "cms.previous_stripe_account_detail": "สำหรับการคืนเงิน ข้อโต้แย้ง และการจ่ายเงินของบัญชีที่คุณใช้ก่อนวิธีคิดค่าธรรมเนียมการชำระเงินเปลี่ยนไปเมื่อวันที่ {value_1}",
   "cms.payments_not_offered": "Blawby Payments สำหรับธุรกิจที่รับจองหรือขายบนเว็บไซต์ของตน",
   "cms.payment_terms_not_yet_published": "คุณจะตั้งค่าการชำระเงินได้เมื่อมีการเผยแพร่ข้อกำหนดฉบับปรับปรุงแล้ว",
   "cms.payment_fee_method": "วิธีเรียกเก็บค่าธรรมเนียม",

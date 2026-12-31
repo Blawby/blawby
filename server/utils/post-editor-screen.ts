@@ -85,7 +85,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     if (!post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
     const here = `${list}/${encodeURIComponent(post.id)}`
     const savedTargets = pending ? scheduled.targets ?? [] : []
-    const available = [...savedTargets, ...Object.values(targets).filter(target => {
+    // A saved destination is offered as its channel is connected now: the revision it was saved with stops publishing once the channel is reconnected.
+    const available = [...savedTargets.map(saved => targets[saved.channel] ?? saved), ...Object.values(targets).filter(target => {
       if (savedTargets.some(saved => saved.channel === target.channel)) return false
       if (target.channel === 'organization') return post.status !== 'published'
       const existing = post.publications.find(publication => publication.channel === target.channel)

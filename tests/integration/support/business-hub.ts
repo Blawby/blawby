@@ -6,8 +6,7 @@ export async function bundleBusinessHub(): Promise<string> {
   const { outputFiles } = await build({
     stdin: {
       contents: `import { GuestInboxHubObject } from '~/server/cloudflare/durable-objects/guest-inbox-hub'
-        export class Hub extends GuestInboxHubObject { armedAt() { return this.ctx.storage.getAlarm() }
-          async alarm(i) { console.log('ALARM start'); try { await super.alarm(i); console.log('ALARM ok') } catch (e) { console.log('ALARM', String(e), ...(e.errors ?? []).map(x => String(x) + ' / ' + String(x.cause?.stack ?? x.cause))); throw e } } }
+        export class Hub extends GuestInboxHubObject { armedAt() { return this.ctx.storage.getAlarm() } }
         export default { fetch() { return new Response('ok') } }`,
       resolveDir: resolve('.'), loader: 'ts',
     },

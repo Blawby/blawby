@@ -4,7 +4,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { comparisonChart, earningsSourceColor, monthChart, monthsChart, shiftMonth } from '~/server/utils/earnings-chart'
-import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
+import { paymentsHelp, previousStripeDashboardRows, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -163,6 +163,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.view_all'), button: 'quiet' as const, to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]
           : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
+        ...previousStripeDashboardRows(locale, slug, organization.timezone, performance.previous_accounts ?? []).map(row => ({ ...row, group: 'payouts' })),
         ...organization.vertical === 'agency' ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },

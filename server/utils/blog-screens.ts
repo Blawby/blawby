@@ -250,6 +250,9 @@ function articlePublishDocument(event: H3Event, slug: string, organization: Dash
   const schedule = post.publication_schedule as PublicationSchedule | null
   if (post.status === 'scheduled') return { title: t('scheduled'), presentation: dashboardPresentation, fields: [],
     groups: [{ id: 'main', label: '' }], row_style: 'values', rows: [rows.publishedAt,
+      { id: 'publish-now', group: 'main', label: t('publish_now'),
+        action: { kind: 'request', label: t('publish_now'), return_to: here,
+          requests: [{ path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at } }] } },
       { id: 'cancel-schedule', group: 'main', label: t('cancel_publication_schedule'),
         action: { kind: 'request', label: t('cancel_publication_schedule'), return_to: here,
           requests: [{ path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at, cancel: true } }] } }],

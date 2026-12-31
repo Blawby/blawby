@@ -114,17 +114,14 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const thread = chain.at(-2)
     const current = shown.current.at(-1)
     const sameWorkspace = level?.org === current?.org
-    // Native pushes a new visit to reveal the reservation already read beside this conversation.
-    if (!web && current?.beside && level?.id === 'booking-details' && !level.beside && current.documentPath === level.documentPath) store.openBeside(level.documentPath)
-    // On desktop, an explicit paired address can use the reservation read ahead from the current page.
-    if (web && sameWorkspace && level?.beside && level.thirdPane && widthNow('lg')) store.openBeside(level.documentPath)
+    const opensReservation = level?.id === 'booking-details' && (!level.beside || widthNow('lg'))
     const openingThread = sameWorkspace && web && level?.beside && level.thirdPane && thread?.id === CONVERSATION_LEVEL_ID &&
       !widthNow('lg') && !isShown(thread.path) && store.held(thread.documentPath) === undefined ? thread : undefined
     const openingLayout = (level?.id === 'today' || level?.id === 'organization-messages') && level.documentPath !== current?.documentPath
     const startsRead = web && level && level.documentPath !== current?.documentPath &&
-      (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || openingLayout ||
+      (level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || openingLayout ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))
+    const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead || opensReservation), undefined, opensReservation)
     if (web && level && (openingLayout || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
@@ -173,6 +170,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     for (let hop = 0; hop < 3 && !signal.aborted; hop++) {
       const next = opensNext(level, value, address, true)
       if (!next) return
+      if (next.level.id === 'booking-details') return
       level = next.level
       address = next.to
       const served = firstPaint ? seeds.current.documents?.[level.documentPath] : undefined
@@ -241,8 +239,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         queued.clear()
         for (const level of destinations) {
           if (controller.signal.aborted) return
-          // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
-          if (!lg && level.beside && level.thirdPane) continue
+          if (level.id === 'booking-details' || !lg && level.beside && level.thirdPane) continue
           if (level.org !== current?.org || targets.has(level.documentPath)) continue
           targets.add(level.documentPath)
           try { await readAhead(level, false, controller.signal) } catch (error) {

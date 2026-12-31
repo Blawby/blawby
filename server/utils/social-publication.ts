@@ -1,4 +1,5 @@
-import { publicationInProgress, schedulePostPublication, type PublicationSchedule } from '~/server/domain/scheduled-publications'
+import { cancelScheduledPublication, schedulePostPublication, type PublicationSchedule } from '~/server/domain/scheduled-publications'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
 import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -452,16 +453,25 @@ async function prepareInstagramChildren(context: ChannelContext, target: Instagr
   return children
 }
 
-async function requireInstagramContainer(target: InstagramTarget, id: string, handles: InstagramHandles) {
-  const { status, detail } = await readContainerStatus(target, id)
-  if (status === 'IN_PROGRESS') throw new InstagramProcessing(detail ?? 'Instagram is still processing the media', handles)
-  if (status !== 'FINISHED') throw new PublicationFailure(status === 'EXPIRED' ? 'container_expired' : 'provider_processing_failed',
-    detail ?? `Instagram reported the media container ${status}`)
+async function requireInstagramContainers(target: InstagramTarget, ids: string[], handles: InstagramHandles, wait: boolean) {
+  let pending = ids
+  // Meta's content publishing guide calls for at most five minutes of status checks, one minute apart.
+  for (let minute = 0; ; minute++) {
+    const reads = await Promise.all(pending.map(id => readContainerStatus(target, id)))
+    const failed = reads.find(({ status }) => status !== 'IN_PROGRESS' && status !== 'FINISHED')
+    if (failed) throw new PublicationFailure(failed.status === 'EXPIRED' ? 'container_expired' : 'provider_processing_failed',
+      failed.detail ?? `Instagram reported the media container ${failed.status}`)
+    const processing = reads.find(({ status }) => status === 'IN_PROGRESS')
+    if (!processing) return
+    if (!wait || minute === 5) throw new InstagramProcessing(processing.detail ?? 'Instagram is still processing the media', handles)
+    pending = pending.filter((_, index) => reads[index]!.status === 'IN_PROGRESS')
+    await new Promise(resolve => setTimeout(resolve, 60_000))
+  }
 }
 
-async function instagramContainer(context: ChannelContext, target: InstagramTarget, children?: string[]) {
+async function instagramContainer(context: ChannelContext, target: InstagramTarget, children?: string[], wait = false) {
   if (children) {
-    for (const id of children) await requireInstagramContainer(target, id, { children })
+    await requireInstagramContainers(target, children, { children }, wait)
     return createMediaContainer(target, { kind: 'carousel', children, caption: context.caption })
   }
   const [item] = context.post.media
@@ -473,8 +483,8 @@ async function instagramContainer(context: ChannelContext, target: InstagramTarg
 
 async function publishToInstagram(context: PublishingContext, target: InstagramTarget, handles?: InstagramHandles): Promise<Published> {
   const containerId = handles?.container_id ?? await instagramContainer(context, target,
-    handles?.children ?? (context.post.media.length > 1 ? await prepareInstagramChildren(context, target) : undefined))
-  await requireInstagramContainer(target, containerId, { container_id: containerId })
+    handles?.children ?? (context.post.media.length > 1 ? await prepareInstagramChildren(context, target) : undefined), true)
+  await requireInstagramContainers(target, [containerId], { container_id: containerId }, true)
   let mediaId: string
   try {
     mediaId = await context.send(() => publishContainer(target, containerId))
@@ -689,16 +699,23 @@ export async function publishPost(
   actorId: string | null,
 ): Promise<PublishResult> {
   const db = env.DB as DbClient
-  const post = await getPost(db, env, organizationId, postId)
+  let post = await getPost(db, env, organizationId, postId)
   if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
-  const stale = post.updated_at !== input.expectedUpdatedAt
+  let expected = input.expectedUpdatedAt
   if (input.published_at !== undefined) {
     if (!publishable(post)) throw new HTTPError({ statusCode: 422, message: 'A post needs words, media or a call to action before it can be scheduled' })
     const saved = await schedulePostPublication(env, organizationId, post.id, input.expectedUpdatedAt, input.published_at, input.targets, actorId)
     return { ok: true, post_id: post.id, updated_at: saved.updated_at, outcomes: [],
       publication_schedule: { status: 'scheduled', published_at: input.published_at, targets: input.targets } }
   }
-  if (!input.schedule_created_at && post.publication_schedule?.status === 'scheduled') publicationInProgress()
+  const replacingSchedule = !input.schedule_created_at && post.publication_schedule?.status === 'scheduled' && post.updated_at === expected
+  if (replacingSchedule) {
+    const cancelled = await cancelScheduledPublication(env, organizationId, postId, expected, 'social_post', true)
+    expected = cancelled.updated_at
+    post = await getPost(db, env, organizationId, postId)
+    if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
+  }
+  const stale = post.updated_at !== expected
   const staleOutcome = (channel: PublishOutcome['channel'], targetId: string): PublishOutcome => ({ channel, target_id: targetId, status: 'failed', code: 'stale_revision',
     message: `The post changed since it was read (now ${post.updated_at}); read it again and publish with the current updated_at` })
   const assets = await assetFacts(db, env, organizationId, post.media)
@@ -760,7 +777,7 @@ export async function publishPost(
     const [result] = await executeBatch(db, [{
       query: `UPDATE content_documents SET status = 'published', published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?), updated_at = ?
         WHERE kind = 'social_post' AND row_role = 'root' AND id = ? AND organization_id = ? AND updated_at = ? AND status = 'draft'`,
-      params: [publishedAt, now, now, postId, organizationId, input.expectedUpdatedAt],
+      params: [publishedAt, now, now, postId, organizationId, expected],
     }, organizationEventQuery({ organizationId, locationId: post.location_id, actorId, eventType: 'post.published', entityType: 'post', entityId: postId,
       metadata: { channel: 'organization' }, onlyIfPreviousChangedOneRow: true }),
     publicResourceCacheInvalidationQuery(organizationId, 'post-publish', { query: 'changes() = 1', params: [] })])
@@ -788,6 +805,7 @@ export async function publishPost(
   outcomes.sort((a, b) => order.indexOf(a.channel) - order.indexOf(b.channel))
   const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE organization_id = ? AND id = ?', [organizationId, postId])
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
+  if (replacingSchedule) await publishBusinessInvalidation(env, organizationId)
   return {
     ok: outcomes.length === input.targets.length && outcomes.every(item => item.status === 'published' || item.status === 'already_published'),
     post_id: postId,

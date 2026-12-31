@@ -196,6 +196,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('pages/:page_id/sections/:block_id/:collection/:record_index', 'organization-page-record', 'record', { take: ['page_id', 'block_id', 'collection', 'record_index'] }),
   content('posts', 'organization-posts', 'posts', { index: true, take: ['?location_id', '?status', '?cursor'] }),
   content('posts/:post_id/schedule', 'post-schedule', 'post', { take: ['post_id'], with: { schedule: 'true' } }),
+  content('posts/:post_id/publications/:publication_id', 'post-publication', 'post', { take: ['post_id', 'publication_id', '?location_id'] }),
   content('posts/:post_id', 'post-editor', 'post', { preview: true, index: true, take: ['post_id', '?location_id', '?publish_failure'] }),
   website('preferences', 'organization-preferences', { index: true, blank: true }),
   website('preferences/currency', 'organization-currency'),

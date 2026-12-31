@@ -5,8 +5,8 @@ import { affectedDocument, type DocumentChange } from '../../../../shared/dashbo
 import { resolveDashboardLevels, resolveDashboardRoute, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { responseStatus } from '../../../../shared/error-telemetry'
 
-interface Held { value: unknown; opened: number; presented: boolean; read: number }
-interface Reading { navigation: number; promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number }
+interface Held { value: unknown; opened: number; presented: boolean }
+interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number }
 interface SelectedNightsRefresh { origin: symbol; summary: string; grid: string }
 type ChangeListener = (scope: DocumentChange, paired?: SelectedNightsRefresh) => void
 const changes = new Set<ChangeListener>()
@@ -43,7 +43,6 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
   const watchers = new Set<(path: string, value: unknown) => void>()
   let visit = 0
-  let navigation = 0
   let changed = 0
   let opening: { path: string; grid?: string; controller: AbortController; take(): Promise<unknown> } | undefined
   const generation = (path: string) => generations.get(path) ?? 0
@@ -54,7 +53,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   function trimGeneration(path: string) {
     if (!held.has(path) && !reading.has(path) && ![...listeners].some(listener => listener.path === path)) generations.delete(path)
   }
-  function remember(path: string, value: unknown, foreground = false, read = navigation) {
+  function remember(path: string, value: unknown, foreground = false) {
     const previous = held.get(path)
     const unchanged = previous && (previous.value === value || JSON.stringify(previous.value) === JSON.stringify(value))
     const document = unchanged ? previous.value : value
@@ -65,7 +64,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       if (!opened && oldest?.[1].opened) return document
       if (oldest) forget(oldest[0])
     }
-    held.set(path, { value: document, opened, read, presented: Boolean(unchanged && previous.presented) })
+    held.set(path, { value: document, opened, presented: Boolean(unchanged && previous.presented) })
     return document
   }
 
@@ -76,13 +75,13 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     let discard!: () => void
     const discardedRead = new Promise<typeof discarded>(resolve => { discard = () => resolve(discarded) })
     const flight: Reading = {
-      navigation, controller, waiting: 0, discard: () => { discard(); controller.abort() },
+      controller, waiting: 0, discard: () => { discard(); controller.abort() },
       promise: Promise.race([
         read ? read(controller.signal) : request()(path, undefined, undefined, controller.signal, low || held.has(path) ? 'low' : undefined),
         discardedRead,
       ]).then(value => {
         if (value === discarded || reading.get(path) !== flight) return discarded
-        return remember(path, value, false, flight.navigation)
+        return remember(path, value)
       }, cause => {
         if (reading.get(path) === flight && [401, 403, 404].includes(responseStatus(cause) ?? 0)) forget(path)
         if (flight.waiting) throw cause
@@ -154,7 +153,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         const newer = held.get(path)
         return newer ? newer.value : join(path, signal, false, flightFor(path, false))
       }
-      if (!low && !held.get(path)?.opened) remember(path, value, true, flight.navigation)
+      if (!low && !held.get(path)?.opened) remember(path, value, true)
       return value
     } finally {
       flight.waiting--
@@ -205,16 +204,21 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
     finishNavigation(path?: string, foreground?: string) {
-      navigation++
       if (opening && opening.path !== path && opening.path !== foreground) closeOpening()
     },
-    open(path?: string, eager = true, grid?: string) {
+    open(path?: string, eager = true, grid?: string, fresh = false) {
       if (path && opening?.path === path) {
         const prepared = opening
         return prepared.grid ? () => { if (opening === prepared) closeOpening() } : undefined
       }
       closeOpening()
-      if (!path || held.has(path) || (!eager && !reading.has(path))) return
+      if (!path || !fresh && held.has(path) || (!eager && !reading.has(path))) return
+      if (fresh) {
+        const previous = reading.get(path)
+        reading.delete(path)
+        forget(path)
+        previous?.discard()
+      }
       const controller = new AbortController()
       const result = currentRead(path, controller.signal).then(value => ({ value }), error => ({ error }))
       opening = { path, grid, controller, async take() {
@@ -223,16 +227,6 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         return outcome.value
       } }
       return () => { if (opening?.controller === controller) closeOpening() }
-    },
-    /** A screen opens the row its document names beside it, which was read ahead with it: that answer is the row's own read. One from an earlier address is checked again. */
-    openBeside(path: string) {
-      if (held.get(path)?.read !== navigation) return
-      closeOpening()
-      opening = { path, controller: new AbortController(), async take() {
-        // A live refresh can replace the document between the tap and the pane mounting.
-        const latest = held.get(path)
-        return latest && !reading.has(path) ? latest.value : currentRead(path)
-      } }
     },
     invalidate(scope: DocumentChange) {
       for (const path of new Set([...held.keys(), ...reading.keys(), ...[...listeners].map(item => item.path)])) {

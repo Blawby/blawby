@@ -1,4 +1,4 @@
-import { runScheduledPublications } from '../../server/domain/scheduled-publications.ts'
+import { runScheduledPublications, savePostPublicationSchedule, type PostScheduleInput } from '../../server/domain/scheduled-publications.ts'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
@@ -217,6 +217,14 @@ async function setUp() {
     CF_ACCOUNT_ID: 'cf-proof', CLOUDFLARE_IMAGES_API_TOKEN: 'cf-images-proof', CLOUDFLARE_IMAGES_VARIANT_BASE: 'https://imagedelivery.example.test/hash',
     MEDIA_BASE_URL: 'https://media.example.test',
   } as unknown as CloudflareEnv
+  const hubs = env.GUEST_INBOX_HUBS!
+  env.GUEST_INBOX_HUBS = {
+    idFromName: (name: string) => hubs.idFromName(name),
+    get(id: DurableObjectId) {
+      const hub = hubs.get(id)
+      return { fetch: hub.fetch.bind(hub), savePostSchedule: (organizationId: string, input: PostScheduleInput) => savePostPublicationSchedule(db, organizationId, input) }
+    },
+  } as DurableObjectNamespace
   const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
   const run = (sql: string) => db.prepare(sql).run()
   for (const organization of ['org-a', 'org-b']) {
@@ -473,8 +481,34 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal((await reconcilePostPublication(env, 'org-a', fifthPublication.id, createdId)).state, 'published')
     await publishedOnMeta(fifth.post.id, 'facebook')
 
-    // #2871 removed the readiness loop. Persist Meta's refusal to this call
-    // and let the scheduled carousel case exercise ahead-of-time preparation.
+    const immediate = await create('publish-now', { body: 'Immediate publication' })
+    const deferred = await publishPost(env, 'org-a', immediate.post.id, {
+      expectedUpdatedAt: immediate.post.updated_at, targets: [targets.website], published_at: new Date(exact + 60_000).toISOString(),
+    }, 'owner')
+    await publishPost(env, 'org-a', immediate.post.id, { expectedUpdatedAt: deferred.updated_at, targets: [targets.website] }, 'owner')
+    const immediateRead = (await getPost(db, env, 'org-a', immediate.post.id))!
+    assert.deepEqual([immediateRead.status, immediateRead.publication_schedule], ['published', null])
+    assert.ok(Date.parse(immediateRead.published_at!) < exact + 60_000)
+
+    const malformed = await create('malformed-schedule', { body: 'Malformed schedule' })
+    const following = await create('following-schedule', { body: 'Later schedule' })
+    const due = Date.now() + 120_000
+    for (const [index, { post }] of [malformed, following].entries()) {
+      await publishPost(env, 'org-a', post.id, { expectedUpdatedAt: post.updated_at, targets: [targets.website],
+        published_at: new Date(due - 1 + index).toISOString() }, 'owner')
+    }
+    // Exercise a malformed stored plan ahead of a valid one in the same alarm.
+    await db.prepare("UPDATE content_documents SET metadata_json = json_set(metadata_json, '$.publication_schedule.targets', json('[\"broken\"]')) WHERE id = ?")
+      .bind(malformed.post.id).run()
+    assert.equal(await runScheduledPublications(env, 'org-a', due), null)
+    const malformedRead = (await getPost(db, env, 'org-a', malformed.post.id))!
+    assert.equal(malformedRead.publication_schedule?.status, 'failed')
+    assert.match(malformedRead.publication_schedule?.outcomes?.[0]?.message ?? '', /must be an object/)
+    const taskNotes = await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${malformed.post.id}`).first<string>('notes')
+    assert.match(taskNotes ?? '', /must be an object/)
+    assert.equal((await getPost(db, env, 'org-a', following.post.id))?.status, 'published')
+
+    // A refusal from media_publish is recorded even after the readiness check.
     meta.publishNotReady = 1
     const notReadyYet = await create('key-not-ready', { media: [{ asset_id: 'a1', slot: 'cover' }] })
     const publishesBeforeWait = meta.sent(request => request.path.endsWith('media_publish')).length
@@ -484,13 +518,11 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
     assert.equal(await publicationState(notReady.outcomes[0]!.publication_id), 'failed')
 
-    // A video still being processed keeps its container for the operator's next publish.
+    // The first status read is IN_PROGRESS. The same publish waits and uses the same container.
     meta.reelProcessingReads = 1
     const processing = await create('key-processing', { media: [{ asset_id: 'v1', slot: 'cover' }] })
     const processingInput = { expectedUpdatedAt: processing.post.updated_at, targets: [targets.instagram()] }
     const containersBeforeProcessing = meta.igContainers.size
-    const waiting = await publishPost(env, 'org-a', processing.post.id, processingInput, 'owner')
-    assert.equal(waiting.outcomes[0]!.code, 'provider_processing')
     assert.equal((await publishPost(env, 'org-a', processing.post.id, processingInput, 'owner')).outcomes[0]!.status, 'published')
     assert.equal(meta.igContainers.size, containersBeforeProcessing + 1)
     await publishedOnMeta(processing.post.id, 'instagram')
@@ -544,7 +576,12 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal(await runScheduledPublications(env, 'org-a', at - 600_000), at - 300_000)
     assert.equal(await runScheduledPublications(env, 'org-a', at - 300_000), at)
     assert.equal(meta.igMedia.size, beforeCarousel)
-    assert.equal((await getPost(db, env, 'org-a', carousel.post.id))!.canonical_url, null)
+    const prepared = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.equal(prepared.canonical_url, null)
+    assert.equal(prepared.publications[0]?.state, 'preparing')
+    await updatePost(db, cardless, 'org-a', carousel.post.id, { changes: { body: 'Updated carousel' }, expectedUpdatedAt: prepared.updated_at }, 'owner')
+    assert.deepEqual((await getPost(db, env, 'org-a', carousel.post.id))!.publications, [])
+    meta.reelProcessingReads = 0
     assert.equal(await runScheduledPublications(env, 'org-a', at), null)
     assert.equal(await runScheduledPublications(env, 'org-a', at), null)
     const delivered = (await getPost(db, env, 'org-a', carousel.post.id))!
@@ -552,6 +589,10 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal(delivered.published_at, publishedAt)
     assert.deepEqual(delivered.publication_schedule?.outcomes?.map(outcome => [outcome.channel, outcome.status]),
       [['organization', 'published'], ['instagram', 'published']])
+    const publishedId = delivered.publications.find(publication => publication.channel === 'instagram')?.provider_post_id
+    const publishedContainer = publishedId && meta.igMedia.get(publishedId)?.container
+    assert.ok(publishedContainer)
+    assert.equal(meta.igContainers.get(publishedContainer)?.caption, 'Updated carousel')
     await publishedOnMeta(carousel.post.id, 'instagram')
     assert.equal(await db.prepare('PRAGMA foreign_key_check').all().then(result => result.results.length), 0)
   } finally {

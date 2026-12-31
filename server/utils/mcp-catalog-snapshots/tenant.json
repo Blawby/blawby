@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:c83fc36b41a73b9bc40413d53f3ff2fff96644361cc5b8336d7510eda33c9422",
-  "documentationFingerprint": "sha256:8233d4b5d728a6d1160aeb2b84f44e48cdfda67431bff384af05e9f6bac84834",
+  "fingerprint": "sha256:730823aeb4f758f28a9ba39f3f49dae9fb7ed84f084f480b550b3b39573d8b21",
+  "documentationFingerprint": "sha256:ce814ca57ba2569ac29eb818d5b14346b8fbad0d1f4defbef71e715e8579b440",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -95664,7 +95664,7 @@
     {
       "name": "update_blog_post",
       "title": "Update blog post",
-      "description": "Edit, publish, schedule or place an article. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
+      "description": "Edit, publish, schedule or place an article. A published article stays live. Unpublish it before assigning a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -97348,7 +97348,7 @@
             "type": "integer"
           },
           "status": {
-            "description": "Publishes a draft; it needs a category. A published article stays published.",
+            "description": "Publishes a draft or scheduled article now when published_at is omitted. The article needs a category.",
             "enum": [
               "published"
             ],

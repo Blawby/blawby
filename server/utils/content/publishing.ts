@@ -871,9 +871,8 @@ export async function updateBlogLifecycle(
   const snapshot = plan.snapshot(await executeBatch(db, plan.queries, { operation: 'Read the article being published' }))
   const source = snapshot.article
   if (source.status === 'published') return { id: source.id, status: 'published', published_at: source.published_at, updated_at: source.updated_at, changed: false }
-  const pending = publicationSchedule(source.schedule as string | null, source.published_at)
-  if (pending?.status === 'scheduled') return { id: source.id, status: 'scheduled', published_at: source.published_at, updated_at: source.updated_at, changed: false }
-  return publishArticle(db, snapshot, input.updated_at, actorId)
+  const pending = publicationSchedule(source.schedule as string | null, source.published_at)?.status === 'scheduled'
+  return publishArticle(db, snapshot, input.updated_at, actorId, pending ? null : source.published_at)
 }
 
 export async function publishScheduledArticle(env: CloudflareEnv, organizationId: string, id: string, publishedAt: string, actorId: string | null) {
@@ -881,7 +880,7 @@ export async function publishScheduledArticle(env: CloudflareEnv, organizationId
   const snapshot = plan.snapshot(await executeBatch(env.DB, plan.queries, { operation: 'Read scheduled article' }))
   const { article } = snapshot
   if (article.published_at !== publishedAt || publicationSchedule(article.schedule as string | null, publishedAt)?.status !== 'scheduled') return
-  await publishArticle(env.DB, snapshot, article.updated_at, actorId)
+  await publishArticle(env.DB, snapshot, article.updated_at, actorId, publishedAt)
 }
 
 function articlePublishedEvent(organizationId: string, article: ApiRecord, actorId: string | null) {
@@ -891,13 +890,13 @@ function articlePublishedEvent(organizationId: string, article: ApiRecord, actor
     metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } })
 }
 
-async function publishArticle(db: D1Database, snapshot: ReturnType<typeof readBlogSnapshot>, expected: string, actorId: string | null): Promise<PlatformBlogLifecycleState> {
+async function publishArticle(db: D1Database, snapshot: ReturnType<typeof readBlogSnapshot>, expected: string, actorId: string | null, date: string | null): Promise<PlatformBlogLifecycleState> {
   const { article, document, blocks } = snapshot
   if (article.updated_at !== expected) throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   if (!article.category_id) badRequest('Choose a category before publishing.')
   if (!hasArticleBody(blocks)) badRequest('Add content before publishing the article')
   const now = new Date().toISOString()
-  const publishedAt = article.published_at ?? now
+  const publishedAt = date ?? now
   const { updated_at } = await updateContentDocument(db, document, {
     updated_at: expected,
     changes: { status: 'published', published_at: publishedAt, first_published_at: article.first_published_at ?? now, updated_by: actorId,
@@ -981,21 +980,23 @@ export async function updateBlogPost(
   }
   if (blocksChanged) changedFields.push('blocks')
   if (coverQueries.length) changedFields.push('cover_asset_id')
-  const publishedAt = input.published_at === undefined ? current.published_at as string | null
-    : input.published_at === null ? null : publicationInstant(input.published_at)
   const schedule = publicationSchedule(current.schedule as string | null, current.published_at)
   const pending = schedule?.status === 'scheduled'
+  const publishedAt = input.published_at === undefined
+    ? pending && input.status === 'published' ? null : current.published_at as string | null
+    : input.published_at === null ? null : publicationInstant(input.published_at)
   const publicationRequested = input.published_at !== undefined || input.status !== undefined
-  if (publicationRequested && pending && Date.parse(current.published_at) <= Date.parse(now)) publicationInProgress()
   const scheduling = publicationRequested && publishedAt !== null && publishedAt > now
   const publishing = current.status === 'draft' && !scheduling && (input.status === 'published' || pending && input.published_at != null)
+  if (publicationRequested && pending && !publishing && Date.parse(current.published_at) <= Date.parse(now)) publicationInProgress()
   if (scheduling) {
+    if (current.status === 'published') badRequest('Unpublish this article before setting a future publication date.')
     requireFuturePublication(publishedAt)
     if (!env) throw new Error('Scheduling requires the business alarm')
   }
   if ((publishing || scheduling) && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
   if ((publishing || scheduling) && !hasArticleBody(normalizedBlocks ?? blocks)) badRequest('Add content before publishing the article')
-  const date = publishing || current.status === 'published' ? publishedAt ?? current.published_at ?? now : publishedAt
+  const date = publishing ? publishedAt ?? now : current.status === 'published' ? publishedAt ?? current.published_at ?? now : publishedAt
   if (date !== current.published_at) {
     changes.published_at = date
     changedFields.push('published_at')
@@ -1018,7 +1019,7 @@ export async function updateBlogPost(
   const publicationQueries: BatchQuery[] = publishing ? [
     articlePublishedEvent(organizationId, current, actorId),
   ] : []
-  if (publishing || (current.status === 'published' && (scheduling || date !== current.published_at))) {
+  if (publishing || (current.status === 'published' && date !== current.published_at)) {
     publicationQueries.push(publicResourceCacheInvalidationQuery(organizationId, 'article-publication'))
   }
   let orderQueries: BatchQuery[] = []

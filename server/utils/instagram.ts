@@ -109,7 +109,7 @@ export async function readContainerStatus(target: InstagramTarget, containerId: 
 /** Publishes the saved container. The answer is the published media id. */
 export async function publishContainer(target: InstagramTarget, containerId: string): Promise<string> {
   const result = await metaGraphRequest<{ id?: string }>(`${INSTAGRAM_GRAPH}/${target.userId}/media_publish`, withToken(target, { ...formBody({ creation_id: containerId }) }))
-  if (!result.id) throw new Error('Instagram did not return the published media id')
+  if (!result.id) throw new MetaGraphError('invalid-response', 'Instagram did not return the published media id')
   return result.id
 }
 

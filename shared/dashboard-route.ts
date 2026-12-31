@@ -14,7 +14,6 @@ import {
 } from './inbox-screen'
 
 /** How often an open Today reads itself again. */
-export const TODAY_REFRESH_INTERVAL_SECONDS = 60
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {

@@ -68,3 +68,20 @@ test('a chosen filter with no conversations says so for that filter, not the emp
   assert.deepEqual(empty({ mailbox: 'past' }), ['No conversations yet.', 'Conversations move here when you archive them or 30 days after they go quiet.'])
   assert.deepEqual(empty({}), ['No conversations yet.', 'When a guest writes, the conversation appears here.'])
 })
+
+test('an Airbnb Support row is Airbnb’s logo alone; a guest keeps the listing photo and corner mark', () => {
+  const threads: InboxRow[] = [
+    { ...row('a', 'support', 'Airbnb Support'), channel: 'airbnb' },
+    { ...row('g', 'guest', 'Ana Silva'), channel: 'airbnb', image_url: 'https://media.example/home.webp' },
+    row('h', 'support', 'Ana Silva'),
+  ]
+  const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, { threads, pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }, 'en').layout.body
+  const picture = (id: string) => { const node = find(body, id); return node?.kind === 'image' ? [node.url, node.accessibility_label] : node }
+  assert.deepEqual(picture('inbox-photo:a'), ['/images/channels/airbnb.png', 'Airbnb Support'])
+  assert.deepEqual([picture('inbox-channel-mark:a'), find(body, 'inbox-channel:a')], [undefined, undefined])
+  assert.deepEqual(picture('inbox-photo:g'), ['https://media.example/home.webp', 'Harbour Loft'])
+  assert.deepEqual(picture('inbox-channel-mark:g'), ['/images/channels/airbnb.png', 'Airbnb'])
+  // A case sent from Blawby's help page is its sender's: their initial, under Blawby's mark.
+  assert.equal(picture('inbox-photo:h'), undefined)
+  assert.deepEqual(picture('inbox-channel-mark:h'), ['/images/channels/direct.png', 'Direct'])
+})

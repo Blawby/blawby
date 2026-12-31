@@ -26,14 +26,18 @@ export const releasedApp = (event: H3Event) => {
   return version !== undefined && compareAppVersions(version, [2, 0, 0, 0, 0, 0]) < 0
 }
 
-/** An app signs in with its token alone; the website sends its cookie. */
-export const bearerOnly = (event: H3Event) => !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
-/** The frozen Android host sends no app-platform header. */
-export const frozenAndroidApp = (event: H3Event) => !releasedApp(event) && bearerOnly(event) && !event.req.headers.has('x-blawby-app-platform')
+export function appUsesBearerSession(event: H3Event) {
+  return !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
+}
+
+/** The frozen Android host uses bearer sessions and sends no app-platform header. */
+export function releasedAndroidApp(event: H3Event) {
+  return appUsesBearerSession(event) && !event.req.headers.has('x-blawby-app-platform') && !releasedApp(event)
+}
 
 /** An app opens only the routes its build was compiled with. 2.0.0 (83) and 2.0.1 have none for a seasonal rule; 2.0.2 is the first that does. */
 export function opensSeasonalRules(event: H3Event): boolean {
-  if (frozenAndroidApp(event)) return false
+  if (releasedAndroidApp(event)) return false
   const installed = event.req.headers.get('x-blawby-app-version')
   if (installed === null) return true
   // Both platforms carry the one marketing version; Android's version code is not a build number.

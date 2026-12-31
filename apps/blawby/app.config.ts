@@ -40,7 +40,7 @@ export default (): ExpoConfig => withEarlierAppScenes({
   slug: 'blawby',
   owner: 'blawby',
   scheme: ['blawby', 'krabiclaw'],
-  version: '2.0.0',
+  version: '2.0.2',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   locales,

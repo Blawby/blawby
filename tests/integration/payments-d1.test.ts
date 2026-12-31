@@ -18,8 +18,8 @@ import { createProductBooking, preparePublicTimedQuote } from '../../server/doma
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
 import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
 import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
-import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
-import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
+import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { projectStripeConnectedAccount, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
 import { readInsightsPage } from '../../server/domain/insights.ts'
@@ -649,6 +649,7 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
+   const accounts=(await db.prepare(servicedStripeAccountsQuery(ORG).query).bind(ORG,ORG).all<ServicedStripeAccount>()).results
    // Midnight on 1 October in UTC is the evening of 30 September in the business's New York clock, so the payment is September's.
    const performance=preparePaymentPerformance(ORG,2026,'2026-09',true,true)
    const report=performance.read(await executeBatch(db,performance.queries),ORG)
@@ -656,17 +657,16 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual(report.months.find(month=>month.month==='2026-09'),{month:'2026-09',paid:10000,refunded:1000,fees:0,channels:0,upcoming:0,total:9000,channel_reservations:[]})
    assert.equal(report.comparison!.year,2025)
    assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,fees:0,channels:0,upcoming:0,total:0,channel_reservations:[]})))
-   const exported=await paymentPayoutExport(env,principal,await getStripeConnectedAccount(db,ORG),payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
+   const exported=await paymentPayoutExport(env,principal,accounts,payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
    const csv=await new Response(exported).text()
    assert.equal(csv.trim().split('\r\n').length,3)
    assert.match(csv,/"90.00","USD","paid","po_export_first"/)
    assert.match(csv,/"12345","JPY","paid","po_export_last"/)
    upcomingScenario = true
-   const account = await getStripeConnectedAccount(db, ORG)
    const upcomingFilter = payoutFilters({ status: 'upcoming' })
-   const upcoming = await readStripePayouts(env, ORG, account, undefined, upcomingFilter)
+   const upcoming = await paymentPayouts(env, principal, accounts, undefined, upcomingFilter)
    assert.deepEqual(upcoming.payouts.map(row => [row.id, row.status]), [['po_status_pending', 'pending'], ['po_status_in_transit', 'in_transit']])
-   const upcomingCsv = await paymentPayoutExport(env, principal, account, upcomingFilter)
+   const upcomingCsv = await paymentPayoutExport(env, principal, accounts, upcomingFilter)
    assert.equal(upcomingCsv.trim().split('\r\n').length, 3)
    assert.match(upcomingCsv, /"1.00","USD","pending","po_status_pending"/)
    assert.match(upcomingCsv, /"2.00","USD","in_transit","po_status_in_transit"/)
@@ -1277,7 +1277,9 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
     const env = { ...bootEnv, STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
     await payable(db, 'taxed')
     await db.prepare("UPDATE payments SET price_snapshot_json=? WHERE id='taxed'").bind(JSON.stringify({ title: 'Consultation', tax_code: 'txcd_20030000', price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: true, method_configuration_id: 'pmc_seller' })).run()
-    await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
+    await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_replacement',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
+    // The checkout opened before the business changed accounts: it is paid on the earlier one, with the business's surcharge.
+    await db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,'separate',?)").bind(ORG, NOW).run()
     const claim = crypto.randomUUID() + crypto.randomUUID()
     await db.prepare("UPDATE payments SET return_token_hash=?,return_expires_at='2099-01-01T00:00:00.000Z' WHERE id='taxed'").bind(await tokenHash(claim)).run()
     const sent: Record<string, URLSearchParams> = {}

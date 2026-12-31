@@ -10,7 +10,7 @@ Publish the [Blawby Payments terms block](2729/payment-terms.md) on the source-l
 
 Add to **Payment and identity-verification information**:
 
-> When a business sets up Blawby Payments, Blawby records the payment fee method it chose, the team member who accepted the Blawby Payments terms, the version they accepted and when. If the business later changes its fee method, Stripe opens a new connected account for it. Blawby keeps the identifiers of the earlier account and its transactions to handle refunds, disputes and outstanding fees. A card saved with the earlier account is not moved to the new one, so the customer is asked for a card again before a new agreement to charge it.
+> When a business sets up Blawby Payments, Blawby records the payment fee method it chose, the team member who accepted the Blawby Payments terms, the version they accepted and the time they accepted it. If the business later changes its fee method, Stripe opens a new connected account for it. Blawby keeps the identifiers of the earlier account and its transactions to handle refunds, disputes and outstanding fees. A card saved with the earlier account is not moved to the new one, so the customer is asked for a card again before a new agreement to charge it.
 
 ## Public pages
 

@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type Stripe from 'stripe'
-import { execute, queryFirst, type DbClient } from '~/server/db'
+import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readCheckoutSeller } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -334,11 +334,11 @@ export async function reserveStripeConnectedAccount(
   const now = new Date()
   const claim = await execute(db, `
     INSERT INTO stripe_connected_accounts
-      (id, organization_id, livemode, country, fee_mode, fee_terms_version, fee_terms_accepted_by, status, requirements_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'creating', '[]', ?, ?)
+      (id, organization_id, livemode, country, fee_mode, fee_terms_version, fee_terms_accepted_by, fee_terms_accepted_at, status, requirements_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'creating', '[]', ?, ?)
     ON CONFLICT(organization_id) DO UPDATE SET status = 'creating', last_error = NULL, updated_at = excluded.updated_at
     WHERE stripe_account_id IS NULL AND livemode = excluded.livemode AND (fee_mode = excluded.fee_mode OR ? IS NULL) AND (status = 'creation_failed' OR updated_at < ?)
-  `, [crypto.randomUUID(), input.organizationId, input.livemode ? 1 : 0, input.country ?? null, input.feeMode ?? 'standard', input.acceptedBy ? PAYMENTS_FEE_TERMS_VERSION : null, input.acceptedBy ?? null, now.toISOString(), now.toISOString(), input.feeMode ?? null, new Date(now.getTime() - CONNECT_CREATION_CLAIM_MS).toISOString()])
+  `, [crypto.randomUUID(), input.organizationId, input.livemode ? 1 : 0, input.country ?? null, input.feeMode ?? 'standard', input.acceptedBy ? PAYMENTS_FEE_TERMS_VERSION : null, input.acceptedBy ?? null, input.acceptedBy ? now.toISOString() : null, now.toISOString(), now.toISOString(), input.feeMode ?? null, new Date(now.getTime() - CONNECT_CREATION_CLAIM_MS).toISOString()])
   const row = await getStripeConnectedAccount(db, input.organizationId)
   if (!row) throw new Error('Stripe Connect account reservation was not persisted')
   if (row.livemode !== input.livemode) {
@@ -613,19 +613,36 @@ export async function enrollSeparateBilling(db: DbClient, env: CloudflareEnv, ac
   paymentUsagePricing(account.fee_terms_version ? await attachPaymentMeterPrices(billingStripe, env, subscription) : subscription)
 }
 
-/** The Stripe accounts a business has payments on: the one taking new payments, then those kept for what they already took, latest first. Binds the business twice. */
-export const servicedStripeAccountsSql = `
-  SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, NULL AS retained_at FROM stripe_connected_accounts
-    WHERE organization_id = ? AND stripe_account_id IS NOT NULL
-  UNION ALL SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, retained_at FROM payment_servicing_tenants WHERE organization_id = ?
-  ORDER BY retained_at DESC NULLS FIRST`
+export type ServicedStripeAccount = Pick<StripeConnectedAccountRow, 'fee_mode' | 'fee_terms_version' | 'livemode'> & { stripe_account_id: string; retained_at: string | null }
+
+/** The Stripe accounts a business has payments on: the one taking new payments, then those kept for what they already took, latest first. `organization` is its ID, or SQL naming it for a caller's batch. */
+export function servicedStripeAccountsQuery(organization: string | { sql: string }): BatchQuery {
+  const [org, params] = typeof organization === 'string' ? ['?', [organization, organization]] : [organization.sql, []]
+  return { query: `SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, NULL AS retained_at FROM stripe_connected_accounts
+      WHERE organization_id = ${org} AND stripe_account_id IS NOT NULL
+    UNION ALL SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, retained_at FROM payment_servicing_tenants WHERE organization_id = ${org}
+    ORDER BY retained_at DESC NULLS FIRST`, params }
+}
 
 /** One of those accounts, with the agreement its payments are taken under. */
 export async function servicedStripeAccount(db: DbClient, organizationId: string, stripeAccountId: string) {
-  const row = await queryFirst<Pick<StripeConnectedAccount, 'fee_mode' | 'fee_terms_version'> & { stripe_account_id: string; livemode: number }>(db,
-    `SELECT * FROM (${servicedStripeAccountsSql}) WHERE stripe_account_id = ?`, [organizationId, organizationId, stripeAccountId])
+  const accounts = servicedStripeAccountsQuery(organizationId)
+  const row = await queryFirst<ServicedStripeAccount>(db, `SELECT * FROM (${accounts.query}) WHERE stripe_account_id = ?`, [...accounts.params!, stripeAccountId])
   if (!row) throw new HTTPError({ statusCode: 404, message: 'That payments account was not found for this business.', data: { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' } })
   return row
+}
+
+/** An object Stripe holds on one of those accounts, with the client and account that found it. Its ID does not say which, so each is asked in turn; null when none has it. */
+export async function findOnStripeAccounts<T>(env: CloudflareEnv, accounts: ServicedStripeAccount[], read: (stripe: Stripe, options: { stripeAccount: string }) => Promise<T>) {
+  for (const account of accounts) {
+    const stripe = paymentsStripe(env, Boolean(account.livemode)), options = { stripeAccount: account.stripe_account_id }
+    const found = await read(stripe, options).catch((error: unknown) => {
+      if (error instanceof stripe.errors.StripeInvalidRequestError && error.code === 'resource_missing') return null
+      throw error
+    })
+    if (found) return { found, stripe, options }
+  }
+  return null
 }
 
 /**

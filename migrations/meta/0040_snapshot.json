@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7bf90fbd-608e-465c-9565-0621b3ec1b92",
+  "id": "d7443563-8995-4f6e-b86a-a52eb89b76f1",
   "prevId": "8a8e86a4-3949-42ae-9508-7980c633b2a4",
   "tables": {
     "account": {
@@ -10819,6 +10819,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "fee_terms_accepted_at": {
+          "name": "fee_terms_accepted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "livemode": {
           "name": "livemode",
           "type": "integer",
@@ -16607,6 +16614,13 @@
         },
         "fee_terms_accepted_by": {
           "name": "fee_terms_accepted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fee_terms_accepted_at": {
+          "name": "fee_terms_accepted_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

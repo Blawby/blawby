@@ -608,7 +608,8 @@ disputes, membership renewals, scheduled rent and late Stripe costs are handled
 there. No charge is replayed or moved.
 
 `yarn payments:account` does each step. Pass `--staging` or `--production`, and
-that environment's `STRIPE_SECRET_KEY`. Rehearse on staging first with a
+that environment's `STRIPE_SECRET_KEY`: staging refuses a live key and
+production a test one. Rehearse on staging first with a
 business that takes test payments.
 
 1. **Read what is open.** `--org <slug>` prints both sides without writing:
@@ -616,10 +617,12 @@ business that takes test payments.
    disputes, invoices still to collect, memberships, rent autopay, saved
    payment methods, open checkouts, and the lines of the next Blawby invoice.
    Keep the output private. Agree a date with the business that avoids open
-   checkouts and disputes needing a response.
+   checkouts and disputes needing a response. Check the known limits below
+   against what it prints.
 2. **Send the terms.** The Blawby Payments section of the Terms of Service must
    be published in the current version. An owner or admin of the business
-   accepts it in writing for the new method. Tell the business that customers
+   accepts it in writing for the new method. Keep when they did, with its
+   time zone. Tell the business that customers
    with a saved card are asked for it again, and that memberships and rent
    autopay continue on the earlier account until each customer signs up again.
 3. **Open the new account.** `--open <standard|separate> --email <contact>
@@ -631,7 +634,7 @@ business that takes test payments.
    registrations, statement descriptor and payout schedule of the earlier
    account. These settings do not carry over.
 5. **Move new payments.** `--move <acct> --fee-mode <standard|separate>
-   --accepted-by <member email>` asks Stripe for the account again and refuses
+   --accepted-by <member email> --accepted-at <time>` asks Stripe for the account again and refuses
    one that is not ready, was opened for another business, or has other
    responsibilities. It then records the agreement and switches checkout in one
    write. Keep the printed `previous` account, which undoing needs, and its
@@ -653,6 +656,21 @@ business that takes test payments.
 <acct>` with the `previous` account and no other option. It restores that
 account and its agreement if Stripe still has it ready. Payments already taken
 on the new account stay there and are serviced from it.
+
+**Known limits.** Check each before a move:
+
+- A rent autopay invitation the tenant has not answered was sent from the
+  earlier account. Until the host stops it, asking that tenant for money fails.
+  Have the host stop open invitations first, and invite again after the move.
+- A business that moves to Standard, cancels its plan and subscribes again has
+  no Payments fee price on the new subscription. Renewals still on a Separate
+  earlier account then have nowhere to bill. Before a move, check for
+  memberships and rent autopay on the Separate account and whether the business
+  plans to cancel or change its subscription.
+- Stripe restricting the earlier account is not shown in Blawby. Read its
+  `card_payments` and `requirements` with the first command.
+- Whether released iPhone and Android builds open the right account from "Open
+  previous Stripe Dashboard" is unverified. Use the web dashboard for it.
 
 ## Incident recovery
 

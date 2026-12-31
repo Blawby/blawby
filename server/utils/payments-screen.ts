@@ -47,6 +47,12 @@ export function stripeDashboardRow(locale: string, slug: string, stripeAccountId
     action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST', ...(stripeAccountId ? { body: { stripe_account_id: stripeAccountId } } : {}) }], open_response_url: 'url' } }
 }
 
+/** The accounts payments were taken on before the fee method changed, each with its own balance, refunds and payouts at Stripe. */
+export const previousStripeDashboardRows = (locale: string, slug: string, timezone: string, accounts: Array<{ stripe_account_id: string; retained_at: string }>) => accounts.map(account => ({
+  ...stripeDashboardRow(locale, slug, account.stripe_account_id),
+  summary: platformText(locale, 'cms.previous_stripe_account_detail', { value_1: formatCalendarDate(localDateAt(new Date(account.retained_at), timezone), locale, { month: 'long', day: 'numeric', year: 'numeric' }) }),
+}))
+
 /** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone in the screen's batch. */
 export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf, opened: Record<string, unknown> = {}): MemberPane<CatalogScreenDocument> {
   const connect = prepareConnect()
@@ -126,11 +132,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
       ...(ready ? { status: 'success' as const } : state === 'action_required' || state === 'restricted' ? { status: 'error' as const } : {}) })
     if (canManage && ready) rows.push({ ...stripeDashboardRow(locale, slug), summary: t('cms.manage_your_stripe_account_and_payouts') })
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
-    // The accounts payments were taken on before the fee method changed keep their own balance, refunds and payouts at Stripe.
-    if (canManage) for (const previous of resources.rows[connect.queries.length + 2]!.results as Array<{ stripe_account_id: string; retained_at: string }>) {
-      rows.push({ ...stripeDashboardRow(locale, slug, previous.stripe_account_id),
-        summary: t('cms.previous_stripe_account_detail', { value_1: formatCalendarDate(localDateAt(new Date(previous.retained_at), resources.organization.timezone), locale, { month: 'long', day: 'numeric', year: 'numeric' }) }) })
-    }
+    if (canManage) rows.push(...previousStripeDashboardRows(locale, slug, resources.organization.timezone, resources.rows[connect.queries.length + 2]!.results as Array<{ stripe_account_id: string; retained_at: string }>))
     const disclosures = canManage && entitled && !account
       ? {
         link_cards_before_fields: true as const,

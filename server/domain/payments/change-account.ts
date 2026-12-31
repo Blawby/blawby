@@ -38,18 +38,19 @@ export async function businessStripeAccount(stripe: Stripe, organizationId: stri
 export async function moveStripeConnectedAccount(db: DbClient, env: CloudflareEnv, input: {
   organizationId: string; stripeAccountId: string
   /** The agreement for an account the business has not used before. */
-  agreement?: { feeMode: PaymentsFeeMode; acceptedBy: string }
+  agreement?: { feeMode: PaymentsFeeMode; acceptedBy: string; acceptedAt: string }
 }): Promise<StripeConnectedAccount> {
   const { organizationId, stripeAccountId } = input
   const current = await getStripeConnectedAccount(db, organizationId)
   if (!current?.stripe_account_id) throw new Error('This business has no Stripe account to replace')
   if (current.stripe_account_id === stripeAccountId) throw new Error('This business already takes payments on that Stripe account')
-  const earlier = await queryFirst<{ fee_mode: PaymentsFeeMode; fee_terms_version: string | null; fee_terms_accepted_by: string | null }>(db,
-    'SELECT fee_mode, fee_terms_version, fee_terms_accepted_by FROM payment_servicing_tenants WHERE organization_id = ? AND stripe_account_id = ? AND livemode = ?',
+  const earlier = await queryFirst<{ fee_mode: PaymentsFeeMode; fee_terms_version: string | null; fee_terms_accepted_by: string | null; fee_terms_accepted_at: string | null }>(db,
+    'SELECT fee_mode, fee_terms_version, fee_terms_accepted_by, fee_terms_accepted_at FROM payment_servicing_tenants WHERE organization_id = ? AND stripe_account_id = ? AND livemode = ?',
     [organizationId, stripeAccountId, Number(current.livemode)])
+  if (earlier && input.agreement) throw new Error(`The business used that Stripe account before; it keeps the ${earlier.fee_mode} agreement it had. Leave out the fee method and who accepted it`)
   if (!earlier && !input.agreement) throw new Error('A new Stripe account needs the fee method and who accepted its terms')
   if (!earlier && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) throw new Error('The Blawby Payments terms are not published')
-  const agreement = earlier ?? { fee_mode: input.agreement!.feeMode, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION, fee_terms_accepted_by: input.agreement!.acceptedBy }
+  const agreement = earlier ?? { fee_mode: input.agreement!.feeMode, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION, fee_terms_accepted_by: input.agreement!.acceptedBy, fee_terms_accepted_at: input.agreement!.acceptedAt }
 
   const stripe = paymentsStripe(env, current.livemode)
   // An earlier account is the business's by its stored row; one from before the rename carries another metadata key.
@@ -66,16 +67,16 @@ export async function moveStripeConnectedAccount(db: DbClient, env: CloudflareEn
   const now = new Date().toISOString()
   const from = [organizationId, current.stripe_account_id]
   const writes = await executeBatch(db, [
-    { query: `INSERT INTO payment_servicing_tenants (organization_id, stripe_account_id, livemode, fee_mode, fee_terms_version, fee_terms_accepted_by, retained_at)
-        SELECT organization_id, stripe_account_id, livemode, fee_mode, fee_terms_version, fee_terms_accepted_by, ?
+    { query: `INSERT INTO payment_servicing_tenants (organization_id, stripe_account_id, livemode, fee_mode, fee_terms_version, fee_terms_accepted_by, fee_terms_accepted_at, retained_at)
+        SELECT organization_id, stripe_account_id, livemode, fee_mode, fee_terms_version, fee_terms_accepted_by, fee_terms_accepted_at, ?
         FROM stripe_connected_accounts WHERE organization_id = ? AND stripe_account_id = ?`, params: [now, ...from] },
     { query: `DELETE FROM payment_servicing_tenants WHERE organization_id = ? AND stripe_account_id = ? AND livemode = ?
         AND EXISTS (SELECT 1 FROM stripe_connected_accounts WHERE organization_id = ? AND stripe_account_id = ?)`,
     params: [organizationId, stripeAccountId, Number(current.livemode), ...from] },
-    { query: `UPDATE stripe_connected_accounts SET stripe_account_id = ?, fee_mode = ?, fee_terms_version = ?, fee_terms_accepted_by = ?,
+    { query: `UPDATE stripe_connected_accounts SET stripe_account_id = ?, fee_mode = ?, fee_terms_version = ?, fee_terms_accepted_by = ?, fee_terms_accepted_at = ?,
         country = ?, status = ?, card_payments_status = ?, requirements_json = ?, stripe_refreshed_at = ?, last_error = NULL, updated_at = ?
         WHERE organization_id = ? AND stripe_account_id = ?`,
-    params: [stripeAccountId, agreement.fee_mode, agreement.fee_terms_version, agreement.fee_terms_accepted_by, projection.country, status,
+    params: [stripeAccountId, agreement.fee_mode, agreement.fee_terms_version, agreement.fee_terms_accepted_by, agreement.fee_terms_accepted_at, projection.country, status,
       projection.cardPaymentsStatus, JSON.stringify(projection.requirements), projection.stripeRefreshedAt, now, ...from] },
   ], { operation: 'Move payments to another Stripe account' })
   if (writes[2]?.meta.changes !== 1) throw new Error('The business’s Stripe account changed during the move')

@@ -7,11 +7,11 @@
 //   yarn payments:account --staging --org <slug>                       what is open on each account; writes nothing
 //   yarn payments:account --staging --org <slug> --open standard --email <contact> --origin <https://…>
 //   yarn payments:account --staging --org <slug> --link <acct_…> --origin <https://…>
-//   yarn payments:account --staging --org <slug> --move <acct_…> --fee-mode standard --accepted-by <member email>
+//   yarn payments:account --staging --org <slug> --move <acct_…> --fee-mode standard --accepted-by <member email> --accepted-at <2026-12-31T09:00:00Z>
 //   yarn payments:account --staging --org <slug> --move <earlier acct_…>    undoes a move
 //
 // --local, --staging or --production names the database. STRIPE_SECRET_KEY must
-// be that environment's key: an account in the other mode is refused.
+// be a test key for the first two and a live one for production.
 import { parseArgs } from 'node:util'
 import { Miniflare } from 'miniflare'
 import { getPlatformProxy, startRemoteProxySession, unstable_readConfig } from 'wrangler'
@@ -20,16 +20,20 @@ import type { CloudflareEnv } from '../server/utils/auth.ts'
 import { businessStripeAccount, createReplacementStripeAccount, moveStripeConnectedAccount } from '../server/domain/payments/change-account.ts'
 import { readCheckoutSeller } from '../server/utils/billing-access.ts'
 import { createStripeClient } from '../server/utils/stripe-client.ts'
-import { buildStripeConnectOnboardingUrls, createStripeConnectOnboardingLink, getStripeConnectedAccount, paymentsStripe, servicedStripeAccountsSql } from '../server/utils/stripe-connect.ts'
+import { buildStripeConnectOnboardingUrls, createStripeConnectOnboardingLink, getStripeConnectedAccount, paymentsStripe, servicedStripeAccountsQuery } from '../server/utils/stripe-connect.ts'
 import { roleAllows } from '../server/utils/member-access.ts'
 import { isPaymentsFeeMode, type PaymentsFeeMode } from '../shared/billing-model.ts'
 
 const { values } = parseArgs({ strict: true, options: {
   local: { type: 'boolean', default: false }, staging: { type: 'boolean', default: false }, production: { type: 'boolean', default: false },
   org: { type: 'string' }, open: { type: 'string' }, link: { type: 'string' }, move: { type: 'string' },
-  email: { type: 'string' }, origin: { type: 'string' }, 'fee-mode': { type: 'string' }, 'accepted-by': { type: 'string' },
+  email: { type: 'string' }, origin: { type: 'string' }, 'fee-mode': { type: 'string' }, 'accepted-by': { type: 'string' }, 'accepted-at': { type: 'string' },
 } })
 if ([values.local, values.staging, values.production].filter(Boolean).length !== 1) throw new Error('Pass exactly one of --local, --staging or --production.')
+const testKey = /^(sk|rk)_test_/u.test(process.env.STRIPE_SECRET_KEY ?? '')
+if (values.production === testKey) throw new Error(values.production ? '--production needs a live STRIPE_SECRET_KEY.' : `${values.staging ? '--staging' : '--local'} needs a test STRIPE_SECRET_KEY.`)
+const agreementGiven = Boolean(values['fee-mode'] || values['accepted-by'] || values['accepted-at'])
+if (agreementGiven && !values.move) throw new Error('--fee-mode, --accepted-by and --accepted-at go with --move.')
 if ([values.open, values.link, values.move].filter(Boolean).length > 1) throw new Error('Pass one of --open, --link or --move.')
 const required = (name: 'org' | 'email' | 'origin') => values[name] ?? (() => { throw new Error(`--${name} is required.`) })()
 const feeMode = (value: string | undefined): PaymentsFeeMode => {
@@ -80,17 +84,20 @@ try {
     console.log(JSON.stringify({ onboarding_url: await onboarding((await businessStripeAccount(stripe, organization.id, values.link)).id) }, null, 2))
   } else if (values.move) {
     let agreement
-    if (values['fee-mode'] || values['accepted-by']) {
+    if (agreementGiven) {
       const member = await queryFirst<{ userId: string; role: string }>(db, 'SELECT m.userId, m.role FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ? AND lower(u.email) = lower(?)', [organization.id, values['accepted-by'] ?? ''])
       if (!member || !await roleAllows({ organizationId: organization.id, role: member.role, permissions: { payments: ['integration'] } })) {
-        throw new Error('--accepted-by names the owner or admin of this business who accepted the terms.')
+        throw new Error('A new account needs --accepted-by, the owner or admin of this business who accepted the terms. An account it used before takes no --fee-mode, --accepted-by or --accepted-at.')
       }
-      agreement = { feeMode: feeMode(values['fee-mode']), acceptedBy: member.userId }
+      const acceptedAt = new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/u.test(values['accepted-at'] ?? '') ? values['accepted-at']! : NaN)
+      if (!(acceptedAt.getTime() <= Date.now())) throw new Error('--accepted-at is when they accepted, with its time zone, such as 2026-12-31T09:00:00Z.')
+      agreement = { feeMode: feeMode(values['fee-mode']), acceptedBy: member.userId, acceptedAt: acceptedAt.toISOString() }
     }
     const moved = await moveStripeConnectedAccount(db, env, { organizationId: organization.id, stripeAccountId: values.move, agreement })
     console.log(JSON.stringify({ stripe_account_id: moved.stripe_account_id, fee_mode: moved.fee_mode, fee_terms_version: moved.fee_terms_version, previous: { stripe_account_id: current.stripe_account_id, retained_at: moved.updated_at } }, null, 2))
   } else {
-    const accounts = await queryAll<{ stripe_account_id: string; fee_mode: string; fee_terms_version: string | null; retained_at: string | null }>(db, servicedStripeAccountsSql, [organization.id, organization.id])
+    const serviced = servicedStripeAccountsQuery(organization.id)
+    const accounts = await queryAll<{ stripe_account_id: string; fee_mode: string; fee_terms_version: string | null; retained_at: string | null }>(db, serviced.query, serviced.params)
     const report = []
     for (const { stripe_account_id: id, ...agreement } of accounts) {
       const account = { stripeAccount: id }

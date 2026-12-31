@@ -131,6 +131,11 @@ export function sourceLocaleQuery(organizationId: string | { sql: string }): Bat
   }
 }
 
+export function publishedTranslatedLocalesQuery(organizationId: string): BatchQuery {
+  return { query: `SELECT locale FROM organization_locales
+    WHERE organization_id = ? AND is_source = 0 AND status = 'published' ORDER BY locale`, params: [organizationId] }
+}
+
 export function sourceLocaleFromRows(organizationId: string, rows: unknown[]): OrganizationLocaleRecord {
   const source = rows.length === 1 ? rows[0] as OrganizationLocaleRow : null
   requireSourceLocale(organizationId, source?.locale ?? null, source?.status ?? null)

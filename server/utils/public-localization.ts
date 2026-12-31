@@ -37,21 +37,22 @@ export async function loadExactPublicLocalizations(
   db: DbClient,
   organizationId: string,
   locale: string,
+  options: { sourceLocale?: OrganizationLocaleRecord; resourceTypes?: LocalizedResourceType[] } = {},
 ): Promise<ExactPublicLocalization[]> {
-  const language = await assertPublicOrganizationLanguage(db, organizationId, locale)
+  const language = await assertPublicOrganizationLanguage(db, organizationId, locale, options.sourceLocale)
   if (language.source) throw new HTTPError({ statusCode: 404, statusMessage: 'Primary-language routes are unprefixed' })
-  const { query, params } = publicLocalizationsQuery(organizationId, locale)
+  const { query, params } = publicLocalizationsQuery(organizationId, locale, options.resourceTypes)
   return indexStoredPublicLocalizations(await queryAll<StoredPublicLocalizationRow>(db, query, params))
 }
 
-export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }, shell = false): BatchQuery {
+export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }, resourceTypes?: LocalizedResourceType[]): BatchQuery {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `
     SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, p.kind AS product_kind
       FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
       LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
      WHERE rl.organization_id = ${organization} AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
-       ${shell ? "AND rl.resource_type IN ('organization', 'business_location')" : ''}
+       ${resourceTypes ? `AND rl.resource_type IN (${resourceTypes.map(type => `'${type}'`).join(', ')})` : ''}
      ORDER BY rl.resource_type, rl.resource_id
   `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(typeof locale === 'string' ? [locale] : [])] }
 }

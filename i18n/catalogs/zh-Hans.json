@@ -195,6 +195,7 @@
   "booking.request_declined": "预订请求被拒绝",
   "booking.request_received": "请求已收到",
   "booking.retainer_terms": "存放于信托账户。预订后直接支付给律所，不包含在价格中。",
+  "booking.visit_deposit_terms": "可退还。预订后直接支付给商家，不包含在价格中。",
   "booking.review_notice": "您的请求将在法律咨询确认前接受审核。",
   "booking.search_phone_countries": "搜索国家",
   "booking.search_timezones": "搜索时区",

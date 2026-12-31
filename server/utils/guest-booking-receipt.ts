@@ -12,6 +12,9 @@ import { hashReservationCancelToken } from '~/server/utils/reservation-cancel-to
 import { withViewer } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil } from '~/shared/availability-settings'
+import { depositQuery, presentDeposit } from '~/server/domain/deposits'
+import { guestDepositLines } from '~/shared/deposits'
+import { paymentMoney } from '~/shared/payment-display'
 import type { ProductKind } from '~/shared/product-details'
 
 export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: string, token: string, requestedLocale?: string) {
@@ -46,13 +49,14 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       paidOnlineQuery(organization, booking),
       retryGuestVisitRefundQuery(organization, booking, requestId),
       buyerRequestActivityQuery({ organizationId: organization, conversationId: requestId }),
+      depositQuery({ booking: { sql: booking.query, params: [] }, organization: { sql: organization.query, params: [] } }),
       ...(requestedLocale ? [publicLocalizationsQuery({ sql: organization.query }, requestedLocale)] : []),
     ].map(query => withViewer(viewer, query)),
   ]
   return { queries, read }
 
   async function read(db: DbClient, env: Parameters<typeof buyerRequestActivityUrl>[0], organizationId: string,
-    locale: string, source: boolean, [requestRows, records, mapping, media, payments, refunds, activity, translations]: D1Result[]) {
+    locale: string, source: boolean, [requestRows, records, mapping, media, payments, refunds, activity, deposits, translations]: D1Result[]) {
     const row = requestRows!.results[0] as Record<string, unknown> & {
       organization_id: string; product_kind: ProductKind; product_name: string; policy_json: string;
       location_title: string | null; location_slug: string | null;
@@ -77,6 +81,7 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
     const picture = ownerPicturesFromRows(organizationId, ownerType, [ownerId], media!.results).get(ownerId)
     const paid = paidOnlineFromRows(payments!.results)
     const policy = parseBookingPolicy(row.policy_json)
+    const deposit = presentDeposit(deposits!.results[0], locale)
     // A deposit the guest's cancellation keeps (#2179): what they paid online.
     const prepayment = policy.payment?.prepayment ?? null
     return {
@@ -100,6 +105,8 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       location_slug: displayedLocation?.slug ?? null,
       policy_summary: formatBookingPolicySummary(policy, locale, product.kind),
       paid,
+      /** Where the refundable deposit stands, in the guest's words; the business's own notes on it stay out. */
+      deposit: guestDepositLines(deposit, product.kind, minor => paymentMoney(minor, deposit!.currency, locale), locale),
       image_url: picture?.imageUrl ?? null,
       manage_url: buyerRequestActivityUrl(env, buyerRequestActivityFromRows(activity!.results), requestId),
     }

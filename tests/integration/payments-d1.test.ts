@@ -340,7 +340,7 @@ test('a table deposit is the table price once, only for parties at its threshold
   const soon = new Date(Date.now() + 26 * 3_600_000)
   soon.setUTCMinutes(0, 0, 0)
   await db.batch([
-   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6 WHERE product_id='tables'"),
+   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6,deposit_minor=5000 WHERE product_id='tables'"),
    db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'tables',1,'host','host')").bind(ORG),
    db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('soon',?,'tables','dining','UTC',?,?,20,'scheduled','host','host')").bind(ORG, soon.toISOString(), new Date(soon.getTime() + 7_200_000).toISOString()),
   ])
@@ -437,8 +437,11 @@ test('a table deposit is the table price once, only for parties at its threshold
   app.get('/api/public/booking-requests/:conversation_id', bookingReceiptRoute)
   const read = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/booking-requests/${String(five.body.conversation_id)}`, { headers: { authorization: `Bearer ${String(five.body.cancellation_token)}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
   assert.equal(read.status, 200, await read.clone().text())
-  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null } }).booking
+  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null; deposit: { status: string; terms: string } | null } }).booking
   assert.deepEqual([receipt.guests, receipt.policy_summary, receipt.advance_notice_minutes], ['5', booked, null])
+  // The refundable deposit is the booking's own, apart from the deposit toward the price.
+  assert.match(receipt.deposit!.status, /\$50\.00 not received yet/u)
+  assert.match(receipt.deposit!.terms, /directly to the business/u)
   // And they can still cancel it online tomorrow's seating, as the terms they booked allow.
   const cancelled = await cancelBookingRequest(db, { id: String(five.body.conversation_id), organizationId: ORG, kind: 'booking', now: new Date().toISOString(), env, tokenHash: await hashReservationCancelToken(String(five.body.cancellation_token)) })
   assert.equal(cancelled?.changed, true)

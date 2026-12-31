@@ -195,6 +195,7 @@
   "booking.request_declined": "Demande de réservation refusée",
   "booking.request_received": "Demande reçue",
   "booking.retainer_terms": "Conservée en compte fiduciaire. Vous la versez directement au cabinet après avoir réservé. Elle n’est pas comprise dans le prix.",
+  "booking.visit_deposit_terms": "Remboursable. Vous la versez directement à l’établissement après avoir réservé. Elle n’est pas comprise dans le prix.",
   "booking.review_notice": "Votre demande est examinée avant que votre consultation soit confirmée.",
   "booking.search_phone_countries": "Rechercher des pays",
   "booking.search_timezones": "Rechercher des fuseaux horaires",

@@ -48,6 +48,8 @@ export interface BookingConfirmation {
   locationSlug?: string | null
   /** What the guest paid on the site, net of refunds; null when nothing was paid online. */
   paid?: { amount: number; currency: string } | null
+  /** Where the booking's refundable deposit stands, and how to pay it until some is received; null when none is asked for. */
+  deposit?: GuestBookingReceipt['deposit']
   /** The booked offering's photo, or its place's. */
   imageUrl?: string | null
 }
@@ -108,7 +110,8 @@ export async function loadBookingConfirmation(
     || typeof booking.guests !== 'string' || booking.locale !== language.locale || (booking.location_id !== null && typeof booking.location_id !== 'string')
     || (booking.manage_url !== null && (typeof booking.manage_url !== 'string' || !URL.canParse(booking.manage_url)))
     || (booking.advance_notice_minutes !== null && !Number.isInteger(booking.advance_notice_minutes)) || typeof booking.can_retry_cancellation !== 'boolean'
-    || (booking.paid !== null && (!Number.isInteger(booking.paid?.amount) || typeof booking.paid?.currency !== 'string'))) {
+    || (booking.paid !== null && (!Number.isInteger(booking.paid?.amount) || typeof booking.paid?.currency !== 'string'))
+    || (booking.deposit !== null && typeof booking.deposit?.status !== 'string')) {
     throw new Error(language.t('booking.receipt_failed'))
   }
   const matchingHandoff = requestId === savedId ? handoff : null
@@ -125,6 +128,7 @@ export async function loadBookingConfirmation(
     locationName: booking.location_name,
     locationSlug: booking.location_slug,
     paid: booking.paid,
+    deposit: booking.deposit,
     imageUrl: typeof booking.image_url === 'string' ? booking.image_url : null,
     manageUrl: booking.manage_url,
     locationAddress: sameLocation && sameLocale ? matchingHandoff?.locationAddress : null,

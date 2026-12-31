@@ -355,6 +355,7 @@
   "booking.request_appointment": "予約をリクエスト",
   "booking.request_received": "リクエストを受け付けました",
   "booking.retainer_terms": "信託口座で保管されます。予約後に事務所へ直接お支払いください。料金には含まれていません。",
+  "booking.visit_deposit_terms": "返金可能です。予約後に店舗・事業者へ直接お支払いください。料金には含まれていません。",
   "booking.review_notice": "法律相談の確定前に、お申し込み内容を確認します。",
   "booking.search_phone_countries": "国を検索",
   "booking.search_timezones": "タイムゾーンを検索",

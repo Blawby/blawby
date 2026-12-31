@@ -55,6 +55,7 @@ import { formatPhone } from '~/utils/phone'
 import { loadBookingConfirmation, usePaidBookingReceipt, type BookingConfirmation as BookingConfirmationData } from '~/composables/useBookingHandoff'
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
 import { formatTimestamp } from '~/utils/timezone'
+import { depositLabelKey } from '~/shared/deposits'
 import { paymentMoney } from '~/shared/payment-display'
 import { presentationForProduct, resolveProductPresentation } from '~/utils/product-presentation'
 import type { FormattedBookingPolicySummaryItem } from '~/server/utils/booking-policy-summary'
@@ -146,6 +147,8 @@ const receiptRows = computed(() => {
   if (isTable.value) rows.push({ label: copy.value.nameLabel, value: confirmation.value.guestName })
   if (confirmation.value.requests) rows.push({ label: copy.value.specialRequestsLabel, value: confirmation.value.requests, wide: true })
   if (confirmation.value.paid) rows.push({ label: t('payment.paid'), value: paymentMoney(confirmation.value.paid.amount, confirmation.value.paid.currency, locale.value) })
+  const { deposit, productKind } = confirmation.value
+  if (deposit) rows.push({ label: t(depositLabelKey(productKind!)), value: [deposit.status, deposit.terms].filter(Boolean).join('\n'), wide: true })
   return rows
 })
 

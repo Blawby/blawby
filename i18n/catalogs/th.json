@@ -355,6 +355,7 @@
   "booking.request_appointment": "ขอนัดหมาย",
   "booking.request_received": "ได้รับคำขอแล้ว",
   "booking.retainer_terms": "เก็บไว้ในบัญชีทรัสต์ ชำระให้สำนักงานโดยตรงหลังจากจอง ไม่รวมอยู่ในราคา",
+  "booking.visit_deposit_terms": "ขอคืนได้ ชำระให้ธุรกิจโดยตรงหลังจากจอง ไม่รวมอยู่ในราคา",
   "booking.review_notice": "เราจะตรวจสอบคำขอของคุณก่อนยืนยันการปรึกษากฎหมาย",
   "booking.search_phone_countries": "ค้นหาประเทศ",
   "booking.search_timezones": "ค้นหาเขตเวลา",

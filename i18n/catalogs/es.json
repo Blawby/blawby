@@ -195,6 +195,7 @@
   "booking.request_declined": "Solicitud de reserva rechazada",
   "booking.request_received": "Solicitud recibida",
   "booking.retainer_terms": "Se mantiene en una cuenta fiduciaria. La pagas directamente al despacho después de reservar. No está incluida en el precio.",
+  "booking.visit_deposit_terms": "Reembolsable. La pagas directamente al negocio después de reservar. No está incluida en el precio.",
   "booking.review_notice": "Su solicitud se revisa antes de que se confirme su consulta.",
   "booking.search_phone_countries": "Buscar países",
   "booking.search_timezones": "Buscar zonas horarias",

@@ -222,8 +222,9 @@
             <UpcomingSessions v-else-if="upcomingSessions.length" class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" :pick-label="sessionPickLabel" control-id="product-booking-toggle" :show-remaining="vertical !== 'service'" @pick="openBookingAt" />
             <p v-else-if="sessionsPending" class="mt-4 text-sm text-muted">{{ t('site.experience_detail.processing') }}</p>
             <p v-else class="mt-4 text-sm text-muted">{{ t('site.experience_detail.no_availability', { count: AVAILABILITY_PAGE_DAYS }) }}</p>
-            <DepositTerms v-if="depositAmount" :kind="product.kind" :amount="depositAmount" class="mt-5" />
           </section>
+          <!-- Where the card is hidden, booked by time or by enquiry. -->
+          <DepositTerms v-if="!isStay && depositAmount && (canBook || canEnquire)" :kind="product.kind" :amount="depositAmount" class="mt-5 lg:hidden" />
 
           <section v-if="includedItems.length || whatToBring.length" class="mt-10 grid gap-8 border-t border-default pt-10 sm:grid-cols-2">
             <div v-if="includedItems.length">
@@ -617,10 +618,7 @@ const privateExperiencePreview = computed(() => previewAuthorized && props.produ
 /** A place to stay is booked by its nights, paid in full; its booking is not a session's. */
 const isStay = computed(() => props.product.kind === 'stay')
 // The refundable deposit each booking asks for (#1908), stated before booking as Vrbo states a damage deposit; it is paid to the business, not here.
-const depositAmount = computed(() => {
-  const minor = isStay.value ? props.product.stay?.deposit_minor : props.booking?.deposit_minor
-  return minor ? formatProductMoney({ unit_amount: minor, currency: props.currency }) : null
-})
+const depositAmount = computed(() => isStay.value ? stayBooking.depositAmount.value : bookingController.depositAmount.value)
 // Bought for a recurring price with no session to book (#1907).
 const isMembership = computed(() => isMembershipProduct({ ...props.product, booking: props.booking ?? null }))
 const bookingInteractive = useMounted()

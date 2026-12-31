@@ -195,6 +195,7 @@
   "booking.request_declined": "Richiesta di prenotazione declinata",
   "booking.request_received": "Richiesta ricevuta",
   "booking.retainer_terms": "Custodito in deposito fiduciario. Lo paghi direttamente allo studio dopo la prenotazione. Non è incluso nel prezzo.",
+  "booking.visit_deposit_terms": "Rimborsabile. Lo paghi direttamente all’attività dopo la prenotazione. Non è incluso nel prezzo.",
   "booking.review_notice": "La tua richiesta viene esaminata prima che la consulenza sia confermata.",
   "booking.search_phone_countries": "Cerca paesi",
   "booking.search_timezones": "Cerca fusi orari",

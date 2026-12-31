@@ -171,6 +171,13 @@ export function visitWhat(productTitle: string, organizationName: string): strin
   return productTitle.includes(organizationName) ? productTitle : `${productTitle} - ${organizationName}`
 }
 
+/** The refundable deposit the guest still pays apart from the price; none when none is asked for or some was received. */
+export interface GuestDepositDue { kind: ProductKind; amount: string }
+
+function depositSection(labels: Record<string, string>, deposit: GuestDepositDue | null) {
+  return deposit ? [{ title: `${labels[depositLabelKey(deposit.kind)]} · ${deposit.amount}`, body: labels[depositTermsKey(deposit.kind)]! }] : []
+}
+
 function contactSection(input: GuestBookingInput) {
   const details = [input.contactPhone && formatPhone(input.contactPhone), input.contactEmail].filter(Boolean).join(' · ')
   return details
@@ -185,7 +192,7 @@ function contactSection(input: GuestBookingInput) {
  */
 export type GuestBookingWording = 'booking' | 'reservation' | 'stay'
 
-export function guestBookingReceivedMessage(input: GuestBookingInput & { productTitle: string; status?: 'pending' | 'confirmed'; wording: GuestBookingWording }): NotificationMessage {
+export function guestBookingReceivedMessage(input: GuestBookingInput & { productTitle: string; status?: 'pending' | 'confirmed'; wording: GuestBookingWording; deposit: GuestDepositDue | null }): NotificationMessage {
   const locale = guestLocale(input)
   const reservation = input.wording === 'reservation'
   const event = locale.messages[input.status === 'pending' ? 'booking.request_received' : reservation ? 'reservations.confirmed' : 'booking.confirmed']!
@@ -200,7 +207,7 @@ export function guestBookingReceivedMessage(input: GuestBookingInput & { product
     facts: guestVisitFacts(input),
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: locale.messages['booking.receipt']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,
-    sections: contactSection(input),
+    sections: [...depositSection(locale.messages, input.deposit), ...contactSection(input)],
     emailPurpose: 'transactional',
     emailReason: locale.messages[reservation ? 'email.reason.reservation' : 'email.reason.booking']!.replace('{organization}', input.organizationName),
     category: 'reservations_bookings',
@@ -223,8 +230,7 @@ export interface GuestStayInput {
   guests: string
   total: string
   cancellation_policy?: StayBookedPolicy | null
-  /** The refundable deposit the guest still pays the host apart from what was paid; null when none is asked for or some was received. */
-  deposit: string | null
+  deposit: GuestDepositDue | null
   checkInInstructions: string | null
   contactPhone: string | null
   contactEmail: string | null
@@ -257,7 +263,7 @@ export function guestStayConfirmedMessage(input: GuestStayInput): NotificationMe
     primaryAction: input.receiptUrl ? { url: input.receiptUrl, label: labels['stay.arrival_guide']! } : manageAction(input),
     secondaryAction: input.receiptUrl ? manageAction(input) : undefined,
     sections: [
-      ...(input.deposit ? [{ title: `${labels[depositLabelKey('stay')]} · ${input.deposit}`, body: labels[depositTermsKey('stay')]! }] : []),
+      ...depositSection(labels, input.deposit),
       ...(input.checkInInstructions ? [{ title: labels['stay.check_in_instructions']!, body: input.checkInInstructions }] : []),
       ...contactSection({ ...input, date: input.checkIn, time: '', partySize: input.guests }),
     ],

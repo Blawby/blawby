@@ -44,7 +44,7 @@ export function depositLabelKey(kind: ProductKind): 'cms.retainer_in_trust' | 'c
 }
 
 /** How a guest pays it and gets it back, as every guest surface says it beside the amount. */
-export const depositTermsKey = (kind: ProductKind) => kind === 'service' ? 'booking.retainer_terms' : 'booking.deposit_terms'
+export const depositTermsKey = (kind: ProductKind) => kind === 'service' ? 'booking.retainer_terms' : kind === 'stay' ? 'booking.deposit_terms' : 'booking.visit_deposit_terms'
 
 export function depositLabel(kind: ProductKind, locale = 'en'): string {
   return platformText(locale, depositLabelKey(kind))

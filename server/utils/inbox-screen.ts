@@ -267,7 +267,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (field) header.push(field)
   if (scope && !blocked) {
-    const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
+    const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests_mailbox'), value: 'guests' },
       { label: t('support'), value: 'support' }, { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
     // Choosing All clears Unread too; a kind keeps Unread beside it.
     const filter = ({value, label: name}: typeof kinds[number]) => {

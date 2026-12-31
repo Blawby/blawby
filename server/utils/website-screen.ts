@@ -1,4 +1,5 @@
 import { catalogFilterLink, websiteScreenEndpoint } from '~/shared/catalog-routes'
+import { postHeading } from '~/shared/posts'
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -142,7 +143,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             ...!tasks ? { note: { label: t('all_pages_ready'), status: 'success' as const } } : {} },
             ...tasks ? [{ id: 'website-page-tasks', label: tasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks }), to: `${website}/pages/tasks`, group: 'content' }] : []] : [],
           ...recent('blog', 'i-lucide-newspaper', site.articles),
-          ...recent('posts', 'i-lucide-megaphone', site.posts),
+          ...recent('posts', 'i-lucide-megaphone', site.posts.map(post => ({ ...post, title: postHeading(post) ?? t('no_headline') }))),
           { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking`, group: 'content' },
           ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.id === 'qa' ? undefined : editor.summary, to: editor.to, group: 'content',
             ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),

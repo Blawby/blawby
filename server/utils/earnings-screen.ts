@@ -158,7 +158,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       rows: [
         // Each as Airbnb's upcoming payout: the day it fell due, how much, what it is for, and whose it is.
         ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', card_style: 'money' as const, label: row.guest_name ?? t('cms.no_name_recorded'), ...(row.guest_name ? { avatar: true as const } : {}), image: row.guest_image_url,
-          eyebrow: longDate(row.owed_since), value: money(row.owed_minor, row.currency), status: 'warning' as const, summary: t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) }),
+          eyebrow: longDate(row.owed_since), value: money(row.owed_minor, row.currency), status: 'warning' as const, summary: [row.product_name, t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) })].filter(Boolean).join(' · '),
           to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.view_all'), button: 'quiet' as const, to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]

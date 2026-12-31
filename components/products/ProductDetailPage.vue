@@ -618,7 +618,10 @@ const privateExperiencePreview = computed(() => previewAuthorized && props.produ
 /** A place to stay is booked by its nights, paid in full; its booking is not a session's. */
 const isStay = computed(() => props.product.kind === 'stay')
 // The refundable deposit each booking asks for (#1908), stated before booking as Vrbo states a damage deposit; it is paid to the business, not here.
-const depositAmount = computed(() => isStay.value ? stayBooking.depositAmount.value : bookingController.depositAmount.value)
+const depositAmount = computed(() => {
+  const minor = isStay.value ? props.product.stay?.deposit_minor : props.booking?.deposit_minor
+  return minor ? formatProductMoney({ unit_amount: minor, currency: props.currency }, locale.value) : null
+})
 // Bought for a recurring price with no session to book (#1907).
 const isMembership = computed(() => isMembershipProduct({ ...props.product, booking: props.booking ?? null }))
 const bookingInteractive = useMounted()

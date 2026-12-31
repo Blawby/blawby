@@ -128,7 +128,8 @@ export function productCtaKey(kind: string | null | undefined): string {
   return kind === 'experience' ? 'site.common.view_experience'
     : kind === 'dish' ? 'site.common.view_dish'
       : kind === 'stay' ? 'stay.check_availability'
-        : 'site.common.view_item'
+        : kind === 'service' ? 'vertical.service.view_practice_area'
+          : 'site.common.view_item'
 }
 
 /** The surface this product is read on, and the paths and words that go with it. */

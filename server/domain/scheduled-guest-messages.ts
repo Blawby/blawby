@@ -511,7 +511,7 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       const result = await sendScheduledGuestMessage(db, env, row, now)
       if (result !== 'not_due') counts[result] += 1
       // Nobody is looking when an automatic message fails in the outbox: the people who answer its conversation are told, and it opens there.
-      if (result === 'failed' && row.author_user_id === null) await notifyMessageNotDelivered(env, db, organizationId, row.id)
+      if (result === 'failed' && row.author_user_id === null) await notifyMessageNotDelivered(env, db, organizationId, { scheduledMessageId: row.id })
     } catch (error) {
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }

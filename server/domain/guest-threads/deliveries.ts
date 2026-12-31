@@ -1,3 +1,4 @@
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { WebhookEventPayload } from 'resend'
 import { isDemoOrganization } from '~/shared/demo'
@@ -8,7 +9,7 @@ import { MessageStateConflictError, type ConversationGuard, type MessageRow } fr
 import { buildReplyToAddress } from '~/server/utils/reply-address'
 import { emailSender, getEmailDeliveryMode, isEmailMessageId, sendEmail, type EmailInput } from '~/server/utils/email-delivery'
 import { isRecord } from '~/server/utils/type-guards'
-import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type {
   GuestThreadDeliveryChannel,
   GuestThreadDeliveryPurpose,
@@ -384,7 +385,7 @@ function resendFailureReason(event: WebhookEventPayload): string | null {
  */
 export async function applyResendEmailEvent(
   db: DbClient,
-  env: GuestInboxPublicationEnv,
+  env: CloudflareEnv,
   event: WebhookEventPayload,
 ): Promise<'ignored' | 'no_delivery' | 'advanced' | 'unchanged'> {
   const status = resendProjectedStatus(event)
@@ -399,9 +400,14 @@ export async function applyResendEmailEvent(
   if (!identity.meta.changes) throw new Error('Email delivery RFC identity changed during webhook processing')
   if (!await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)) return 'unchanged'
   if (delivery.message_id) {
-    const message = await queryFirst<{ conversation_id: string; sequence: number }>(db, 'SELECT conversation_id, sequence FROM messages WHERE id = ?', [delivery.message_id])
+    const message = await queryFirst<{ conversation_id: string; organization_id: string; sequence: number; author_user_id: string | null }>(
+      db, 'SELECT conversation_id, organization_id, sequence, author_user_id FROM messages WHERE id = ?', [delivery.message_id])
     if (!message) throw new Error(`Message ${delivery.message_id} for delivery ${delivery.id} not found`)
     await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: true, message: { id: delivery.message_id, sequence: message.sequence } })
+    if (status === 'failed' && delivery.purpose === 'scheduled_message' && message.author_user_id === null) {
+      const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+      await notifyMessageNotDelivered(env, db, message.organization_id, { messageId: delivery.message_id })
+    }
   }
   return 'advanced'
 }

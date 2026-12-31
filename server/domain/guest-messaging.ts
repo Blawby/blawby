@@ -521,6 +521,10 @@ export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typ
       throw new HTTPError({ statusCode: outcome.status, message: 'message' in outcome && outcome.message ? outcome.message : outcome.reason,
         data: { code: 'AUTOMATIC_REPLY_NOT_SENT', field: 'message_id', message_id: entry.id } })
     }
+    if (!outcome.ok && messageId !== null) {
+      const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+      await notifyMessageNotDelivered(env, db, organizationId, { messageId })
+    }
     return outcome
   }
 

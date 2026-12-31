@@ -2083,33 +2083,40 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
   })
 }
 
-/**
- * An automatic message the outbox could not deliver: the people who answer its conversation hear it on their
- * Messages channels, and it opens that conversation, where the message waits with Send again.
- */
-export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClient, organizationId: string, scheduledMessageId: string) {
-  const row = await queryFirst<{ id: string; template_title: string; message_id: string | null; updated_at: string; conversation_id: string; location_id: string | null; blocked_at: string | null; guest_name: string | null; organization_name: string | null }>(db, `
-    SELECT m.id, m.template_title, m.message_id, m.updated_at, c.id AS conversation_id, c.location_id, c.blocked_at,
+/** Tell the conversation’s responsible members when an automatic send fails. */
+export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClient, organizationId: string, failure:
+  { scheduledMessageId: string } | { messageId: string }) {
+  const scheduled = 'scheduledMessageId' in failure
+  const id = scheduled ? failure.scheduledMessageId : failure.messageId
+  const row = await queryFirst<{ title: string; message_id: string | null; failed_at: string; conversation_id: string; location_id: string | null; blocked_at: string | null; guest_name: string | null; organization_name: string | null }>(db, `
+    SELECT f.title, f.message_id, f.failed_at, c.id AS conversation_id, c.location_id, c.blocked_at,
       json_extract(c.payload_json, '$.guest.name') AS guest_name, o.name AS organization_name
-    FROM scheduled_guest_messages m
-    JOIN conversations c ON c.organization_id = m.organization_id
-      AND (c.id = m.conversation_id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = m.booking_id))
-    JOIN organization o ON o.id = m.organization_id
-    WHERE m.organization_id = ? AND m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL`, [organizationId, scheduledMessageId])
-  if (!row) throw new Error(`Failed automatic message ${scheduledMessageId} of ${organizationId} has no conversation to open`)
+    FROM (${scheduled ? `
+      SELECT m.template_title AS title, m.message_id, m.updated_at AS failed_at, m.organization_id, m.conversation_id, m.booking_id
+      FROM scheduled_guest_messages m WHERE m.organization_id = ? AND m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL` : `
+      SELECT COALESCE(s.template_title, SUBSTR(m.body, 1, 80)) AS title, m.id AS message_id, d.updated_at AS failed_at,
+        m.organization_id, m.conversation_id, NULL AS booking_id
+      FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id
+      LEFT JOIN scheduled_guest_messages s ON s.organization_id = m.organization_id AND s.message_id = m.id
+      WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed'
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`}) f
+    JOIN conversations c ON c.organization_id = f.organization_id
+      AND (c.id = f.conversation_id OR (f.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = f.booking_id))
+    JOIN organization o ON o.id = c.organization_id`, [organizationId, id])
+  if (!row?.title) throw new Error(`Failed automatic message ${id} has no title or conversation to open`)
   if (row.blocked_at !== null) return
   const conversationUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: row.location_id, threadId: row.conversation_id })
   const message = messageNotDeliveredMessage({
-    messageTitle: row.template_title, guest: row.guest_name ? firstName(row.guest_name) : null,
+    messageTitle: row.title, guest: row.guest_name ? firstName(row.guest_name) : null,
     organizationName: organizationName({ organizationId, organizationName: row.organization_name }), conversationUrl,
   })
-  const event = `message_not_delivered:${row.id}:${row.updated_at}`
+  const event = `message_not_delivered:${id}:${row.failed_at}`
   await notifyOwner(env, db, {
     organizationId, organizationName: message.organizationName, locationId: row.location_id,
     template: 'message_not_delivered', title: message.title, payload: { request_id: row.conversation_id, deep_link: conversationUrl }, message,
     ...(row.message_id
       ? { source: { conversationId: row.conversation_id, messageId: row.message_id }, deliveryEventKey: event }
-      : { idempotencyKey: event, entity: { type: 'scheduled_guest_message', id: row.id }, responsibleRequestId: row.conversation_id }),
+      : { idempotencyKey: event, entity: { type: 'scheduled_guest_message', id }, responsibleRequestId: row.conversation_id }),
   })
 }
 

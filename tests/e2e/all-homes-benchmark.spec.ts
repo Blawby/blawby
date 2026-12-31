@@ -16,10 +16,10 @@ import { seededTenant } from './seed/manifest'
 
 const payloadTag = new RegExp(`(<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">)([^<]*)(</script>)`)
 
-async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string) {
+async function timeTap(page: Page, button: Locator, pane: string, content: string, text?: string, touch = false) {
   await button.evaluate((element, target) => {
     Reflect.deleteProperty(window, 'calendarArrival')
-    element.addEventListener('click', () => {
+    element.addEventListener(target.touch ? 'pointerdown' : 'click', () => {
       const activation = performance.now()
       performance.mark('all-homes-editor-activation')
       let placeholder = false
@@ -47,8 +47,9 @@ async function timeTap(page: Page, button: Locator, pane: string, content: strin
       }
       requestAnimationFrame(frame)
     }, { once: true, capture: true })
-  }, { pane, content, text })
-  await button.click()
+  }, { pane, content, text, touch })
+  if (touch) await button.tap()
+  else await button.click()
   await page.waitForFunction(() => Boolean(Reflect.get(window, 'calendarArrival')), undefined, { polling: 100, timeout: 15_000 })
   return page.evaluate(() => Reflect.get(window, 'calendarArrival') as { visible: number; placeholder: boolean })
 }
@@ -454,30 +455,33 @@ test('All Homes cold mount, horizontal scroll and night selection', async ({ bro
           return timeTap(page, tile, '#dashboard-panel-product',
             '[data-testid="catalog-name"]')
         })
-        if (width === 375) {
-          const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
-            await expect(page.getByTestId(cellId)).toBeVisible()
-            return timeTap(page, page.locator('#root').getByRole('link', { name, exact: true }), pane, content, title)
-          }
-          const todayPath = `/dashboard/${encodeURIComponent(tenant.slug)}`
-          const messagesDocument = new URL(resolveDashboardLevels(`${todayPath}/messages`).at(-1)!.documentPath, baseURL).href
-          editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'), page => {
-            let preload: Response | undefined
-            page.on('response', response => {
-              if (response.url() === messagesDocument && response.request().method() === 'GET') preload ??= response
-            })
-            return async () => {
+        const phone = width === 375
+        const tab = async (page: Page, name: string, pane: string, content: string, title?: string) => {
+          await expect(page.getByTestId(cellId)).toBeVisible()
+          return timeTap(page, page.locator('#root').getByRole('link', { name, exact: true }), pane, content, title, phone)
+        }
+        const todayPath = `/dashboard/${encodeURIComponent(tenant.slug)}`
+        const messagesDocument = new URL(resolveDashboardLevels(`${todayPath}/messages`).at(-1)!.documentPath, baseURL).href
+        editors.today = await cold('tab-today', page => tab(page, 'Today', '#dashboard-panel-today', '[data-testid="today-title"]'), page => {
+          let preload: Response | undefined
+          if (!phone) page.on('response', response => {
+            if (response.url() === messagesDocument && response.request().method() === 'GET') preload ??= response
+          })
+          return async () => {
+            await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
+            const messages = page.locator('#root').getByRole('link', { name: 'Messages', exact: true })
+            if (!phone) {
+              await messages.hover()
               await expect.poll(() => preload !== undefined, { message: 'Messages screen document preload', timeout: 15_000 }).toBe(true)
               expect(preload!.status()).toBe(200)
               expect(layoutDocumentSchema.parse(await preload!.json()).screen.title).toBe('Messages')
               await expect(page).toHaveURL(new URL(todayPath, baseURL).href)
-              await expect(page.locator('#dashboard-panel-today').getByTestId('today-title')).toBeVisible()
-              // Measure the first visit after the tab bar's one-second idle pass on both arms.
-              await page.waitForFunction(() => performance.now() >= (performance.getEntriesByName('all-homes-editor-visible')[0]?.startTime ?? Infinity) + 1500)
-              editors.warmMessages = await timeTap(page, page.locator('#root').getByRole('link', { name: 'Messages', exact: true }),
-                '#dashboard-panel-organization-messages', '[data-testid="inbox-title"]:is(h1,h2,[role="heading"])', 'Messages')
             }
-          })
+            editors[phone ? 'coldMessages' : 'warmMessages'] = await timeTap(page, messages,
+              '#dashboard-panel-organization-messages', '[data-testid="inbox-title"]:is(h1,h2,[role="heading"])', 'Messages', phone)
+          }
+        })
+        if (phone) {
           editors.messages = await cold('tab-messages', page => tab(page, 'Messages', '#dashboard-panel-organization-messages',
             ':is(h1,h2,[role="heading"])', 'Messages'))
         }

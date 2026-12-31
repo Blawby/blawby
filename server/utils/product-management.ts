@@ -3342,12 +3342,17 @@ export function prepareCatalogMenu(scope: { organizationId: string | { sql: stri
       return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
     })
     const collections = collectionRead.read(collectionRows)
-    const scopedProducts = locationId ? products.filter(product => product.at_location) : products
-    const scopedCollections = locationId ? collections.filter(section => section.location_id === null || section.location_id === locationId) : collections
     const occupied = new Set(products.flatMap(product => product.collection_ids))
     const dishSections = new Set(products.filter(product => product.kind === 'dish').flatMap(product => product.collection_ids))
-    const menu = scopedCollections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
-    return { products, collections, scopedProducts, scopedCollections, menu, hasMenu: menu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+    const menu = collections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
+    return { products, collections, menu, atLocation(placeId: string | null) {
+      if (placeId !== null && placeId !== locationId) throw new Error('The catalog read belongs to a different location')
+      const includes = (section: Collection) => !placeId || section.location_id === null || section.location_id === placeId
+      const scopedProducts = placeId ? products.filter(product => product.at_location) : products
+      const scopedMenu = menu.filter(includes)
+      return { scopedProducts, scopedCollections: collections.filter(includes), scopedMenu,
+        hasMenu: scopedMenu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+    } }
   } }
 }
 

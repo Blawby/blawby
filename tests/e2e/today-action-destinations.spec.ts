@@ -182,6 +182,9 @@ test('a new article saves its composed body as a draft, then publishes and retri
       await expect(visitor.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible()
       await expect(visitor.locator('main')).toContainText(body)
       await expect(visitor.getByText(body, { exact: true })).toBeVisible()
+      await visitor.setViewportSize({ width: 375, height: 812 })
+      await visitor.getByText(body, { exact: true }).scrollIntoViewIfNeeded()
+      await visitor.screenshot({ path: testInfo.outputPath('website-published-article-375.png') })
       // Its translated page follows the order its sections are moved into.
       const call = async <T>(toolName: string, args: Record<string, unknown>) => {
         const answer = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })

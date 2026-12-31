@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, View, type TextStyle } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, View, type TextStyle } from 'react-native'
 import { Text } from '../Typography'
 import { Picture } from '../Picture'
 import { Button } from '../agreement/ui'
@@ -62,7 +62,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
   const [adding, setAdding] = useState(false)
   const [uploading, setUploading] = useState<string>()
   const [marks, setMarks] = useState<Record<string, TextMarks>>({})
-  const [run, setRun] = useState<{ key: string; n: number; command: TextCommand | 'caret'; at?: number }>()
+  const [run, setRun] = useState<{ key: string; n: number; command: TextCommand | 'caret' | 'blur'; at?: number }>()
   const runs = useRef(0)
   const sections = useRef(new Map<string, React.ComponentRef<typeof View>>())
   // What takes the keyboard once it is drawn: a block that moved, the one beside a block that was added to or removed, or one of a block's steps.
@@ -130,7 +130,18 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
   }, [selected])
 
   const indexOf = (key: string | undefined) => latest.current.findIndex(block => keyOf(block) === key)
-  const focusOn = (block: ArticleBlock | undefined) => { if (block) { wanted.current = { key: keyOf(block) }; setSelected(keyOf(block)); redraw(count => count + 1) } }
+  const rich = (block: ArticleBlock) => block.type === 'markdown' && !source.keys.has(keyOf(block)) && (block.data.editor_mode !== 'source' || markdownContainsHtml(blockText(block)))
+  function focusOn(block: ArticleBlock | undefined, caret = 1) {
+    if (!block) return
+    const key = keyOf(block)
+    if (web) wanted.current = { key }
+    else if (rich(block)) {
+      if (Platform.OS === 'ios') Keyboard.dismiss()
+      tell(key, 'caret', caret)
+    }
+    setSelected(key)
+    redraw(count => count + 1)
+  }
   function apply(next: ArticleBlock[], kind?: string) {
     remember(kind)
     latest.current = next
@@ -154,9 +165,10 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
     if (isTextBlock(latest.current[index]) && !latest.current[index + (direction === 'back' ? -1 : 1)] && isEmptyText(latest.current[index])) return
     const next = removeBlock(latest.current, index)
     apply(next)
-    focusOn(next[direction === 'back' ? Math.max(0, index - 1) : Math.min(index, next.length - 1)])
+    const target = direction === 'back' ? Math.max(0, index - 1) : Math.min(index, next.length - 1)
+    focusOn(next[target], target < index ? -1 : 1)
   }
-  function tell(key: string, command: TextCommand | 'caret', at?: number) { setRun({ key, n: ++runs.current, command, at }) }
+  function tell(key: string, command: TextCommand | 'caret' | 'blur', at?: number) { setRun({ key, n: ++runs.current, command, at }) }
   /** The keyboard at one end of a text block runs it on into the text beside it, the cursor staying between the two; beside anything else it goes to that block. `at` is the cursor's place in the text it ends up in. */
   function join(key: string, direction: 'back' | 'forward', at: number) {
     const index = indexOf(key), beside = latest.current[index + (direction === 'back' ? -1 : 1)]
@@ -164,7 +176,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
     if (isEmptyText(beside)) { apply(removeBlock(latest.current, indexOf(keyOf(beside)))); return }
     const later = direction === 'back' ? index : index + 1
     const above = latest.current[later - 1]!, next = mergeUp(latest.current, later)
-    if (!next) { focusOn(beside); return }
+    if (!next) { focusOn(beside, direction === 'back' ? -1 : 1); return }
     apply(next)
     focusOn(next[later - 1])
     if (above.type === 'heading') wanted.current = { key: keyOf(above), caret: blockText(above).length }
@@ -173,7 +185,9 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
   /** Puts a block after the chosen one, or at the end of the article: in place of an empty line. */
   function insert(type: ArticleInsert) {
     const found = indexOf(selected), index = found < 0 ? latest.current.length - 1 : found
-    const empty = isEmptyText(latest.current[index])
+    const current = latest.current[index]
+    const empty = isEmptyText(current)
+    if (type === 'paragraph' && current && empty && rich(current)) return focusOn(current)
     const next = insertBlock(latest.current, index, type)
     const added = next[empty ? index : index + 1]!
     apply(next)
@@ -187,7 +201,6 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
     focusOn(next[before.trim() ? index + 1 : index])
   }
 
-  const rich = (block: ArticleBlock) => block.type === 'markdown' && !source.keys.has(keyOf(block)) && (block.data.editor_mode !== 'source' || markdownContainsHtml(blockText(block)))
   const inserts = canvas.insert_groups.flatMap(group => group.inserts)
   function blockControls(): BlockControls | undefined {
     const index = blocks.findIndex(block => keyOf(block) === selected), block = blocks[index]
@@ -215,7 +228,15 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
       labels: { move_up: labels.move_up, move_down: labels.move_down, bold: words.bold, italic: words.italic, link: words.link, more: labels.more } }
   }
   const block = blockControls()
-  const offered: EditorControls = disabled ? {} : { insert: () => setAdding(true), ...past.current.length && { undo: () => travel(past.current, future.current) }, ...future.current.length && { redo: () => travel(future.current, past.current) }, block }
+  function openBlockPicker() {
+    if (!web) {
+      // The old editor must release the keyboard before a new paragraph starts loading.
+      Keyboard.dismiss()
+      if (selected) tell(selected, 'blur')
+    }
+    setAdding(true)
+  }
+  const offered: EditorControls = disabled ? {} : { insert: openBlockPicker, ...past.current.length && { undo: () => travel(past.current, future.current) }, ...future.current.length && { redo: () => travel(future.current, past.current) }, block }
   // The bar is told again only when what it draws changes; what it runs is always the latest.
   const live = useRef(offered)
   live.current = offered
@@ -431,7 +452,7 @@ export default function ArticleCanvas({ field, value, title, change, controls, d
         {canvas.insert_groups.map(group => <View key={group.label} role="group" aria-label={group.label} style={{ gap: 4 }}>
           <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{group.label}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {group.inserts.map(entry => <InsertTile key={entry.value} ink={ink} icon={entry.icon} label={entry.label} onPress={() => { setAdding(false); if (web) chosen.current = entry.value; else insert(entry.value) }} />)}
+            {group.inserts.map(entry => <InsertTile key={entry.value} ink={ink} icon={entry.icon} label={entry.label} onPress={() => { setAdding(false); if (Platform.OS === 'android') insert(entry.value); else chosen.current = entry.value }} />)}
           </View>
         </View>)}
       </View>}

@@ -8,7 +8,7 @@ import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverCarryover, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
-import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
+import { announcementQuery, announcementView, bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
@@ -16,7 +16,7 @@ import { appUsesBearerSession, releasedAndroidApp, releasedApp } from '~/server/
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
-import { guestGroup, isTodayCategory, todayCountKeys, UPCOMING_RESERVATION_DAYS, todayIcon, workspaceTodayPath, type BusinessToday, type TodayCategory, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
+import { announcementDismissPath, guestGroup, isTodayCategory, todayCountKeys, UPCOMING_RESERVATION_DAYS, todayIcon, workspaceTodayPath, type BusinessToday, type TodayCategory, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
@@ -132,7 +132,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     }),
     withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
     ...(input.document
-      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now)), withViewer(membership, guestReviewFeedbackQuery(now))] : [])
+      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now)), withViewer(membership, guestReviewFeedbackQuery(now)),
+        withViewer(membership, announcementQuery(management, now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -658,6 +659,12 @@ async function presentToday(
       headline: step.title, line: null, action: { title: step.detail.replace(/\.$/, ''), detail: '', icon: step.icon }, to: step.path, destination: step.destination, draft: null })
   }
 
+  // Offered under the day's work and never counted as it. Frozen apps draw no second action, so they are not offered it.
+  const announcement = input.document && range === 'today' && !released && category === undefined ? announcementView(supportingResults[3]!.results, locale) : null
+  if (announcement) add({ id: announcement.id, noun: 'setup', order: [3, ''], bookings: [], day: '', when: null, image_url: null, icon: announcement.icon,
+    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: announcement.path, destination: null, draft: null,
+    dismiss: { path: announcementDismissPath(viewer.organization_id), label: platformText(locale, 'cms.not_now') } })
+
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&
     (matchedTaskCards === null || matchedTaskCards.has(card.id)))
   const categoryLinks: Array<{ key: string; to: string }> = []
@@ -707,7 +714,7 @@ async function presentToday(
     memberId: viewer.member_id, role: viewer.role }, native) : null
   const sections = context.tasks && principal ? (await context.tasks(await taskViewer(principal))).sections : null
   const privateSite = viewer.status === 'inactive'
-  const mayPreview = input.document ? category === undefined && cards.length === 0 && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
+  const mayPreview = input.document ? category === undefined && cards.every(card => card.dismiss) && cleaningAssignments.size === 0 && (privateSite || viewer.status === 'active')
     : privateSite || viewer.status === 'active' && cards.every(card => card.noun === 'setup')
   let website: BusinessToday['website'] = null
   const presentation = input.presentation ?? native

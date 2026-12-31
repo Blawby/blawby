@@ -116,7 +116,11 @@ export interface TodayItem {
   /** A task someone added closes from its card: POST `{}` to this path. */
   done: { path: string } | null
   claim?: { path: string; version: number; label: string }
+  /** A suggestion the reader can turn down: POST `{}` to this path. */
+  dismiss?: { path: string; label: string }
 }
+
+export const announcementDismissPath = (organizationId: string) => `/api/organizations/${encodeURIComponent(organizationId)}/announcement/dismiss`
 
 /** GET /api/dashboard/today: one list for the person looking, in the order the day happens. */
 export interface BusinessToday {

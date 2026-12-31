@@ -226,6 +226,7 @@
   "booking_policy.reservation_heading": "Politiche di prenotazione",
   "checkout_state.back_to": "Torna a {business}",
   "checkout_state.booking_confirmed": "La tua prenotazione è confermata",
+  "checkout_state.load_failed": "Impossibile caricare il modulo di pagamento.",
   "checkout_state.keep_open": "Tieni aperta questa pagina.",
   "checkout_state.membership_active": "La tua iscrizione è attiva",
   "checkout_state.membership_ended": "Questo abbonamento è terminato",

@@ -226,6 +226,7 @@
   "booking_policy.reservation_heading": "Reservierungsrichtlinien",
   "checkout_state.back_to": "Zurück zu {business}",
   "checkout_state.booking_confirmed": "Deine Buchung ist bestätigt",
+  "checkout_state.load_failed": "Das Zahlungsformular konnte nicht geladen werden.",
   "checkout_state.keep_open": "Lass diese Seite geöffnet.",
   "checkout_state.membership_active": "Deine Mitgliedschaft ist aktiv",
   "checkout_state.membership_ended": "Diese Mitgliedschaft ist beendet",

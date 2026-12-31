@@ -383,6 +383,7 @@
   "booking_policy.reservation_heading": "Chính sách đặt bàn",
   "checkout_state.back_to": "Quay lại {business}",
   "checkout_state.booking_confirmed": "Đặt chỗ của bạn đã được xác nhận",
+  "checkout_state.load_failed": "Không thể tải biểu mẫu thanh toán.",
   "checkout_state.keep_open": "Hãy giữ trang này mở.",
   "checkout_state.membership_active": "Tư cách thành viên của bạn đã kích hoạt",
   "checkout_state.membership_ended": "Gói thành viên này đã kết thúc",

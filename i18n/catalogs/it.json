@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "Impossibile salvare questo articolo. Controllalo e riprova.",
   "cms.page_someone_else_changed": "Qualcun altro ha modificato questa pagina",
   "cms.page_has_unsaved_changes": "Questa pagina ha modifiche non salvate.",
+  "cms.save_and_publish": "Salva e pubblica",
   "cms.article_section_needs_a_photo": "Aggiungi una foto a questa sezione o rimuovi la sezione.",
   "cms.article_section_needs_a_transcript": "Incolla la trascrizione o rimuovi questa sezione.",
   "cms.article_section_needs_a_heading": "Scrivi il titolo o rimuovi questa sezione.",

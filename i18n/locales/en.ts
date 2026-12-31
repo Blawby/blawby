@@ -5919,6 +5919,7 @@ export default {
     "article_could_not_be_saved": "This article couldn’t be saved. Check it and try again.",
     "page_someone_else_changed": "Someone else changed this page",
     "page_has_unsaved_changes": "This page has changes that aren’t saved.",
+    "save_and_publish": "Save and publish",
     "article_section_needs_a_photo": "Add a photo to this section or remove the section.",
     "article_section_needs_a_transcript": "Paste the transcript or remove this section.",
     "article_section_needs_a_heading": "Write the heading or remove this section.",

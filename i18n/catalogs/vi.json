@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "Không thể lưu bài viết này. Hãy kiểm tra rồi thử lại.",
   "cms.page_someone_else_changed": "Người khác đã thay đổi trang này",
   "cms.page_has_unsaved_changes": "Trang này có thay đổi chưa được lưu.",
+  "cms.save_and_publish": "Lưu và xuất bản",
   "cms.article_section_needs_a_photo": "Thêm ảnh vào phần này hoặc xóa phần này.",
   "cms.article_section_needs_a_transcript": "Dán bản chép lời hoặc xóa phần này.",
   "cms.article_section_needs_a_heading": "Viết tiêu đề hoặc xóa phần này.",

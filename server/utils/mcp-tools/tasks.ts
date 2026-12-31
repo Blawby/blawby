@@ -85,7 +85,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { kind: { type: 'string', enum: ['custom', 'maintenance'], description: 'custom (the default) or maintenance.' }, source_message_id: { ...text, minLength: 1, description: 'Maintenance: the guest message that reported it.' }, claim_role: { ...text, description: 'Offers custom work to this role on product_id. Not maintenance.' }, title: { ...text, minLength: 1, maxLength: 200 }, notes: { ...text, maxLength: 5000 }, starts_at: instant, due_at: instant, ...assignee, product_id: { ...text, minLength: 1 }, location_id: { ...text, minLength: 1 }, idempotency_key: { ...text, minLength: 1, maxLength: 200 } }, required: ['title', 'idempotency_key'],
     outputSchema: taskResult,
   }),
-  organizationTool({ name: 'update_task', domain: 'tasks', minimumRole: 'member', description: 'Reassign, reschedule or edit an open task, with version from list_tasks. A new assignee is told.',
+  organizationTool({ name: 'update_task', domain: 'tasks', minimumRole: 'member', description: 'Reassign, reschedule or edit an open task, with version from list_tasks. A booking change task keeps its time, which is when the proposal expires. A new assignee is told.',
     inputSchema: { claim: { type: 'boolean', description: 'Takes it yourself; send only task_id and version.' }, task_id: { ...text, minLength: 1 }, version: { type: 'integer', minimum: 1 }, ...assignee, starts_at: { type: ['string', 'null'], format: 'date-time' }, due_at: { type: ['string', 'null'], format: 'date-time' }, notes: { type: ['string', 'null'], maxLength: 5000 }, title: { ...text, minLength: 1, maxLength: 200, description: 'Added tasks and maintenance only.' } }, required: ['task_id', 'version'],
     outputSchema: taskResult,
   }),

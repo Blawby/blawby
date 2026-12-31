@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "この記事を保存できませんでした。内容を確認して、もう一度お試しください。",
   "cms.page_someone_else_changed": "他のユーザーがこのページを変更しました",
   "cms.page_has_unsaved_changes": "このページには保存されていない変更があります。",
+  "cms.save_and_publish": "保存して公開",
   "cms.article_section_needs_a_photo": "このセクションに写真を追加するか、セクションを削除してください。",
   "cms.article_section_needs_a_transcript": "文字起こしを貼り付けるか、このセクションを削除してください。",
   "cms.article_section_needs_a_heading": "見出しを入力するか、このセクションを削除してください。",

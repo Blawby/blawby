@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "Cet article n’a pas pu être enregistré. Vérifiez-le et réessayez.",
   "cms.page_someone_else_changed": "Quelqu’un d’autre a modifié cette page",
   "cms.page_has_unsaved_changes": "Cette page contient des modifications non enregistrées.",
+  "cms.save_and_publish": "Enregistrer et publier",
   "cms.article_section_needs_a_photo": "Ajoutez une photo à cette section ou supprimez la section.",
   "cms.article_section_needs_a_transcript": "Collez la transcription ou supprimez cette section.",
   "cms.article_section_needs_a_heading": "Écrivez le titre ou supprimez cette section.",

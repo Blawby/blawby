@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "Dieser Artikel konnte nicht gespeichert werden. Prüfen Sie ihn und versuchen Sie es erneut.",
   "cms.page_someone_else_changed": "Jemand anderes hat diese Seite geändert",
   "cms.page_has_unsaved_changes": "Diese Seite enthält Änderungen, die nicht gespeichert sind.",
+  "cms.save_and_publish": "Speichern und veröffentlichen",
   "cms.article_section_needs_a_photo": "Fügen Sie diesem Abschnitt ein Foto hinzu oder entfernen Sie den Abschnitt.",
   "cms.article_section_needs_a_transcript": "Fügen Sie das Transkript ein oder entfernen Sie diesen Abschnitt.",
   "cms.article_section_needs_a_heading": "Schreiben Sie die Überschrift oder entfernen Sie diesen Abschnitt.",

@@ -6275,6 +6275,7 @@
   "cms.article_could_not_be_saved": "บันทึกบทความนี้ไม่ได้ ตรวจสอบแล้วลองอีกครั้ง",
   "cms.page_someone_else_changed": "มีคนอื่นเปลี่ยนหน้านี้",
   "cms.page_has_unsaved_changes": "หน้านี้มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก",
+  "cms.save_and_publish": "บันทึกและเผยแพร่",
   "cms.article_section_needs_a_photo": "เพิ่มรูปภาพในส่วนนี้หรือลบส่วนนี้ออก",
   "cms.article_section_needs_a_transcript": "วางบทถอดเสียงหรือลบส่วนนี้ออก",
   "cms.article_section_needs_a_heading": "เขียนหัวข้อหรือลบส่วนนี้ออก",

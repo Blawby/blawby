@@ -598,10 +598,10 @@ export function besideTarget(level: DashboardLevel, to: string, wide: boolean, f
   return fromList ? undefined : to
 }
 
-/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */
+/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. The Unread list opens none: opening a conversation reads it, which takes it off the list. */
 export function dashboardAutoOpens(level: DashboardLevel, url: string) {
   const query = new URL(url, 'https://dashboard.local').searchParams
-  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search') || query.has('unread')))
 }
 
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */

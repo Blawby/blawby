@@ -455,7 +455,7 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   if (input.receipt && !resend) return recordedProviderReply(await input.commit(), input.receipt)
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
   if (connected?.organization_id !== address.organization_id) throw new HTTPError({ statusCode: 409, message: `This ${address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is no longer connected`, data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })
-  const entry = await input.commit(await replyTarget(db, address, input.replyTo, input.metaInbound))
+  const entry = await input.commit(resend ? undefined : await replyTarget(db, address, input.replyTo, input.metaInbound))
   const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
   if (resend && !await reopenFailedDelivery(db, deliveryId)) throw new HTTPError({ statusCode: 409, message: 'This reply is already being sent again', data: { code: 'DELIVERY_RESEND_STARTED', field: 'delivery' } })

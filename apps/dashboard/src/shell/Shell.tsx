@@ -100,6 +100,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const shown = useRef(levels)
   shown.current = levels
   const pauseReadAhead = useRef<(destination?: string) => void>(undefined)
+  const idleAfter = useRef(0)
   // A navigation reads its foreground document while the router commits the new pane.
   // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
   // only the list's fresh read says which one opens (Panes).
@@ -270,12 +271,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         pump()
       })
     }
-    // Wait for the page to draw and the main thread to be free; after a press, for input to settle as well.
-    let settled = 0
+    // Wait for the page to draw and the main thread to be free. The input delay also applies on the next address.
     const whenIdle = (settle: number) => {
       ready = false
       unscheduled()
-      settled = Math.max(settled, Date.now() + settle)
+      idleAfter.current = Math.max(idleAfter.current, Date.now() + settle)
       timer = setTimeout(() => {
         frame = requestAnimationFrame(() => {
           frame = requestAnimationFrame(() => {
@@ -285,7 +285,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
             else start()
           })
         })
-      }, settled - Date.now())
+      }, idleAfter.current - Date.now())
     }
     pauseReadAhead.current = destination => {
       whenIdle(1000)

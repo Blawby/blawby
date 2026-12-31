@@ -1,5 +1,6 @@
 import { errors, expect, test, type APIRequestContext, type WebSocket } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
 import { resolveDashboardRoute } from '../../shared/dashboard-route'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
 
@@ -175,6 +176,7 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
         calendarTab.focus(),
       ])
       expect(calendarRead.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await calendarRead.json()).business_calendar?.organization_id).toBe(organizationId)
       await expect(offlineReader).toHaveURL(threadPath)
       const offlineSocketClosed = offlineSocket.waitForEvent('close')
       await offlineReader.context().setOffline(true)

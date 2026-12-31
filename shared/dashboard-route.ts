@@ -142,6 +142,8 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
 /** The level a business's conversation is, under whichever mailbox it was opened from. */
 export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
+/** The most panes one address draws side by side: a list, its record and what the record opens. */
+export const DASHBOARD_PANES_LIMIT = 3
 export const ACCOUNT_CONVERSATION_LEVEL_ID = 'account-message'
 
 
@@ -596,10 +598,10 @@ export function besideTarget(level: DashboardLevel, to: string, wide: boolean, f
   return fromList ? undefined : to
 }
 
-/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */
+/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. The Unread list opens none: opening a conversation reads it, which takes it off the list. */
 export function dashboardAutoOpens(level: DashboardLevel, url: string) {
   const query = new URL(url, 'https://dashboard.local').searchParams
-  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search') || query.has('unread')))
 }
 
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */

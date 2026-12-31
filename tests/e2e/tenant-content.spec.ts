@@ -25,6 +25,8 @@ test('unknown sites render an unbranded 404 while resolved tenant errors retain 
   expect(missing?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: practice.name, exact: true })).toBeVisible()
+  // The error page links in the site's own language, which arrives with the error.
+  await expect(page.locator('[data-public-consent] a')).toHaveAttribute('href', /\/policies\/privacy$/)
   const unsupported = await page.goto(`${seededSiteURL('legal')}/templates`)
   expect(unsupported?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()

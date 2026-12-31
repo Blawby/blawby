@@ -10,6 +10,8 @@
   "cms.settlement_currency": "정산 통화",
   "cms.processing_fees_billed_separately": "별도로 청구된 결제 처리 수수료",
   "cms.open_stripe_dashboard": "Stripe 대시보드 열기",
+  "cms.previous_stripe_account": "이전 Stripe 대시보드 열기",
+  "cms.previous_stripe_account_detail": "결제 수수료 방식이 변경된 {value_1} 이전에 받은 결제의 환불, 분쟁 및 지급을 확인할 수 있습니다.",
   "cms.payments_not_offered": "Blawby Payments는 웹사이트에서 예약을 받거나 판매하는 비즈니스를 위한 서비스입니다.",
   "cms.payment_terms_not_yet_published": "개정 약관이 게시되면 결제를 설정할 수 있습니다.",
   "cms.payment_fee_method": "수수료 결제 방식",

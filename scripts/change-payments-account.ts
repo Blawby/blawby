@@ -1,0 +1,130 @@
+// Moves one business to another payment fee method (#2729). Stripe fixes who
+// collects fees when an account is configured, so the business gets a second
+// Stripe account and new payments go there once Stripe has it ready. The steps
+// around these commands are in docs/operations/release-and-outage-prevention.md,
+// "Changing a business's payment fee method".
+//
+//   yarn payments:account --staging --org <slug>                       what is open on each account; writes nothing
+//   yarn payments:account --staging --org <slug> --open standard --email <contact> --origin <https://…>
+//   yarn payments:account --staging --org <slug> --link <acct_…> --origin <https://…>
+//   yarn payments:account --staging --org <slug> --move <acct_…> --fee-mode standard --accepted-by <member email>
+//   yarn payments:account --staging --org <slug> --move <earlier acct_…>    undoes a move
+//
+// --local, --staging or --production names the database. STRIPE_SECRET_KEY must
+// be that environment's key: an account in the other mode is refused.
+import { parseArgs } from 'node:util'
+import { Miniflare } from 'miniflare'
+import { getPlatformProxy, startRemoteProxySession, unstable_readConfig } from 'wrangler'
+import { queryAll, queryFirst, type DbClient } from '../server/db/index.ts'
+import type { CloudflareEnv } from '../server/utils/auth.ts'
+import { createReplacementStripeAccount, moveStripeConnectedAccount } from '../server/domain/payments/change-account.ts'
+import { readCheckoutSeller } from '../server/utils/billing-access.ts'
+import { createStripeClient } from '../server/utils/stripe-client.ts'
+import { buildStripeConnectOnboardingUrls, createStripeConnectOnboardingLink, getStripeConnectedAccount, paymentsStripe, servicedStripeAccountsSql } from '../server/utils/stripe-connect.ts'
+import { roleAllows } from '../server/utils/member-access.ts'
+import { isPaymentsFeeMode, type PaymentsFeeMode } from '../shared/billing-model.ts'
+
+const { values } = parseArgs({ strict: true, options: {
+  local: { type: 'boolean', default: false }, staging: { type: 'boolean', default: false }, production: { type: 'boolean', default: false },
+  org: { type: 'string' }, open: { type: 'string' }, link: { type: 'string' }, move: { type: 'string' },
+  email: { type: 'string' }, origin: { type: 'string' }, 'fee-mode': { type: 'string' }, 'accepted-by': { type: 'string' },
+} })
+if ([values.local, values.staging, values.production].filter(Boolean).length !== 1) throw new Error('Pass exactly one of --local, --staging or --production.')
+if ([values.open, values.link, values.move].filter(Boolean).length > 1) throw new Error('Pass one of --open, --link or --move.')
+const required = (name: 'org' | 'email' | 'origin') => values[name] ?? (() => { throw new Error(`--${name} is required.`) })()
+const feeMode = (value: string | undefined): PaymentsFeeMode => {
+  if (!isPaymentsFeeMode(value)) throw new Error('The fee method is standard or separate.')
+  return value
+}
+
+async function openDatabase() {
+  if (values.local) {
+    const proxy = await getPlatformProxy<{ DB: DbClient }>({ configPath: 'wrangler.toml' })
+    return { db: proxy.env.DB, close: () => proxy.dispose() }
+  }
+  const name = values.staging ? 'staging' : undefined
+  const config = unstable_readConfig({ config: 'wrangler.toml', env: name }, { hideWarnings: true })
+  const database = config.d1_databases.find((binding: { binding: string }) => binding.binding === 'DB')
+  if (!database?.database_id) throw new Error(`wrangler.toml has no DB database_id for ${name ?? 'production'}`)
+  const session = await startRemoteProxySession({ DB: { type: 'd1', database_id: database.database_id } })
+  const runtime = new Miniflare({ workers: [{
+    dev: { remoteProxyConnectionString: session.remoteProxyConnectionString },
+    config: {
+      name: 'change-payments-account', compatibilityDate: config.compatibility_date ?? '2024-11-01',
+      manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
+      env: { DB: { type: 'd1', id: database.database_id, dev: { remote: true } } },
+    },
+  }] })
+  return { db: await runtime.getD1Database('DB') as unknown as DbClient, close: async () => { await runtime.dispose(); await session.dispose() } }
+}
+
+const { db, close } = await openDatabase()
+try {
+  const env = { ...process.env, DB: db } as unknown as CloudflareEnv
+  const organization = await queryFirst<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM organization WHERE slug = ?', [required('org')])
+  if (!organization) throw new Error('No business has that slug.')
+  const current = await getStripeConnectedAccount(db, organization.id)
+  if (!current?.stripe_account_id) throw new Error('This business has not set up payments; it chooses a fee method in Payments.')
+  const stripe = paymentsStripe(env, current.livemode)
+  const onboarding = async (stripeAccountId: string) => {
+    const { returnUrl } = buildStripeConnectOnboardingUrls(required('origin'), organization.slug, current.livemode)
+    // The refresh route opens the account that takes payments now, so an expired link is made again here.
+    return createStripeConnectOnboardingLink(stripe, { stripeAccountId, returnUrl, refreshUrl: returnUrl })
+  }
+
+  if (values.open) {
+    required('origin')
+    const account = await createReplacementStripeAccount(stripe, current, { organizationName: organization.name, contactEmail: required('email'), feeMode: feeMode(values.open) })
+    console.log(JSON.stringify({ replacement: account.id, onboarding_url: await onboarding(account.id), taking_payments: current.stripe_account_id }, null, 2))
+  } else if (values.link) {
+    console.log(JSON.stringify({ onboarding_url: await onboarding(values.link) }, null, 2))
+  } else if (values.move) {
+    let agreement
+    if (values['fee-mode'] || values['accepted-by']) {
+      const member = await queryFirst<{ userId: string; role: string }>(db, 'SELECT m.userId, m.role FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ? AND lower(u.email) = lower(?)', [organization.id, values['accepted-by'] ?? ''])
+      if (!member || !await roleAllows({ organizationId: organization.id, role: member.role, permissions: { payments: ['integration'] } })) {
+        throw new Error('--accepted-by names the owner or admin of this business who accepted the terms.')
+      }
+      agreement = { feeMode: feeMode(values['fee-mode']), acceptedBy: member.userId }
+    }
+    const moved = await moveStripeConnectedAccount(db, env, { organizationId: organization.id, stripeAccountId: values.move, agreement })
+    console.log(JSON.stringify({ taking_payments: moved.stripe_account_id, fee_mode: moved.fee_mode, terms: moved.fee_terms_version, effective_at: moved.updated_at, kept: current.stripe_account_id }, null, 2))
+  } else {
+    const accounts = await queryAll<{ stripe_account_id: string; fee_mode: string; fee_terms_version: string | null; retained_at: string | null }>(db, servicedStripeAccountsSql, [organization.id, organization.id])
+    const report = []
+    for (const { stripe_account_id: id, ...agreement } of accounts) {
+      const account = { stripeAccount: id }
+      const [native, balance, payouts, disputes, subscriptions, drafts, open, stored] = await Promise.all([
+        stripe.v2.core.accounts.retrieve(id, { include: ['configuration.merchant', 'defaults', 'identity', 'requirements'] }),
+        stripe.balance.retrieve({}, account),
+        stripe.payouts.list({ status: 'pending', limit: 100 }, account),
+        stripe.disputes.list({ limit: 100 }, account),
+        stripe.subscriptions.list({ status: 'all', limit: 100 }, account),
+        stripe.invoices.list({ status: 'draft', limit: 100 }, account),
+        stripe.invoices.list({ status: 'open', limit: 100 }, account),
+        queryFirst(db, `SELECT
+          (SELECT COUNT(*) FROM payments WHERE organization_id = ?1 AND stripe_account_id = ?2 AND captured_amount = 0 AND checkout_expires_at > ?3) AS open_checkouts,
+          (SELECT COUNT(*) FROM payments WHERE organization_id = ?1 AND stripe_account_id = ?2 AND captured_amount > refunded_amount) AS refundable_payments,
+          (SELECT COUNT(*) FROM payment_refunds r JOIN payments p ON p.id = r.payment_id WHERE p.organization_id = ?1 AND p.stripe_account_id = ?2 AND r.status = 'pending') AS pending_refunds,
+          (SELECT COUNT(*) FROM stripe_connected_customers WHERE stripe_account_id = ?2) AS customers_with_saved_methods,
+          (SELECT COUNT(*) FROM bookings WHERE organization_id = ?1 AND json_extract(rent_settings_json, '$.autopay.stripe_account_id') = ?2) AS rent_autopay`,
+        [organization.id, id, new Date().toISOString()]),
+      ])
+      const listed = (list: { data: unknown[]; has_more: boolean }, count = list.data.length) => list.has_more ? `${count} or more` : count
+      report.push({ stripe_account_id: id, ...agreement,
+        stripe: { dashboard: native.dashboard, responsibilities: native.defaults?.responsibilities, country: native.identity?.country, card_payments: native.configuration?.merchant?.capabilities?.card_payments?.status,
+          requirements: native.requirements?.entries?.length ?? 0 },
+        balance: { available: balance.available, pending: balance.pending }, payouts_in_transit: listed(payouts),
+        open_disputes: listed(disputes, disputes.data.filter(row => !['won', 'lost', 'warning_closed', 'prevented'].includes(row.status)).length),
+        memberships: listed(subscriptions, subscriptions.data.filter(row => !['canceled', 'incomplete_expired'].includes(row.status)).length),
+        invoices_to_collect: { draft: listed(drafts), open: listed(open) }, blawby: stored })
+    }
+    const seller = await readCheckoutSeller(db, organization.id)
+    const subscriptionId = seller?.subscription?.stripeSubscriptionId
+    const billing = createStripeClient(env.STRIPE_SECRET_KEY!)
+    const preview = subscriptionId ? await billing.invoices.createPreview({ subscription: subscriptionId }) : null
+    console.log(JSON.stringify({ plan: seller?.plan ?? null, next_invoice: preview?.lines.data.map(line => ({ description: line.description, quantity: line.quantity, amount: line.amount, currency: line.currency })) ?? null, accounts: report }, null, 2))
+  }
+} finally {
+  await close()
+}

@@ -2497,6 +2497,8 @@ export default {
     "settlement_currency": "Settlement currency",
     "processing_fees_billed_separately": "Processing fees billed separately",
     "open_stripe_dashboard": "Open Stripe Dashboard",
+    "previous_stripe_account": "Open previous Stripe Dashboard",
+    "previous_stripe_account_detail": "For refunds, disputes and payouts on payments taken before {value_1}, when your payment fee method changed.",
     "payments_powered_by_stripe": "Payments powered by Stripe.",
     "payment_fee_method": "Payment fee method",
     "payment_fees_standard": "Standard",

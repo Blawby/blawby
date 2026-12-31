@@ -10,6 +10,8 @@
   "cms.settlement_currency": "Moneda de liquidación",
   "cms.processing_fees_billed_separately": "Comisiones de procesamiento facturadas por separado",
   "cms.open_stripe_dashboard": "Abrir el panel de Stripe",
+  "cms.previous_stripe_account": "Abrir el Dashboard de Stripe anterior",
+  "cms.previous_stripe_account_detail": "Para reembolsos, disputas y transferencias de los pagos recibidos antes del {value_1}, cuando cambió tu método de comisiones de pago.",
   "cms.payments_not_offered": "Blawby Payments es para negocios que aceptan reservas o venden en su sitio web.",
   "cms.payment_terms_not_yet_published": "La configuración de pagos estará disponible cuando se publiquen las condiciones actualizadas.",
   "cms.payment_fee_method": "Modalidad de comisiones",

@@ -1607,10 +1607,19 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   } as unknown as Stripe.Event, env), /schedule the tenant authorized/)
   assert.equal(created, 0)
   await setSecondAmount(50000)
+  // The business changes its fee method before the tenant answers: their payment method is saved on the account that invited them, and stays there under its agreement.
+  await db.batch([
+   db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,?,?)").bind(ORG, mode, NOW),
+   db.prepare("UPDATE stripe_connected_accounts SET stripe_account_id='acct_replacement',fee_mode=? WHERE organization_id=?").bind(mode === 'standard' ? 'separate' : 'standard', ORG),
+  ])
   for (const id of ['evt_lease_authorized', 'evt_lease_authorized_again']) await processPaymentEvent(db, getStripe(env), {
     id, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: session() },
   } as unknown as Stripe.Event, env)
   assert.deepEqual([...fees.values()], mode === 'standard' ? [350, 700, 700] : [])
+  await db.batch([
+   db.prepare("UPDATE stripe_connected_accounts SET stripe_account_id='acct_seller',fee_mode=? WHERE organization_id=?").bind(mode, ORG),
+   db.prepare("DELETE FROM payment_servicing_tenants WHERE organization_id=?").bind(ORG),
+  ])
   assert.deepEqual(scheduled.map(invoice => new Date(Number(invoice.due_at) * 1000).toISOString()), [due(1), day(2), due(2)].map(value => value + 'T09:00:00.000Z'))
   await db.prepare("UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.reminder_opt_out_email') WHERE id=?").bind(bookingId).run()
   const scheduledReminder = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)

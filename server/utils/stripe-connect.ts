@@ -425,12 +425,14 @@ function normalizeAccountRequirements(account: Stripe.V2.Core.Account): StripeCo
   }))
 }
 
+export const CONNECT_ORGANIZATION_KEY = 'blawby_organization_id'
+
 const CONNECT_ACCOUNT_CONTRACT = {
   standard: { dashboard: 'full', feesCollector: 'stripe' },
   separate: { dashboard: 'express', feesCollector: 'application' },
 } as const
 
-function accountProjection(
+export function accountProjection(
   reservation: StripeConnectedAccount,
   account: Stripe.V2.Core.Account,
   refreshedAt = new Date().toISOString(),
@@ -455,7 +457,7 @@ function accountProjection(
   }
 }
 
-const STRIPE_CONNECT_ACCOUNT_INCLUDE: Stripe.V2.Core.AccountRetrieveParams.Include[] = [
+export const STRIPE_CONNECT_ACCOUNT_INCLUDE: Stripe.V2.Core.AccountRetrieveParams.Include[] = [
   'configuration.merchant',
   'defaults',
   'identity',
@@ -547,6 +549,24 @@ export async function refreshStripeConnectedAccount(
   return await projectStripeConnectedAccount(db, accountProjection(connected, account))
 }
 
+/** A business's Stripe account under one fee method. Stripe fixes who collects fees when the account is configured. */
+export function connectedAccountParams(input: { organizationId: string; organizationName: string; contactEmail: string; country: string | null; feeMode: PaymentsFeeMode }): Stripe.V2.Core.AccountCreateParams {
+  const contract = CONNECT_ACCOUNT_CONTRACT[input.feeMode]
+  return {
+    contact_email: input.contactEmail,
+    display_name: input.organizationName,
+    dashboard: contract.dashboard,
+    // Stripe requires the country for a merchant account and says so when it is missing or unsupported.
+    ...(input.country ? { identity: { country: input.country } } : {}),
+    configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+    defaults: {
+      responsibilities: { fees_collector: contract.feesCollector, losses_collector: 'stripe' },
+    },
+    metadata: { [CONNECT_ORGANIZATION_KEY]: input.organizationId },
+    include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
+  }
+}
+
 export async function ensureStripeConnectedAccount(
   db: DbClient,
   stripe: Stripe,
@@ -564,25 +584,12 @@ export async function ensureStripeConnectedAccount(
     throw new HTTPError({ statusCode: 422, statusMessage: 'Online payment setup is not available in this business country.', data: { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' } })
   }
   const reservation = await reserveStripeConnectedAccount(db, input)
-  const contract = CONNECT_ACCOUNT_CONTRACT[reservation.fee_mode]
   if (reservation.stripe_account_id) return await refreshStripeConnectedAccount(db, stripe, reservation)
 
   const country = reservation.country ?? input.country
   let account: Stripe.V2.Core.Account
   try {
-    account = await stripe.v2.core.accounts.create({
-      contact_email: input.contactEmail,
-      display_name: input.organizationName,
-      dashboard: contract.dashboard,
-      // Stripe requires the country for a merchant account and says so when it is missing or unsupported.
-      ...(country ? { identity: { country } } : {}),
-      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
-      defaults: {
-        responsibilities: { fees_collector: contract.feesCollector, losses_collector: 'stripe' },
-      },
-      metadata: { blawby_organization_id: input.organizationId },
-      include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
-    }, { idempotencyKey: `krabiclaw-connect-account:${reservation.fee_mode === 'separate' ? 'express-managed-risk' : 'standard'}:${input.organizationId}` })
+    account = await stripe.v2.core.accounts.create(connectedAccountParams({ ...input, country, feeMode: reservation.fee_mode }), { idempotencyKey: `krabiclaw-connect-account:${reservation.fee_mode === 'separate' ? 'express-managed-risk' : 'standard'}:${input.organizationId}` })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Stripe account creation failed'
     await markStripeConnectedAccountCreationFailed(db, reservation.id, message)
@@ -590,6 +597,35 @@ export async function ensureStripeConnectedAccount(
   }
   const connected = await recordStripeConnectedAccountId(db, reservation, account.id)
   return await projectStripeConnectedAccount(db, accountProjection(connected, account))
+}
+
+/** Separate fee billing's two usage prices on the business's one subscription, checked before its account takes payments. */
+export async function enrollSeparateBilling(db: DbClient, env: CloudflareEnv, account: Pick<StripeConnectedAccount, 'organization_id' | 'livemode' | 'fee_terms_version'>): Promise<void> {
+  if (!env.STRIPE_SECRET_KEY || account.livemode !== platformLivemode(env)) return
+  const seller = await readCheckoutSeller(db, account.organization_id)
+  const id = seller?.subscription?.stripeSubscriptionId
+  if (!id || !getPlanEntitlements(seller.plan).payments) return
+  const billingStripe = createStripeClient(env.STRIPE_SECRET_KEY)
+  const subscription = await billingStripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] })
+  if (subscription.customer !== seller.stripeCustomerId || subscription.livemode !== account.livemode || !['active', 'trialing'].includes(subscription.status)) {
+    throw new Error('Stripe subscription does not match the business payment contract')
+  }
+  paymentUsagePricing(account.fee_terms_version ? await attachPaymentMeterPrices(billingStripe, env, subscription) : subscription)
+}
+
+/** The Stripe accounts a business has payments on: the one taking new payments, then those kept for what they already took, latest first. Binds the business twice. */
+export const servicedStripeAccountsSql = `
+  SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, NULL AS retained_at FROM stripe_connected_accounts
+    WHERE organization_id = ? AND stripe_account_id IS NOT NULL
+  UNION ALL SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, retained_at FROM payment_servicing_tenants WHERE organization_id = ?
+  ORDER BY retained_at DESC NULLS FIRST`
+
+/** One of those accounts, with the agreement its payments are taken under. */
+export async function servicedStripeAccount(db: DbClient, organizationId: string, stripeAccountId: string) {
+  const row = await queryFirst<Pick<StripeConnectedAccount, 'fee_mode' | 'fee_terms_version'> & { stripe_account_id: string; livemode: number }>(db,
+    `SELECT * FROM (${servicedStripeAccountsSql}) WHERE stripe_account_id = ?`, [organizationId, organizationId, stripeAccountId])
+  if (!row) throw new HTTPError({ statusCode: 404, message: 'That payments account was not found for this business.', data: { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' } })
+  return row
 }
 
 /**
@@ -615,18 +651,7 @@ export async function startStripeConnectOnboarding(
       acceptedBy: input.acceptedBy,
     })
     if (!account.stripe_account_id) throw new Error('Stripe connected account ID is missing after creation')
-    if (env.STRIPE_SECRET_KEY && account.fee_mode === 'separate' && livemode === platformLivemode(env)) {
-      const seller = await readCheckoutSeller(db, input.organization.id)
-      const id = seller?.subscription?.stripeSubscriptionId
-      if (id && getPlanEntitlements(seller.plan).payments) {
-        const billingStripe = createStripeClient(env.STRIPE_SECRET_KEY)
-        const subscription = await billingStripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] })
-        if (subscription.customer !== seller.stripeCustomerId || subscription.livemode !== livemode || !['active', 'trialing'].includes(subscription.status)) {
-          throw new Error('Stripe subscription does not match the business payment contract')
-        }
-        paymentUsagePricing(account.fee_terms_version ? await attachPaymentMeterPrices(billingStripe, env, subscription) : subscription)
-      }
-    }
+    if (account.fee_mode === 'separate') await enrollSeparateBilling(db, env, account)
     const url = await createStripeConnectOnboardingLink(stripe, { stripeAccountId: account.stripe_account_id, ...input.urls })
     return { account, url }
   } catch (error) {

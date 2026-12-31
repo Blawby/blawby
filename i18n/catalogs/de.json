@@ -10,6 +10,8 @@
   "cms.settlement_currency": "Abrechnungswährung",
   "cms.processing_fees_billed_separately": "Separat abgerechnete Verarbeitungsgebühren",
   "cms.open_stripe_dashboard": "Stripe-Dashboard öffnen",
+  "cms.previous_stripe_account": "Vorheriges Stripe-Dashboard öffnen",
+  "cms.previous_stripe_account_detail": "Für Erstattungen, Zahlungsanfechtungen und Auszahlungen zu Zahlungen vor dem {value_1}, als sich Ihre Gebührenmethode geändert hat.",
   "cms.payments_not_offered": "Blawby Payments ist für Unternehmen, die Buchungen annehmen oder auf ihrer Website verkaufen.",
   "cms.payment_terms_not_yet_published": "Die Zahlungseinrichtung ist verfügbar, sobald die aktualisierten Bedingungen veröffentlicht wurden.",
   "cms.payment_fee_method": "Zahlungsgebührenmodell",

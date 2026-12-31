@@ -59,6 +59,13 @@ export function platformLocale(locale: string): PlatformLocale | null {
   return PLATFORM_LOCALES.find(candidate => candidate.locale === locale) ?? null
 }
 
+let languages: { locale: string; language: string; script: string | undefined }[] | undefined
+/** Each supported language with its likely script, worked out the first time a request negotiates one. */
+const supportedLanguages = () => languages ??= PLATFORM_LOCALES.map(({ locale }) => {
+  const { language, script } = new Intl.Locale(locale).maximize()
+  return { locale, language, script }
+})
+
 /** The supported application language an Accept-Language list prefers, matched on language and script, else English. */
 export function negotiatePlatformLocale(acceptLanguage: string | null | undefined): string {
   const preferred = (acceptLanguage ?? '').split(',')
@@ -71,10 +78,7 @@ export function negotiatePlatformLocale(acceptLanguage: string | null | undefine
     .sort((a, b) => b.q - a.q || a.index - b.index)
   for (const { tag } of preferred) {
     const wanted = new Intl.Locale(tag).maximize()
-    const match = PLATFORM_LOCALES.find(({ locale }) => {
-      const candidate = new Intl.Locale(locale).maximize()
-      return candidate.language === wanted.language && candidate.script === wanted.script
-    })
+    const match = supportedLanguages().find(candidate => candidate.language === wanted.language && candidate.script === wanted.script)
     if (match) return match.locale
   }
   return 'en'

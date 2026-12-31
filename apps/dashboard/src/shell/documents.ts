@@ -242,7 +242,10 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     /** Reads the documents of the panes a navigation opens in one request, before the panes mount. A list that then opens its row in the address's place (`continued`) keeps the read that already asked for that row. */
     openTogether(org: string, paths: string[], continued = false) {
       closeOpening()
-      if (continued && paths.every(path => together?.ready.has(path) || reading.has(path))) return
+      if (continued && paths.every(path => together?.ready.has(path) || reading.has(path))) {
+        together = { paths: [...together?.paths ?? [], ...paths], ready: together?.ready ?? new Set() }
+        return
+      }
       const wanted = paths.filter(path => !reading.has(path))
       together = { paths, ready: new Set() }
       if (wanted.length) flightsFrom(wanted, signal => request()('/api/dashboard/documents?' + new URLSearchParams([['org', org], ...wanted.map(path => ['path', path])]), undefined, undefined, signal))

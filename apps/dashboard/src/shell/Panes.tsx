@@ -199,8 +199,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
-        // A document held from an earlier visit says what was unread then: only what was just read is reported.
-        if (mounted.current && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
+        // A document held from an earlier visit, or read for an address this pane has left, says what was unread then: only what was just read is reported.
+        if (mounted.current && scope.current.level.documentPath === documentPath && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
         const head = lastHead.current
         if (head?.stale && head.documentPath === path && value === initial.current.document) {
           lastHead.current = { ...head, stale: false, generation: store.generation(path) }

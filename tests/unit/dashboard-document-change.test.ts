@@ -43,7 +43,7 @@ test('an inbox navigation reads the panes it opens in one request, and only that
   store.openTogether('fixture', [thread], true)
   store.finishNavigation(thread)
   assert.deepEqual(await store.read(thread), { read: 1 })
-  assert.equal(reads.length, 1)
+  assert.deepEqual(reads, ['/api/dashboard/documents?' + new URLSearchParams([['org', 'fixture'], ['path', inbox], ['path', thread]])])
   assert.deepEqual(await store.read(thread), { read: 2 })
 
   store.openTogether('fixture', [inbox, thread])

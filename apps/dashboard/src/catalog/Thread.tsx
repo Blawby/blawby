@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
@@ -248,6 +248,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
   useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id, unsent.length])
+
+  // Opening the keyboard to write shows the newest message above the composer, as iOS Messages does: the keyboard is up by now, so the end is final.
+  useEffect(() => {
+    if (Platform.OS === 'web') return
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      if (!composer.current?.isFocused()) return
+      nearEnd.current = true
+      scroller.current?.scrollToEnd({ animated: true })
+    })
+    return () => shown.remove()
+  }, [])
 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10

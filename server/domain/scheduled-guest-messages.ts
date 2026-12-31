@@ -439,15 +439,16 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
       if (!context) throw new Error('This automatic message has no booking conversation')
       body = renderGuestMessage(body, context.booking, context.locale)
     }
+    const retryMessageId = resend ? sending.message_id ?? undefined : undefined
     if (session?.kind === 'session') {
-      const outcome = await deliverSessionReply(db, { conversation: session, actorUserId: sending.author_user_id, body, photos: [], idempotencyKey, env }, appendChatMessage)
+      const outcome = await deliverSessionReply(db, { conversation: session, actorUserId: sending.author_user_id, body, photos: [], idempotencyKey, retryMessageId, env }, appendChatMessage)
       if (outcome.ok) await publishConversationEvent(env, db, { conversationId, type: 'MESSAGE_CREATE', message: { id: outcome.message.id, sequence: outcome.message.sequence } })
       sent = outcome.ok ? { outcome: { ok: true, status: 200, message: outcome.message }, messageId: outcome.message.id }
         : { outcome, messageId: (await findMessageByDedupeKey(db, operationDedupeKey({ threadId: conversationId, idempotencyKey })))?.id ?? null }
     } else {
       // A Resend of a message its provider refused sends that recorded message again.
       sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body, idempotencyKey, ...(reminder ? { facts: { links: reminder.links } } : {}),
-        ...(resend && sending.message_id !== null ? { retryMessageId: sending.message_id } : {}),
+        retryMessageId,
         ...(sending.author_user_id === null ? {} : { actorUserId: sending.author_user_id }), env })
     }
   } catch (error) {
@@ -479,7 +480,11 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   const found = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ? AND m.task_id IS NULL`, [access.organizationId, messageId])
   if (!found || (found.author_user_id !== null && found.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
   if (found.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
-  if (found.status !== 'failed' || found.conversation_id === null) {
+  const bounced = found.status === 'sent' && found.message_id !== null && await queryFirst(db, `SELECT 1 FROM guest_thread_deliveries d
+    WHERE d.message_id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed'
+      AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries current WHERE current.message_id = d.message_id
+        AND current.purpose = d.purpose AND current.status NOT IN ('failed', 'skipped'))`, [found.message_id])
+  if ((found.status !== 'failed' && !bounced) || found.conversation_id === null) {
     messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed can be sent again', 'status')
   }
   const isReminder = found.booking_id !== null && found.id.startsWith(rentReminderPrefix(found.booking_id))
@@ -488,8 +493,8 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   const recorded = found.message_id === null ? null : await queryFirst<{ body: string | null }>(db,
     'SELECT body FROM messages WHERE organization_id = ? AND conversation_id = ? AND id = ?', [access.organizationId, found.conversation_id, found.message_id])
   if (found.message_id !== null && !recorded?.body?.trim()) messagingError(500, 'SCHEDULED_MESSAGE_ENTRY_REQUIRED', 'The message to send again could not be read', 'message_id')
-  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, dismissed_at = NULL, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS ? AND updated_at = ?`,
-    [now, now, access.organizationId, messageId, found.message_id, found.updated_at])
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, dismissed_at = NULL, updated_at = ? WHERE organization_id = ? AND id = ? AND status = ? AND message_id IS ? AND updated_at = ?`,
+    [now, now, access.organizationId, messageId, found.status, found.message_id, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message changed; open it again', 'updated_at')
   await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, status: 'sending', started_at: now, updated_at: now }, { reminder, body: recorded?.body ?? null })
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])

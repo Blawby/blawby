@@ -62,6 +62,7 @@ export async function deliverSessionReply(db: DbClient, input: {
   body: string
   photos: MessagePhotoInput
   idempotencyKey: string
+  retryMessageId?: string
   env: CloudflareEnv
 }, append: typeof appendChatMessage): Promise<{ ok: true; message: MessageRow } | OperationFailure> {
   const { conversation, actorUserId, idempotencyKey, env } = input
@@ -83,7 +84,7 @@ export async function deliverSessionReply(db: DbClient, input: {
     conversation, role: 'member', authorKind: scheduled ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: actorUserId,
     channel: emailed.length ? 'email' : 'web', body: body || null, eventName: scheduled ? SCHEDULED_MESSAGE_EVENT : MEMBER_REPLY_EVENT, payload: { request_hash: requestHash }, dedupeKey,
   }, {
-    env, photos: input.photos, uploaderUserId: actorUserId,
+    env, photos: input.photos, uploaderUserId: actorUserId, retryMessageId: input.retryMessageId,
     extra: emailed.map(recipient => ({
       query: `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, created_at, updated_at)
         SELECT ?, id, 'email', ?, ?, 'pending', ?, ? FROM messages WHERE dedupe_key = ?
@@ -102,7 +103,7 @@ export async function deliverSessionReply(db: DbClient, input: {
     if (isDeliverySent(delivery) && !delivery.error) continue
     const email = await renderMemberReply(env, db, conversation.organization_id, fromName, message, recipient.locale ?? undefined, photoCount, recipient.conversation_id)
     const outcome = await deliverGuestThreadEmail(db, {
-      delivery, env, to: recipient.email, fromName, email, conversationId: conversation.id,
+      delivery, env, to: recipient.email, fromName, email, conversationId: conversation.id, resend: input.retryMessageId !== undefined,
     })
     if (outcome.status === 'failed' || outcome.error) failed.push(recipient.name ?? recipient.email)
   }

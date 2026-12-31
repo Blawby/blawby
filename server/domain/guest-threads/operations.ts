@@ -651,6 +651,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     email,
     conversationId: threadId,
     guard,
+    resend: retryMessageId !== undefined,
   }).catch((error: unknown) => {
     if (error instanceof MessageStateConflictError) return null
     throw error

@@ -441,6 +441,27 @@ export async function recordDeliveryOutcome(
   return updated
 }
 
+/** Record a new send only when a person retries a failed email that Resend already knows, or corrects its address. */
+async function emailReplyAttempt(db: DbClient, original: GuestThreadDeliveryRow, to: string, resend: boolean) {
+  if (original.status !== 'failed') return original
+  const prefix = `${original.id}:again:`
+  const latest = `SELECT * FROM guest_thread_deliveries WHERE message_id = ? AND (id = ? OR SUBSTR(id, 1, ?) = ?) ORDER BY rowid DESC LIMIT 1`
+  const params = [original.message_id, original.id, prefix.length, prefix] as const
+  const current = await queryFirst<GuestThreadDeliveryRow>(db, latest, [...params])
+  if (!current) throw new Error('Failed email delivery could not be read')
+  if (!resend || current.status !== 'failed') return current
+  const sameAddress = current.email_json === null || readEmailSnapshot(current.email_json).message.to.trim().toLowerCase() === to.trim().toLowerCase()
+  if (current.provider_message_id === null && sameAddress) return current
+  const now = new Date().toISOString()
+  const id = prefix + crypto.randomUUID()
+  const created = await execute(db, `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, created_at, updated_at)
+    SELECT ?, message_id, channel, provider, purpose, 'pending', ?, ? FROM (${latest}) WHERE id = ? AND status = 'failed'`, [id, now, now, ...params, current.id])
+  if (created.meta.changes !== 1) throw new MessageStateConflictError('The message changed before it could be sent again')
+  const delivery = await getDeliveryById(db, id)
+  if (!delivery) throw new Error('The new email attempt could not be read')
+  return delivery
+}
+
 /**
  * Sends a guest-thread email once. A receipt that already reached Resend is
  * returned as it is; anything else is sent under the receipt's id, which is
@@ -456,13 +477,15 @@ export async function deliverGuestThreadEmail(
     email: { subject: string; html: string; text: string }
     conversationId: string
     guard?: ConversationGuard
+    resend?: boolean
   },
 ): Promise<GuestThreadDeliveryRow> {
   if (input.delivery.channel !== 'email') throw new Error('Delivery channel is not email')
   if (!input.delivery.message_id) throw new Error('A guest email is about a message')
   if (isDeliverySent(input.delivery) && !input.delivery.error) return input.delivery
+  const delivery = await emailReplyAttempt(db, input.delivery, input.to, input.resend === true)
   return deliverReceiptEmail(db, {
-    delivery: input.delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
+    delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
     email: {
       to: input.to, fromName: input.fromName,
       subject: input.email.subject, html: input.email.html, text: input.email.text, emailPurpose: 'transactional',

@@ -6421,5 +6421,14 @@
   "cms.first_message_reply_schedule": "有人首次给你发消息时",
   "cms.instagram_is_processing_the_video": "Instagram 正在处理视频",
   "cms.instagram_is_processing_the_photos": "Instagram 正在处理照片",
-  "cms.post_publishing_to_instagram_edit_later": "这条帖子正在发布到 Instagram。发布完成后即可编辑。"
+  "cms.post_publishing_to_instagram_edit_later": "这条帖子正在发布到 Instagram。发布完成后即可编辑。",
+  "error_page.status": "错误 {status}",
+  "error_page.not_found_title": "找不到页面",
+  "error_page.gone_title": "该网站已停止服务",
+  "error_page.locked_title": "无法访问",
+  "error_page.failed_title": "出了点问题",
+  "error_page.not_found_body": "您要找的页面不存在，或已移动。",
+  "error_page.gone_body": "该网站地址已停用。",
+  "error_page.failed_body": "发生意外错误，请重试。",
+  "error_page.home": "返回首页"
 }

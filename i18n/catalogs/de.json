@@ -6421,5 +6421,14 @@
   "cms.first_message_reply_schedule": "Wenn dir jemand zum ersten Mal schreibt",
   "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video",
   "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos",
-  "cms.post_publishing_to_instagram_edit_later": "Dieser Beitrag wird gerade auf Instagram veröffentlicht. Du kannst ihn bearbeiten, sobald das abgeschlossen ist."
+  "cms.post_publishing_to_instagram_edit_later": "Dieser Beitrag wird gerade auf Instagram veröffentlicht. Du kannst ihn bearbeiten, sobald das abgeschlossen ist.",
+  "error_page.status": "Fehler {status}",
+  "error_page.not_found_title": "Seite nicht gefunden",
+  "error_page.gone_title": "Website nicht mehr verfügbar",
+  "error_page.locked_title": "Zugriff nicht möglich",
+  "error_page.failed_title": "Etwas ist schiefgelaufen",
+  "error_page.not_found_body": "Die gesuchte Seite gibt es nicht oder sie wurde verschoben.",
+  "error_page.gone_body": "Die Adresse dieser Website wurde stillgelegt.",
+  "error_page.failed_body": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+  "error_page.home": "Zurück zur Startseite"
 }

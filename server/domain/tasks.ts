@@ -449,11 +449,11 @@ export async function planTurnoverClockChange(db: DbClient, organizationId: stri
     return starts_at === row.starts_at && due_at === row.due_at && clock.timezone === row.timezone
       ? [] : [{ ...clock, starts_at, due_at }]
   })
-  // The schedule inputs this plan read. A write in the same operation that reassigns the clean bumps its version,
-  // so its warnings are skipped here and its reassignment reposts them in the new conversation.
-  const before = d1JsonValue(projected.map(row => [row.id, row.arrival_day, row.departure_day, row.home_timezone, row.check_in_time, row.check_out_time, row.home_name]))
+  // The schedule inputs this plan read and the start it may replace: a start a manager moves before this batch commits refuses it.
+  // A reassignment in the same operation bumps the clean's version, so its warnings are skipped here and its repost schedules them.
+  const before = d1JsonValue(projected.map(row => [row.id, row.starts_at, row.arrival_day, row.departure_day, row.home_timezone, row.check_in_time, row.check_out_time, row.home_name]))
   const queries: BatchQuery[] = [{
-    query: `WITH live AS MATERIALIZED (SELECT json_array(id, arrival_day, departure_day, home_timezone, check_in_time, check_out_time, home_name) AS value
+    query: `WITH live AS MATERIALIZED (SELECT json_array(id, starts_at, arrival_day, departure_day, home_timezone, check_in_time, check_out_time, home_name) AS value
         FROM (${clocks})), prepared AS MATERIALIZED (SELECT value FROM json_each(?))
       SELECT CASE WHEN EXISTS (SELECT value FROM live EXCEPT SELECT value FROM prepared)
         OR EXISTS (SELECT value FROM prepared EXCEPT SELECT value FROM live)

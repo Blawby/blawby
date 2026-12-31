@@ -20,6 +20,7 @@ import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { listOpportunities } from '../../server/domain/opportunities.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -1112,6 +1113,9 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
     // Publishing offers management, and nobody else, to announce it.
     assert.deepEqual([await suggestions(OWNER), await suggestions('hana'), await suggestions('mia')], [['catalog.announce:inn'], [], []])
+    // MCP and the released apps read the same suggestion, with the business bound as a parameter.
+    const listed = await listOpportunities(db, { ...(await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER }))!, env })
+    assert.equal(listed.opportunities[0]?.id, 'catalog.announce:inn')
     const listing = await readPublicStayHome(db, 'inn', home.id)
     const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
     const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),

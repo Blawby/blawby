@@ -55,9 +55,9 @@ export function announcementQuery(organization: { sql: string; params?: unknown[
         UNION ALL SELECT organization_id, slug, item.value, 0 FROM events, json_each(events.payload_json, '$.metadata.changed_ids') item WHERE entity = 'menu')
       SELECT c.organization_id, c.slug, p.id, p.name, p.kind, p.description, max(c.added) AS added
       FROM changes c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id AND p.active = 1
-      WHERE EXISTS (SELECT 1 FROM product_publications pp WHERE pp.organization_id = p.organization_id AND pp.product_id = p.id AND pp.published = 1)
+      WHERE p.kind <> 'table' AND EXISTS (SELECT 1 FROM product_publications pp WHERE pp.organization_id = p.organization_id AND pp.product_id = p.id AND pp.published = 1)
       GROUP BY p.id ORDER BY added DESC, p.name, p.id LIMIT 10`,
-    params: [since, ...organization.params ?? [], since, JSON.stringify(ANNOUNCED_PRODUCT_FIELDS)],
+    params: [since, since, ...organization.params ?? [], JSON.stringify(ANNOUNCED_PRODUCT_FIELDS)],
   }
 }
 
@@ -73,7 +73,9 @@ export function announcementView(rows: unknown[], locale: string = 'en'): Opport
     : platformText(locale, (kind && ANNOUNCEMENT_TITLES[kind]) || 'cms_metadata.announce.catalog')
   return {
     id: `catalog.announce:${first.organization_id}`, status_line: platformText(locale, 'cms_metadata.today.marketing'), title,
-    detail: new Intl.ListFormat(locale).format(products.map(product => product.name)), icon: todayIcon(first.kind),
+    // One item is already named in the title.
+    detail: products.length === 1 ? platformText(locale, 'cms_metadata.today.marketing') : new Intl.ListFormat(locale).format(products.map(product => product.name)),
+    icon: todayIcon(first.kind),
     // The post editor reads the same changes to write the draft it opens with.
     path: `/dashboard/${encodeURIComponent(first.slug)}/website/posts/new?announce=1`,
     destination: { native: 'website-content', title, query: { kind: 'post' } },

@@ -356,7 +356,7 @@
   "booking.deposit_terms": "Được hoàn lại. Bạn trả trực tiếp cho chủ nhà sau khi đặt. Khoản này không bao gồm trong giá.",
   "booking.request_appointment": "Gửi yêu cầu đặt lịch hẹn",
   "booking.request_received": "Đã nhận yêu cầu",
-  "booking.retainer_terms": "Được giữ trong tài khoản tín thác. Bạn trả trực tiếp cho văn phòng sau khi đặt. Khoản này không bao gồm trong giá.",
+  "booking.retainer_terms": "Bạn trả trực tiếp cho văn phòng sau khi đặt. Khoản này không bao gồm trong giá.",
   "booking.visit_deposit_terms": "Được hoàn lại. Bạn trả trực tiếp cho doanh nghiệp sau khi đặt. Khoản này không bao gồm trong giá.",
   "booking.review_notice": "Yêu cầu của bạn sẽ được xem xét trước khi buổi tư vấn pháp lý được xác nhận.",
   "booking.search_phone_countries": "Tìm quốc gia",

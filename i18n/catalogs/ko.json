@@ -196,7 +196,7 @@
   "booking.request_change": "변경 요청 보내기",
   "booking.request_declined": "예약 요청이 거절되었습니다.",
   "booking.request_received": "요청을 받았습니다.",
-  "booking.retainer_terms": "신탁 계좌에 보관됩니다. 예약 후 법률사무소에 직접 지불합니다. 요금에는 포함되어 있지 않습니다.",
+  "booking.retainer_terms": "예약 후 법률사무소에 직접 지불합니다. 요금에는 포함되어 있지 않습니다.",
   "booking.visit_deposit_terms": "환불 가능합니다. 예약 후 업체에 직접 지불합니다. 요금에는 포함되어 있지 않습니다.",
   "booking.review_notice": "법률 상담이 확정되기 전에 신청 내용을 검토합니다.",
   "booking.search_phone_countries": "국가 검색",

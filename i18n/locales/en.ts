@@ -463,7 +463,7 @@ export default {
     "due_to_business": "Payment is due to {business}.",
     "deposit_terms": "Refundable. You pay it directly to the host after you book. It isn’t included in the price.",
     "visit_deposit_terms": "Refundable. You pay it directly to the business after you book. It isn’t included in the price.",
-    "retainer_terms": "Held in trust. You pay it directly to the firm after you book. It isn’t included in the price.",
+    "retainer_terms": "You pay it directly to the firm after you book. It isn’t included in the price.",
     "confirmed": "Booking confirmed",
     "request_received": "Request received",
     "request_declined": "Booking request declined",

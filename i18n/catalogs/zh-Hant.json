@@ -196,7 +196,7 @@
   "booking.request_change": "送出變更申請",
   "booking.request_declined": "預約申請被拒絕",
   "booking.request_received": "已收到申請",
-  "booking.retainer_terms": "存放於信託帳戶。預訂後直接支付給事務所，不包含在價格中。",
+  "booking.retainer_terms": "預訂後直接支付給事務所，不包含在價格中。",
   "booking.visit_deposit_terms": "可退還。預訂後直接支付給商家，不包含在價格中。",
   "booking.review_notice": "您的申請將在法律諮詢確認前進行審核。",
   "booking.search_phone_countries": "搜尋國家",

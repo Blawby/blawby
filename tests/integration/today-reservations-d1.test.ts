@@ -21,6 +21,7 @@ import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
+import { expireDueTasks } from '../../server/domain/tasks.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayout, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
@@ -999,6 +1000,11 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       assert.equal(path.pathname, `/api/messages/${encodeURIComponent(conversationId)}/screen`)
       return loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
     }
+    // Unanswered, the proposal expires: the wake closes its work, and Today no longer lists it.
+    const expiresAt = String(await db.prepare('SELECT starts_at FROM tasks WHERE id = ?').bind(proposal).first('starts_at'))
+    await expireDueTasks(db, 'law', expiresAt)
+    assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`), undefined)
+
     const consultation = await openUpcomingConversation('law', adminToken, 'consultation', '1 upcoming consultation', `booking:${evaId}`, 'sam', String(eva.body.conversation_id))
     assert.equal(consultation.conversation.booking_id, evaId)
     const job = await openUpcomingConversation('inn', miaToken, 'clean', '1 upcoming home to clean', `task:${clean}`, 'mia', cleanConversation)

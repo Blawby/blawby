@@ -892,8 +892,8 @@ export function conversationTaskQueries(conversationId: string | BatchQuery, now
         AND (${CHANGE_ANSWERED_SQL} OR EXISTS (SELECT 1 FROM bookings cancelled WHERE cancelled.id = tasks.subject_id AND cancelled.status = 'cancelled'))`,
     params: [now, now, ...conversationParams],
   }, {
-    // A change that needs the business: one the guest asked for (now), or a business proposal on a booking
-    // (from when it expires unanswered).
+    // A change that needs the business: one the guest asked for, or a business proposal on a booking, open until
+    // its `starts_at`, when it expires unanswered (expireDueTasks).
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, starts_at, timezone, status, dedupe_key, version, created_at, updated_at)
       SELECT lower(hex(randomblob(16))), r.organization_id, 'booking_change', 'booking', record.id, record.product_id, r.location_id,
           CASE WHEN p.event_name = 'booking_change.requested' AND NOT (${GUEST_CAUSED_SQL('p', 'r')})

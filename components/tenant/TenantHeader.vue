@@ -35,7 +35,7 @@
           <NuxtLink
             v-else
             v-bind="linkAttributes(item)"
-            class="max-w-48 truncate rounded-full px-3 py-2 text-sm text-muted no-underline transition hover:bg-muted hover:text-default"
+            class="truncate rounded-full px-3 py-2 text-sm text-muted no-underline transition hover:bg-muted hover:text-default"
             :title="item.label"
           >
             {{ item.label }}

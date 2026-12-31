@@ -6258,6 +6258,8 @@
   "cms.appears_in_the_blog_search_feeds_and_the_sitemap": "Aparece en el blog, la búsqueda, los feeds y el mapa del sitio.",
   "cms.article_changed_by_someone_else": "Otra persona ha cambiado este artículo. Guarda de nuevo para conservar tus cambios.",
   "cms.article_could_not_be_saved": "No se pudo guardar este artículo. Revísalo e inténtalo de nuevo.",
+  "cms.page_someone_else_changed": "Otra persona cambió esta página",
+  "cms.page_has_unsaved_changes": "Esta página tiene cambios sin guardar.",
   "cms.article_section_needs_a_photo": "Añade una foto a esta sección o elimina la sección.",
   "cms.article_section_needs_a_transcript": "Pega la transcripción o elimina esta sección.",
   "cms.article_section_needs_a_heading": "Escribe el encabezado o elimina esta sección.",

@@ -1035,7 +1035,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       if (doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
         // The record is read again and the save goes on from it: past someone else's change to anything not written here, and by the writer's word over one that is.
         await saved()
-        if (again) setFailure(doc.save_status.changed)
+        // Only an article's refusals are said in the document's words; another record's second refusal may be its own (a path already taken), so it is said as the server said it.
+        if (again) setFailure(doc.fields.some(field => field.article_blocks) ? doc.save_status.changed : say(cause))
         else changedElsewhere.current = true
         return false
       }
@@ -1046,7 +1047,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         return false
       }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
-        ?? ([400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
+        ?? (article && [400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) refusedLast.current = field.key

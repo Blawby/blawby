@@ -220,7 +220,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       }
     }
     destinations.push({ id: 'schedule', group: 'publish', label: t('schedule_publication'),
-      ...(scheduled ? { value: t(scheduled.status), summary: formatTimestamp(scheduled.published_at, locale, organization.timezone) } : {}),
+      // One line, so the row says when: a row shows its value in place of its summary.
+      ...(scheduled ? { summary: `${t(scheduled.status)} · ${formatTimestamp(scheduled.published_at, locale, organization.timezone)}` } : {}),
       to: `${list}/${encodeURIComponent(post.id)}/schedule` })
     if (pending && scheduled.targets?.length) destinations.push({ id: 'publish-now', group: 'publish', label: t('publish_now'),
       needs_saved: t('save_changes'), action: publish(t('publish_now'), scheduled.targets) })

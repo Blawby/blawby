@@ -74,7 +74,7 @@ export function HeroValueEditor({ field, value, draft, change, disabled, problem
     {leading}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
       placeholder={field.placeholder ?? '0'} editable={!disabled} onChangeText={change} problem={problem}
-      style={{ ...editorType, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
+      style={{ ...editorType, minHeight: editorType.lineHeight, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
         ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
     {unit}
   </View>

@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram กำลังประมวลผลวิดีโอ",
   "cms.instagram_is_processing_the_photos": "Instagram กำลังประมวลผลรูปภาพ",
   "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว",
+  "cms.photos_can_t_be_sent_right_now": "ขณะนี้ยังส่งรูปภาพไม่ได้",
   "error_page.status": "ข้อผิดพลาด {status}",
   "error_page.not_found_title": "ไม่พบหน้านี้",
   "error_page.gone_title": "เว็บไซต์นี้ไม่เปิดให้บริการแล้ว",

@@ -12,6 +12,7 @@ import { creationRequestHash } from '~/server/utils/organization-events'
 import { notifyGuestThreadReply, notifySessionGuestMessage } from '~/server/utils/notifications'
 import { deliverSessionReply, sessionGuestName } from './session-conversations'
 import { platformText } from '~/shared/platform-locales'
+import { isRecord } from '~/server/utils/type-guards'
 import type { ConversationMessage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -217,6 +218,10 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
     if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 400, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' } })
     if (error instanceof MessageDedupeConflictError) throw new HTTPError({ statusCode: 409, message: error.message, data: { code: 'IDEMPOTENCY_KEY_REUSED', field: 'idempotency_key' } })
     if (error instanceof MessageStateConflictError) conversationAccessDenied()
+    // The photo store's refusal is written for operators. The sender reads why, as a refusal the client shows.
+    if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'IMAGE_UPLOAD_UNAVAILABLE') {
+      throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? 'en', 'cms.photos_can_t_be_sent_right_now'), data: { code: 'IMAGE_UPLOAD_UNAVAILABLE', field: 'photos' }, cause: error })
+    }
     throw error
   }
   if (!providerReply) return projectSentConversationMessage(db, env, { message, userId, role, conversation }, senderName, input.locale ?? 'en')

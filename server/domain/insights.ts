@@ -272,7 +272,7 @@ function formatter(format: Format, currency: string | null, locale: string): (va
   if (format === 'percent') return value => new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value / 100)
   if (format === 'category_rating') return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format
   if (format === 'rating') return value => new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(value)
-  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale, 'compact')
+  if (format === 'money') return value => paymentMoney(Math.round(value), currency, locale, 'omit_whole_fraction')
   if (format === 'micros') return value => new Intl.NumberFormat(locale, { style: 'currency', currency: currency! }).format(value / 1_000_000)
   if (format === 'nights') return value => value === 1 ? platformText(locale, 'stay.one_night') : platformText(locale, 'stay.nights_count', { count: count(value, locale) })
   if (format === 'days') return value => new Intl.NumberFormat(locale, { style: 'unit', unit: 'day', unitDisplay: 'long', maximumFractionDigits: 1 }).format(value)

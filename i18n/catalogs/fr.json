@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram traite la vidéo",
   "cms.instagram_is_processing_the_photos": "Instagram traite les photos",
   "cms.post_publishing_to_instagram_edit_later": "Cette publication est en cours de publication sur Instagram. Vous pourrez la modifier une fois terminé.",
+  "cms.photos_can_t_be_sent_right_now": "Impossible d’envoyer des photos pour le moment.",
   "error_page.status": "Erreur {status}",
   "error_page.not_found_title": "Page introuvable",
   "error_page.gone_title": "Ce site n’est plus disponible",

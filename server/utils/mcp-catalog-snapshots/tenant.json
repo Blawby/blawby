@@ -68236,7 +68236,7 @@
     {
       "name": "list_posts",
       "title": "List posts",
-      "description": "List short website posts, newest change first. Live social posts are in list_channel_posts.",
+      "description": "List short website posts: scheduled by soonest, then published newest first, then drafts by last edit. Live social posts are in list_channel_posts.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

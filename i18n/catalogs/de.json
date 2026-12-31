@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video",
   "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos",
   "cms.post_publishing_to_instagram_edit_later": "Dieser Beitrag wird gerade auf Instagram veröffentlicht. Du kannst ihn bearbeiten, sobald das abgeschlossen ist.",
+  "cms.photos_can_t_be_sent_right_now": "Fotos können derzeit nicht gesendet werden.",
   "error_page.status": "Fehler {status}",
   "error_page.not_found_title": "Seite nicht gefunden",
   "error_page.gone_title": "Website nicht mehr verfügbar",

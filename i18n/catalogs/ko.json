@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram에서 동영상을 처리하는 중입니다",
   "cms.instagram_is_processing_the_photos": "Instagram에서 사진을 처리하는 중입니다",
   "cms.post_publishing_to_instagram_edit_later": "이 게시물을 Instagram에 게시하는 중입니다. 완료되면 수정할 수 있습니다.",
+  "cms.photos_can_t_be_sent_right_now": "지금은 사진을 보낼 수 없습니다.",
   "error_page.status": "오류 {status}",
   "error_page.not_found_title": "페이지를 찾을 수 없습니다",
   "error_page.gone_title": "더 이상 이용할 수 없는 사이트입니다",

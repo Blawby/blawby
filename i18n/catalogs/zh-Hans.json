@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram 正在处理视频",
   "cms.instagram_is_processing_the_photos": "Instagram 正在处理照片",
   "cms.post_publishing_to_instagram_edit_later": "这条帖子正在发布到 Instagram。发布完成后即可编辑。",
+  "cms.photos_can_t_be_sent_right_now": "目前无法发送照片。",
   "error_page.status": "错误 {status}",
   "error_page.not_found_title": "找不到页面",
   "error_page.gone_title": "该网站已停止服务",

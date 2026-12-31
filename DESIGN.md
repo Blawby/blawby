@@ -290,8 +290,8 @@ Three separate questions:
 - The lit tab is declared by each destination root as its `tab`. The shell
   reads the root level's `tab` only. A screen that declares none lights none.
 - A root's exit is its `back`, on standalone destination roots only. `menu`
-  exits to the shell's Menu; a named route is a specific exit (Payments exits
-  to Earnings). The five tabs have no exit, and nested levels never declare one.
+  exits to the shell's Menu; a named route is a specific exit (Shipping exits
+  to Catalog). The five tabs have no exit, and nested levels never declare one.
   Insights is one level at all its addresses: its pages exit to it, and it exits to the Menu.
 
 A booking opened from Today lights Today; the same booking under a calendar day

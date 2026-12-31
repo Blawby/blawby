@@ -3977,6 +3977,7 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
       ...stayNightReleaseQueries(stay, organizationId, now),
       ...queries,
       closedBookingPaymentTasksQuery(organizationId, stay.id, now),
+      ...conversationTaskQueries(stay.conversation_id, now),
     ],
   }
 }
@@ -5427,6 +5428,8 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   ...turnovers.queries,
   // A booking its channel now collects for owes the business nothing here.
   closedBookingPaymentTasksQuery(organizationId, id, now),
+  // A booking its channel cancelled has no approval or change left to answer.
+  ...conversationTaskQueries({ query: "(SELECT id FROM conversations WHERE organization_id = ? AND booking_id = ? AND kind = 'booking')", params: [organizationId, id] }, now),
   ]
   const writes = await executeTurnoverBatch(db, write, { operation: 'Apply channel booking' })
   const changed = writes[existing?.external_booking_id === null || reimported !== null ? 1 : 0]?.results.length

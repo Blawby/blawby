@@ -6414,6 +6414,7 @@
   "cms.instagram_is_processing_the_video": "Instagram đang xử lý video",
   "cms.instagram_is_processing_the_photos": "Instagram đang xử lý ảnh",
   "cms.post_publishing_to_instagram_edit_later": "Bài viết này đang được đăng lên Instagram. Bạn có thể chỉnh sửa khi quá trình hoàn tất.",
+  "cms.photos_can_t_be_sent_right_now": "Hiện không thể gửi ảnh.",
   "error_page.status": "Lỗi {status}",
   "error_page.not_found_title": "Không tìm thấy trang",
   "error_page.gone_title": "Trang web không còn hoạt động",

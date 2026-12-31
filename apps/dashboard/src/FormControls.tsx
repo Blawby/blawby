@@ -139,7 +139,8 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
   const atMinimum = known && min !== undefined && number <= min
   const step = (by: number) => {
     if (by < 0 && atMinimum && optional) { setValue(''); return }
-    let next = known ? number + by * stepSize : min ?? by * stepSize
+    // A blank count steps from nothing: one step each way, never to a bound.
+    let next = (known ? number : 0) + by * stepSize
     while (excluded?.includes(next)) next += by * stepSize
     setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next))))
   }
@@ -148,10 +149,12 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
-    {button(-1, !known || atMinimum && !optional)}
+    {button(-1, known ? atMinimum && !optional : (min ?? 0) >= 0)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
-      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined,
+        // A figure's field is one figure high whether blank or typed: iOS keeps the blank one's height as the type grows, cutting the figure.
+        minHeight: figure ? StyleSheet.flatten(figure).lineHeight : 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18, lineHeight: 26 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}

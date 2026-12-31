@@ -753,7 +753,7 @@
   "cms.browse_your_media_library": "เรียกดูคลังสื่อของคุณ",
   "cms.built_around_your_practice": "ออกแบบเพื่อสำนักงานกฎหมายของคุณ",
   "cms.business_country": "ประเทศของธุรกิจ",
-  "cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show": "ไม่ว่างในปฏิทิน เว็บไซต์ก็ปิดรับจอง การจองใหม่จะแสดงในปฏิทินของคุณ",
+  "cms.busy_on_your_calendar_booked_out_on_your_website": "ไม่ว่างในปฏิทิน เว็บไซต์ก็ปิดรับจอง",
   "cms.button": "ปุ่ม",
   "cms.button_label": "ข้อความบนปุ่ม",
   "cms.button_optional": "ปุ่ม (ไม่บังคับ)",

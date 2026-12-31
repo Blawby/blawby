@@ -687,7 +687,7 @@
   "cms.browse_your_media_library": "Parcourir votre médiathèque",
   "cms.built_around_your_practice": "Conçu autour de votre cabinet",
   "cms.business_country": "Pays de l’entreprise",
-  "cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show": "Occupé dans votre calendrier ? Indisponible sur votre site web. Les nouvelles réservations apparaissent dans votre calendrier.",
+  "cms.busy_on_your_calendar_booked_out_on_your_website": "Occupé dans votre calendrier ? Indisponible sur votre site web.",
   "cms.button": "Bouton",
   "cms.button_label": "Libellé du bouton",
   "cms.button_optional": "Bouton (facultatif)",

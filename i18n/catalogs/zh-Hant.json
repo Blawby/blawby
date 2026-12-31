@@ -687,7 +687,7 @@
   "cms.browse_your_media_library": "瀏覽媒體庫",
   "cms.built_around_your_practice": "圍繞您的法律業務打造",
   "cms.business_country": "業務所在國家",
-  "cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show": "日曆上忙碌的時段，網站就不可預約。新預訂會顯示在您的日曆上。",
+  "cms.busy_on_your_calendar_booked_out_on_your_website": "日曆上忙碌的時段，網站就不可預約。",
   "cms.button": "按鈕",
   "cms.button_label": "按鈕文字",
   "cms.button_optional": "按鈕（選填）",

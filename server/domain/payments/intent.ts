@@ -44,6 +44,7 @@ export type CheckoutPayment = Payment & {
   hold_quantity: number | null; hold_conversation_id: string | null
   product_kind: string | null; product_slug: string | null; location_slug: string | null; advance_notice_minutes: number | null
   picture_placements: string | null
+  deposit_minor: number | null
   guest_name: string | null; guest_email: string | null; guest_phone: string | null
 }
 type CheckoutRead = 'claim' | 'handoff' | 'review' | 'settlement'
@@ -80,6 +81,8 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
       json_extract(request.payload_json, '$.guest.email') AS guest_email,
       json_extract(request.payload_json, '$.guest.phone') AS guest_phone,
       product.kind AS product_kind, product.slug AS product_slug, location.slug AS location_slug, config.advance_notice_minutes,
+      CASE WHEN request.booking_id IS NULL THEN config.deposit_minor
+        ELSE (SELECT deposit_minor FROM bookings WHERE id=request.booking_id AND organization_id=p.organization_id) END AS deposit_minor,
       CASE WHEN ${handoffOwnerId} IS NOT NULL THEN (
         SELECT json_group_array(json_object('owner_type',owner_type,'slot',slot,'kind',kind,
           'public_url',public_url,'thumbnail_url',thumbnail_url,'alt_text',alt_text))
@@ -210,6 +213,8 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
       ...(snapshot.order?.shipping_details ? { address: { country: snapshot.order.shipping_details.address.country } } : {}) } : null,
     // Where the offering's page is, so the buyer can read its full terms or change what they picked.
     product_slug: payment.product_slug, location_slug: payment.location_slug,
+    // The refundable deposit the business asks for apart from this payment: an approved booking's own, else what booking the offering will ask for.
+    deposit_minor: heldSlot || snapshot.stay ? payment.deposit_minor : null,
     free_cancellation_until: freeUntil && new Date().toISOString() <= freeUntil ? freeUntil : null,
   }
 }

@@ -29,7 +29,6 @@ export interface PublicComplianceContactPoint {
 export interface PublicCompliance {
   entity_name: string | null
   dba_name: string | null
-  entity_type: string | null
   /** Raw stored value — already normalized to a schema.org enum URL (e.g. https://schema.org/Nonprofit501c3) by the canonical write layer. */
   nonprofit_status: string | null
   registration_number: string | null

@@ -10,7 +10,7 @@ import type { PublicLocaleRepresentation } from '~/utils/public-resource-contrac
 import type { TenantPageHowToData } from '~/utils/tenant-page-blocks'
 import { markdownToPlainText } from '~/utils/markdown'
 import { isDemoHost, isDemoOrganization } from '~/shared/demo'
-import { getBusinessSchemaTypes } from '~/utils/vertical-copy'
+import { localBusinessSchema } from '~/utils/vertical-copy'
 
 export interface PageBreadcrumb {
   name: string
@@ -73,6 +73,8 @@ export type PageSocialMetadataInput = Omit<SocialPageMetadataInput, 'template' |
     offers?: ApiRecord
   }
   professionalService?: PageProfessionalServiceInput
+  /** The @id of the location node this page states itself; the business then points at it instead of repeating its address. */
+  locationNodeId?: string
   schema?: boolean
 }
 
@@ -206,8 +208,15 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
       ...(organization.social_profiles ?? []).map(item => item.url),
       ...(shell?.compliance.value?.same_as ?? []),
     ])).filter(Boolean)
+    // The business is a local business only where it has one place to state: with none or several, it is the organization.
+    const locations = shell?.locations.value ?? []
+    const business = !value.locationNodeId && locations.length === 1
+      ? localBusinessSchema(organization.vertical, locations[0]!, shell?.compliance.value?.address_visibility)
+      : null
     const organizationNode: ApiRecord = {
-      '@type': site === 'platform' ? 'Organization' : getBusinessSchemaTypes(organization.vertical),
+      '@type': 'Organization',
+      ...business,
+      ...(value.locationNodeId ? { location: { '@id': value.locationNodeId } } : {}),
       '@id': organizationId,
       name: organization.name,
       url: organizationRoot,
@@ -250,7 +259,6 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
 
     if (value.professionalService) {
       const compliance = shell?.compliance.value
-      organizationNode['@type'] = ['Organization', compliance?.entity_type ?? 'ProfessionalService']
       if (compliance) {
         Object.assign(organizationNode, {
           areaServed: compliance.service_area_type && compliance.service_area

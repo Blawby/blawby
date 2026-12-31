@@ -72,6 +72,11 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
     const price = variantPrice(variant)
     return !showPartySize.value && price?.unit_amount === 0 ? t('booking.free') : formatProductMoney(price)
   }
+  /** The refundable deposit each booking asks for, which the guest pays the business apart from the price. */
+  const depositAmount = computed(() => {
+    const minor = context.value.product.booking?.deposit_minor
+    return minor ? formatProductMoney({ unit_amount: minor, currency: context.value.currency }, locale.value) : null
+  })
   const timeSelection = ref<TimeSlotSelection | null>(null)
   const submitting = ref(false)
   const checkoutRequestKey = ref<string | null>(null)
@@ -425,7 +430,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
     }
   }
 
-    return { bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, selectedVariantId, selectedPrice, sellableVariants, variantPriceLabel,
+    return { bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, selectedVariantId, selectedPrice, sellableVariants, variantPriceLabel, depositAmount, productKind: computed(() => context.value.product.kind),
       timeSelection, submitting, timedQuote, quotePending, reviewSelection, bookingError, bookingTaken, sessions, sessionsPending, availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, guestsMin, guestsMax,
       selectedSession, loadSessions, openBooking, openBookingAt, upcomingSessions,
       sessionDayLabel, sessionTimeLabel, submitBooking }

@@ -110,6 +110,7 @@
             <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
             <div class="flex justify-between gap-4 font-semibold"><dt>{{ t('payment.booking_total') }}</dt><dd class="tabular-nums">{{ money(handoff.deposit.total_minor) }}</dd></div>
           </dl>
+          <DepositTerms v-if="handoff.deposit_minor && handoff.kind" :kind="handoff.kind as ProductKind" :amount="money(handoff.deposit_minor)" class="border-t border-default pt-5" />
           <!-- A long stay paid monthly: each later month on its date, and what the stay costs in all. -->
           <div v-if="laterPayments.length" class="border-t border-default pt-5 space-y-2" data-payment-schedule>
             <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.later_payments') }}</h3>
@@ -171,6 +172,7 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isRecord, normalizeApiError, publicApiMutation, publicApiRequest } from '~/utils/api-clients'
 import { readGuestTimezone, usePaidBookingReceipt } from '~/composables/useBookingHandoff'
 import { guestAccountUrl } from '~/shared/guest-account'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } from '~/server/domain/payments/intent'
 

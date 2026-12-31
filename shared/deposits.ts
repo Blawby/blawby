@@ -1,6 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
-import { isRecord } from '~/utils/api-clients'
 
 /**
  * A booking's refundable deposit (#1908), as the server states it and every
@@ -28,8 +27,10 @@ export interface BookingDeposit {
   /** The business's word for it: Security deposit, Retainer in trust. */
   label: string
   currency: string
-  /** What the business asks for; null when it asks for none. */
+  /** What the business asks for; null when it asks for none, as for a cancelled booking. */
   required_minor: number | null
+  /** The booking is cancelled: what is still held is to be returned. */
+  cancelled: boolean
   /** Received less returned and withheld: what the business holds now. */
   held_minor: number
   returned_minor: number
@@ -37,22 +38,27 @@ export interface BookingDeposit {
   entries: DepositEntry[]
 }
 
-export function depositLabel(kind: ProductKind, locale = 'en'): string {
+export function depositLabelKey(kind: ProductKind): 'cms.retainer_in_trust' | 'cms.security_deposit' {
   if (!['stay', 'service', 'experience', 'table'].includes(kind)) throw new Error(`A ${kind} is not booked, so it has no deposit`)
-  return platformText(locale, kind === 'service' ? 'cms.retainer_in_trust' : 'cms.security_deposit')
+  return kind === 'service' ? 'cms.retainer_in_trust' : 'cms.security_deposit'
+}
+
+/** How a guest pays it and gets it back, as every guest surface says it beside the amount. */
+export const depositTermsKey = (kind: ProductKind) => kind === 'service' ? 'booking.retainer_terms' : kind === 'stay' ? 'booking.deposit_terms' : 'booking.visit_deposit_terms'
+
+export function depositLabel(kind: ProductKind, locale = 'en'): string {
+  return platformText(locale, depositLabelKey(kind))
 }
 
 /** One line on where the deposit stands. */
 export function depositStatusLine(deposit: BookingDeposit, format: (minor: number) => string, locale = 'en'): string {
-  if (deposit.held_minor > 0) return platformText(locale, 'cms.value_1_held', { value_1: format(deposit.held_minor) })
+  if (deposit.held_minor > 0) return platformText(locale, deposit.cancelled ? 'cms.deposit_to_return' : 'cms.value_1_held', deposit.cancelled ? { amount: format(deposit.held_minor) } : { value_1: format(deposit.held_minor) })
   if (deposit.entries.length) return deposit.withheld_minor > 0 ? platformText(locale, 'cms.deposit_kept_rest_returned', { amount: format(deposit.withheld_minor) }) : platformText(locale, 'cms.returned')
   return deposit.required_minor === null ? platformText(locale, 'cms.none') : platformText(locale, 'cms.deposit_not_received_yet', { amount: format(deposit.required_minor) })
 }
 
-export function isBookingDeposit(value: unknown): value is BookingDeposit {
-  return isRecord(value) && typeof value.label === 'string' && typeof value.currency === 'string'
-    && (value.required_minor === null || Number.isSafeInteger(value.required_minor))
-    && [value.held_minor, value.returned_minor, value.withheld_minor].every(Number.isSafeInteger)
-    && Array.isArray(value.entries) && value.entries.every(entry => isRecord(entry) && typeof entry.id === 'string'
-      && DEPOSIT_ENTRY_KINDS.includes(entry.kind as DepositEntryKind) && Number.isSafeInteger(entry.amount_minor))
+/** Where the deposit stands as its guest reads it, with how to pay it until some is received. Null when none is asked for or was received. */
+export function guestDepositLines(deposit: BookingDeposit | null, kind: ProductKind, format: (minor: number) => string, locale: string): { status: string; terms: string | null } | null {
+  if (!deposit || (deposit.required_minor === null && !deposit.entries.length)) return null
+  return { status: depositStatusLine(deposit, format, locale), terms: deposit.entries.length ? null : platformText(locale, depositTermsKey(kind)) }
 }

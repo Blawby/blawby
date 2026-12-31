@@ -11,7 +11,7 @@
         <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
         {{ t('social_posts.back') }}
       </NuxtLink>
-      <SocialPostShare :title="post.title" button-class="inline-flex items-center gap-2 rounded-[var(--ui-radius)] border border-default bg-default px-4 py-2 text-sm font-semibold text-default transition hover:bg-elevated" />
+      <ShareButton v-if="post.status === 'published' && post.url" class="ml-auto" :title="post.title || brand.name" :url="post.url" />
     </div>
 
     <div :class="['overflow-hidden rounded-[calc(var(--ui-radius)*3)] border border-default bg-default', post.media.length ? 'lg:grid lg:grid-cols-[minmax(0,1.65fr)_minmax(340px,0.85fr)]' : 'mx-auto max-w-3xl']">
@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import MediaGallery from '~/components/MediaGallery.vue'
 import SocialPostChannels from '~/components/social/SocialPostChannels.vue'
-import SocialPostShare from '~/components/social/SocialPostShare.vue'
+import ShareButton from '~/components/tenant/ShareButton.vue'
 import type { PublicSocialPost } from '~/server/utils/post-management'
 import { isInternalRoute, siteHref } from '~/shared/site-link'
 

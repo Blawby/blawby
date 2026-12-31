@@ -728,6 +728,10 @@ test('new legal consultations require an eligible named attorney while experienc
     await setProductBookingConfig(db, { ...scope, patch: { assigned_member_id: 'morgan', held_online: true } })
     const onlineOffering = await getProduct(db, ORG, consultation)
     assert.equal(onlineOffering.booking?.held_online, true)
+    await db.prepare('INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES (?, ?, 1, ?, ?)').bind(ORG, consultation, ACTOR, ACTOR).run()
+    await assert.rejects(readPublicProductAvailability(db, ORG, consultation, env, { location_id: LOCATION }), {
+      statusCode: 500, data: { code: 'CONSULTATION_SETTINGS_MISSING' },
+    })
     // A new provider-mode offering is bookable from its own setup batch: its sessions are not stored when the
     // readiness guard runs, so the providers it checks with Google come from the configuration.
     const fresh = await createProduct(db, { env, organizationId: ORG, actor: { actorId: ACTOR }, product: { kind: 'service', name: 'Fresh consultation', variants: [{ name: 'Standard', prices: [{ unit_amount: 100_000, currency: 'THB', type: 'one_time' }] }] },

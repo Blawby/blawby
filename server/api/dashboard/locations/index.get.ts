@@ -23,7 +23,8 @@ export default defineHandler(async (event) => {
     if (!organizationSlug) throw new HTTPError({ statusCode: 400, message: 'A workspace slug is required' })
     const plan = prepareOrganizationLocations(BATCH_VIEWER, query.status === 'all')
     const { rows, organization } = await readDashboardMemberResources(event, { slug: organizationSlug }, plan.queries)
-    return jsonResponse(await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations))
+    const { index } = await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations)
+    return jsonResponse(index)
   }
 
   return jsonResponse(await listDashboardLocationsResource(event))

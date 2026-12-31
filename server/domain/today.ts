@@ -728,7 +728,7 @@ async function presentToday(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
       context.editorHomes, refreshSeconds, { released, category, categoryLinks,
         tasksUrl: category ? undefined : webEditor(tasksPath(viewer.slug) + (range === 'upcoming' ? '?range=upcoming' : '')),
-        taskControls: taskCount && taskCountControls(viewer.slug, locale, taskCount, released ? webEditor : undefined),
+        taskControls: taskCount && taskCountControls(viewer.slug, viewer.vertical, locale, taskCount, released ? webEditor : undefined),
       },
     ),
     has_today_work: unlistedHomes.length > 0 || (context.readTodayWork

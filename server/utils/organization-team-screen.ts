@@ -5,7 +5,7 @@ import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashbo
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
 import { accountAvailabilityScreen, availabilityOpens, memberProfilePlan } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { assertRoleAllows, BATCH_VIEWER, bookingSuccessorSql, roleAllows, takesBookingsOfSql, upcomingPersonalBookingSql } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, bookingSuccessorSql, roleAllows, takesBookingsOfSql, upcomingPersonalBookingSql, type OrganizationPermissions } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint, teamScreenEndpoint, type TeamLeaf } from '~/shared/catalog-routes'
@@ -17,6 +17,7 @@ import { formatTimestamp } from '~/utils/timezone'
 export const TEAM_LEAVES: readonly TeamLeaf[] = ['index', 'member', 'role']
 
 const AUTH = '/api/auth/organization'
+const memberDetailPermission = (own: boolean): OrganizationPermissions => own ? { scheduling: ['own'] } : { members: ['update'] }
 
 /**
  * The team as panes of the business's page: its members and pending invitations, and one member's profile, availability and access, each a
@@ -37,7 +38,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
         const member = target!.results[0] as { id: string; userId: string } | undefined
         if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
         const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
-        await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
+        await assertRoleAllows({ ...organization, permissions: memberDetailPermission(member.userId === userId) })
         const path = `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}`
         return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: settings.read(saved!) },
           { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId, ...(profile ? { profile: profile.read(identity!) } : {}) }, locale, query.section as string, concern, undefined,
@@ -110,7 +111,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
     const memberId = String(query.member_id ?? '')
     const member = data.members.find(row => row.id === memberId)
     if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
-    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
+    await assertRoleAllows({ ...organization, permissions: memberDetailPermission(member.userId === userId) })
     const path = `${base}/${encodeURIComponent(memberId)}`
     const name = memberName(member, schedule?.public_approved ? schedule.public_name : null)
     const index = accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: member.roleChoices.length > 0, calendar_sync: false, scheduling: schedule! },
@@ -181,18 +182,22 @@ function removalDocument(locale: string, slug: string, organization: DashboardOr
 }
 
 /** The list: members, then the invitations still open. */
-function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: PublishedMembers, moving: Handovers): CatalogScreenDocument {
+async function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData, published: PublishedMembers, moving: Handovers): Promise<CatalogScreenDocument> {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const organizationId = organization.id
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
+  const [canOpenOwn, canOpenOthers] = await Promise.all([
+    roleAllows({ ...organization, permissions: memberDetailPermission(true) }),
+    roleAllows({ ...organization, permissions: memberDetailPermission(false) }),
+  ])
   const members = data.members.map((member): CatalogRow => {
     const name = memberName(member, published.get(member.id)?.public_name)
     return {
     id: member.id, group: 'members', label: name + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email, summary_style: 'email',
     // Name and photo are one identity: an approved profile without a photo shows its own initial, not the account's photo.
     image: published.has(member.id) ? published.get(member.id)!.public_photo_url : member.user.image, avatar: true, lines: [member.roleLabel],
-    ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
+    ...(member.isCurrentUser ? canOpenOwn : canOpenOthers) ? link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })) : {},
     ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: name }),
       menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', ...removeMember(t, slug, organizationId, member, name, moving.get(member.id)) }] } : {},
   } })

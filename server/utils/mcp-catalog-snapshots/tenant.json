@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b0003b4dcc916465aa41fda0b16870ced3fd88f65a14b743d1993f2a3e026cbe",
-  "documentationFingerprint": "sha256:a0421d50593bb7cebd3f11327d416367c75b79df3a6ccae5cf997a84d3c8ba29",
+  "fingerprint": "sha256:0807fa5a1dcfcd0b0ddb9087a6ae4efd911bd97323556c7109503cdba4eee0f5",
+  "documentationFingerprint": "sha256:8fed06611e1f8927b26b7ae171a0cdd6c8975c4e06bbdc6147154b693d694c5d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -10197,7 +10197,7 @@
     {
       "name": "create_message_template",
       "title": "Create message template",
-      "description": "Create a saved message. With a schedule it is sent automatically for every booking of the chosen offerings, in each booking’s timezone; schedule null makes a quick reply. Guests already get their home’s check-in instructions at 10:00 the day before arrival.",
+      "description": "Create a saved message. With a schedule it is sent automatically for every booking of the chosen offerings, in each booking’s timezone, or as a reply to Instagram and Facebook comments or first messages; schedule null makes a quick reply. Guests already get their home’s check-in instructions at 10:00 the day before arrival.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10418,6 +10418,76 @@
                       "trigger",
                       "offset_hours",
                       "product_ids"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "properties": {
+                      "keywords": {
+                        "items": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "public_reply": {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "comment"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id",
+                      "keywords"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                    "properties": {
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "first_message"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id"
                     ],
                     "type": "object"
                   }
@@ -10676,6 +10746,76 @@
                           "trigger",
                           "offset_hours",
                           "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "properties": {
+                          "keywords": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "public_reply": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "comment"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id",
+                          "keywords"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                        "properties": {
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "first_message"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id"
                         ],
                         "type": "object"
                       }
@@ -65706,7 +65846,7 @@
     {
       "name": "list_message_templates",
       "title": "List message templates",
-      "description": "List saved messages: automatic ones have a schedule, quick replies don’t.",
+      "description": "List saved messages: automatic ones (for bookings, or replies to Instagram and Facebook) have a schedule, quick replies don’t.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -65991,6 +66131,76 @@
                             "trigger",
                             "offset_hours",
                             "product_ids"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                          "properties": {
+                            "keywords": {
+                              "items": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 50,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "provider": {
+                              "enum": [
+                                "instagram",
+                                "facebook"
+                              ],
+                              "type": "string"
+                            },
+                            "public_reply": {
+                              "maxLength": 2000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "const": "comment"
+                            }
+                          },
+                          "required": [
+                            "trigger",
+                            "provider",
+                            "target_id",
+                            "keywords"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                          "properties": {
+                            "provider": {
+                              "enum": [
+                                "instagram",
+                                "facebook"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "const": "first_message"
+                            }
+                          },
+                          "required": [
+                            "trigger",
+                            "provider",
+                            "target_id"
                           ],
                           "type": "object"
                         }
@@ -105563,6 +105773,76 @@
                       "product_ids"
                     ],
                     "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "properties": {
+                      "keywords": {
+                        "items": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "public_reply": {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "comment"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id",
+                      "keywords"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                    "properties": {
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "first_message"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id"
+                    ],
+                    "type": "object"
                   }
                 ]
               },
@@ -105829,6 +106109,76 @@
                           "trigger",
                           "offset_hours",
                           "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "properties": {
+                          "keywords": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "public_reply": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "comment"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id",
+                          "keywords"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                        "properties": {
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "first_message"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id"
                         ],
                         "type": "object"
                       }

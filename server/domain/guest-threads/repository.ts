@@ -689,9 +689,9 @@ function guestUnreadScope(userId: string | { sql: string }, now: Date) {
   return { from: scope.from, where: `${scope.where} AND ${unread.sql}`, params: [...scope.params, ...unread.params] }
 }
 
-/** Read the sequence range before opening the occurrence and archive records. An unread message also proves the session was written in. */
+/** Read the sequence range before opening the occurrence and archive records. An unread message also proves the session was written in. No conversation the member is a guest of passes. */
 function workspaceUnreadScope(now: Date) {
-  const unread = unreadSql('gt', { sql: 'mailbox_member.userId' })
+  const unread = unreadSql('gt', { sql: 'mailbox_member.userId' }, undefined, 'member')
   const past = pastSql(now.toISOString())
   return { from: 'conversations gt', where: `gt.organization_id = mailbox_member.organizationId AND gt.blocked_at IS NULL AND ${HAS_CONVERSATION_SQL}
     AND CASE WHEN ${unread.sql} THEN EXISTS (

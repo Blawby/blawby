@@ -811,8 +811,8 @@ export interface BookedRecordInRange {
   total_minor: number | null
   monthly_rate_minor: number | null
   currency: string | null
-  /** Recorded payments and captured online payments, net of refunds, in the booking's currency. */
-  paid_minor: number
+  /** Recorded payments and captured online payments, net of refunds, in the booking's currency; a summary reads `offline_payments_json` and `online_payments_json` instead. */
+  paid_minor?: number
   /** Additional inputs for the calendar's `bookingDues` calculation. */
   created_at?: string
   deposit_minor?: number | null
@@ -954,10 +954,11 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   const workspaceSummary = range.includePayments === 'summary' || range.includePayments === 'timed-summary'
   const readsMoney = management && range.includePayments === 'timed-summary'
     ? `${management} AND b.product_session_id IS NOT NULL AND b.status <> 'pending'` : management
-  const paid = readsMoney ? `CASE WHEN ${readsMoney} THEN
+  // A summary carries the receipts themselves, so their sum is not read beside them.
+  const paid = workspaceSummary ? '' : `, ${readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
-    ELSE 0 END` : '0'
+    ELSE 0 END` : '0'} AS paid_minor`
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
   const ledger = readsMoney ? `, ${stayMoneyColumns('b', readsMoney)}` : ''
@@ -1020,14 +1021,13 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
         b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
         ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false || range.timedOnly ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.total_minor, b.monthly_rate_minor,
-        CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
-        ${paid} AS paid_minor${dues}${ledger},
+        CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency${paid}${dues}${ledger},
         ${workspaceSummary ? '' : `b.organization_id, org.name AS organization_name, org.vertical, b.adults, b.children, b.party_size_is_minimum, b.version,
         ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AS assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
           WHERE m.id = ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user, 'session')})`} AS session_conversation_id`}${turnover?.sql ?? ''}
       ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

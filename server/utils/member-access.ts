@@ -1,15 +1,19 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
+import { bookingAssignedMemberSql, bookingTakerConflictSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
+import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
+import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
+import { isRecord } from '~/server/utils/type-guards'
 
-import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
-import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
+import { changedTaskIds, publishChangedJobs, publishEvent, type EventsEnv } from '~/server/events'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, departedParticipantsQuery, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
 import type { OrganizationPermissions } from '~/utils/organization-access'
@@ -113,8 +117,83 @@ export async function findLocation(
 }
 
 /** The organization's first owner, by when they joined: who a job goes to when nobody else does it. The one place this is looked up. */
-export const organizationOwnerSql = (organizationSql: string) =>
-  `(SELECT owner.id FROM member owner WHERE owner.organizationId = ${organizationSql} AND ${roleMatchesSql('owner.role', ['owner'])} ORDER BY owner.createdAt, owner.id LIMIT 1)`
+export const organizationOwnerSql = (organizationSql: string, except?: string) =>
+  `(SELECT owner.id FROM member owner WHERE owner.organizationId = ${organizationSql} AND ${roleMatchesSql('owner.role', ['owner'])}${except ? ` AND owner.id IS NOT ${except}` : ''} ORDER BY owner.createdAt, owner.id LIMIT 1)`
+
+const PERSONAL_KINDS_SQL = PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')
+
+/** A consultation or experience still to happen or under way. One that is over keeps the person who actually did it. */
+export const upcomingPersonalBookingSql = (booking: string, at = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')") => `(${booking}.product_session_id IS NOT NULL AND ${booking}.status IN ('pending', 'confirmed')
+  AND ${booking}.ends_at > ${at}
+  AND EXISTS (SELECT 1 FROM products p WHERE p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL})))`
+
+export const bookingPersonEligibleSql = (booking: string, recipient: string) => `EXISTS (
+  SELECT 1 FROM member m JOIN user u ON u.id = m.userId
+  JOIN products p ON p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id
+  LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+  WHERE m.id = ${recipient} AND m.organizationId = ${booking}.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
+
+/** Whether a handover's recipient can hold booking `booking` (a `bookingHandoversSql` row) and, given the bound `availability`, is free for it. */
+export const bookingPersonCanTakeSql = (booking: string, handovers: string, availability?: string) =>
+  `(${bookingPersonEligibleSql(booking, `${booking}.recipient`)}${availability ? ` AND NOT ${bookingTakerConflictSql(booking, `${booking}.recipient`, availability, handovers)}` : ''})`
+
+/** Who an upcoming booking goes to when its person leaves: the offering's current person, or the workspace owner when that is the person leaving. */
+export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assigned_member_id FROM product_booking_configs c
+    JOIN member m ON m.id = c.assigned_member_id AND m.organizationId = c.organization_id
+    WHERE c.organization_id = ${booking}.organization_id AND c.product_id = ${booking}.product_id AND m.id IS NOT ${booking}.assigned_member_id),
+  ${organizationOwnerSql(`${booking}.organization_id`, `${booking}.assigned_member_id`)})`
+
+/** Who takes a departing member's consultation or experience: the member chosen for their work, or the workspace owner. */
+const offeringSuccessorSql = (config: string, chosen: string) => `COALESCE(${chosen}, ${organizationOwnerSql(`${config}.organization_id`, `${config}.assigned_member_id`)})`
+
+/**
+ * Validate the same transfer before deleting a member, and again in the delete statement: every upcoming booking and every consultation or
+ * experience they run goes to someone who can hold it.
+ */
+export function canHandOverBookingsSql(member: string, chosen: string, at?: string) {
+  return `((${chosen} IS NULL OR EXISTS (SELECT 1 FROM member recipient
+    WHERE recipient.id = ${chosen} AND recipient.organizationId = ${member}.organizationId AND recipient.id <> ${member}.id))
+    AND NOT EXISTS (WITH handovers AS MATERIALIZED (${bookingHandoversSql(
+      `b.organization_id = ${member}.organizationId AND b.assigned_member_id = ${member}.id`, chosen, at)})
+      SELECT 1 FROM handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers')})
+    AND NOT EXISTS (SELECT 1 FROM (${offeringHandoversSql(`c.organization_id = ${member}.organizationId AND c.assigned_member_id = ${member}.id`, chosen)}) o
+      WHERE o.on_sale AND NOT ${offeringPersonEligibleSql('o', 'o.recipient')}))`
+}
+
+export const bookingHandoversSql = (scope: string, chosen: string, at?: string) => `
+  SELECT b.id, b.organization_id, b.product_id, b.product_session_id, b.assigned_member_id, b.starts_at, b.ends_at, b.timezone,
+    COALESCE(${chosen}, ${bookingSuccessorSql('b')}) AS recipient
+  FROM bookings b WHERE ${scope} AND ${upcomingPersonalBookingSql('b', at)}`
+
+/** Who can run a departing member's offering: who can hold its bookings and, where they are booked in their own hours, has set working hours. */
+export const offeringPersonEligibleSql = (offering: string, recipient: string) => `(${bookingPersonEligibleSql(offering, recipient)}
+  AND (${offering}.scheduling_mode <> 'provider' OR EXISTS (SELECT 1 FROM member_scheduling hours
+    WHERE hours.member_id = ${recipient} AND hours.organization_id = ${offering}.organization_id AND hours.timezone IS NOT NULL)))`
+
+/**
+ * The consultations and experiences a departing member runs (`c` is their booking config), each with who takes it. One on sale must
+ * go to someone who can run it; a draft goes to them when they can, and is otherwise left for the business to assign.
+ */
+export const offeringHandoversSql = (scope: string, chosen: string) => `
+  SELECT c.organization_id, c.product_id, c.assigned_member_id, c.scheduling_mode, ${offeringSuccessorSql('c', chosen)} AS recipient,
+    EXISTS (SELECT 1 FROM products p JOIN product_publications pub ON pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1
+      WHERE p.id = c.product_id AND p.organization_id = c.organization_id AND p.active = 1) AS on_sale
+  FROM product_booking_configs c
+  WHERE ${scope} AND EXISTS (SELECT 1 FROM products p WHERE p.id = c.product_id AND p.organization_id = c.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL}))`
+
+/** The bookings a responsibility batch gave to someone else, as its booking statements return them. */
+export function handedBookings(batch: readonly D1Result[]): Array<{ booking_id: string; to_member_id: string; version: number }> {
+  return batch.flatMap(result => result.results.flatMap(row => isRecord(row) && typeof row.handed_booking_id === 'string' && typeof row.handed_to === 'string'
+    ? [{ booking_id: row.handed_booking_id, to_member_id: row.handed_to, version: Number(row.handed_version) }] : []))
+}
+
+/** The person each handed-over booking now sits with is told, as an accepted change of person tells them. */
+export async function publishBookingHandovers(env: EventsEnv, organizationId: string, handed: ReturnType<typeof handedBookings>, from: { id: string; name: string } | null) {
+  for (const booking of handed) {
+    await publishEvent(env, { type: 'booking.handover', organization_id: organizationId, booking_id: booking.booking_id, version: booking.version,
+      from_member_id: from?.id ?? null, from_name: from?.name ?? null, to_member_id: booking.to_member_id })
+  }
+}
 
 export { isOrganizationWideRole } from '~/utils/organization-access'
 
@@ -448,54 +527,55 @@ export async function assertResponsibleMember(db: DbClient, organizationId: stri
   return memberId as string | null
 }
 
-/** Clear only departed/dangling current targets, and repairs held by someone who no longer does maintenance; booked-person history stays. */
-export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, input: { organizationId: string }): Promise<void> {
-  const now = new Date().toISOString()
-  let changed = false
-  const taskIds: string[] = []
-  for (const [table, key] of [['product_booking_configs', 'product_id'], ['tasks', 'id']] as const) {
-    // A closed task keeps who did it; only open work is reassigned away from a departed member.
-    // A job always has someone: it goes to the owner; a task someone added and an offering are left with nobody.
-    const open = table === 'tasks' ? " AND status = 'open'" : ''
-    const released = table === 'tasks'
-      ? `CASE WHEN kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`
-      : 'NULL'
-    // A repair also leaves someone whose role no longer does maintenance.
-    const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
-    const memberMissing = `${table}.assigned_member_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM member m WHERE m.id = ${table}.assigned_member_id AND m.organizationId = ${table}.organization_id${table === 'tasks' ? ` AND (${table}.kind <> 'maintenance' OR ${repairer})` : ''})`
-    const rows = await queryAll<{ resource_id: string; assigned_member_id: string }>(db,
-      `SELECT ${key} AS resource_id, assigned_member_id FROM ${table} WHERE organization_id = ?${open} AND ${memberMissing}`,
-      [input.organizationId])
-    for (let offset = 0; offset < rows.length; offset += 400) {
-      const chunk = rows.slice(offset, offset + 400)
-      const results = await executeBatch(db, chunk.flatMap(row => [{
-        query: `UPDATE ${table} SET assigned_member_id = ${released}, updated_at = ?${table === 'tasks' ? ', version = version + 1' : ", updated_by = 'system'"}
-          WHERE organization_id = ? AND ${key} = ? AND assigned_member_id = ? AND ${memberMissing}
-          ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : ''}`,
-        params: [now, input.organizationId, row.resource_id, row.assigned_member_id],
-      }, organizationEventQuery({ organizationId: input.organizationId, actorType: 'system', eventType: 'member.access_scope_revoked', entityType: table, entityId: row.resource_id,
-        beforeState: { assigned_member_id: row.assigned_member_id },
-        afterStateQuery: {
-          query: `SELECT json_object('assigned_member_id', assigned_member_id) FROM ${table} WHERE organization_id = ? AND ${key} = ?`,
-          params: [input.organizationId, row.resource_id],
-        },
-        onlyIfPreviousChangedOneRow: true,
-      })]), { operation: 'Reconcile departed responsibility targets' })
-      if (chunk.some((_row, index) => results[index * 2]?.meta.changes === 1)) changed = true
-      taskIds.push(...changedTaskIds(results))
+/** Move upcoming bookings, then hand on the departed member's consultations and experiences and release the rest of their offerings and open work. */
+export function departedResponsibilityQueries(organizationId: string, now: string, departure?: { from: string; to?: string; guard: BatchQuery }): BatchQuery[] {
+  const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
+  const targets = [
+    { table: 'bookings', key: 'id', scope: `AND ${upcomingPersonalBookingSql('r', '(SELECT at FROM input)')}`,
+      released: `COALESCE((SELECT recipient FROM input), ${bookingSuccessorSql('r')})`, stamp: ', version = version + 1' },
+    // A consultation or experience goes with the bookings, to whoever can hold it; any other offering's operational responsibility ends.
+    { table: 'product_booking_configs', key: 'product_id', scope: '', stamp: ", updated_by = 'system'",
+      released: `CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.id = r.product_id AND p.organization_id = r.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL}))
+        AND ${offeringPersonEligibleSql('r', offeringSuccessorSql('r', '(SELECT recipient FROM input)'))} THEN ${offeringSuccessorSql('r', '(SELECT recipient FROM input)')} END` },
+    { table: 'tasks', key: 'id', scope: "AND r.status = 'open'", stamp: ', version = version + 1',
+      released: `COALESCE((SELECT b.assigned_member_id FROM bookings b
+        WHERE b.id = ${taskBookingIdSql('r')} AND b.organization_id = r.organization_id AND ${upcomingPersonalBookingSql('b', '(SELECT at FROM input)')}),
+        CASE WHEN r.kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('r.organization_id')} END)` },
+  ] as const
+  return targets.flatMap(({ table, key, scope, released, stamp }) => {
+    const affected = {
+      query: `WITH input(org, departing, recipient, at) AS (VALUES (?, ?, ?, ?))
+        SELECT r.${key} AS resource_id, r.assigned_member_id AS prior, ${released} AS successor FROM ${table} r, input
+        WHERE r.organization_id = input.org AND r.assigned_member_id IS NOT NULL ${scope}
+          AND (input.departing IS NULL OR r.assigned_member_id = input.departing)
+          ${departure ? `AND (${departure.guard.query})` : ''}
+          AND NOT EXISTS (SELECT 1 FROM member m WHERE m.id = r.assigned_member_id AND m.organizationId = r.organization_id
+            ${table === 'tasks' && !departure ? `AND (r.kind <> 'maintenance' OR ${repairer})` : ''})
+          ${table === 'bookings' ? `AND ${bookingPersonEligibleSql('r', released)}` : ''}`,
+      params: [organizationId, departure?.from ?? null, departure?.to ?? null, now, ...(departure?.guard.params ?? [])],
     }
+    return [organizationEventQuery({ organizationId, eventType: 'member.access_scope_revoked', entityType: table,
+      rows: { source: affected, entityId: 'resource_id', beforeState: "json_object('assigned_member_id', prior)", afterState: "json_object('assigned_member_id', successor)" },
+    }), {
+      query: `WITH affected AS MATERIALIZED (${affected.query})
+        UPDATE ${table} AS r SET assigned_member_id = a.successor, updated_at = ?${stamp}
+        FROM affected a WHERE r.organization_id = ? AND r.${key} = a.resource_id
+        ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : table === 'bookings' ? 'RETURNING id AS handed_booking_id, assigned_member_id AS handed_to, version AS handed_version' : ''}`,
+      params: [...affected.params, now, organizationId],
+    }]
+  })
+}
+
+export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, { organizationId }: { organizationId: string }): Promise<void> {
+  const results = await executeBatch(db, [
+    ...departedResponsibilityQueries(organizationId, new Date().toISOString()),
+    departedParticipantsQuery(organizationId),
+  ], { operation: 'Reconcile departed responsibility targets' })
+  await publishChangedJobs({ EVENTS: env.EVENTS }, organizationId, changedTaskIds(results))
+  if (results.some(result => result.meta.changes > 0)) {
+    await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId })
   }
-  // Someone who left the organization leaves its conversations: their seats in
-  // the team's, and their read positions in the guests'. A guest keeps their own.
-  const [left] = await executeBatch(db, [{
-    query: `DELETE FROM conversation_participants WHERE organization_id = ?
-      AND NOT EXISTS (SELECT 1 FROM member m WHERE m.organizationId = conversation_participants.organization_id AND m.userId = conversation_participants.user_id)
-      AND role = 'member'`,
-    params: [input.organizationId],
-  }], { operation: 'Remove departed members from conversations' })
-  if (Number(left?.meta.changes ?? 0) > 0) changed = true
-  await publishChangedJobs(env, input.organizationId, taskIds)
-  if (changed) await publishAccessInvalidation(env, { organizationId: input.organizationId })
+  await publishBookingHandovers({ EVENTS: env.EVENTS }, organizationId, handedBookings(results), null)
 }
 
 /**
@@ -557,9 +637,9 @@ export function withViewer(membership: MembershipQuery, statement: BatchQuery): 
   return withCte('viewer', membership.viewer ?? membership, statement, true)
 }
 
-export function assignedMemberSql(alias: string, userSql = '?'): string {
+export function assignedMemberSql(alias: string, userSql = '?', assignedMember = `${alias}.assigned_member_id`): string {
   return `EXISTS (SELECT 1 FROM member assigned
-    WHERE assigned.id = ${alias}.assigned_member_id AND assigned.organizationId = ${alias}.organization_id AND assigned.userId = ${userSql})`
+    WHERE assigned.id = ${assignedMember} AND assigned.organizationId = ${alias}.organization_id AND assigned.userId = ${userSql})`
 }
 
 /**
@@ -612,13 +692,13 @@ export async function assertProductAccess(db: DbClient, input: MemberAccessPrinc
  */
 export function assignedGuestThreadScope(alias: string, user: string | { /** Trusted query column, never request input. */ column: string }): { sql: string; params: string[] } {
   const userSql = typeof user === 'string' ? '?' : user.column
-  const sql = `((${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM bookings b JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id
-        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL AND ${assignedMemberSql('c', userSql)}))
+  const sql = `((${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM bookings b
+        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL AND ${assignedMemberSql('b', userSql, bookingAssignedMemberSql('b'))}))
       OR (${alias}.kind = 'contact' AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, userSql)}))`
   return { sql, params: typeof user === 'string' ? Array(sql.match(/\?/g)?.length ?? 0).fill(user) : [] }
 }
 
-/** Workspace operators see all bookings; members see bookings for their assigned products. */
+/** Workspace operators see all bookings; other members see the bookings assigned or granted to them. */
 export async function bookingOperationsScope(input: Pick<MemberAccessPrincipal, 'organizationId' | 'role'>): Promise<'manage' | 'assigned' | null> {
   if (await roleAllows({ ...input, permissions: { operations: ['update'] } })) return 'manage'
   return (await roleAllows({ ...input, permissions: { operations: ['assigned'] } })
@@ -626,15 +706,16 @@ export async function bookingOperationsScope(input: Pick<MemberAccessPrincipal, 
 }
 
 /** A booking operation follows the assignee or an explicit listing grant. */
-export function bookingListingScopeSql(organization: string, product: string, member: string, role: string, action: 'details' | 'update') {
-  return `((${roleMatchesSql(role, assignedOperationsRoles)} AND EXISTS (SELECT 1 FROM product_booking_configs cfg
-    WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}))
+export function bookingListingScopeSql(organization: string, product: string, member: string, role: string, action: 'details' | 'update', booking?: string) {
+  const assigned = booking ? bookingAssignedMemberSql(booking)
+    : `(SELECT cfg.assigned_member_id FROM product_booking_configs cfg WHERE cfg.organization_id = ${organization} AND cfg.product_id = ${product})`
+  return `((${roleMatchesSql(role, assignedOperationsRoles)} AND ${assigned} = ${member})
     OR ${listingGrantSql(organization, product, member, action, role)})`
 }
 
 /** The reservation a seated workspace member may read in their conversation. */
 export function conversationBookingDetailsSql(booking: string, member: string, role: string) {
-  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details')})`
+  return `(${roleMatchesSql(role, workspaceOperationsRoles)} OR ${bookingListingScopeSql(`${booking}.organization_id`, `${booking}.product_id`, member, role, 'details', booking)})`
 }
 
 /** The account record belongs to the buyer of both the booking and its conversation. */
@@ -650,12 +731,12 @@ export async function assertCanOperateBookingProduct(db: DbClient, principal: Me
   if (!product) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
 }
 
-/** A booking is its product's assigned member's. Who sees a conversation is conversations.ts conversationAccessSql. */
+/** Booking operations follow the booking's responsibility and listing grants. */
 export async function assertAssignedBookingAccess(db: DbClient, input: MemberAccessPrincipal & { bookingId: string; action?: 'read' | 'update' }): Promise<void> {
   if (await roleAllows({ ...input, permissions: { operations: ['update'] } })) return
   const action = input.action === 'update' ? 'update' : 'details'
   const assigned = await queryFirst(db, `SELECT 1 FROM bookings b JOIN member m ON m.organizationId = b.organization_id AND m.id = ?
-    WHERE b.organization_id = ? AND b.id = ? AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', 'm.id', 'm.role', action)}`,
+    WHERE b.organization_id = ? AND b.id = ? AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', 'm.id', 'm.role', action, 'b')}`,
   [input.memberId, input.organizationId, input.bookingId])
   if (!assigned) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
 }

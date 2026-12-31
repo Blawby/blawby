@@ -166,7 +166,7 @@ export function businessTodayScreen(
   return {
     title: taskControls?.title ?? platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     ...(category ? { header_dismiss: true as const, back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)) } : {}),
-    read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
+    read_ahead: data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []).slice(0, 1),
     layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released)
       : { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
     refresh_interval_seconds: refreshSeconds, sheet,

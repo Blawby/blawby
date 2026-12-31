@@ -1,6 +1,6 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
-import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, bookingPersonEligibleSql } from '~/server/utils/member-access'
 import { jobAssigneeSql } from '~/server/domain/tasks'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush } from '~/server/integrations/channex/ari'
@@ -8,7 +8,7 @@ import { assertPublishedHost } from '~/server/utils/public-provider'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { bookingHours, getDateIntervals, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
-import { providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
+import { bookingAssignedMemberSql, keepsBookedMember, providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
 import { memberAvailabilityJson, workingWindowReader } from '~/server/domain/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
@@ -40,6 +40,7 @@ import { sessionConversationQueries } from '~/server/domain/conversation-partici
 import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { badRequest, notFound } from '~/server/utils/api-response'
 import { PAYMENT_BASES, type PaymentBasis } from '~/shared/booking-payment'
+import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
 
 /**
  * The booking capability.
@@ -424,7 +425,7 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
       ON CONFLICT (product_id) DO UPDATE SET
         ${fields.map(field => `${field}=excluded.${field}`).join(', ')}, questions=excluded.questions,
         updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
-    ...(reassigned ? { event: { type: 'calendar.changed' as const, organization_id: input.organizationId, booking_id: null } } : {}),
+    ...(reassigned && !keepsBookedMember(kind) ? { event: { type: 'calendar.changed' as const, organization_id: input.organizationId, booking_id: null } } : {}),
     params: [input.productId, input.organizationId, unit, ...fields.map(field => stored(config, field)), JSON.stringify(questions), now,
       ...unchanged.params!, config.duration_minutes, input.productId, input.organizationId, config.scheduling_mode, config.assigned_member_id, input.organizationId,
       now, input.actorId, input.actorId],
@@ -898,6 +899,7 @@ type ScheduledOpening = { session: SessionFacts; rule?: ProductAvailabilityRule;
 type SlotProvider = ProviderHours & { updated_at: string; profile_published: number; busy_json: string }
 type SlotSchedule = {
   kind: string
+  hasBookablePerson: boolean
   config: ProductBookingConfigRecord
   locations: Map<string, SessionLocation>
   rules: ProductAvailabilityRule[]
@@ -1010,7 +1012,7 @@ function mergeOpenings(input: SlotRange, schedule: SlotSchedule, projected: Sche
   const byInstant = new Map(stored.map(row => [instantKey(row), row]))
   const selected = new Map<string, ScheduledOpening>()
   const refreshed = new Set<string>()
-  const projectedKeys = new Set(projected.map(opening => opening.session.source_occurrence_key))
+  const projectedInstants = new Set(projected.map(opening => instantKey(opening.session)))
   for (const opening of projected) {
     const slot = opening.session
     const existing = byOccurrence.get(slot.source_occurrence_key) ?? byInstant.get(instantKey(slot))
@@ -1042,7 +1044,7 @@ function mergeOpenings(input: SlotRange, schedule: SlotSchedule, projected: Sche
     if (row.location_id === null && !schedule.config.held_online) continue
     if (schedule.config.seating_interval_minutes !== null) continue
     if (row.location_id === null && row.source_occurrence_key?.startsWith('hours:') &&
-        row.source_occurrence_key.endsWith(row.starts_at) && !projectedKeys.has(row.source_occurrence_key)) continue
+        row.source_occurrence_key.endsWith(row.starts_at) && !projectedInstants.has(instantKey(row))) continue
     selected.set(instantKey(row), { session: savedSession(row) })
   }
   return [...selected.values()].sort((a, b) => a.session.starts_at.localeCompare(b.session.starts_at) || a.session.id.localeCompare(b.session.id))
@@ -1070,6 +1072,8 @@ export interface SlotRead {
   toInstant: string
   scope: SlotReadScope
   now: string
+  /** Rescheduling uses the booked person's hours and releases this booking from the conflict check. */
+  replacingBookingId?: string
   /** Settings not saved yet: setup reads the slots an offering would have before it saves them. */
   prepared?: { productId: string; kind?: string; config: ProductBookingConfigRecord; rules?: ProductAvailabilityRule[] }
 }
@@ -1079,7 +1083,7 @@ export type SlotWindow = Pick<SlotRead, 'locationId' | 'fromInstant' | 'toInstan
 
 type SessionClaims = { booked: number; bookings: number; has_history: number }
 type ProviderCommitment = { member_id: string; session_id: string; starts_at: string; ends_at: string }
-type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number }
+type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number; scheduled_member_id: string | null; has_bookable_person: number }
 type Placement = { product_id: string; location_id: string; active: number; published: number }
 
 /** The slot read's statements, in the order `slotReadQueries` sends them and `slotCalendars` reads them back. */
@@ -1090,9 +1094,15 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   fromInstant: string | BatchQuery; toInstant: string | BatchQuery
 }): BatchQuery[] {
   const org = read.organization, products = read.products
+  const appointment = read.replacingBookingId ? {
+    join: 'LEFT JOIN bookings moving ON moving.id=? AND moving.organization_id=c.organization_id AND moving.product_id=c.product_id',
+    params: [read.replacingBookingId],
+  } : { join: '', params: [] }
+  const scheduledMember = read.replacingBookingId ? bookingAssignedMemberSql('moving', 'c.assigned_member_id') : 'c.assigned_member_id'
   const members = {
-    query: `SELECT assigned_member_id FROM product_booking_configs WHERE organization_id=${org.query} AND product_id IN (${products.query}) AND scheduling_mode='provider' UNION SELECT ?`,
-    params: [...org.params!, ...products.params!, read.prepared?.config.scheduling_mode === 'provider' ? read.prepared.config.assigned_member_id : null],
+    query: `SELECT ${scheduledMember} FROM product_booking_configs c ${appointment.join}
+      WHERE c.organization_id=${org.query} AND c.product_id IN (${products.query}) AND c.scheduling_mode='provider' UNION SELECT ?`,
+    params: [...appointment.params, ...org.params!, ...products.params!, read.prepared?.config.scheduling_mode === 'provider' ? read.prepared.config.assigned_member_id : null],
   }
   const from = typeof read.fromInstant === 'string' ? { query: '?', params: [read.fromInstant] } : read.fromInstant
   const to = typeof read.toInstant === 'string' ? { query: '?', params: [read.toInstant] } : read.toInstant
@@ -1110,18 +1120,21 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
       WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
     UNION ALL SELECT product_id, 'hours:' || location_id || ':' FROM product_locations
       WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
-    UNION ALL SELECT product_id, 'hours:' || assigned_member_id || ':' FROM product_booking_configs
-      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products) AND assigned_member_id IS NOT NULL
+    UNION ALL SELECT c.product_id, 'hours:' || ${scheduledMember} || ':' FROM product_booking_configs c ${appointment.join}
+      WHERE c.organization_id=${org.query} AND c.product_id IN (SELECT id FROM session_products) AND ${scheduledMember} IS NOT NULL
     ${publicationLocation === null ? '' : "UNION ALL SELECT id, 'hours:' || ? || ':' FROM session_products"}
     ${proposedPrefixes?.length ? 'UNION ALL SELECT ?, value FROM json_each(?)' : ''}`
   const consuming = `FROM bookings b WHERE b.organization_id=s.organization_id AND b.product_session_id=s.id AND ${CAPACITY_CONSUMING_SQL}`
+  const bookedMember = bookingAssignedMemberSql('b', 'config.assigned_member_id')
   const statements: Record<SlotStatement, BatchQuery> = { configs: {
-    query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind,
+    query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind, ${scheduledMember} AS scheduled_member_id,
+        ${bookingPersonEligibleSql('c', scheduledMember)} AS has_bookable_person,
         p.active AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS product_on_sale
       FROM product_booking_configs c
       JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
+      ${appointment.join}
       WHERE c.organization_id=${org.query} AND c.product_id IN (${products.query})`,
-    params: [...org.params!, ...products.params!],
+    params: [...appointment.params, ...org.params!, ...products.params!],
   }, placements: {
     query: `SELECT product_id, location_id, active, published FROM product_locations WHERE organization_id=${org.query} AND product_id IN (${products.query})`,
     params: [...org.params!, ...products.params!],
@@ -1160,17 +1173,17 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
           AND original.source_occurrence_key<source_prefixes.prefix || date(bounds.to_instant, '+2 days')
       )
       ORDER BY s.starts_at, s.id`,
-    params: [...from.params ?? [], ...to.params ?? [], ...products.params!, ...org.params!, ...org.params!, ...org.params!,
+    params: [...from.params ?? [], ...to.params ?? [], ...products.params!, ...org.params!, ...org.params!, ...appointment.params, ...org.params!,
       ...(publicationLocation === null ? [] : [publicationLocation]),
       ...(prepared && proposedPrefixes?.length ? [prepared.productId, d1JsonValue(proposedPrefixes)] : []),
       ...org.params!],
   }, commitments: {
-    query: `SELECT config.assigned_member_id AS member_id, occupied.id AS session_id, occupied.starts_at, occupied.ends_at FROM bookings b
-        JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
-        JOIN product_booking_configs config ON config.product_id=b.product_id AND config.organization_id=b.organization_id AND config.scheduling_mode='provider'
-      WHERE b.organization_id=${org.query} AND config.assigned_member_id IN (${members.query}) AND b.status IN ('pending','confirmed')
-        AND occupied.starts_at<${reachTo} AND occupied.ends_at>${reachFrom}`,
-    params: [...org.params!, ...members.params!, ...to.params ?? [], ...from.params ?? []],
+    query: `SELECT ${bookedMember} AS member_id, b.product_session_id AS session_id, b.starts_at, b.ends_at FROM bookings b
+        LEFT JOIN product_booking_configs config ON config.product_id=b.product_id AND config.organization_id=b.organization_id AND config.scheduling_mode='provider'
+      WHERE b.organization_id=${org.query} AND ${bookedMember} IN (${members.query}) AND b.status IN ('pending','confirmed')
+        AND b.product_session_id IS NOT NULL AND b.starts_at<${reachTo} AND b.ends_at>${reachFrom}
+        ${read.replacingBookingId ? 'AND b.id <> ?' : ''}`,
+    params: [...org.params!, ...members.params!, ...to.params ?? [], ...from.params ?? [], ...appointment.params],
   } }
   return SLOT_STATEMENTS.map(name => statements[name])
 }
@@ -1209,16 +1222,17 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
   const allLocations = new Map(locationRows.map(location => [location.id, location]))
   const providerById = new Map(providers.map(provider => [provider.member_id, provider]))
   const stored = configs.filter(row => include(row.product_id, row.product_kind)).map(row => {
-    const { product_kind: kind, product_on_sale: onSale, ...config } = row
-    return { kind, onSale: onSale === 1, config: bookingConfigRecord(config) }
+    const { product_kind: kind, product_on_sale: onSale, scheduled_member_id: assignedMemberId, has_bookable_person, ...config } = row
+    return { kind, onSale: onSale === 1, assignedMemberId, hasBookablePerson: has_bookable_person === 1, config: bookingConfigRecord(config) }
   })
   const entries = read.prepared
-    ? [{ kind: read.prepared.kind ?? stored.find(entry => entry.config.product_id === read.prepared!.productId)?.kind, onSale: false, config: read.prepared.config }]
+    ? [{ kind: read.prepared.kind ?? stored.find(entry => entry.config.product_id === read.prepared!.productId)?.kind, onSale: false,
+      assignedMemberId: read.prepared.config.assigned_member_id, hasBookablePerson: Boolean(read.prepared.config.assigned_member_id), config: read.prepared.config }]
     : stored
   const calendars = new Map<string, SlotCalendar>()
-  for (const { kind, onSale, config } of entries) {
+  for (const { kind, onSale, config, assignedMemberId, hasBookablePerson } of entries) {
     if (kind === undefined) throw new Error('A prepared slot read names a product kind')
-    requireConsultationAttorney(kind, config)
+    requireConsultationAttorney(kind, { scheduling_mode: config.scheduling_mode, assigned_member_id: assignedMemberId })
     if (config.unit !== 'slot') badRequest('Choose an offering booked by time')
     const productId = config.product_id
     const explicit = typeof read.locationId === 'string'
@@ -1233,10 +1247,10 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
       }
     }
     const schedule: SlotSchedule = {
-      kind, config, locations,
+      kind, config, locations, hasBookablePerson,
       rules: config.seating_interval_minutes !== null || read.locationId === null ? []
         : read.prepared?.rules ?? rules.filter(rule => rule.product_id === productId && (!explicit || rule.location_id === read.locationId)),
-      provider: config.scheduling_mode === 'provider' && config.assigned_member_id ? providerById.get(config.assigned_member_id) ?? null : null,
+      provider: config.scheduling_mode === 'provider' && assignedMemberId ? providerById.get(assignedMemberId) ?? null : null,
     }
     const range: SlotRange = { organizationId: config.organization_id, productId, locationId: read.locationId, fromInstant: read.fromInstant, toInstant: read.toInstant }
     const own = sessions.filter(row => row.product_id === productId)
@@ -1261,7 +1275,6 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
 function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
   locations: Map<string, SessionLocation>, commitments: ProviderCommitment[], readWindows: ReadWorkingWindows): SlotPlaces {
   const { config, kind, provider } = schedule
-  const member = config.scheduling_mode === 'provider' ? config.assigned_member_id : null
   const busy = provider ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
   const span = { from: new Date(Date.parse(read.fromInstant) - 86_400_000), until: new Date(Date.parse(read.toInstant) + 86_400_000) }
   const windows = readWindows(span)
@@ -1269,14 +1282,13 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
   const overlaps = (interval: { start: string; end: string }, session: SessionFacts) => interval.start < session.ends_at && interval.end > session.starts_at
   // The provider rule `providerUnavailableSql` guards a write with, applied to the rows this read holds.
   const providerBlocks = (session: SessionFacts): boolean => {
-    if (kind === 'service' && (config.scheduling_mode !== 'provider' || !member || !provider?.profile_published)) return true
-    if (config.scheduling_mode === 'provider' && !member) return true
-    if (!member) return false
-    if (!provider) return true
+    if (keepsBookedMember(kind) && !schedule.hasBookablePerson) return true
+    if (config.scheduling_mode !== 'provider') return kind === 'service'
+    if (!provider || (kind === 'service' && !provider.profile_published)) return true
     if (!windows.some(window => window.start <= session.starts_at && window.end >= session.ends_at)) return true
     if (timeOff.some(away => overlaps(away, session))) return true
     if (busy.some(interval => overlaps(interval, session))) return true
-    return commitments.some(taken => taken.member_id === member && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
+    return commitments.some(taken => taken.member_id === provider.member_id && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
   }
   const claims = new Map(own.map(row => [row.id, row]))
   const opensFor = locationHours()
@@ -1303,11 +1315,11 @@ export async function readSlots(db: DbClient, read: SlotRead): Promise<Map<strin
 }
 
 /** One offering's slot calendar; an offering that takes no bookings is not found. */
-async function readSlotCalendar(db: DbClient, input: SlotRange & { scope: SlotReadScope; prepared?: SlotRead['prepared'] }): Promise<SlotCalendar> {
+async function readSlotCalendar(db: DbClient, input: SlotRange & Pick<SlotRead, 'scope' | 'prepared' | 'replacingBookingId'>): Promise<SlotCalendar> {
   const calendar = (await readSlots(db, {
     organization: { query: '?', params: [input.organizationId] }, products: { query: 'SELECT ?', params: [input.productId] },
     locationId: input.locationId, fromInstant: input.fromInstant, toInstant: input.toInstant, scope: input.scope,
-    now: input.now ?? new Date().toISOString(), prepared: input.prepared,
+    now: input.now ?? new Date().toISOString(), prepared: input.prepared, replacingBookingId: input.replacingBookingId,
   })).get(input.productId)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
   return calendar
@@ -1552,6 +1564,7 @@ interface SessionSelector {
   sessionId: string
   locationId?: string | null
   now?: string
+  replacingBookingId?: string
 }
 
 export type SavedBookingOpening = Pick<ProductSession, 'starts_at' | 'location_id'>
@@ -1670,26 +1683,25 @@ export class CapacityUnavailableError extends Error {
  * atomically, so the release lands before this predicate counts seats, and a
  * failure anywhere leaves the guest's original seat untouched.
  */
-export interface SessionAllocationInput {
+export type SessionAllocationInput = {
   env: CloudflareEnv
   organizationId: string; productId: string; sessionId: string; partySize: number; now: string
   resolved?: ResolvedBookingSession
-  saved?: SessionAllocationFacts | null
   /** Test a proposed allocation without writing its projected session. */
   preview?: boolean
   /** Publication keeps its page when sale is disabled; bookings require active sale by default. */
   requireActive?: boolean
-  replacingBookingId?: string | null
   /** The conversation the claim answers, and the key its decision is recorded under: the claim lands only while nobody has answered. */
   requireUndecided?: { requestId: string; organizationId: string; decisionDedupeKey: string } | null
-}
+} & ({ saved?: SessionAllocationFacts | null; replacingBookingId?: undefined } | { replacingBookingId: string; saved?: never })
 
 type SessionAllocationFacts = Pick<ProductSession, 'starts_at' | 'ends_at' | 'location_id'> &
   Pick<SessionLocation, 'opening_hours' | 'special_hours'> & { timezone: string | null; status: string | null; provider_id: string | null }
 
-export function sessionAllocationFactsQuery(organization: string, product: string, session: string) {
-  return `SELECT s.starts_at,s.ends_at,s.location_id,l.timezone,l.status,l.opening_hours,l.special_hours,${providerMemberSql('s')} AS provider_id
+export function sessionAllocationFactsQuery(organization: string, product: string, session: string, movingBooking?: string) {
+  return `SELECT s.starts_at,s.ends_at,s.location_id,l.timezone,l.status,l.opening_hours,l.special_hours,${providerMemberSql('s', movingBooking ? 'moving' : undefined)} AS provider_id
     FROM product_sessions s LEFT JOIN business_locations l ON l.id=s.location_id AND l.organization_id=s.organization_id
+    ${movingBooking ? `LEFT JOIN bookings moving ON moving.id=${movingBooking} AND moving.organization_id=s.organization_id AND moving.product_id=s.product_id` : ''}
     WHERE s.id=${session} AND s.organization_id=${organization} AND s.product_id=${product} AND s.status='scheduled'`
 }
 
@@ -1705,8 +1717,9 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
     location = resolved.guard
     availability = resolved.providerAvailability
   } else {
-    const session = input.saved === undefined ? await queryFirst<SessionAllocationFacts>(db, sessionAllocationFactsQuery('?', '?', '?'),
-      [input.sessionId, input.organizationId, input.productId]) : input.saved
+    const replaced = input.replacingBookingId ? [input.replacingBookingId] : []
+    const session = input.saved === undefined ? await queryFirst<SessionAllocationFacts>(db, sessionAllocationFactsQuery('?', '?', '?', replaced.length ? '?' : undefined),
+      [...replaced, input.sessionId, input.organizationId, input.productId]) : input.saved
     if (!session) return { query: '0', params: [] }
     location = { query: 's.location_id IS ? AND s.starts_at=? AND s.ends_at=?', params: [session.location_id, session.starts_at, session.ends_at] }
     if (session.location_id !== null) {
@@ -1721,15 +1734,19 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
   const virtual = input.preview ? resolved?.session : undefined
   const source = virtual ? `(SELECT ? AS id, ? AS organization_id, ? AS product_id, ? AS location_id, ? AS starts_at,
     ? AS ends_at, ? AS timezone, ? AS capacity, ? AS source_occurrence_key, ? AS status)` : 'product_sessions'
+  const moving = input.replacingBookingId ? 'moving' : undefined
   return { query: `${input.requireUndecided
         ? `EXISTS (SELECT 1 FROM conversations WHERE id = ? AND organization_id = ?)
            AND NOT EXISTS (SELECT 1 FROM messages WHERE dedupe_key = ?) AND `
         : ''}EXISTS (
         SELECT 1 FROM ${source} s
+        ${moving ? 'LEFT JOIN bookings moving ON moving.id=? AND moving.organization_id=s.organization_id AND moving.product_id=s.product_id' : ''}
         WHERE s.id = ? AND s.organization_id = ? AND s.product_id = ?
           AND s.status = 'scheduled'
           AND EXISTS (SELECT 1 FROM product_booking_configs c JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
             WHERE c.product_id=s.product_id AND c.organization_id=s.organization_id AND c.duration_minutes>0
+              AND (p.kind NOT IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')}) OR
+                ${bookingPersonEligibleSql('s', moving ? 'CASE WHEN moving.id IS NOT NULL THEN moving.assigned_member_id ELSE c.assigned_member_id END' : 'c.assigned_member_id')})
               ${input.requireActive === false ? '' : 'AND p.active=1'} AND (s.location_id IS NOT NULL OR c.held_online=1)
               AND julianday(s.starts_at) > julianday('now') + COALESCE(c.advance_notice_minutes, 0) / 1440.0)
           AND (${location.query})
@@ -1742,7 +1759,7 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
                ${input.requireActive === false ? '' : 'AND pl.active = 1'} AND pl.published = 1
           ))
           AND s.starts_at > ?
-          AND NOT ${providerUnavailableSql('s', '?')}
+          AND NOT ${providerUnavailableSql('s', '?', providerMemberSql('s', moving))}
           AND (s.capacity IS NULL OR s.capacity >= ? + COALESCE((
             SELECT SUM(b.party_size) FROM bookings b
             WHERE b.product_session_id = s.id AND b.id IS NOT ? AND ${CAPACITY_CONSUMING_SQL}
@@ -1753,6 +1770,7 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
         : []),
       ...(virtual ? [virtual.id, virtual.organization_id, virtual.product_id, virtual.location_id, virtual.starts_at, virtual.ends_at,
         virtual.timezone, virtual.capacity, virtual.source_occurrence_key, virtual.status] : []),
+      ...(moving ? [input.replacingBookingId] : []),
       input.sessionId, input.organizationId, input.productId, ...location.params!, ...(input.preview ? resolved?.previewGuard.params ?? [] : []), input.now, ...providerAvailabilityParams(availability), input.replacingBookingId ?? null, input.partySize, input.replacingBookingId ?? null,
   ] }
 }
@@ -1763,7 +1781,7 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
  * may move to another location's tables, taking that product's option
  * (`productVariantId`); `fromProductId` is the product it is booked on now.
  */
-export async function sessionMoveQuery(db: DbClient, input: SessionAllocationInput & { bookingId: string; fromProductId: string; productVariantId: string; writeGuard?: BatchQuery
+export async function sessionMoveQuery(db: DbClient, input: Omit<SessionAllocationInput, 'replacingBookingId' | 'saved'> & { bookingId: string; fromProductId: string; productVariantId: string; writeGuard?: BatchQuery
   /** A booking paid by a deposit (#2179): its whole price for the party it moves with; null keeps the stored one. */
   totalMinor?: number | null }): Promise<BatchQuery> {
   const allocation = await sessionAllocationPredicate(db, { ...input, replacingBookingId: input.bookingId })

@@ -656,7 +656,7 @@ export function bookingChangeMessage(input: BookingChangeEventInput): MemberAler
       accepted: 'The new details are confirmed.',
       declined: 'The current details stay booked.',
       withdrawn: 'The current details stay booked, and there is nothing to answer.',
-      changed: `The new details are confirmed${input.channel ? ` on ${input.channel}` : ''}, and the home's calendar here follows them.`,
+      changed: `The new details are confirmed${input.channel ? ` on ${input.channel}` : ''}${input.recordKind === 'stay' ? ", and the home's calendar here follows them" : ''}.`,
     }[input.status],
     facts: facts(
       fact('guestName', counterparty, input.guestName, true),
@@ -672,7 +672,7 @@ export function bookingChangeMessage(input: BookingChangeEventInput): MemberAler
         : comparison(input.current.assignee ?? 'Unassigned', input.requested.assignee ?? 'Unassigned')),
       fact('recordKind', 'Booking', input.offering ?? what.charAt(0).toUpperCase() + what.slice(1), true),
     ),
-    primaryAction: { url: input.replyUrl, label: awaitingHost ? 'Review requested changes' : input.status === 'changed' ? 'Open stay' : 'Open conversation' },
+    primaryAction: { url: input.replyUrl, label: awaitingHost ? 'Review requested changes' : input.status === 'changed' && input.recordKind === 'stay' ? 'Open stay' : 'Open conversation' },
     category: 'reservations_bookings',
     emailPurpose: 'transactional',
     emailReason: `You received this email because changes were proposed or answered for a ${input.recordKind} with ${input.organizationName} and you receive its booking notifications.`,

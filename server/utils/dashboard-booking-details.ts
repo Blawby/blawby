@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { bookingDay, timedBookingActions } from '~/server/domain/requests'
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT } from '~/server/domain/conversations'
@@ -210,8 +211,8 @@ function bookingRowQuery(
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
-        FROM bookings b JOIN products p ON p.id = b.product_id
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, ${bookingAssignedMemberSql('b', 'cfg.assigned_member_id', 'p.kind')} AS assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
+        FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
     LEFT JOIN business_locations l ON l.id = record.location_id AND l.organization_id = record.organization_id
@@ -558,7 +559,7 @@ export function bookingChangeSlotRead(organization: BatchQuery, bookingId: strin
   }
   const slots = slotReadQueries({ organization: { query: 'merged_set.organization_id', params: [] }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
     fromInstant: { query: 'merged_set.from_instant', params: [] }, toInstant: { query: 'merged_set.to_instant', params: [] },
-    scope: 'bookable', now: new Date().toISOString() })
+    scope: 'bookable', replacingBookingId: bookingId, now: new Date().toISOString() })
   const bounds = { query: 'SELECT merged_set.from_instant, merged_set.to_instant' }
   const merged = mergeStatements(products, [bounds, ...parts, ...slots])
   return {

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:41b126a47fd0cb8e82d1fad2829b29125d31d1a9af60567368db83528170eca6",
-  "documentationFingerprint": "sha256:378523db63c6d96ed79cd30ae6816d0bee26969d932c796824558cf61397de45",
+  "fingerprint": "sha256:32cf9d98bd1a138a886118a268df1c79f7478270324ae2c99ce2e20cab04e3f5",
+  "documentationFingerprint": "sha256:3277cbba089ba299f87b58c5c5ac2bfe88a94497e588208b379f2ad8e05c450c",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -2124,6 +2124,7 @@
               "kind": {
                 "enum": [
                   "turnover",
+                  "message_delivery",
                   "booking_review",
                   "booking_change",
                   "custom",
@@ -29801,6 +29802,7 @@
               "kind": {
                 "enum": [
                   "turnover",
+                  "message_delivery",
                   "booking_review",
                   "booking_change",
                   "custom",
@@ -37514,17 +37516,6 @@
                     "id": {
                       "type": "string"
                     },
-                    "receipt": {
-                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "retryable": {
-                      "description": "A message that was not delivered and can be sent again as it was written: Try again in Messages.",
-                      "type": "boolean"
-                    },
                     "type": {
                       "enum": [
                         "message",
@@ -37541,40 +37532,6 @@
                   "type": "object"
                 },
                 "type": "array"
-              },
-              "failed_sends": {
-                "description": "Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.",
-                "items": {
-                  "properties": {
-                    "body": {
-                      "type": "string"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "reason": {
-                      "type": "string"
-                    },
-                    "sent_at": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "title",
-                    "reason",
-                    "sent_at"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "not_delivered": {
-                "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
-                "type": "boolean"
               },
               "page": {
                 "properties": {
@@ -37624,8 +37581,7 @@
               "entries",
               "page",
               "viewer_role",
-              "capabilities",
-              "not_delivered"
+              "capabilities"
             ],
             "type": "object"
           },
@@ -37639,17 +37595,6 @@
                   "properties": {
                     "id": {
                       "type": "string"
-                    },
-                    "receipt": {
-                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "retryable": {
-                      "description": "A message that was not delivered and can be sent again as it was written: Try again in Messages.",
-                      "type": "boolean"
                     },
                     "type": {
                       "enum": [
@@ -64445,10 +64390,6 @@
                     "null"
                   ]
                 },
-                "not_delivered": {
-                  "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
-                  "type": "boolean"
-                },
                 "preview": {
                   "type": "string"
                 },
@@ -64487,8 +64428,7 @@
                 "preview_from",
                 "time",
                 "unread",
-                "muted_at",
-                "not_delivered"
+                "muted_at"
               ],
               "type": "object"
             },
@@ -69656,6 +69596,7 @@
           "kind": {
             "enum": [
               "turnover",
+              "message_delivery",
               "booking_review",
               "booking_change",
               "custom",
@@ -70043,6 +69984,7 @@
                       "kind": {
                         "enum": [
                           "turnover",
+                          "message_delivery",
                           "booking_review",
                           "booking_change",
                           "custom",
@@ -84301,10 +84243,14 @@
     {
       "name": "remove_organization_member",
       "title": "Remove organization member",
-      "description": "Remove a teammate from this business.",
+      "description": "Remove a teammate from this business. Their upcoming consultations and experiences, and the consultations and experiences they run, go to assigned_member_id; without it, each booking goes to its offering’s person or the owner, and each offering to the owner. Refused, naming each one, when that person cannot hold it or has time off, a Google Calendar busy time or another booking then, or is outside their working hours for an offering they schedule.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "assigned_member_id": {
+            "description": "A current member who takes all their upcoming bookings and the offerings they run. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
+          },
           "member_id": {
             "type": "string"
           },
@@ -93710,6 +93656,7 @@
               "kind": {
                 "enum": [
                   "turnover",
+                  "message_delivery",
                   "booking_review",
                   "booking_change",
                   "custom",
@@ -114292,7 +114239,7 @@
     {
       "name": "update_product_booking",
       "title": "Update product booking",
-      "description": "Edit a booking’s private notes, or a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
+      "description": "Edit a booking’s private notes, give an upcoming consultation or experience to another member, or edit a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -114355,6 +114302,11 @@
             "required": [
               "private_notes"
             ]
+          },
+          {
+            "required": [
+              "assigned_member_id"
+            ]
           }
         ],
         "properties": {
@@ -114370,6 +114322,10 @@
               "string",
               "null"
             ]
+          },
+          "assigned_member_id": {
+            "description": "From list_organization_members. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
           },
           "booking_id": {
             "description": "From list_product_bookings; not conversation_id.",
@@ -114555,6 +114511,12 @@
           },
           {
             "properties": {
+              "assigned_member_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "booking_id": {
                 "minLength": 1,
                 "type": "string"
@@ -114578,7 +114540,8 @@
               "booking_id",
               "unit",
               "version",
-              "private_notes"
+              "private_notes",
+              "assigned_member_id"
             ],
             "type": "object"
           }
@@ -123717,6 +123680,7 @@
               "kind": {
                 "enum": [
                   "turnover",
+                  "message_delivery",
                   "booking_review",
                   "booking_change",
                   "custom",
@@ -124175,11 +124139,11 @@
       "toolContracts": {
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
-        "get_conversation": "sha256:0557eb8c1a08bc748cebf3ed7530af7e8b4c99a5f32d6bbd74a376004905c529",
+        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
@@ -124297,11 +124261,11 @@
       },
       "toolContracts": {
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
-        "get_conversation": "sha256:0557eb8c1a08bc748cebf3ed7530af7e8b4c99a5f32d6bbd74a376004905c529",
+        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
+        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",

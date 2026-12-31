@@ -44,7 +44,7 @@ test('a thread and the record it refers to commit and cancel as one', { timeout:
       // The branch offers it: a session at a location takes seats only while
       // that location is still selling the product.
       `INSERT INTO product_locations (organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES ('${ORG}','product-proof','${LOCATION}',1,1,'${ACTOR}','${ACTOR}')`,
-      `INSERT INTO product_booking_configs (product_id,organization_id,unit,duration_minutes,default_capacity,scheduling_mode,created_by,updated_by) VALUES ('product-proof','${ORG}','slot',120,1,'business','${ACTOR}','${ACTOR}')`,
+      `INSERT INTO product_booking_configs (product_id,organization_id,unit,duration_minutes,default_capacity,scheduling_mode,assigned_member_id,created_by,updated_by) VALUES ('product-proof','${ORG}','slot',120,1,'business','member-proof','${ACTOR}','${ACTOR}')`,
       `INSERT INTO product_sessions (id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by)
         VALUES ('session-proof','${ORG}','product-proof','${LOCATION}','Asia/Bangkok','${at(8, 7)}','${at(8, 9)}',1,'scheduled','${ACTOR}','${ACTOR}')`,
       `INSERT INTO product_sessions (id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by)

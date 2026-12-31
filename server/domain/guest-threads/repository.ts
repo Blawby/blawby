@@ -24,6 +24,7 @@ import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatch
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 
 /**
  * The booking a conversation is about.
@@ -251,7 +252,7 @@ function inboxScope(organizationId: string | { sql: string } | null, opts: Omit<
     params.push(d1JsonStringSet(opts.conversationIds))
   }
   if (opts.locationId) { where += ' AND gt.location_id = ?'; params.push(opts.locationId) }
-  if (opts.assignedMemberId) { where += ' AND EXISTS (SELECT 1 FROM product_booking_configs config WHERE config.organization_id = gt.organization_id AND config.product_id = op.product_id AND config.assigned_member_id = ?)' ; params.push(opts.assignedMemberId) }
+  if (opts.assignedMemberId) { where += ` AND ${bookingAssignedMemberSql('op')} = ?`; params.push(opts.assignedMemberId) }
   if (opts.type) where += threadTypeWhere(opts.type)
   if (typeof opts.kind === 'string') where += kindWhere(opts.kind)
   else if (opts.kind) {
@@ -845,12 +846,11 @@ export function conversationTaskQueries(conversationId: string | BatchQuery, now
   }, {
     query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, assigned_member_id, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
       SELECT ?, b.organization_id, 'booking_review', 'booking', b.id, b.product_id, b.location_id,
-        CASE WHEN b.product_session_id IS NULL THEN NULL ELSE bc.assigned_member_id END,
+        CASE WHEN b.product_session_id IS NOT NULL THEN ${bookingAssignedMemberSql('b')} END,
         CASE WHEN ${stayRequestRespondBySql('b')} IS NOT NULL THEN b.created_at ELSE b.starts_at END,
         b.timezone, 'open', 'booking_review:' || b.id, 1, ?, ?
         FROM conversations c
         JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id
-        JOIN product_booking_configs bc ON bc.organization_id = b.organization_id AND bc.product_id = b.product_id
        WHERE c.id = ${conversation.query} AND c.kind = 'booking' AND b.status = 'pending' AND ${stayRequestPayBySql('c.id')} IS NULL
       ON CONFLICT (dedupe_key) DO NOTHING`,
     params: [crypto.randomUUID(), now, now, ...conversationParams],

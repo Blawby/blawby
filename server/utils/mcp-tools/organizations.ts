@@ -238,8 +238,8 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'remove_organization_member', description: 'Remove a teammate from this business.',
-    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' } }, required: ['member_id'],
+    name: 'remove_organization_member', description: 'Remove a teammate from this business. Their upcoming consultations and experiences, and the consultations and experiences they run, go to assigned_member_id; without it, each booking goes to its offering’s person or the owner, and each offering to the owner. Refused, naming each one, when that person cannot hold it or has time off, a Google Calendar busy time or another booking then, or is outside their working hours for an offering they schedule.',
+    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' }, assigned_member_id: { type: 'string', description: 'A current member who takes all their upcoming bookings and the offerings they run. A consultation needs a verified attorney with an approved public profile.' } }, required: ['member_id'],
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
@@ -413,7 +413,9 @@ export async function handleOrganizationsTools(ctx: McpExecutorContext): Promise
     }
     case 'remove_organization_member': {
       const { api, headers } = await requireMcpOrganizationApi(ctx.event, organization)
-      const result = await api.removeMember({ headers, body: { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id') } })
+      // Better Auth's removal carries who takes the upcoming bookings; its beforeRemoveMember hook checks them.
+      const body = { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id'), assigned_member_id: args.assigned_member_id === undefined ? undefined : requiredString(args, 'assigned_member_id') }
+      const result = await api.removeMember({ headers, body })
       return { member: result.member }
     }
     case 'cancel_organization_invitation': {

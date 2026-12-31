@@ -7,15 +7,17 @@ import { requestInsertQueries, threadPayloadForGuest } from '../../server/domain
 import { appendMessage, markConversationRead, markConversationUnread, type ConversationRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { planTemplateMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { getTask, listTasks, parseTaskListQuery, taskViewer, updateTask, type TaskViewer } from '../../server/domain/tasks.ts'
 import { guestThreadMessagingContext, type MessageTemplateRow } from '../../server/domain/guest-messaging.ts'
 import { receiveGuestEmail } from '../../server/domain/guest-threads/inbound-email.ts'
 import { claimSessionCapacity } from '../../server/utils/availability.ts'
 import { buildReplyToAddress, parseReplyToAddress } from '../../server/utils/reply-address.ts'
 import { loadConversationPage } from '../../server/domain/conversation-history.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
-import { archiveConversation, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
+import { archiveConversation, conversationTaskQueries, listConversations, prepareUnreadMailboxes, readGuestInbox, readWorkspaceInbox, unreadBadge } from '../../server/domain/guest-threads/repository.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { joinedMemberPrincipal, listOrganizationNotificationMembers, withViewer } from '../../server/utils/member-access.ts'
+import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
 // Unread is one statement (conversations.ts unreadSql): a message from someone
@@ -172,32 +174,33 @@ test('unread is a message from someone else after your read position, the same c
         payload: threadPayloadForGuest({ name: 'Guest', email: 'guest@proof.example' }), created_at: NOW }, undefined, { opening: `Booking for ${id}`, note: 'Looking forward to it' })
         .map(write => db.prepare(write.query).bind(...write.params)))
     }
-    assert.deepEqual(await guestThreads(CLEANER), ['consultation-conversation', 'dining-conversation', 'home-conversation'])
+    const assigned = ['consultation-conversation', 'dining-conversation', 'home-conversation']
+    assert.deepEqual(await guestThreads(CLEANER), assigned)
     await assert.rejects(transcript(CLEANER, 'booking-conversation'), { statusCode: 404 })
     await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'm-cleaner' WHERE product_id = 'class'").run()
-    const assigned = ['booking-conversation', 'consultation-conversation', 'dining-conversation', 'home-conversation']
-    assert.deepEqual(await guestThreads(CLEANER), assigned)
+    assert.deepEqual(await guestThreads(CLEANER), assigned, 'offering responsibility does not grant access to an earlier class booking')
     for (const id of assigned) assert.equal((await transcript(CLEANER, id)).viewer_role, 'member')
-    await markConversationRead(db, { ...adminThread, userId: CLEANER })
+    const diningThread = { ...adminThread, conversationId: 'dining-conversation', userId: CLEANER }
+    await markConversationRead(db, diningThread)
 
     const owner = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
     const coHostGrant = { listingId: 'home', memberId: 'm-cleaner' }
     await setListingAccess(db, env, owner, { ...coHostGrant, access: 'messaging' })
     await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'm-successor' WHERE assigned_member_id = 'm-cleaner'").run()
-    assert.deepEqual(await guestThreads(ADMIN), assigned)
-    assert.deepEqual(await guestThreads(SUCCESSOR), assigned)
-    assert.deepEqual(await guestThreads(CLEANER), ['home-conversation'], 'an independent host grant survives reassignment of that home')
+    assert.deepEqual(await guestThreads(ADMIN), ['booking-conversation', ...assigned])
+    assert.deepEqual(await guestThreads(SUCCESSOR), ['dining-conversation', 'home-conversation'])
+    assert.deepEqual(await guestThreads(CLEANER), ['consultation-conversation', 'home-conversation'], 'booked consultations and independent home grants survive an offering reassignment')
     assert.deepEqual(await bookingLinks(SUCCESSOR, 'home-conversation'), [['home-conversation', 'home-booking']])
     assert.deepEqual(await bookingLinks(CLEANER, 'home-conversation'), [['home-conversation', undefined]])
     assert.equal((await transcript(CLEANER, 'home-conversation')).viewer_role, 'member')
     await assert.rejects(transcript(CLEANER, 'booking-conversation'), { statusCode: 404 })
-    await assert.rejects(markConversationRead(db, { ...adminThread, userId: CLEANER }), { statusCode: 404 })
+    await assert.rejects(markConversationRead(db, diningThread), { statusCode: 404 })
     const recipients = async (requestId: string) =>
       (await listOrganizationNotificationMembers(env, ORG, { guestMessage: true, requestId })).map(recipient => recipient.userId).sort()
-    assert.deepEqual(await recipients('consultation-conversation'), [ADMIN, OWNER, SUCCESSOR])
+    assert.deepEqual(await recipients('consultation-conversation'), [ADMIN, CLEANER, OWNER])
     assert.deepEqual(await recipients('home-conversation'), [ADMIN, CLEANER, OWNER, SUCCESSOR])
     await setListingAccess(db, env, owner, { ...coHostGrant, access: null })
-    assert.deepEqual(await guestThreads(CLEANER), [])
+    assert.deepEqual(await guestThreads(CLEANER), ['consultation-conversation'])
     assert.equal((await transcript(CLEANER, 'team')).conversation.kind, 'team')
 
     await db.prepare("INSERT INTO organization (id,name,slug,default_currency,timezone) VALUES ('other-org','Other','other','USD','UTC')").run()
@@ -227,18 +230,19 @@ test('a class date is one conversation: the host writes once to everyone booked,
     await applySchema(db)
     const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example',
       STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example',
-      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only', EVENTS: captureEvents().binding }
     const ANA = 'ana', BEN = 'ben'
     await db.batch([
       `INSERT INTO organization (id,name,slug,subdomain,default_currency,timezone) VALUES ('${ORG}','Proof Kitchen','proof','proof','USD','UTC')`,
       `INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('proof-en', '${ORG}', 'en', 1, 'published')`,
-      ...[[OWNER, 'Owner'], [ANA, 'Ana Account'], [BEN, 'Ben Account']].map(([id, name]) => `INSERT INTO user (id,name,email,emailVerified) VALUES ('${id}','${name}','${id}@proof.example',1)`),
+      ...[[OWNER, 'Owner'], [ANA, 'Ana Account'], [BEN, 'Ben Account'], ['class-host', 'Class host'], ['next-host', 'Replacement host']].map(([id, name]) => `INSERT INTO user (id,name,email,emailVerified) VALUES ('${id}','${name}','${id}@proof.example',1)`),
       `INSERT INTO member (id,organizationId,userId,role,createdAt) VALUES ('m-owner','${ORG}','${OWNER}','owner',0)`,
+      `INSERT INTO member (id,organizationId,userId,role,createdAt) VALUES ('m-host','${ORG}','class-host','member',0),('m-next','${ORG}','next-host','member',0)`,
       `INSERT INTO business_locations (id,organization_id,slug,title,timezone) VALUES ('loc','${ORG}','loc','Kitchen','UTC')`,
       `INSERT INTO products (kind,id,organization_id,name,slug,active,created_by,updated_by) VALUES ('experience','class','${ORG}','Pizza Night','pizza',1,'${OWNER}','${OWNER}')`,
       `INSERT INTO product_variants (id,organization_id,product_id,name,created_by,updated_by) VALUES ('seat','${ORG}','class','Seat','${OWNER}','${OWNER}')`,
       `INSERT INTO product_locations (organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES ('${ORG}','class','loc',1,1,'${OWNER}','${OWNER}')`,
-      `INSERT INTO product_booking_configs (product_id,organization_id,unit,duration_minutes,default_capacity,scheduling_mode,assigned_member_id,created_by,updated_by) VALUES ('class','${ORG}','slot',60,8,'business','m-owner','${OWNER}','${OWNER}')`,
+      `INSERT INTO product_booking_configs (product_id,organization_id,unit,duration_minutes,default_capacity,scheduling_mode,assigned_member_id,created_by,updated_by) VALUES ('class','${ORG}','slot',60,8,'business','m-host','${OWNER}','${OWNER}')`,
       `INSERT INTO product_sessions (id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES ('session','${ORG}','class','loc','UTC','2099-01-01T18:00:00.000Z','2099-01-01T20:00:00.000Z',8,'scheduled','${OWNER}','${OWNER}')`,
     ].map(statement => db.prepare(statement)))
     const policy = JSON.stringify({ advance_notice_minutes: null, party_size_min: null, party_size_max: null, minimum_guest_age: null, accessibility_contact_required: false, payment: null, cancellation: null })
@@ -247,7 +251,7 @@ test('a class date is one conversation: the host writes once to everyone booked,
       userId, policyJson: policy, websiteSource: null,
       following: bookingId => requestInsertQueries({ id: `${userId}-booking-conversation`, kind: 'booking', organization_id: ORG, location_id: 'loc', booking_id: bookingId, user_id: userId,
         payload: threadPayloadForGuest({ name, email: `${userId}@guest.example` }), created_at: NOW }, { query: 'SELECT 1 FROM bookings WHERE id = ?', params: [bookingId] }, { opening: 'Pizza Night for 1', note: null }) })
-    await book(ANA, 'Ana Booked')
+    const { bookingId: anaBooking } = await book(ANA, 'Ana Booked')
     const { bookingId: benBooking } = await book(BEN, 'Ben Booked')
     const sessions = (await db.prepare("SELECT * FROM conversations WHERE kind = 'session'").all<ConversationRow>()).results
     assert.equal(sessions.length, 1, 'one conversation for the date, however many book it')
@@ -281,9 +285,34 @@ test('a class date is one conversation: the host writes once to everyone booked,
     const hosted = await loadConversationPage(db, env, { userId: OWNER, conversationId: session.id }, { before: null, limit: 40 })
     assert.deepEqual(hosted.conversation.session, { id: 'session', product_id: 'class', date: '2099-01-01', when: 'Thu, Jan 1, 6:00 PM' })
     assert.deepEqual(hosted.conversation.participants.filter(person => person.role === 'guest').map(person => person.name).sort(), ['Ana Booked', 'Ben Booked'], 'each guest is named as they booked')
+    await db.prepare("UPDATE product_booking_configs SET assigned_member_id = 'm-next' WHERE product_id = 'class' AND organization_id = ?").bind(ORG).run()
+    for (const conversationId of [session.id, `${ANA}-booking-conversation`]) {
+      const read = (userId: string) => loadConversationPage(db, env, { userId, conversationId }, { before: null, limit: 40 })
+      assert.equal((await read('class-host')).viewer_role, 'member')
+      await assert.rejects(read('next-host'), { statusCode: 404 })
+    }
+    const bookingConversationId = `${ANA}-booking-conversation`
+    await appendMessage(db, { conversationId: bookingConversationId, authorKind: 'guest', authorUserId: ANA,
+      eventName: 'booking_change.requested', body: 'Can we change the time?' }, conversationTaskQueries(bookingConversationId, NOW))
+    const memberViewer = (memberId: string, userId: string) => taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId, userId, role: 'member' }, { env }))
+    const changeTasks = async (viewer: TaskViewer) => {
+      const { sections } = await listTasks(db, viewer, parseTaskListQuery({ kind: 'booking_change' }), new Date(NOW))
+      return sections.flatMap(section => section.tasks)
+    }
+    const originalHost = await memberViewer('m-host', 'class-host')
+    const replacement = await memberViewer('m-next', 'next-host')
+    const hostTasks = await changeTasks(originalHost)
+    assert.deepEqual(hostTasks.map(task => task.booking_id), [anaBooking])
+    assert.deepEqual(await changeTasks(replacement), [])
+    const [change] = hostTasks
+    assert(change)
+    const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
+    await updateTask(db, await taskViewer(ownerPrincipal), change.id, { version: change.version, assigned_member_id: 'm-next' })
+    assert.deepEqual((await changeTasks(replacement)).map(task => [task.id, task.booking_id]), [[change.id, anaBooking]])
+    const handedOff = await getTask(db, replacement, change.id)
+    assert.deepEqual([handedOff.booking_id, handedOff.assignee?.id, handedOff.assignee?.you], [anaBooking, 'm-next', true])
 
     // Suggested replies and MCP read the date as what the conversation is about.
-    const ownerPrincipal = joinedMemberPrincipal({ userId: OWNER, organizationId: ORG, memberId: 'm-owner', role: 'owner' }, { env })
     assert.deepEqual((await guestThreadMessagingContext(db, ownerPrincipal, session.id)).record,
       { unit: 'slot', status: 'scheduled', name: 'Pizza Night', location: 'Kitchen', address: null, phone: null, party_size: 2, timezone: 'UTC', starts: '2099-01-01 18:00', ends: '2099-01-01 20:00' })
 
@@ -323,6 +352,9 @@ test('a class date is one conversation: the host writes once to everyone booked,
     assert.equal((await mailboxes(db, BEN)).badge_count, 0, 'the cancelled booking no longer gives access to the unread session')
     const later = await write({ userId: OWNER, role: 'member', body: 'Doors open at 5:45', key: 'session-note-2' })
     assert.deepEqual((await receipts(later.id)).map(row => row.to), [`${ANA}@guest.example`])
+    await db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?").bind(NOW, anaBooking).run()
+    const closedSession = await loadConversationPage(db, env, { userId: 'next-host', conversationId: session.id }, { before: null, limit: 40 })
+    assert(closedSession.entries.some(entry => entry.type === 'message' && entry.body === 'Bring an apron'))
   } finally {
     await runtime.dispose()
   }

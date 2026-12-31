@@ -134,7 +134,7 @@ export function writeDocuments(level: DashboardLevel, parents: readonly Dashboar
   const review = view === 'content' && target.searchParams.get('leaf') === 'review'
   const booking = ['booking', 'booking_new', 'stay_new', 'purchase'].includes(view ?? '') || level.path.includes('/calendar/sessions/')
   const payment = view === 'purchase' || view === 'payments' || leaf === 'refund-approval' || change?.kind === 'order'
-    || booking && !['guest', 'private-note', 'guest-review'].includes(leaf ?? '')
+    || booking && !['guest', 'person', 'private-note', 'guest-review'].includes(leaf ?? '')
   const related = booking ? ['', '/calendar', '/messages']
     : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
       : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu', '/locations'] : team ? ['/team', ''] : []

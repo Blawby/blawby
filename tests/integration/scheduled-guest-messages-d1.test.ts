@@ -515,10 +515,11 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(resent.status, 'sent')
     assert.equal(await db.prepare('SELECT m.body FROM scheduled_guest_messages s JOIN messages m ON m.id = s.message_id WHERE s.id = ?').bind(providerFailed.id).first('body'), 'Hey Eve, thanks for booking.')
 
-    // A message that fails while it is planned alerts the business: here the day before arrival skips 02:30.
-    const march = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2, 1))
-    const springForward = addLocalDays(march.toISOString().slice(0, 10), (7 - march.getUTCDay()) % 7 + 7)
-    const gus = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gus', check_in_date: addLocalDays(springForward, 1), check_out_date: addLocalDays(springForward, 2), adults: 1, guest_name: 'Gus', guest_email: 'gus@example.test', total_minor: 15_000 })
+    // A message that fails while it is planned alerts the business: here the day before arrival skips 02:30. The dates may already be held, which is beside the point.
+    const secondSundayOfMarch = (year: number) => { const first = new Date(Date.UTC(year, 2, 1)); return addLocalDays(first.toISOString().slice(0, 10), (7 - first.getUTCDay()) % 7 + 7) }
+    const thisYear = new Date().getUTCFullYear()
+    const springForward = secondSundayOfMarch(thisYear) > addLocalDays(localDateAt(new Date(), zone), 2) ? secondSundayOfMarch(thisYear) : secondSundayOfMarch(thisYear + 1)
+    const gus = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gus', check_in_date: addLocalDays(springForward, 1), check_out_date: addLocalDays(springForward, 2), adults: 1, guest_name: 'Gus', guest_email: 'gus@example.test', total_minor: 15_000, overbooking: true })
     await queue.drain(env, 'stay.changed')
     const alerts = () => db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries WHERE purpose = 'owner_alert'").first<number>('n')
     const early = await saveMessageTemplate(db, env, manager, null, { title: 'Early note', body: 'Safe travels.', schedule: { trigger: 'check_in', offset_days: -1, local_time: '02:30', product_ids: [cabin.id] } })

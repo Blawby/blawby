@@ -1894,11 +1894,14 @@ test('a screen whose code did not download is reported and Try again loads it', 
   const recorded = await report
   expect(recorded.request().postDataJSON()).toMatchObject({ context: 'Expo Router error boundary', error_chain: [{ name: 'AsyncRequireError' }] })
   expect(recorded.status()).toBe(200)
+  // A browser refresh here loads the page that failed, as Try again does.
+  const products = new RegExp(`/dashboard/${tenant.slug}/products`)
+  await expect(page).toHaveURL(products)
   await saveDashboardFixesEvidence(page, testInfo, 'screen-code-not-downloaded.png')
   await failure.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.locator('[id^="dashboard-panel-"]').first()).toBeVisible()
   await expect(failure).toHaveCount(0)
-  await expect(page).toHaveURL(new RegExp(`/dashboard/${tenant.slug}/products`))
+  await expect(page).toHaveURL(products)
   await saveDashboardFixesEvidence(page, testInfo, 'screen-code-retried.png')
 })
 

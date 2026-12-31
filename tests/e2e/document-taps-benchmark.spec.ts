@@ -22,7 +22,7 @@ const endpoint = (route: string) => {
 }
 const id = (name: string) => `[data-testid=${JSON.stringify(name)}]`
 const byHref = (page: Page, to: string) => page.locator(`a[href=${JSON.stringify(to)}]`).filter({ visible: true }).first()
-type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; markerDocument?: string; editable?: string; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
+type Destination = { name: string; from: string; to: string; control(page: Page): Locator; marker: string; markerDocument?: string; editable?: string; readOnOpen?: true; prepare?(page: Page): Promise<void>; back?(page: Page): Promise<void> }
 
 const conversationLevel = (address: string) => resolveDashboardLevels(address).find(level => level.id === CONVERSATION_LEVEL_ID)
 function composer(to: string) {
@@ -55,7 +55,7 @@ async function markTap(page: Page, control: Locator, marker: string, editable?: 
     Reflect.deleteProperty(window, 'tapStarted')
     Reflect.deleteProperty(window, 'tapResult')
   }, { target: marker, editable })
-  if (page.viewportSize()?.width === 375) await control.tap()
+  if ((page.viewportSize()?.width ?? Infinity) <= 390) await control.tap()
   else await control.click()
   try {
     await page.waitForFunction(() => Reflect.has(window, 'tapResult'), undefined, { timeout: 15_000 })
@@ -77,12 +77,12 @@ async function markTap(page: Page, control: Locator, marker: string, editable?: 
   }, captureScripts)
 }
 
-function captureRequests(session: CDPSession, origin: string) {
-  const counts: { path: string; priority: string; at: number; end?: number; bytes?: number; firstByte?: number; timing?: string; ray?: string }[] = []
+function captureRequests(session: CDPSession, origin: string, includeMedia = false) {
+  const counts: { path: string; priority: string; at: number; end?: number; bytes?: number; firstByte?: number; timing?: string; ray?: string; d1?: number; worker?: number }[] = []
   const requests = new Map<string, { item: typeof counts[number]; timestamp: number }>()
   session.on('Network.requestWillBeSent', ({ requestId, request, wallTime, timestamp }) => {
     const url = new URL(request.url)
-    if (url.origin !== origin || !url.pathname.startsWith('/api/')) return
+    if (url.origin !== origin || !(url.pathname.startsWith('/api/') || includeMedia && url.pathname.startsWith('/__media/'))) return
     const item = { path: url.pathname + url.search, priority: request.initialPriority, at: wallTime * 1000 }
     counts.push(item)
     requests.set(requestId, { item, timestamp })
@@ -91,8 +91,13 @@ function captureRequests(session: CDPSession, origin: string) {
     const item = requests.get(requestId)?.item
     if (!item) return
     item.firstByte = response.timing?.receiveHeadersStart
-    item.timing = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'server-timing')?.[1]
-    item.ray = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'cf-ray')?.[1]
+    const headers = new Map(Object.entries(response.headers).map(([key, value]) => [key.toLowerCase(), value]))
+    item.timing = headers.get('server-timing')
+    item.ray = headers.get('cf-ray')
+    const d1 = headers.get('x-d1-round-trip-count')
+    const worker = headers.get('x-total-duration-ms')
+    if (d1 !== undefined) item.d1 = Number(d1)
+    if (worker !== undefined) item.worker = Number(worker)
   })
   session.on('Network.loadingFinished', ({ requestId, encodedDataLength, timestamp }) => {
     const sent = requests.get(requestId)
@@ -211,7 +216,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     { name: 'today-thread', from: root, ...composer(todayThread),
       control: page => page.locator(`#root a[data-testid^="today-item:"][href=${JSON.stringify(todayThread)}]`).filter({ visible: true }).first(),
       back: async page => { await page.locator('#root').getByRole('link', { name: 'Today', exact: true }).click() } },
-    { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]',
+    { name: 'inbox-search', from: inbox + '?editMode=translations', to: search, control: page => page.getByRole('button', { name: 'Search messages', exact: true }).first(), marker: 'input[aria-label="Search messages"]', readOnOpen: true,
       back: async page => {
         await page.getByRole('button', { name: 'Close search', exact: true }).first().click()
         if (page.viewportSize()?.width === 1280) await page.waitForURL(url => url.pathname === inboxReturn)
@@ -226,6 +231,46 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
       if (!documents[route]) await read(route)
     }
     await writeFile(info.outputPath('dashboard-documents.json'), JSON.stringify(documents))
+  }
+
+  if (!pair && profile === '375-1') {
+    const today = { name: 'Today', to: root, marker: `[data-first-part="today-title"], ${id('today-title')}` }
+    const calendar = { name: 'Calendar', to: all, marker: `[data-calendar-home], ${id('calendar-home-' + cabin.home.product_id)}` }
+    const catalog = { name: 'Catalog', to: root + '/products', marker: '#dashboard-panel-catalog :is(h1,h2,[role="heading"])' }
+    const messages = { name: 'Messages', to: inbox, marker: id('inbox-title') }
+    const tasks = { name: 'Tasks', to: root + '/tasks', marker: id('tasks-title') }
+    const postLoad = []
+    for (const width of [390, 1440]) for (const [source, next] of [[today, calendar], [calendar, catalog], [catalog, messages], [messages, today], [tasks, messages]] as const) {
+      const context = await browser.newContext({ baseURL, storageState, viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 })
+      try {
+        const page = await context.newPage()
+        const session = await context.newCDPSession(page)
+        await session.send('Network.enable')
+        const requests = captureRequests(session, baseURL!, true)
+        await page.goto(source.to, { waitUntil: 'commit' })
+        await expect(page.locator(source.marker).filter({ visible: true }).first()).toBeVisible()
+        await page.waitForFunction(() => {
+          const first = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
+          return first !== undefined && performance.now() >= first + 2000
+        })
+        const paint = await page.evaluate(() => performance.timeOrigin + performance.getEntriesByName('first-contentful-paint')[0]!.startTime)
+        const background = requests.filter(request => request.at >= paint && request.at < paint + 2000)
+        const control = page.getByTestId('dashboard-nav').getByRole('link', { name: next.name, exact: true })
+        const address = await control.getAttribute('href')
+        if (!address) throw new Error(`The ${next.name} tab has no address`)
+        const documentPath = endpoint(address)
+        const tap = await markTap(page, control, next.marker)
+        const tapTime = await page.evaluate(start => performance.timeOrigin + start, tap.start)
+        await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.origin).href)
+          .some(entry => (entry as PerformanceResourceTiming).responseStatus === 200), documentPath)
+        const destination = requests.filter(request => request.path === documentPath && request.end !== undefined).at(-1)
+        postLoad.push({ width, screen: source.name, next: next.name, api: background.filter(request => request.path.startsWith('/api/')).length,
+          d1: background.reduce((total, request) => total + (request.d1 ?? 0), 0), missingD1: background.filter(request => request.d1 === undefined).length,
+          draw: tap.elapsed, prefetched: destination !== undefined && destination.at < tapTime,
+          roundTrip: destination?.end === undefined ? undefined : destination.end - destination.at, worker: destination?.worker })
+      } finally { await context.close() }
+    }
+    await writeFile(info.outputPath(`dashboard-post-load-${arm}.json`), JSON.stringify(postLoad, null, 2))
   }
 
   for (const [width, cpu] of [[375, 1], [375, 4], [1280, 1]] as const) {
@@ -303,7 +348,9 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
         if (phase === 'ready') {
           // Keep both arms idle for the same interval. On a paired phone, readiness is the conversation read.
           await page.waitForFunction(() => performance.now() > (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity) + 900, undefined, { timeout: 15_000 })
-          if (arm === 'candidate' && step.to === nightly) {
+          if (arm === 'candidate' && step.readOnOpen) {
+            expect(counts.filter(request => request.path === target), `${step.name} reads before opening`).toHaveLength(0)
+          } else if (arm === 'candidate' && step.to === nightly) {
             const payload = JSON.parse(await page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`).textContent() ?? '') as DashboardPage
             const selection = catalogScreenDocumentSchema.parse(payload.paint?.documents[endpoint(step.from)])
             const form = catalogScreenDocumentSchema.parse(selection.documents?.[target])
@@ -330,6 +377,11 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
           expect(counts.filter(request => request.path === destination), `${step.name} reservation reads before opening`).toHaveLength(0)
         }
         const tap = await markTap(page, source, step.marker, step.editable, phase === 'early' || step.markerDocument !== undefined)
+        if (arm === 'candidate' && step.readOnOpen) {
+          await page.waitForFunction(path => performance.getEntriesByName(new URL(path, location.origin).href)
+            .some(entry => (entry as PerformanceResourceTiming).responseStatus === 200), target)
+          expect(counts.filter(request => request.path === target), `${step.name} reads on opening`).toHaveLength(1)
+        }
         if (pairedReady) {
           // Both builds read the reservation on entry. Let that read finish before measuring either revisit.
           await page.waitForFunction(({ href, start }) => performance.getEntriesByName(href).some(entry =>

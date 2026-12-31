@@ -134,9 +134,11 @@ test('a read its callers left finishes, a caller that comes back joins it, and i
   closing.abort()
   await left
   assert.equal(reads[0]?.aborted, false)
+  assert.equal(store.busy(), true)
   const back = store.read(path, new AbortController().signal)
   answer.resolve({ text: 'saved' })
   assert.deepEqual(await back, { text: 'saved' })
+  assert.equal(store.busy(), false)
   assert.equal(reads.length, 1)
   assert.deepEqual(store.held(path), { text: 'saved' })
   assert.deepEqual(await store.prefetch(path), { text: 'saved' })
@@ -209,9 +211,9 @@ test('a read ahead every caller left is cancelled, kept nowhere and not reported
   const ahead = assert.rejects(store.prefetch(path, idle.signal), { name: 'AbortError' })
   assert.equal(store.busy(), false)
   idle.abort()
-  await ahead
   assert.equal(reads[0]?.aborted, true)
   assert.equal(store.arriving(path), undefined)
+  await ahead
   let quiet = 0
   const unquiet = store.whenQuiet(() => { quiet++ })
   const opened = store.read(path)

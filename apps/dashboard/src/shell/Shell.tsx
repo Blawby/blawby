@@ -99,6 +99,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   }, [store, url, destinationDocument, foregroundDocument, covered])
   const shown = useRef(levels)
   shown.current = levels
+  const pauseReadAhead = useRef<(destination?: string) => void>(undefined)
   // A navigation reads its foreground document while the router commits the new pane.
   // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
   // only the list's fresh read says which one opens (Panes).
@@ -122,7 +123,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     const startsRead = web && level && level.documentPath !== current?.documentPath &&
       (level.id === 'booking-details' || level.id === 'stay-nights' || level.id === 'stay-night-setting' || level.pane === 'editor' && level.id === 'product' || openingLayout ||
       (level.id === 'org-calendar' && new URL(action.to, host.apiBaseUrl).searchParams.has('product_id')))
-    const cancelRead = store.open(sameWorkspace ? (openingThread ?? level)?.documentPath : undefined, Boolean(openingThread || startsRead))
+    const openingDocument = sameWorkspace ? (openingThread ?? level)?.documentPath : undefined
+    pauseReadAhead.current?.(openingDocument ?? '')
+    const cancelRead = store.open(openingDocument, Boolean(openingThread || startsRead))
     if (web && level && (openingLayout || level.id === 'product-agreement-template')) {
       void preloadScreen(level.screen, undefined, level.id).catch(error => host.reportError(error, 'Dashboard screen'))
     }
@@ -173,8 +176,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if (!next) return
       level = next.level
       address = next.to
-      const served = firstPaint ? seeds.current.documents?.[level.documentPath] : undefined
-      value = served ?? await store.prefetch(level.documentPath, signal)
+      value = firstPaint
+        ? seeds.current.documents?.[level.documentPath] ?? store.held(level.documentPath) ?? await store.read(level.documentPath, signal)
+        : await store.prefetch(level.documentPath, signal)
     }
   }
   // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
@@ -203,7 +207,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   }
   const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
   const prefer = useRef<(level: DashboardLevel) => void>(undefined)
-  const touched = useRef<() => void>(undefined)
   // The reader is about to choose a tab (pointing at, focusing or pressing it): its read goes first.
   const intent = (to: string) => {
     const level = tabDocuments.get(to)
@@ -248,9 +251,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }
     }
     const pump = () => {
-      if (running || visit.signal.aborted) return
+      if (running || visit.signal.aborted || store.busy()) return
       const intended = take(preferred)
-      const level = intended ?? (ready && !store.busy() && !openingCalendar() ? take(hinted) ?? take(tabsLeft) : undefined)
+      const level = intended ?? (ready && !openingCalendar() ? take(hinted) ?? take(tabsLeft) : undefined)
       if (!level) return
       const controller = new AbortController()
       const reading = { level, intended: Boolean(intended), controller }
@@ -259,14 +262,18 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const release = () => {
         if (running !== reading) return
         running = undefined
+        if (!visit.signal.aborted && ready) whenIdle(0)
         pump()
       }
-      // A stopped read frees the queue at once, even while its screen code is still downloading.
+      const result = readAhead(level, tab && !web, controller.signal)
+      // The store releases the cancelled flight first. The queue need not wait for its screen code.
       controller.signal.addEventListener('abort', () => {
-        if (!visit.signal.aborted) (reading.intended ? preferred : tab ? tabsLeft : hinted).unshift(level)
+        if (!visit.signal.aborted && !reading.intended) (tab ? tabsLeft : hinted).unshift(level)
         release()
       }, { once: true })
-      void readAhead(level, tab && !web, controller.signal).then(() => { done.add(level.documentPath) }, error => {
+      void result.then(() => {
+        if (!controller.signal.aborted) done.add(level.documentPath)
+      }, error => {
         if (controller.signal.aborted) return
         done.add(level.documentPath)
         readAheadError(error)
@@ -289,10 +296,12 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
         })
       }, settled - Date.now())
     }
-    const pressed = () => {
+    pauseReadAhead.current = destination => {
       whenIdle(1000)
-      if (running && !running.intended) running.controller.abort()
+      if (destination !== undefined) preferred.length = 0
+      if (running && (destination === undefined ? !running.intended : running.level.documentPath !== destination)) running.controller.abort()
     }
+    const pressed = () => pauseReadAhead.current?.()
     prefer.current = level => {
       if (running?.level.documentPath === level.documentPath) {
         running.intended = true
@@ -324,7 +333,11 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       if (ready) pump()
     }
     const unwatch = store.watch(schedule)
-    const unquiet = store.whenQuiet(() => { if (!running) whenIdle(0) })
+    const unquiet = store.whenQuiet(() => {
+      if (running) return
+      whenIdle(0)
+      pump()
+    })
     for (const path of sources) schedule(path, store.drawn(path))
     const focus = (event: FocusEvent) => {
       const link = event.target
@@ -337,7 +350,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       window.addEventListener('pointerdown', pressed)
       window.addEventListener('keydown', pressed)
     }
-    touched.current = pressed
     if (openingCalendar()) window.addEventListener(dashboardFrameCommit, committed, { once: true })
     else whenIdle(0)
     return () => {
@@ -347,7 +359,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       unwatch()
       unquiet()
       prefer.current = undefined
-      touched.current = undefined
+      pauseReadAhead.current = undefined
       if (web) {
         window.removeEventListener('focusin', focus)
         window.removeEventListener('pointerdown', pressed)
@@ -390,7 +402,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     overOpener, coveredSheet,
   }
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} onTouchStart={web ? undefined : () => touched.current?.()} style={{ flex: 1, minHeight: 0, backgroundColor: overOpener && !hideContent ? 'transparent' : ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} onTouchStart={web ? undefined : () => pauseReadAhead.current?.()} style={{ flex: 1, minHeight: 0, backgroundColor: overOpener && !hideContent ? 'transparent' : ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {!native && navFirst ? nav : null}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}

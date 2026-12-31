@@ -99,7 +99,8 @@ export function businessTodayScreen(
     headerChildren.push(only ? { ...trigger, accessibility_label: only.label, action: only.action } :
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
-  const site = range === 'today' && !data.cards.length ? data.website : null
+  // An optional suggestion is not work, so it does not take the website preview's place.
+  const site = range === 'today' && data.cards.every(card => card.dismiss) ? data.website : null
   const heading = (id: string, title: string, parts?: TodayHeadingPart[]): Node => {
     const label = { ...text(id, title, 'heading'), role: 'heading' as const }
     if (category || !parts) return label
@@ -137,6 +138,7 @@ export function businessTodayScreen(
         ? route(site.action.to, 'dashboard_destination')
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
+    if (data.cards.length) content.push(agendaList('today-schedule', data.cards, locale, released))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
     const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
@@ -370,8 +372,15 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
         : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
+  if (card.dismiss) {
+    const row = group('row', 'today-item-dismiss:' + card.id, 'action_row', [text('dismiss-title:' + card.id, card.dismiss.label, 'action_detail')])
+    children.splice(0, children.length, { ...group('column', 'open:' + card.id, 'card_lead', [...children]), action: navigate, accessibility_label: card.headline },
+      { id: 'dismiss-divider:' + card.id, kind: 'divider', style: 'divider' },
+      { ...row, accessibility_label: card.dismiss.label, action: { kind: 'submit', method: 'POST', endpoint: card.dismiss.path, body: {}, expect: { dismissed: true }, failure:
+        { ...failure, title: platformText(locale, 'cms_metadata.announce.not_dismissed') } } })
+  }
   const id = 'today-item:' + card.id
-  if (!update && navigate) {
+  if (!update && !card.dismiss && navigate) {
     return { ...group('column', id, 'route_card', [group('column', 'card-content:' + card.id, 'card_lead', children)]),
       role: 'listitem', action: navigate, accessibility_label: card.headline }
   }

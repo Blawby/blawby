@@ -20,6 +20,7 @@ import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { listOpportunities } from '../../server/domain/opportunities.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -1057,12 +1058,19 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
       await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, id, `${id}@proof.example`).run()
       await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, 'inn', ?, ?, 0)").bind(`inn-${id}`, id, role).run()
     }
-    // One read of Today at `now`: its cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    // One read of Today at `now`: its work cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    // A suggestion the member may turn down is never work.
     const today = async (userId: string, now = new Date(), dot?: boolean) => {
       const plan = prepareToday({ slug: 'inn', userId, range: 'today', now, document: true })
       const { cards, document } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
-      assert.equal(document?.has_today_work, dot ?? cards.length > 0, JSON.stringify(cards.map(card => card.id)))
-      return cards.map(card => card.id)
+      const work = cards.filter(card => !card.dismiss)
+      assert.equal(document?.has_today_work, dot ?? work.length > 0, JSON.stringify(cards.map(card => card.id)))
+      return work.map(card => card.id)
+    }
+    const suggestions = async (userId: string) => {
+      const plan = prepareToday({ slug: 'inn', userId, range: 'today', now: new Date(), document: true })
+      const { cards } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      return cards.filter(card => card.dismiss).map(card => card.id)
     }
     const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
@@ -1101,7 +1109,13 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     // A request is work for whoever may answer it, until its dates have passed.
     await addHomePhotos(db, 'inn', home.id)
     await writeMemberScheduling({ env, userId: OWNER, organizationId: 'inn' }, 'inn-mia', { updated_at: null, public_name: 'Mia', public_approved: true })
+    assert.deepEqual(await suggestions(OWNER), [])
     await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
+    // Publishing offers management, and nobody else, to announce it.
+    assert.deepEqual([await suggestions(OWNER), await suggestions('hana'), await suggestions('mia')], [['catalog.announce:inn'], [], []])
+    // MCP and the released apps read the same suggestion, with the business bound as a parameter.
+    const listed = await listOpportunities(db, { ...(await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER }))!, env })
+    assert.equal(listed.opportunities[0]?.id, 'catalog.announce:inn')
     const listing = await readPublicStayHome(db, 'inn', home.id)
     const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
     const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),

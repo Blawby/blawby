@@ -64,7 +64,6 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   const web = Platform.OS === 'web'
   // A unit's frame is drawn around the input and the unit, so the input itself has no edge.
   const framed = Boolean(prefix || suffix)
-  const borderHeight = framed ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   // Android lays a placeholder out on the font's own line, 24 for Poppins at 16, whatever the line height, so a single line is that high there: a lower one cuts it.
@@ -73,6 +72,9 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
     borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
     ...(web && { boxShadow: 'none', outlineStyle: 'solid' as const, outlineWidth: 0 }),
   }
+  // A caller can remove the focused underline. Adding a border the field doesn't draw grows it on every iOS layout.
+  const box: TextStyle | null | undefined = grow ? StyleSheet.flatten([framed ? { borderWidth: 0 } : fieldFrame(ink), !framed && plain, style]) : undefined
+  const borderHeight = (box?.borderTopWidth ?? box?.borderWidth ?? 0) + (box?.borderBottomWidth ?? box?.borderWidth ?? 0)
   const minimum = rows * 20 + 24
   // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted.
   // The browser's text area is measured itself before it is painted: let its height go, read the height its text needs, and keep that.
@@ -92,8 +94,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   // iOS and Android report the content size with its padding (RCTUITextView's contentSize includes textContainerInset; Android's watcher adds the
   // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
   const [contentHeight, setContentHeight] = useState(0)
-  const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow ? false : props.scrollEnabled}
+  const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(box?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow && Platform.OS !== 'ios' ? false : props.scrollEnabled}
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
     onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}

@@ -249,7 +249,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
   const page = catalogPage(query, isMenu)
-  const { catalog: { products, collections, scopedProducts, scopedCollections, menu, hasMenu }, locations, offerings } = data
+  const { catalog, locations, offerings } = data
+  const { products, collections, menu } = catalog
   const env = cloudflareEnv(event)
   const listing = await data.listing?.(env.DB, env, organization.id)
   const statusOf = (productId: string) => {
@@ -259,6 +260,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   }
   const location = locations.find(item => item.id === query.location_id)
   if (query.location_id !== undefined && !location) throw new HTTPError({ statusCode: 404, message: 'Location not found' })
+  // The Catalog and its selected menu can share a batch. Each pane applies its own location scope.
+  const { scopedProducts, scopedCollections, scopedMenu, hasMenu } = catalog.atLocation(location?.id ?? null)
   const offers = (value: string) => value === 'menu' ? hasMenu : scopedProducts.some(product => product.kind === value)
   const filters = [{ value: 'all', label: t('all') }, ...kinds.filter(item => item.value === kind || offers(item.value)).map(item => ({ value: item.value, label: t(item.label) }))]
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/products`
@@ -292,7 +295,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const dishSection = collectionNoun === 'section'
   const newSection = query.view === 'section' && sectionId === 'new'
   const authoredSection = query.view === 'section' && !newSection
-    ? collections.find(section => section.id === sectionId && (!location || section.location_id === null || section.location_id === location.id))
+    ? scopedCollections.find(section => section.id === sectionId)
     : undefined
   if (query.view === 'section' && !newSection && !authoredSection) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
   const sectionLocation = authoredSection ? authoredSection.location_id : location?.id ?? null
@@ -562,7 +565,11 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const first = endpoint + params
       if (page.search) params.set('q', page.search)
       if (more && next) params.set('cursor', JSON.stringify(next))
-      document.card_page = { first, next: more && next ? endpoint + params : null, counts: data.counts,
+      const counts = scopedProducts.reduce<Record<string, number>>((counts, { kind }) => {
+        counts[kind] = (counts[kind] ?? 0) + 1
+        return counts
+      }, {})
+      document.card_page = { first, next: more && next ? endpoint + params : null, counts,
         failed_label: t('value_1_could_not_be_loaded', { value_1: screen.title }), retry_label: t('try_again'), loading_label: t('loading') }
     }
     // Search opens its box from the header under every pill, as Airbnb's listings do.
@@ -655,7 +662,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const expected = sectionList(source.id)
       const rows = (location && !canEdit ? expected.filter(id => products.some(product => product.id === id && product.at_location)) : expected).map(sectionItem)
       const itemPath = `${editorPath}/${encodeURIComponent(source.id)}/products${queryScope}`
-      const pickTarget = (dishSection ? menu : scopedCollections).filter(section => section.id !== source.id).map(section => ({
+      const pickTarget = (dishSection ? scopedMenu : scopedCollections).filter(section => section.id !== source.id).map(section => ({
         id: section.id, label: section.name, summary: section.location_id ? locations.find(place => place.id === section.location_id)?.title : t('shared_by_every_location'),
         expected_ids: sectionList(section.id),
       }))
@@ -753,10 +760,6 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
     return { catalog, locations, offerings, listing,
       drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
-      counts: page ? catalog.scopedProducts.reduce<Record<string, number>>((counts, { kind }) => {
-        counts[kind] = (counts[kind] ?? 0) + 1
-        return counts
-      }, {}) : undefined,
       listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),
       kitchenLocations: kitchenLocationRows!.results as Array<{ location_id: string }>,
       kitchenDishes: kitchenDishRows!.results as Array<{ id: string; name: string; description: string }> }

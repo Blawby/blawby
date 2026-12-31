@@ -2530,7 +2530,7 @@ export async function updateProduct(db: DbClient, input: {
   /** A saved booking's settings changed field by field and its weekly times, written in this batch. */
   bookingChange?: { patch: Parameters<typeof import('~/server/utils/availability').planBookingChange>[1]['patch']; weekly?: { locationId: string; slots: unknown } }
   /** Writes another part of this record planned for the same operation, such as a home's arrival guide, with the request they came from for the retry key. */
-  additionalWrites?: { writes: BatchQuery[]; request: unknown }
+  additionalWrites?: { writes: BatchQuery[]; request: unknown; includesHomeClock?: boolean }
   /** The language a refusal of the write is told in: the dashboard reader's; the assistant and an import read English. */
   locale?: string
 }): Promise<ProductUpdate> {
@@ -2781,6 +2781,14 @@ export async function updateProduct(db: DbClient, input: {
     writes.push(...bookingChange.queries)
   }
   if (input.additionalWrites) writes.push(...input.additionalWrites.writes)
+  if (current.stay && plan?.product.stay && !input.additionalWrites?.includesHomeClock && (current.stay.check_in_time !== plan.product.stay.check_in_time
+    || current.stay.check_out_time !== plan.product.stay.check_out_time)) {
+    const { turnoverClockQueries } = await import('~/server/domain/cleaner-jobs')
+    const { queries } = await turnoverClockQueries(db, input.organizationId, { productId: input.productId,
+      checkIn: plan.product.stay.check_in_time, checkOut: plan.product.stay.check_out_time,
+      homeName: plan.product.stay.internal_name }, now)
+    writes.push(...queries)
+  }
   if (input.booking) {
     if (!plan) throw new Error('Booking configuration requires its Product update plan')
     await assertBookableOffering(db, input.organizationId, plan.product, input.booking.data.location_id)
@@ -2830,6 +2838,9 @@ export async function updateProduct(db: DbClient, input: {
   const results = await executeProductWrites(db, env, input.organizationId, writes, { operation: 'Update product', action: 'turn it on', stay: current.kind === 'stay', allowHomeActivation: input.allowHomeActivation }).catch(async (error: unknown) => {
     if (isUniqueDedupeConflict(error) && await replay()) return
     if (/UNIQUE constraint failed: products\.organization_id, products\.slug/.test(error instanceof Error ? error.message + String(error.cause ?? '') : String(error)) && plan && plan.product.slug !== current.slug) slugInUse(plan.product.slug)
+    const { turnoverClockWriteError } = await import('~/server/domain/tasks')
+    const clockError = turnoverClockWriteError(error)
+    if (clockError !== error) throw clockError
     const evidenceError = stayAccessibilityEvidenceWriteError(error)
     if (evidenceError !== error) throw evidenceError
     const photoError = photoPlan?.writeError(error)
@@ -3331,12 +3342,17 @@ export function prepareCatalogMenu(scope: { organizationId: string | { sql: stri
       return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
     })
     const collections = collectionRead.read(collectionRows)
-    const scopedProducts = locationId ? products.filter(product => product.at_location) : products
-    const scopedCollections = locationId ? collections.filter(section => section.location_id === null || section.location_id === locationId) : collections
     const occupied = new Set(products.flatMap(product => product.collection_ids))
     const dishSections = new Set(products.filter(product => product.kind === 'dish').flatMap(product => product.collection_ids))
-    const menu = scopedCollections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
-    return { products, collections, scopedProducts, scopedCollections, menu, hasMenu: menu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+    const menu = collections.filter(section => !occupied.has(section.id) || dishSections.has(section.id))
+    return { products, collections, menu, atLocation(placeId: string | null) {
+      if (placeId !== null && placeId !== locationId) throw new Error('The catalog read belongs to a different location')
+      const includes = (section: Collection) => !placeId || section.location_id === null || section.location_id === placeId
+      const scopedProducts = placeId ? products.filter(product => product.at_location) : products
+      const scopedMenu = menu.filter(includes)
+      return { scopedProducts, scopedCollections: collections.filter(includes), scopedMenu,
+        hasMenu: scopedMenu.length > 0 || scopedProducts.some(product => product.kind === 'dish') }
+    } }
   } }
 }
 

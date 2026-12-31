@@ -69,9 +69,11 @@ export function businessTodayScreen(
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
   if (released) {
-    styles.count_heading = { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: dashboardPresentation.gap / 2 }
-    styles.count_literal = { ...styles.heading, fill_width: false, font_size: 20, font_weight: 600, line_height: 28 }
-    styles.count_link = { ...styles.count_literal, foreground: 'accent', min_height: dashboardFilterChip.min_height, justify: 'center' }
+    // Released renderers draw no inline links, so the sentence is a wrapping row: each count is its words over a rule in the heading's own ink.
+    styles.count_heading = { fill_width: true, align: 'start', justify: 'center', wrap: true }
+    styles.count_literal = { ...styles.heading, fill_width: false }
+    styles.count_link = { align: 'stretch' }
+    styles.count_rule = { height: 2, background: 'text' }
   }
   const ranges = agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)
   const headerChildren: Node[] = [ranges]
@@ -101,12 +103,15 @@ export function businessTodayScreen(
   const heading = (id: string, title: string, parts?: TodayHeadingPart[]): Node => {
     const label = { ...text(id, title, 'heading'), role: 'heading' as const }
     if (category || !parts) return label
-    const children = parts.map((part, index): Node => ({
-      id: `${id}:${part.category ?? index}`, kind: 'text', text: part.text,
-      ...(released ? { style: part.category ? 'count_link' : 'count_literal' } : {}),
-      ...(part.category ? { accessibility_label: part.text,
-        action: { kind: 'route', presentation: 'page', ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) } } : {}),
-    }))
+    const children = parts.map((part, index): Node => {
+      const partId = `${id}:${part.category ?? index}`
+      if (!part.category) return released ? text(partId, part.text, 'count_literal') : { id: partId, kind: 'text', text: part.text }
+      const link = { accessibility_label: part.text,
+        action: { kind: 'route' as const, presentation: 'page' as const, ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) } }
+      return released
+        ? { ...group('column', partId, 'count_link', [text(partId + ':words', part.text, 'count_literal'), { id: partId + ':rule', kind: 'divider', style: 'count_rule' }]), ...link }
+        : { id: partId, kind: 'text', text: part.text, ...link }
+    })
     // Released renderers require the count controls to be children of a row.
     return released
       ? { ...group('row', id, 'count_heading', children), role: 'heading', accessibility_label: title }

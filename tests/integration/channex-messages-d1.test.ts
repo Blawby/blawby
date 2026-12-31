@@ -1068,6 +1068,16 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     assert.equal(suggested.status, 200, await suggested.clone().text())
     assert.deepEqual(await suggested.json(), { next: 'review', public_review: 'The guest took care of the dishes and emptied the bins.' })
     assert.equal(draftCalls, 1)
+    await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('relief', 'Relief', 'relief@example.test', 1, 0, 0)").run()
+    await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES ('relief-member', ?, 'relief', 'cleaner', 0)").bind(ORG).run()
+    const relief = memberAccessPrincipal({ organizationId: ORG, userId: 'relief', role: 'cleaner', memberId: 'relief-member' }, { env })
+    const { version } = (await db.prepare('SELECT version FROM tasks WHERE id = ?').bind(task.id).first<{ version: number }>())!
+    const reassigned = await updateTask(db, await taskViewer(principal), task.id, { version, assigned_member_id: 'relief-member' })
+    await postJobs(env, db, ORG, [task.id], true, null)
+    await acceptTask(db, await taskViewer(relief), task.id, { version: reassigned.version })
+    const reliefPlan = prepareToday({ slug: ORG, userId: relief.userId, range: 'today', now: webhookNow, document: true })
+    assert.deepEqual((await reliefPlan.read(await executeBatch(db, reliefPlan.queries))).cards.filter(card => card.id.startsWith('guest-review')).map(card => card.id),
+      [`guest-review-feedback:${task.id}`])
     await db.prepare("DELETE FROM member WHERE id = 'cleaner-member'").run()
     await assert.rejects(saveGuestReviewFeedback(db, cleaner, task.id, note, webhookNow), code('GUEST_REVIEW_FEEDBACK_UNAVAILABLE'))
 
@@ -1075,6 +1085,9 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     await mirror(airbnbReviewResource(cleanReview.id, cleanReview, 'cleaned'))
     assert.equal((await read(webhookNow, cleaned.id))?.expired, true)
     const external = { ...cleanReview, is_submitted: true, is_expired: true }
+    // A rating Blawby cannot read is refused, and Airbnb's submission is still recorded.
+    await mirror(airbnbReviewResource(external.id, { ...external, is_hidden: false, overall_score: 8, scores: [{ category: 'unknown', score: 8 }] }, 'cleaned'), 'updated_review', 422)
+    assert.equal((await read(webhookNow, cleaned.id))?.guest_review_submitted_at, webhookNow.toISOString())
     await mirror(airbnbReviewResource(external.id, external, 'cleaned'), 'updated_review')
     assert.deepEqual([(await read(webhookNow, cleaned.id))?.guest_review, (await read(webhookNow, cleaned.id))?.guest_review_submitted_at], [null, webhookNow.toISOString()])
   } finally { await runtime.dispose() }

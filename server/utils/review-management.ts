@@ -254,11 +254,6 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
       report('The Airbnb review does not match this home.', review)
       continue
     }
-    if (review.invalidRating) {
-      unchanged = false
-      report(review.invalidRating, review)
-      continue
-    }
     const expires = review.is_expired === true ? at : review.is_submitted === false && review.is_expired === false ? review.expiry : null
     if (webhook && review.bookingId && !match.booking_id && expires && expires > at) {
       throw reviewError(503, 'CHANNEX_REVIEW_BOOKING_NOT_READY', 'The booking for this Airbnb review has not arrived', 'payload.id')
@@ -280,6 +275,11 @@ async function importReviewPage(db: DbClient, home: ReviewHome, values: unknown[
         params: [review.id, review.version, home.property_id, review.is_submitted === true ? at : null, home.property_id, at, expires,
           match.booking_id, home.organization_id, review.bookingId, home.product_id, review.id, review.version, ...reviewHomeParams(home)],
       })
+    }
+    if (review.invalidRating) {
+      unchanged = false
+      report(review.invalidRating, review)
+      continue
     }
     if (!review.rated) {
       unchanged = false
@@ -421,6 +421,9 @@ const feedbackSource = `FROM tasks t JOIN bookings b ON b.organization_id = t.or
   WHERE t.dedupe_key = 'turnover:' || b.id AND t.product_id = b.product_id AND b.channex_review_id IS NOT NULL AND b.channel = 'airbnb'
     AND b.provider = 'channex' AND b.status = 'confirmed'`
 
+/** A note counts only for the cleaner who wrote it, so a reassigned clean is still owed one. */
+const feedbackOwedSql = `json_extract(t.guest_review_feedback, '$.member_id') IS NOT cleaner.id`
+
 export interface GuestReviewFeedbackRow {
   task_id: string
   timezone: string
@@ -438,7 +441,7 @@ export function guestReviewFeedbackQuery(now: Date, task_id?: string): BatchQuer
       CASE WHEN json_extract(t.guest_review_feedback, '$.member_id') = cleaner.id
         THEN json_extract(t.guest_review_feedback, '$.note') END AS guest_review_feedback
       ${feedbackSource} AND t.organization_id = ${BATCH_VIEWER.organization} AND cleaner.userId = ${BATCH_VIEWER.user}
-      AND ${task_id ? 't.id = ?' : 't.guest_review_feedback IS NULL'}
+      AND ${task_id ? 't.id = ?' : feedbackOwedSql}
       AND ${guestReviewOpenSql('b', '?')} AND ${turnoverFeedbackAccess('cleaner.userId')}`,
     params: [...task_id ? [task_id] : [], now.toISOString()],
   }
@@ -469,7 +472,7 @@ async function notifyGuestReview(db: DbClient, env: CloudflareEnv, home: ReviewH
         AND ${conversationMemberSql('c', 'reviewer.userId')}) AS managers,
       (SELECT json_group_array(json_object('id', cleaner.id, 'userId', cleaner.userId, 'task_id', t.id))
         ${feedbackSource} AND b.id = c.booking_id AND b.organization_id = c.organization_id
-        AND ${turnoverFeedbackAccess('cleaner.userId')} AND t.guest_review_feedback IS NULL) AS cleaners
+        AND ${turnoverFeedbackAccess('cleaner.userId')} AND ${feedbackOwedSql}) AS cleaners
       FROM bookings b JOIN organization o ON o.id = b.organization_id
       JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
       JOIN product_channel_mappings m ON ${reviewScope} AND m.organization_id = b.organization_id

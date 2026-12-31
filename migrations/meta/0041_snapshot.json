@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ec69cee7-94b6-4bed-b50b-f87d2f55d4aa",
+  "id": "0778a460-3271-4831-9d4a-5908201fe551",
   "prevId": "3a48449c-6510-4d59-a67c-864bf2412197",
   "tables": {
     "account": {
@@ -5305,13 +5305,6 @@
         "non_delivery_confirmed": {
           "name": "non_delivery_confirmed",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "dismissed_at": {
-          "name": "dismissed_at",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -10812,6 +10805,27 @@
           "autoincrement": false,
           "default": "'separate'"
         },
+        "fee_terms_version": {
+          "name": "fee_terms_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fee_terms_accepted_by": {
+          "name": "fee_terms_accepted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fee_terms_accepted_at": {
+          "name": "fee_terms_accepted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "livemode": {
           "name": "livemode",
           "type": "integer",
@@ -15673,13 +15687,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "dismissed_at": {
-          "name": "dismissed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -16792,6 +16799,13 @@
         },
         "fee_terms_accepted_by": {
           "name": "fee_terms_accepted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fee_terms_accepted_at": {
+          "name": "fee_terms_accepted_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

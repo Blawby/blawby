@@ -2099,6 +2099,7 @@ export const stripe_connected_accounts = sqliteTable("stripe_connected_accounts"
 	fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
 	fee_terms_version: text(),
 	fee_terms_accepted_by: text(),
+	fee_terms_accepted_at: text(),
 	livemode: integer({ mode: "boolean" }).notNull(),
 	// 'creating' | 'creation_failed' | 'action_required' | 'pending_review' |
 	// 'restricted' | 'ready'. Derived only from an Accounts v2 retrieval.
@@ -3513,6 +3514,9 @@ export const payment_servicing_tenants = sqliteTable("payment_servicing_tenants"
  organization_id: text().notNull(),
  stripe_account_id: text().notNull(),
  fee_mode: text({ enum: ['standard', 'separate'] }).default('separate').notNull(),
+ fee_terms_version: text(),
+ fee_terms_accepted_by: text(),
+ fee_terms_accepted_at: text(),
  livemode: integer({mode:"boolean"}).notNull(),
  retained_at: text().notNull(),
 },t=>[primaryKey({columns:[t.stripe_account_id,t.livemode]})]);

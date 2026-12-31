@@ -7,7 +7,7 @@ import { captureEvents } from './support/events.ts'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
-import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
+import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, getStripeConnectedAccount, paymentsStripe, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
 import connectDashboardRoute from '../../server/api/dashboard/connect/dashboard.post.ts'
@@ -15,6 +15,7 @@ import connectStatusRoute from '../../server/api/dashboard/connect/status.post.t
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
+import { createReplacementStripeAccount, moveStripeConnectedAccount } from '../../server/domain/payments/change-account.ts'
 import { processStripeWebhookEvent } from '../../server/utils/stripe-webhook-events.ts'
 import { createProduct, getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -22,6 +23,7 @@ import { memberAccessPrincipal, resolveMembership } from '../../server/utils/mem
 import { listOpportunities } from '../../server/domain/opportunities.ts'
 import bookingConfigRoute from '../../server/api/editor/organizations/[organization_id]/products/[product_id]/booking.put.ts'
 import { applySchema } from './support/schema.ts'
+import type { EarningsOverview, PayoutDetail } from '../../shared/earnings-display.ts'
 
 async function withD1(run: (db: D1Database) => Promise<void>) {
   const runtime = new Miniflare({ workers: [{ config: {
@@ -158,16 +160,24 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     const account = { id: 'acct_payouts', object: 'v2.core.account', livemode: false, dashboard: 'express', identity: { country: 'US' },
       defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'pending', status_details: [] } } } },
       requirements: { entries: [{ awaiting_action_from: 'user', minimum_deadline: { status: 'currently_due' }, description: 'Provide a bank account for payouts', errors: [] }] } }
+    const replacement = { ...structuredClone(account), id: 'acct_standard', requirements: { entries: [] }, configuration: { merchant: { capabilities: { card_payments: { status: 'pending', status_details: [] as unknown[] } } } } }
     const payoutCalls: string[] = []
     let exportFailure: 'first' | 'later' | null = null
     const automatic = { id: 'po_auto', object: 'payout', automatic: true, livemode: false, amount: 4800, created: 1_789_900_000, arrival_date: 1_790_000_000,
       currency: 'usd', destination: 'ba_paid', status: 'paid' }
     const manual = { ...automatic, id: 'po_manual', automatic: false }
+    const standardPayout = { ...automatic, id: 'po_standard', created: automatic.created + 86_400, amount: 900 }
     const originalFetch = globalThis.fetch
     const fetchMock = t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
       if (url.origin !== 'https://api.stripe.com') return originalFetch(request, init)
       const method = (request instanceof Request ? request.method : init?.method ?? 'GET').toUpperCase()
+      if (method === 'POST' && url.pathname === '/v2/core/accounts' && created) {
+        const input = JSON.parse(String(request instanceof Request ? await request.text() : init?.body))
+        Object.assign(replacement, { dashboard: input.dashboard, identity: input.identity, metadata: input.metadata, defaults: input.defaults })
+        return Response.json(replacement)
+      }
+      if (method === 'GET' && url.pathname === '/v2/core/accounts/acct_standard') return Response.json(replacement)
       if (method === 'POST' && url.pathname === '/v2/core/accounts') {
         assert.equal(created, false, 'Stripe is asked to create the account once')
         const input = JSON.parse(String(request instanceof Request ? await request.text() : init?.body))
@@ -180,9 +190,12 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
         await createReleased
         return Response.json(account)
       }
-      if (method === 'GET' && ['/v1/balance', '/v1/payouts', '/v1/payouts/po_auto', '/v1/balance_transactions', '/v1/accounts/acct_payouts/external_accounts/ba_paid'].includes(url.pathname)) {
+      if (method === 'GET' && ['/v1/balance', '/v1/payouts', '/v1/payouts/po_auto', '/v1/payouts/po_standard', '/v1/balance_transactions', '/v1/accounts/acct_payouts/external_accounts/ba_paid'].includes(url.pathname)) {
         payoutCalls.push(url.pathname)
-        if (url.pathname === '/v1/balance') return Response.json({ object: 'balance', livemode: false, available: [], pending: [] })
+        const onStandard = new Headers(init?.headers).get('stripe-account') === 'acct_standard'
+        if (url.pathname === '/v1/balance') return Response.json({ object: 'balance', livemode: false, available: [{ currency: 'usd', amount: onStandard ? 700 : 300 }], pending: [] })
+        if (onStandard && url.pathname === '/v1/payouts') return Response.json({ object: 'list', data: url.searchParams.get('starting_after') === 'po_standard' ? [] : [standardPayout], has_more: false })
+        if (url.pathname.startsWith('/v1/payouts/') && onStandard !== (url.pathname === '/v1/payouts/po_standard')) return Response.json({ error: { type: 'invalid_request_error', message: 'No such payout', code: 'resource_missing' } }, { status: 404 })
         if (url.pathname === '/v1/payouts') {
           if (exportFailure && (exportFailure === 'first' || url.searchParams.has('starting_after'))) return Response.json({ error: { type: 'invalid_request_error', message: 'Export page rejected', code: 'invalid_request' } }, { status: 400 })
           return Response.json({ object: 'list', data: [automatic, manual], has_more: exportFailure === 'later' })
@@ -368,6 +381,52 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.match(card.value, /EUR €34\.00/)
       assert.match(card.value, /USD \$12\.00/)
       assert.deepEqual(card.bars, [])
+
+      // Changing the fee method opens a second account; payments stay where they are until Stripe has it ready.
+      const separate = (await getStripeConnectedAccount(db, 'org'))!
+      await createReplacementStripeAccount(paymentsStripe(env, false), separate, { organizationName: 'Cliff', contactEmail: 'owner@example.test', feeMode: 'standard' })
+      const move = { organizationId: 'org', stripeAccountId: 'acct_standard', agreement: { feeMode: 'standard' as const, acceptedBy: 'owner', acceptedAt: '2026-12-30T09:00:00.000Z' } }
+      await assert.rejects(moveStripeConnectedAccount(db, env, move), /not ready to take payments on that account: pending_review/)
+      assert.deepEqual(await getStripeConnectedAccount(db, 'org'), separate)
+      replacement.configuration.merchant.capabilities.card_payments.status = 'active'
+      await assert.rejects(moveStripeConnectedAccount(db, env, { ...move, agreement: { ...move.agreement, feeMode: 'separate' } }), /did not configure that account for separate fees/)
+      await moveStripeConnectedAccount(db, env, move)
+      const standard = await call('/dashboard', app_)
+      assert.equal(standard.body.url, 'https://dashboard.stripe.com/acct_standard/test/dashboard')
+      // The account it left still opens, with the refunds and payouts of the payments taken on it.
+      const payoutRows = async () => {
+        const response = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/catalog?org=cliff&document=true&view=payments&leaf=payout-method', { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+        return (await response.json() as { rows: Array<{ id: string; label: string; value?: string; action?: { requests: Array<{ body?: unknown }> } }> }).rows
+      }
+      const rows = await payoutRows()
+      assert.equal(rows.find(row => row.id === 'fee-mode')?.value, 'Standard')
+      const previous = rows.find(row => row.label === 'Open previous Stripe Dashboard')!
+      assert.equal((await call('/dashboard', app_, previous.action!.requests[0]!.body)).body.url, 'https://connect.stripe.com/express/acct_payouts/proof')
+      const refused = await call('/dashboard', app_, { stripe_account_id: 'acct_of_another_business' })
+      assert.deepEqual([refused.status, refused.body.data], [404, { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' }])
+      // Earnings shows the payouts of both accounts, newest first, and opens each from the account that made it.
+      payoutCalls.splice(0)
+      const landing = await earnings('view=overview&year=2025&month=2025-11') as unknown as EarningsOverview
+      assert.deepEqual(landing.performance.previous_accounts?.map(row => row.stripe_account_id), ['acct_payouts'])
+      assert.deepEqual(payoutCalls.splice(0), [], 'The Earnings landing page still asks Stripe nothing')
+      const both = await earnings('view=payouts') as { payouts: Array<{ id: string }>; balance: { available: unknown[] }; next_cursor: string | null }
+      assert.deepEqual(both.payouts.map(row => row.id), ['po_standard', 'po_auto', 'po_manual'])
+      assert.deepEqual([both.balance.available, both.next_cursor], [[{ currency: 'usd', amount: 1000 }], null])
+      const earlierPayout = await earnings('view=payout&payout_id=po_auto') as unknown as PayoutDetail
+      assert.deepEqual([earlierPayout.amount, earlierPayout.bank?.last4, earlierPayout.items.map(item => item.payment_id)], [4800, '9021', ['rent']])
+      const csv = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/payments?org=cliff&view=payout_export', { headers: { cookie } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.deepEqual((await csv.text()).match(/po_\w+/gu), ['po_standard', 'po_auto', 'po_manual'])
+      await assert.rejects(moveStripeConnectedAccount(db, env, { ...move, stripeAccountId: 'acct_payouts' }), /keeps the separate agreement it had/)
+      const storedAcceptance = (table: string) => db.prepare(`SELECT stripe_account_id, fee_terms_accepted_by, fee_terms_accepted_at FROM ${table} WHERE organization_id = 'org'`).first()
+      assert.deepEqual(await storedAcceptance('stripe_connected_accounts'), { stripe_account_id: 'acct_standard', fee_terms_accepted_by: 'owner', fee_terms_accepted_at: move.agreement.acceptedAt })
+      const first = await storedAcceptance('payment_servicing_tenants') as { fee_terms_accepted_at: string }
+      assert.match(first.fee_terms_accepted_at, /^\d{4}-/, 'accepting the terms at setup stores when')
+      // Undoing it restores the account with the agreement it had, and keeps the replacement for what it took.
+      await moveStripeConnectedAccount(db, env, { organizationId: 'org', stripeAccountId: 'acct_payouts' })
+      const restored = (await getStripeConnectedAccount(db, 'org'))!
+      assert.deepEqual([restored.stripe_account_id, restored.fee_mode, restored.fee_terms_version], ['acct_payouts', 'separate', separate.fee_terms_version])
+      assert.deepEqual([(await storedAcceptance('stripe_connected_accounts') as typeof first), (await storedAcceptance('payment_servicing_tenants') as typeof first).fee_terms_accepted_at], [first, move.agreement.acceptedAt])
+      assert.deepEqual((await payoutRows()).filter(row => row.id.startsWith('stripe-dashboard-')).map(row => row.id), ['stripe-dashboard-acct_standard'])
     } finally { fetchMock.mock.restore() }
   } finally {
     await runtime.dispose()

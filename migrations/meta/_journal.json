@@ -276,10 +276,17 @@
       "breakpoints": true
     },
     {
-      "idx": 40,
+      "idx": 41,
       "version": "6",
-      "when": 1798724329436,
-      "tag": "0040_failed_messages_on_the_message",
+      "when": 1798724339392,
+      "tag": "0041_payments_account_agreements",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1798726712496,
+      "tag": "0042_failed_messages_on_the_message",
       "breakpoints": true
     }
   ]

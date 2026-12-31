@@ -3,6 +3,7 @@ import { defineHandler, HTTPError, type H3Event } from 'nitro';
 import {    redirect } from 'nitro/h3';
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
+import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { markTranscriptMiddlewareComplete } from '~/server/utils/request-metrics'
 import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { presentationForProduct } from '~/utils/product-presentation'
@@ -178,8 +179,12 @@ export default defineHandler(async (event) => {
       throw new HTTPError({ statusCode: 410, statusMessage: 'Gone' })
     }
     if (tenantRedirect?.behavior === 'redirect') {
-      const isLocalTarget = Boolean(tenantRedirect.toPath && /^\/(?![/\\])/.test(tenantRedirect.toPath))
-      if (!isLocalTarget) {
+      const env = cloudflareEnv(event)
+      // A target is a path on this site, or a file on our media host: a moved
+      // site's old document addresses (`/files/x.pdf`) point at the copy there.
+      const isAllowedTarget = Boolean(tenantRedirect.toPath
+        && (/^\/(?![/\\])/.test(tenantRedirect.toPath) || getR2KeyFromPublicUrl(env, tenantRedirect.toPath) !== null))
+      if (!isAllowedTarget) {
         throw new HTTPError({ statusCode: 500, statusMessage: 'Invalid tenant redirect target' })
       }
       const statusCode = [301, 302, 307, 308].includes(tenantRedirect.statusCode ?? 0)

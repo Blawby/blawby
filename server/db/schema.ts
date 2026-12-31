@@ -311,6 +311,8 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	error: text(),
 	// Only a classified attempt can establish that retrying cannot duplicate delivery.
 	non_delivery_confirmed: integer(),
+	// When a person dismissed the failed reply from the Inbox.
+	dismissed_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
@@ -1784,6 +1786,8 @@ export const scheduled_guest_messages = sqliteTable("scheduled_guest_messages", 
 	message_id: text().references(() => messages.id, { onDelete: "no action" }),
 	started_at: text(),
 	sent_at: text(),
+	// Inbox dismissal when the send failed before it reached the conversation.
+	dismissed_at: text(),
 	created_at: text().notNull(),
 	updated_at: text().notNull(),
 }, (table) => [

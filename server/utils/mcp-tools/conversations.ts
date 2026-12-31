@@ -23,6 +23,7 @@ import { NOT_HANDLED, optionalString, requiredString, resolveUserUploadedMediaFi
 const text = { type: 'string' }, nullableText = { type: ['string', 'null'] }
 const conversationId = { type: 'string', minLength: 1, description: 'From list_conversations or a booking.' }
 const participant = { type: 'object', properties: { id: text, member_id: text, name: text, image: nullableText }, required: ['id', 'member_id', 'name', 'image'] }
+const notDelivered = { type: 'boolean', description: 'A message here was not delivered, the "!" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.' }
 const listRow = { type: 'object', properties: {
   conversation_id: text,
   kind: { type: 'string', enum: ['guest', 'support', 'team'], description: 'guest: a contact or a booking’s guest; support: an Airbnb Support case, or one sent from Blawby’s help page; team: members of this business, a job’s conversation included.' },
@@ -31,7 +32,7 @@ const listRow = { type: 'object', properties: {
   home: nullableText, when: nullableText, preview: text, preview_from: nullableText, time: text,
   unread: { type: 'boolean', description: 'A message from someone else you have not read, as Messages shows it.' },
   muted_at: { ...nullableText, description: 'When you muted it: you get no message alerts from it. Null when it is not muted.' },
-  not_delivered: { type: 'boolean', description: 'A message here was not delivered, the "!" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.' },
+  not_delivered: notDelivered,
 }, required: ['conversation_id', 'kind', 'title', 'channel', 'home', 'when', 'preview', 'preview_from', 'time', 'unread', 'muted_at', 'not_delivered'], additionalProperties: false }
 const cursor = { type: ['integer', 'null'], minimum: 1 }
 const messageEntries = { type: 'array', items: { type: 'object', properties: { id: text, type: { type: 'string', enum: ['message', 'day', 'event'] },
@@ -57,9 +58,10 @@ const messagePage = { type: 'object', properties: {
   page: messageWindow,
   viewer_role: { const: 'member' },
   capabilities,
+  not_delivered: notDelivered,
   failed_sends: { type: 'array', description: 'Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.',
     items: { type: 'object', properties: { id: text, title: text, reason: text, sent_at: text, body: text }, required: ['id', 'title', 'reason', 'sent_at'] } },
-}, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities'] }
+}, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities', 'not_delivered'] }
 const earlierPage = { type: 'object', properties: { conversation_id: text, entries: messageEntries, page: messageWindow }, required: ['conversation_id', 'entries', 'page'] }
 const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted']
 

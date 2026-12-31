@@ -8,9 +8,9 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 
 export default defineHandler(async event => {
   requireFinancialBrowserOrAppRequest(event)
-  const { db, env, user, conversation, role } = await conversationRequest(event)
+  const { db, env, conversation, role } = await conversationRequest(event)
   if (role !== 'member' || conversation.kind === 'team') conversationAccessDenied()
-  const result = await dismissNotDelivered(db, { organizationId: conversation.organization_id, conversationId: conversation.id, userId: user.id })
+  const result = await dismissNotDelivered(db, { organizationId: conversation.organization_id, conversationId: conversation.id })
   await publishConversationEvent(env, db, { conversationId: conversation.id, type: 'MESSAGE_UPDATE', chat: true })
   return jsonResponse(result)
 })

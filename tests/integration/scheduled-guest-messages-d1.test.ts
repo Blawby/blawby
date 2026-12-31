@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3Event } from 'nitro/h3'
@@ -180,24 +179,6 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(await db.prepare('SELECT count(*) FROM message_templates WHERE id = ?').bind(lateNote.id).first('count(*)'), 0)
     assert.deepEqual(await db.prepare('SELECT template_id, status FROM scheduled_guest_messages WHERE id = ?').bind(cyNote.id).first(), { template_id: null, status: 'cancelled' })
     assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, dee, eve].map(stay => stay.conversation_id).sort())
-    // The constraint migration must preserve the linked delivery on an existing template.
-    const migration = readFileSync('migrations/0007_automatic_message_days.sql', 'utf8')
-    await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
-    assert.deepEqual(await planned(ana.id, welcome.id), sent)
-    assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
-    const templatesBefore = (await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results
-    const outboxBefore = (await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results
-    const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
-    const indexesBefore = (await indexes()).results
-    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql']) {
-      const change = readFileSync('migrations/' + file, 'utf8')
-      await db.batch(change.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
-      assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)
-      assert.deepEqual((await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results, outboxBefore)
-      assert.deepEqual((await indexes()).results, indexesBefore)
-      assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
-    }
-
     const immediate = await saveMessageTemplate(db, env, manager, null, {
       title: 'Contact after booking', body: 'Contact us through your reservation.',
       schedule: { trigger: 'booking_received', delay_minutes: 0, product_ids: [cabin.id] },

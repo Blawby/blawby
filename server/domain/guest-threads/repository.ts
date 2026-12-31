@@ -928,7 +928,7 @@ export async function setConversationSeat(db: DbClient, input: { organizationId:
 const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
 
 /** A scheduled message of this conversation that failed before any of it reached the thread: its send-later reply's own, or its booking's. */
-const failedSendSql = (conversation: string, scheduled: string) => `${scheduled}.organization_id = ${conversation}.organization_id AND ${scheduled}.status = 'failed'
+export const failedSendSql = (conversation: string, scheduled: string) => `${scheduled}.organization_id = ${conversation}.organization_id AND ${scheduled}.status = 'failed'
   AND ${scheduled}.message_id IS NULL AND ${scheduled}.task_id IS NULL
   AND (${scheduled}.conversation_id = ${conversation}.id OR (${scheduled}.conversation_id IS NULL AND ${conversation}.kind = 'booking' AND ${scheduled}.booking_id = ${conversation}.booking_id))`
 
@@ -939,29 +939,24 @@ const failedSendSql = (conversation: string, scheduled: string) => `${scheduled}
 export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM messages fm JOIN guest_thread_deliveries fd ON fd.message_id = fm.id
     WHERE fm.conversation_id = ${conversation}.id AND fd.purpose IN ${REPLY_PURPOSES_SQL} AND fd.status = 'failed' AND fd.dismissed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries sd WHERE sd.message_id = fm.id AND sd.purpose IN ${REPLY_PURPOSES_SQL}
-        AND sd.status IN ('accepted', 'sent', 'delivered', 'read')))
-  OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${failedSendSql(conversation, 'fs')}))`
+        AND sd.status NOT IN ('failed', 'skipped')))
+  OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${failedSendSql(conversation, 'fs')} AND fs.dismissed_at IS NULL))`
 
-/**
- * Dismiss: the person has seen that this conversation's messages were not delivered and will not send them again. A reply keeps its
- * Not delivered under it in the conversation; a scheduled message that never reached it is cancelled, as its own Cancel would, by whoever could.
- */
-export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string; userId: string }): Promise<{ not_delivered: boolean }> {
+/** Clear the Inbox mark while keeping each message and its delivery failure in the thread. */
+export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string }): Promise<{ not_delivered: boolean }> {
   const now = new Date().toISOString()
-  const manager = `EXISTS (SELECT 1 FROM member mm WHERE mm.organizationId = ? AND mm.userId = ? AND ${roleMatchesSql('mm.role', rolesAllowing({ operations: ['update'] }))})`
   const [, , after] = await executeBatch(db, [{
-    query: `UPDATE guest_thread_deliveries SET dismissed_at = ?, updated_at = ? WHERE status = 'failed' AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
+    query: `UPDATE guest_thread_deliveries SET dismissed_at = ? WHERE status = 'failed' AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
       AND message_id IN (SELECT id FROM messages WHERE organization_id = ? AND conversation_id = ?)`,
-    params: [now, now, input.organizationId, input.conversationId],
+    params: [now, input.organizationId, input.conversationId],
   }, {
-    query: `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = NULL, error_field = NULL,
-        error_code = CASE WHEN author_user_id IS NULL THEN 'cancelled_by_manager' ELSE 'cancelled_by_author' END, updated_at = ?
-      WHERE id IN (SELECT fs.id FROM conversations c JOIN scheduled_guest_messages fs ON ${failedSendSql('c', 'fs')}
-        WHERE c.organization_id = ? AND c.id = ? AND ((fs.author_user_id IS NULL AND ${manager}) OR fs.author_user_id = ?))`,
-    params: [now, input.organizationId, input.conversationId, input.organizationId, input.userId, input.userId],
+    query: `UPDATE scheduled_guest_messages SET dismissed_at = ? WHERE dismissed_at IS NULL
+      AND id IN (SELECT fs.id FROM conversations c JOIN scheduled_guest_messages fs ON ${failedSendSql('c', 'fs')}
+        WHERE c.organization_id = ? AND c.id = ?)`,
+    params: [now, input.organizationId, input.conversationId],
   }, {
-    // What stays is a scheduled message this person cannot cancel: the row says so, as its Cancel would refuse.
-    query: `SELECT ${notDeliveredSql('c')} AS not_delivered FROM conversations c WHERE c.organization_id = ? AND c.id = ?`, params: [input.organizationId, input.conversationId],
+    query: `SELECT ${notDeliveredSql('c')} AS not_delivered FROM conversations c WHERE c.organization_id = ? AND c.id = ?`,
+    params: [input.organizationId, input.conversationId],
   }], { operation: 'Dismiss not delivered' })
   const left = after!.results[0] as { not_delivered: number } | undefined
   if (!left) conversationAccessDenied()

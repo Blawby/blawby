@@ -185,6 +185,8 @@ export interface ConversationEntriesPage {
 export interface ConversationPage extends Omit<ConversationEntriesPage, 'conversation_id'> {
   conversation: ConversationHeader
   viewer_role: ConversationViewerRole
+  /** The Inbox shows a delivery failure until it is sent again or dismissed. */
+  not_delivered: boolean
   capabilities: {
     can_manage_participants: boolean
     can_invite_guest: boolean

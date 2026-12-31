@@ -308,12 +308,14 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	email_json: text(),
 	email_message_id: text(),
 	error: text(),
-	// When a person dismissed this failed reply's Not delivered mark from the Inbox; a Send again clears it.
+	// Only a classified attempt can establish that retrying cannot duplicate delivery.
+	non_delivery_confirmed: integer(),
+	// When a person dismissed the failed reply from the Inbox.
 	dismissed_at: text(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
-	check("guest_thread_deliveries_instants_check", sql`(created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at) AND (updated_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at) AND (dismissed_at IS NULL OR (status = 'failed' AND strftime('%Y-%m-%dT%H:%M:%fZ', dismissed_at, '+0 days') IS dismissed_at))`),
+	check("guest_thread_deliveries_instants_check", sql`(created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at) AND (updated_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at)`),
 	check("guest_thread_deliveries_subject_check", sql`(message_id IS NOT NULL) + (activity_entry_id IS NOT NULL) + (task_id IS NOT NULL) = 1`),
 	uniqueIndex("guest_thread_deliveries_provider_message_unique").on(table.provider, table.provider_message_id).where(sql`provider_message_id IS NOT NULL`),
 	index("guest_thread_deliveries_message_status_idx").on(table.message_id, table.status),
@@ -348,8 +350,7 @@ export const jwks = sqliteTable("jwks", {
 
 // Work someone has to do (server/domain/tasks.ts). Every task but a custom
 // one is opened and closed by the batch that changes its subject: a stay's
-// turnover, a failed scheduled message, a
-// booking awaiting approval, a change that needs the business. Kinds other
+// turnover, a booking awaiting approval, a change that needs the business. Kinds other
 // than custom take their words from the subject, so title is NULL there.
 // assigned_member_id is a Better Auth member.id; like every responsibility it
 // is cleared by reconcileResponsibilities when the member leaves.
@@ -357,6 +358,7 @@ export const tasks = sqliteTable('tasks', {
   id: text().primaryKey(),
   organization_id: text().notNull().references(() => organization.id, { onDelete: 'cascade' }),
   // payment_due: something a booking still has to pay (server/domain/unpaid.ts), written and closed by the money writes.
+  // The SQL constraint also accepts historical delivery tasks during release and rollback.
   kind: text({ enum: ['turnover', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due'] }).notNull(),
   // A maintenance job's subject is the guest's message that reported it, when it came from one.
   subject_type: text({ enum: ['booking', 'product_session', 'message', 'order'] }),
@@ -388,10 +390,10 @@ export const tasks = sqliteTable('tasks', {
   index('tasks_status_due_idx').on(table.organization_id, table.status, table.due_at),
   index('tasks_member_status_due_idx').on(table.organization_id, table.assigned_member_id, table.status, table.due_at),
   index('tasks_subject_idx').on(table.subject_type, table.subject_id),
-  check('tasks_kind_check', sql`kind IN ('turnover', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due')
+  check('tasks_kind_check', sql`kind IN ('turnover', 'message_delivery', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due')
     AND (subject_type IS NULL) = (subject_id IS NULL)
     AND (kind <> 'payment_due' OR subject_type IS 'booking')
-    AND (subject_type IS NULL OR subject_type IN ('booking', 'product_session', 'message', 'order'))
+    AND (subject_type IS NULL OR subject_type IN ('scheduled_guest_message', 'booking', 'product_session', 'message', 'order'))
     AND (kind = 'order_fulfillment') = (subject_type IS 'order')
     AND (kind <> 'custom' OR subject_type IS NULL)
     AND (subject_type IS NOT 'message' OR kind = 'maintenance')
@@ -1725,6 +1727,8 @@ export const scheduled_guest_messages = sqliteTable("scheduled_guest_messages", 
 	message_id: text().references(() => messages.id, { onDelete: "no action" }),
 	started_at: text(),
 	sent_at: text(),
+	// Inbox dismissal when the send failed before it reached the conversation.
+	dismissed_at: text(),
 	created_at: text().notNull(),
 	updated_at: text().notNull(),
 }, (table) => [

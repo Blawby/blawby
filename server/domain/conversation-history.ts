@@ -1,3 +1,4 @@
+import { failedSendSql, notDeliveredSql } from '~/server/domain/guest-threads/repository'
 import { platformText } from '~/shared/platform-locales'
 import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
@@ -43,7 +44,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null; manages_messages: number }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; not_delivered: number; source_locales: string | null; manages_messages: number }
 
 type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
@@ -373,12 +374,12 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                 AND m.event_name IN ('booking.confirm', 'payment.payment_captured')
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN ${notDeliveredSql('c')} ELSE 0 END` : '0'} AS not_delivered,
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
           FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
-            WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
-              AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
+            WHERE ${failedSendSql('c', 'm')}
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
             ORDER BY at DESC, m.id DESC LIMIT ${FAILED_SENDS_SHOWN + 1}) f) END` : 'NULL'} AS failed_sends,
         ${head ? `(SELECT json_group_array(json_object('locale', source.locale, 'status', source.status)) FROM (${sourceLocaleQuery({ sql: 'c.organization_id' }).query}) source)` : 'NULL'} AS source_locales,
@@ -490,7 +491,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : context.social ?? 'email' },
         session: sessionInThread(context.session, locale),
       },
-      ...result, viewer_role: role,
+      ...result, viewer_role: role, not_delivered: context.not_delivered === 1,
       capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),

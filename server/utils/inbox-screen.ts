@@ -166,7 +166,7 @@ const styles: DashboardLayout['styles'] = {
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
-    not_delivered: { width: 22, height: 22, radius: 11, background: 'accent', align: 'center', justify: 'center' },
+    not_delivered: { width: 22, height: 22, radius: 11, background: 'error', align: 'center', justify: 'center', border_width: 2, border_color: 'background', overlay: 'top_end' },
     not_delivered_mark: { foreground: 'background', font_family: 'Poppins', font_weight: 700, font_size: 14, line_height: 18, text_align: 'center' },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
@@ -311,15 +311,16 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
     const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
     if (thread.kind !== 'team' && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
-    const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
-      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: `/images/channels/${thread.channel}.png`, style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? 'Airbnb' : t('insights_direct') }] : []])
-    // Airbnb's unread dot before the row; a read row keeps its place. A message that was not delivered marks the row's end with "!", as iOS Messages does.
+    // A message that was not delivered marks the row with "!" on its picture's corner, as iOS Messages marks the conversation.
     const notDelivered = platformText(locale, 'cms_metadata.messages.not_delivered')
+    const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
+      ...thread.not_delivered ? [{ ...group('column', 'inbox-not-delivered:' + id, 'not_delivered', [label('inbox-not-delivered-mark:' + id, '!', 'not_delivered_mark')]), accessibility_label: notDelivered }] : [],
+      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: `/images/channels/${thread.channel}.png`, style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? 'Airbnb' : t('insights_direct') }] : []])
+    // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
       avatar,
       group('column', 'inbox-summary:' + id, 'grow', summary),
-      ...thread.not_delivered ? [{ ...group('column', 'inbox-not-delivered:' + id, 'not_delivered', [label('inbox-not-delivered-mark:' + id, '!', 'not_delivered_mark')]), accessibility_label: notDelivered }] : [],
     ]), accessibility_label: [thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, thread.not_delivered ? notDelivered : null].filter(Boolean).join(', '), action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'

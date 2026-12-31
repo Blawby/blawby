@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:41b126a47fd0cb8e82d1fad2829b29125d31d1a9af60567368db83528170eca6",
-  "documentationFingerprint": "sha256:12188db2bc8dccac1c9ed8c4edb26d7d04c4bfc066d0137034450f4cb3d12b20",
+  "documentationFingerprint": "sha256:378523db63c6d96ed79cd30ae6816d0bee26969d932c796824558cf61397de45",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -37572,6 +37572,10 @@
                 },
                 "type": "array"
               },
+              "not_delivered": {
+                "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
+                "type": "boolean"
+              },
               "page": {
                 "properties": {
                   "before": {
@@ -37620,7 +37624,8 @@
               "entries",
               "page",
               "viewer_role",
-              "capabilities"
+              "capabilities",
+              "not_delivered"
             ],
             "type": "object"
           },
@@ -124170,7 +124175,7 @@
       "toolContracts": {
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
-        "get_conversation": "sha256:ecd7ab5263ad4e95c600c490cbddaf45eed0cd63e05475726a749e70c0ac050c",
+        "get_conversation": "sha256:0557eb8c1a08bc748cebf3ed7530af7e8b4c99a5f32d6bbd74a376004905c529",
         "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
@@ -124292,7 +124297,7 @@
       },
       "toolContracts": {
         "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
-        "get_conversation": "sha256:ecd7ab5263ad4e95c600c490cbddaf45eed0cd63e05475726a749e70c0ac050c",
+        "get_conversation": "sha256:0557eb8c1a08bc748cebf3ed7530af7e8b4c99a5f32d6bbd74a376004905c529",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",

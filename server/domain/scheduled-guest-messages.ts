@@ -481,7 +481,7 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   const isReminder = found.booking_id !== null && found.id.startsWith(rentReminderPrefix(found.booking_id))
   const reminder = isReminder ? await rentReminderMessage(db, env, found.organization_id, found.booking_id!, found.id, now) : null
   if (isReminder && !reminder) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
-  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS ? AND updated_at = ?`,
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, dismissed_at = NULL, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS ? AND updated_at = ?`,
     [now, now, access.organizationId, messageId, found.message_id, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message changed; open it again', 'updated_at')
   await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, status: 'sending', started_at: now, updated_at: now }, { reminder })

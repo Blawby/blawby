@@ -6124,7 +6124,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   await page.screenshot({ path: testInfo.outputPath('messages-details-375.png') })
 })
 
-test('a stay with no guest email asks for it in Today, and its check-in instructions go once it is added', async ({ page, baseURL }, testInfo) => {
+test('a failed automatic check-in message can be dismissed in Messages and sent again', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000)
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
@@ -6132,7 +6132,7 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
   try {
     await dismissPreviewToolbar(page)
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-    await page.setViewportSize({ width: 375, height: 812 })
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
     await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
     const now = new Date()
@@ -6156,31 +6156,34 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
       const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
       return messages.filter(item => item.booking_id === bookingId).map(({ template_title, status }) => ({ template_title, status }))
     }
-    const card = page.locator('[data-testid^="today-item:task:"]').filter({ hasText: 'Add Clara’s email' })
-    await expect(async () => {
-      await page.goto(`/dashboard/${tenant.slug}`)
-      await expect(card).toBeVisible({ timeout: 5_000 })
-    }).toPass({ timeout: 30_000 })
-    await expect(card).toContainText('Add email')
-    await expect(card).toContainText('Check-in instructions')
-    expect(await outbox()).toEqual([])
-    await card.scrollIntoViewIfNeeded()
-    await captureWholePage(page, testInfo.outputPath('today-add-email-375.png'))
-    await card.getByText('Add email', { exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`/bookings/${bookingId}/guest`))
-    await page.locator('#dashboard-panel-booking-guest').getByTestId('dashboard-navbar-close').click()
-    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
-    await card.getByText('Add email', { exact: true }).click()
+    await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'failed' }])
+    const messagesPath = `/dashboard/${tenant.slug}/messages`
+    const conversationPath = `${messagesPath}/${conversationId}`
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${messagesPath}?q=Clara`)
+      await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-inbox-${width}.png`) })
+      await page.getByTestId(`inbox-open:${conversationId}`).click()
+      await expect(page.getByTestId('conversation-not-delivered')).toBeVisible()
+      await expect(page.getByTestId('conversation-not-delivered')).toContainText('Not delivered')
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-conversation-${width}.png`) })
+    }
+    await page.goto(`${messagesPath}?q=Clara`)
+    const dismissed = await page.request.post(`/api/messages/${conversationId}/dismiss-not-delivered`, { headers: { origin: baseURL! }, data: {} })
+    expect(dismissed.status(), await dismissed.text()).toBe(200)
+    await page.reload()
+    await expect(page.getByTestId(`inbox-open:${conversationId}`)).toBeVisible()
+    await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
+    await page.goto(`/dashboard/${tenant.slug}/bookings/${bookingId}/guest`)
     await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
     await page.getByTestId('catalog-save').click()
-    // Saving returns to Today, where the card was opened.
-    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}`)
+    await expect(page.getByTestId('catalog-save')).toHaveCount(0)
+    await page.goto(conversationPath)
+    await page.getByTestId('conversation-not-delivered').getByRole('button').click()
+    await page.getByTestId('conversation-try-again').click()
     await expect.poll(outbox, { timeout: 30_000 }).toEqual([{ template_title: 'Check-in instructions', status: 'sent' }])
-    await page.goto(`/dashboard/${tenant.slug}/messages/${conversationId}`)
     await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
-    await page.goto(`/dashboard/${tenant.slug}`)
-    await expect(page.locator('[data-testid^="today-item:"]').first()).toBeVisible()
-    await expect(card).toHaveCount(0)
   } finally {
     try {
       if (bookingId) {

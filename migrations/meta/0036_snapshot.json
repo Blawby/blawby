@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9bfbe2e3-3b4c-4ebb-a30e-7923f3167165",
+  "id": "b4d84e3d-8314-42a9-a9ac-7b9854183d2f",
   "prevId": "8cf49ed5-c0dc-48b6-96af-bb05ff843a2e",
   "tables": {
     "account": {
@@ -5288,6 +5288,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "non_delivery_confirmed": {
+          "name": "non_delivery_confirmed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "dismissed_at": {
           "name": "dismissed_at",
           "type": "text",
@@ -5391,7 +5398,7 @@
       "checkConstraints": {
         "guest_thread_deliveries_instants_check": {
           "name": "guest_thread_deliveries_instants_check",
-          "value": "(created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at) AND (updated_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at) AND (dismissed_at IS NULL OR (status = 'failed' AND strftime('%Y-%m-%dT%H:%M:%fZ', dismissed_at, '+0 days') IS dismissed_at))"
+          "value": "(created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at) AND (updated_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at)"
         },
         "guest_thread_deliveries_subject_check": {
           "name": "guest_thread_deliveries_subject_check",
@@ -15621,6 +15628,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "dismissed_at": {
+          "name": "dismissed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -17541,7 +17555,7 @@
       "checkConstraints": {
         "tasks_kind_check": {
           "name": "tasks_kind_check",
-          "value": "kind IN ('turnover', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due')\n    AND (subject_type IS NULL) = (subject_id IS NULL)\n    AND (kind <> 'payment_due' OR subject_type IS 'booking')\n    AND (subject_type IS NULL OR subject_type IN ('booking', 'product_session', 'message', 'order'))\n    AND (kind = 'order_fulfillment') = (subject_type IS 'order')\n    AND (kind <> 'custom' OR subject_type IS NULL)\n    AND (subject_type IS NOT 'message' OR kind = 'maintenance')\n    AND (kind <> 'maintenance' OR ((subject_type IS NULL OR subject_type = 'message') AND title IS NOT NULL AND location_id IS NOT NULL AND claim_role IS NULL))"
+          "value": "kind IN ('turnover', 'message_delivery', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due')\n    AND (subject_type IS NULL) = (subject_id IS NULL)\n    AND (kind <> 'payment_due' OR subject_type IS 'booking')\n    AND (subject_type IS NULL OR subject_type IN ('scheduled_guest_message', 'booking', 'product_session', 'message', 'order'))\n    AND (kind = 'order_fulfillment') = (subject_type IS 'order')\n    AND (kind <> 'custom' OR subject_type IS NULL)\n    AND (subject_type IS NOT 'message' OR kind = 'maintenance')\n    AND (kind <> 'maintenance' OR ((subject_type IS NULL OR subject_type = 'message') AND title IS NOT NULL AND location_id IS NOT NULL AND claim_role IS NULL))"
         },
         "tasks_text_check": {
           "name": "tasks_text_check",

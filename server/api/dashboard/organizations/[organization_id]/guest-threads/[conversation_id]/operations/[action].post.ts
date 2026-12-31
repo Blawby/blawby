@@ -48,7 +48,8 @@ export default defineHandler(async (event) => {
       FROM messages e WHERE e.id = ? AND e.conversation_id = ? AND e.event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')`, [messageId, conversation.id]) : null
     if (entry?.event_name === SCHEDULED_MESSAGE_EVENT) {
       if (entry.scheduled_id === null) return jsonResponse({ error: 'That message is not in this conversation', code: 'MESSAGE_NOT_FOUND', field: 'message_id' }, { status: 404 })
-      await resendScheduledGuestMessage(db, env, await stayAccessFor(principal), entry.scheduled_id)
+      const resent = await resendScheduledGuestMessage(db, env, await stayAccessFor(principal), entry.scheduled_id)
+      if (resent.status === 'failed') return jsonResponse({ error: resent.reason, code: resent.error_code, field: resent.error_field }, { status: 502 })
       return jsonResponse({ message: { id: entry.id } })
     }
     const prefix = operationDedupeKey({ threadId, idempotencyKey: '' })

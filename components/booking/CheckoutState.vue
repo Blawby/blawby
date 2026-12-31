@@ -19,7 +19,7 @@
     </div>
     <h1 class="tenant-display max-w-md text-2xl font-semibold leading-tight text-highlighted text-balance sm:text-3xl">{{ title }}</h1>
     <p v-if="help" class="mt-3 max-w-sm text-muted">{{ help }}</p>
-    <p v-if="where" class="mt-1 text-sm text-muted">{{ where }}</p>
+    <p v-if="where" class="mt-1 whitespace-pre-line text-sm text-muted">{{ where }}</p>
     <div v-if="action" class="mt-8 w-full max-w-xs">
       <TenantButton block size="lg" :variant="action.quiet ? 'outline' : 'solid'" :to="action.to" :href="action.href" :target="action.href ? '_blank' : undefined" :loading="action.loading" data-checkout-action @click="action.onClick?.()">
         {{ action.label }}

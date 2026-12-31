@@ -11,7 +11,7 @@ import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { getErrorMessage } from '~/utils/errors'
 import { getPhoneCountry } from '~/utils/phone'
 import { isRecord, normalizeApiError, publicApiRequest, publicApiMutation } from '~/utils/api-clients'
-import { setBookingConfirmation } from '~/composables/useBookingHandoff'
+import { readGuestTimezone, rememberGuestTimezone, setBookingConfirmation } from '~/composables/useBookingHandoff'
 import type { SubmissionMeasurement } from '~/composables/useOrganizationConversionTracking'
 import type { ConversionValue } from '~/utils/organization-conversion-events'
 import type { ContactFormState } from '~/components/booking/BookingContactForm.vue'
@@ -91,15 +91,16 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   const offeringTimezone = ref<string | null>(null)
   const month = ref<string | undefined>()
   let sessionRequest = 0
-  const allowTimezoneSelection = computed(() => !showPartySize.value && context.value.location === null)
+  const allowTimezoneSelection = computed(() => context.value.location === null)
   const guestTimezone = ref<string | null>(null)
   const bookingTimezone = computed(() => allowTimezoneSelection.value && guestTimezone.value
     ? guestTimezone.value : context.value.location?.timezone ?? offeringTimezone.value ?? sessions.value[0]?.timezone ?? null)
   const timezoneOptions = computed(() => [...new Set(['UTC', sessions.value[0]?.timezone, bookingTimezone.value, ...TIMEZONE_OPTIONS].filter((zone): zone is string => Boolean(zone)))].sort())
   onMounted(() => {
-    if (allowTimezoneSelection.value) guestTimezone.value = new Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (allowTimezoneSelection.value) guestTimezone.value = readGuestTimezone()
   })
-  watch(guestTimezone, () => {
+  watch(guestTimezone, (zone) => {
+    if (zone) rememberGuestTimezone(zone)
     timeSelection.value = null
     if (bookingOpen.value) void loadSessions()
   })
@@ -388,7 +389,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         guestName: contact.name,
         guestEmail: contact.email,
         startsAt: response.starts_at,
-        timezone: allowTimezoneSelection.value ? bookingTimezone.value! : response.timezone,
+        timezone: response.timezone,
         guests: partySize.value,
         productId: context.value.product.id,
         productKind: context.value.product.kind,

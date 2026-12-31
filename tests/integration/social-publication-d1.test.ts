@@ -758,7 +758,7 @@ test('channel inventory and deletion stay separate from authored website content
 })
 
 
-test('a website edit that lands after publish has read the draft fails the publish as stale and keeps the edit', async () => {
+test('a concurrent edit stops both website and social publication of the stale draft', async () => {
   const { runtime, db, env, cardless, meta, restore } = await setUp()
   try {
     // A newer website edit can win after publish has already read the draft.
@@ -786,9 +786,11 @@ test('a website edit that lands after publish has read the draft fails the publi
       const value = Reflect.get(target, key, target)
       return typeof value === 'function' ? value.bind(target) : value
     } })
-    const stale = await publishPost({ ...cardless, DB: editingDb }, 'org-a', draft.id, { expectedUpdatedAt: draft.updated_at, targets: [targets.website] }, 'owner')
+    const stale = await publishPost({ ...cardless, DB: editingDb }, 'org-a', draft.id, { expectedUpdatedAt: draft.updated_at, targets: [targets.website, targets.facebook()] }, 'owner')
     assert.equal(interleaved, true)
-    assert.deepEqual(stale.outcomes.map(outcome => [outcome.status, outcome.code]), [['failed', 'stale_revision']])
+    assert.deepEqual(stale.outcomes.map(outcome => [outcome.channel, outcome.status, outcome.code]), [
+      ['organization', 'failed', 'stale_revision'], ['facebook', 'failed', 'stale_revision'],
+    ])
     const updatedDraft = await getPost(db, env, 'org-a', draft.id)
     assert.equal(updatedDraft?.status, 'draft')
     assert.equal(updatedDraft.body, 'A concurrent website edit')

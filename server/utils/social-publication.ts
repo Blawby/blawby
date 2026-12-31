@@ -745,6 +745,7 @@ export async function publishPost(
     }
   }
 
+  let publishRevision = post.updated_at
   if (publishWebsite) {
     const now = new Date(Math.max(Date.now(), Date.parse(post.updated_at) + 1)).toISOString()
     const publishedAt = input.schedule_created_at ? post.publication_schedule?.published_at : now
@@ -757,6 +758,7 @@ export async function publishPost(
       metadata: { channel: 'organization' }, onlyIfPreviousChangedOneRow: true }),
     publicResourceCacheInvalidationQuery(organizationId, 'post-publish', { query: 'changes() = 1', params: [] })])
     if (Number(result?.meta.changes ?? 0) === 1) {
+      publishRevision = now
       const published = await getPost(db, env, organizationId, postId)
       if (!published) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
       outcomes.push(published.status === 'published' && published.canonical_url
@@ -766,11 +768,9 @@ export async function publishPost(
       outcomes.push(staleOutcome('organization', organizationId))
     }
   }
-  const publishRevision = publishWebsite ? await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE id = ?', [postId]) : post
-  if (!publishRevision) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
   for (const { target, record } of external) {
     try {
-      outcomes.push(await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision.updated_at }, assets, target, record, actorId))
+      outcomes.push(await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId))
     } catch (error) {
       if (!input.schedule_created_at) throw error
       outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...failureOf(error) })
@@ -779,7 +779,7 @@ export async function publishPost(
 
   const order = input.targets.map(target => target.channel)
   outcomes.sort((a, b) => order.indexOf(a.channel) - order.indexOf(b.channel))
-  const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE id = ?', [postId])
+  const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE organization_id = ? AND id = ?', [organizationId, postId])
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
   return {
     ok: outcomes.length === input.targets.length && outcomes.every(item => item.status === 'published' || item.status === 'already_published'),

@@ -19,8 +19,11 @@ const BUSINESS_ORGANIZATION = 'jobs:organization'
 
 const BUSINESS_WAKES = 'outbox:wakes'
 const ALARM_MAX_RETRIES = 6
-type Wake = { at: number; revision: string }
+// Keep the failed deadline and any new request for the same kind until Cloudflare's retries finish.
+type Wake = { at: number; revision: string; requested_at?: number | null; resume_at?: number }
 type BusinessWakes = Partial<Record<BusinessWakeKind, Wake | null>>
+
+const wakeTime = (wake: Wake) => wake.resume_at ?? wake.at
 
 type GuestInboxHubEnv = CloudflareEnv
 
@@ -190,15 +193,25 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     await this.ctx.storage.transaction(async (storage) => {
       const wakes = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? {}
       const previous = wakes[kind]
-      if (!previous || previous.revision === this.activeWakes.get(kind) || at < previous.at) {
-        wakes[kind] = { at, revision: crypto.randomUUID() }
+      if (previous && (previous.revision === this.activeWakes.get(kind) || previous.requested_at !== undefined)) {
+        wakes[kind] = { ...previous, requested_at: Math.min(previous.requested_at ?? Infinity, at) }
+      } else if (!previous || at < wakeTime(previous)) {
+        wakes[kind] = previous?.resume_at === undefined
+          ? { at, revision: crypto.randomUUID() }
+          : { ...previous, resume_at: at, revision: crypto.randomUUID() }
+      }
+      if (wakes[kind] !== previous) {
         await storage.put(BUSINESS_WAKES, wakes)
       }
       await storage.put(BUSINESS_ORGANIZATION, organizationId)
       // A newer alarm replaces Cloudflare's retry. The running alarm will see these saved wakes when it finishes.
       if (this.activeWakes.size) return
       const scheduled = await storage.getAlarm()
-      const pendingTimes = BUSINESS_WAKE_KINDS.flatMap(purpose => wakes[purpose]?.at ?? [])
+      if (scheduled !== null && previous?.requested_at !== undefined) return
+      const pendingTimes = BUSINESS_WAKE_KINDS.flatMap(purpose => {
+        const wake = wakes[purpose]
+        return wake ? [wakeTime(wake)] : []
+      })
       const earliest = Math.min(...pendingTimes)
       if (Number.isFinite(earliest) && (scheduled === null || earliest < scheduled)) await storage.setAlarm(earliest)
     })
@@ -274,43 +287,46 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     })
     const due = BUSINESS_WAKE_KINDS.flatMap(kind => {
       const wake = wakes[kind]
-      return wake && wake.at <= now ? [{ kind, ...wake }] : []
+      return wake && wakeTime(wake) <= now ? [{ kind, wake }] : []
     })
-    for (const wake of due) this.activeWakes.set(wake.kind, wake.revision)
+    for (const { kind, wake } of due) this.activeWakes.set(kind, wake.revision)
     const exhausted = info?.retryCount === ALARM_MAX_RETRIES
     const retained = new Map<BusinessWakeKind, string>()
-    const results = await Promise.allSettled(due.map(async wake => {
+    const results = await Promise.allSettled(due.map(async ({ kind, wake }) => {
       let next: number | null
       let failure: Error | null = null
       try {
-        next = await this.runWake(organizationId, wake.kind, now, info?.isRetry === true)
+        next = await this.runWake(organizationId, kind, now, info?.isRetry === true)
       } catch (cause) {
-        failure = new Error(`${wake.kind} wake for ${organizationId}`, { cause })
+        failure = new Error(`${kind} wake for ${organizationId}`, { cause })
         next = cause instanceof BusinessWakeFailure ? cause.next : null
       }
       await this.ctx.storage.transaction(async storage => {
         const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)
         if (!pending) throw new Error('The business alarm lost its scheduled work')
-        const current = pending[wake.kind]
-        if (failure && (!exhausted || next === null || next <= now)) {
-          retained.set(wake.kind, wake.revision)
-          if (!current || wake.at < current.at) {
-            pending[wake.kind] = { at: wake.at, revision: wake.revision }
-            await storage.put(BUSINESS_WAKES, pending)
+        const current = pending[kind]
+        const requestedAt = current && current.revision !== wake.revision ? wakeTime(current) : current?.requested_at
+        const nextAt = Math.min(requestedAt ?? Infinity, next === null || failure && next <= now ? Infinity : next)
+        if (failure) {
+          if (exhausted && Number.isFinite(nextAt)) {
+            pending[kind] = { at: wake.at, resume_at: nextAt, revision: crypto.randomUUID() }
+          } else {
+            retained.set(kind, wake.revision)
+            pending[kind] = { ...wake, requested_at: exhausted ? undefined : requestedAt ?? null }
           }
-        } else if (current?.revision === wake.revision || (next !== null && current && next < current.at)) {
-          pending[wake.kind] = next === null ? null : { at: next, revision: crypto.randomUUID() }
-          await storage.put(BUSINESS_WAKES, pending)
+        } else {
+          pending[kind] = Number.isFinite(nextAt) ? { at: nextAt, revision: crypto.randomUUID() } : null
         }
+        await storage.put(BUSINESS_WAKES, pending)
       })
       return failure
     }))
     this.activeWakes.clear()
     const failures = results.flatMap((result, index) => {
       if (result.status === 'fulfilled') return result.value ? [result.value] : []
-      const wake = due[index]!
-      retained.set(wake.kind, wake.revision)
-      return [new Error(`Could not persist the ${wake.kind} wake for ${organizationId}`, { cause: result.reason })]
+      const { kind, wake } = due[index]!
+      retained.set(kind, wake.revision)
+      return [new Error(`Could not persist the ${kind} wake for ${organizationId}`, { cause: result.reason })]
     })
     // Let Cloudflare retry failed alarms. Give other deadlines their own alarm once its retries are exhausted.
     if (!failures.length || exhausted) await this.ctx.storage.transaction(async storage => {
@@ -318,7 +334,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       if (!pending) throw new Error('The business alarm lost its scheduled work')
       const times = BUSINESS_WAKE_KINDS.flatMap(kind => {
         const wake = pending[kind]
-        return wake && wake.revision !== retained.get(kind) ? [wake.at] : []
+        return wake && wake.revision !== retained.get(kind) ? [wakeTime(wake)] : []
       })
       if (times.length) await storage.setAlarm(Math.min(...times))
     })

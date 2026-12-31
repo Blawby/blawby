@@ -6,16 +6,51 @@ import { HTTPError, type H3Event } from 'nitro'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
-import { applicationLocale, translationControl } from '~/server/utils/localization'
+import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { announcementQuery, type AnnouncedProduct } from '~/server/domain/opportunities'
+import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { preparePost } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections, SOCIAL_CAPTION_LIMITS } from '~/server/utils/social-publication'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { platformText } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
+import type { ProductKind } from '~/shared/product-details'
 import { POST_BODY_MAX, POST_CALL_TO_ACTION_LABEL_MAX, POST_TITLE_MAX } from '~/shared/posts'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const CHANNEL_NAMES = { facebook: 'Facebook', instagram: 'Instagram', discord: 'Discord' } as const
+
+const ANNOUNCEMENT_LEADS: Partial<Record<ProductKind, [added: string, updated: string]>> = {
+  dish: ['cms_metadata.announce.new_on_our_menu', 'cms_metadata.announce.updated_on_our_menu'],
+  service: ['cms_metadata.announce.new_in_our_practice', 'cms_metadata.announce.updated_in_our_practice'],
+}
+
+/** What a post about the changed offerings starts as: their names, one item's own description, and their photos. */
+interface AnnouncementDraft { title: string; body: string; media: Array<{ asset_id: string; kind: 'image' | 'video'; url: string | null }> }
+
+function announcementDraft(products: AnnouncedProduct[], language: string, mediaRows: unknown[]): AnnouncementDraft | null {
+  const [first] = products
+  if (!first) return null
+  const added = products.filter(product => product.added)
+  const named = added.length ? added : products
+  const kind = named.every(product => product.kind === named[0]!.kind) ? named[0]!.kind : null
+  const [newKey, updatedKey] = (kind && ANNOUNCEMENT_LEADS[kind]) || ['cms_metadata.announce.new_with_us', 'cms_metadata.announce.updated_with_us'] as const
+  // The post is public, so it is written in the website's language; a language with no catalog gets the names alone.
+  const names = new Intl.ListFormat(language).format(named.map(product => product.name))
+  const lead = platformLocale(language) ? platformText(language, added.length ? newKey : updatedKey, { names }) : names
+  const only = named.length === 1 ? named[0]! : null
+  const placements = groupMediaPlacements(mediaRows)
+  const media = named.flatMap((product) => {
+    const items = (placements.get(product.id) ?? []).filter(item => item.kind === 'image' || item.kind === 'video')
+      .sort((a, b) => a.slot === b.slot ? a.sort_order - b.sort_order : a.slot === 'image' ? -1 : 1)
+    return (only ? items : items.slice(0, 1)).map(item => ({ asset_id: item.asset_id, kind: item.kind as 'image' | 'video', url: item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null) }))
+  })
+  // A channel takes photos or one video, not both, and at most ten.
+  const unique = [...new Map(media.map(item => [item.asset_id, item])).values()]
+  const images = unique.filter(item => item.kind === 'image')
+  return { title: (only?.name ?? '').slice(0, POST_TITLE_MAX), body: [lead, only?.description?.trim()].filter(Boolean).join('\n\n'),
+    media: images.length ? images.slice(0, 10) : unique.slice(0, 1) }
+}
 
 /**
  * One social post: its photo, caption and link, then where it is published. Saving makes or changes the draft; each destination row publishes the
@@ -31,21 +66,28 @@ export function postEditorScreenPane(event: H3Event, slug: string, query: Record
   const scoped = !saved && queryLocationId ? dashboardLocationQuery({ id: queryLocationId }, { sql: BATCH_VIEWER.organization }, BATCH_VIEWER) : null
   const connections = prepareSocialConnections({ sql: BATCH_VIEWER.organization },
     saved ? saved.queries[0] : scoped ? { query: `SELECT organization_id, id AS location_id FROM (${scoped.query})`, params: scoped.params } : undefined)
-  return { slug, statements: [...saved?.queries ?? [], ...locations.queries, ...connections.queries], read: async ({ env, organization, rows }) => {
+  // A post started from a catalog change opens written from that change, read with the rest of the screen.
+  const announced = creating && query.announce !== undefined ? announcementQuery({ sql: BATCH_VIEWER.organization }, new Date()) : null
+  const announcement = announced ? [announced, sourceLocaleQuery({ sql: BATCH_VIEWER.organization }), mediaPlacementsQuery({ organizationId: { sql: BATCH_VIEWER.organization }, ownerType: 'product',
+    slot: ['image', 'gallery'], owners: { sql: `SELECT id FROM (${announced.query})`, params: announced.params } })] : []
+  return { slug, statements: [...saved?.queries ?? [], ...locations.queries, ...connections.queries, ...announcement], read: async ({ env, organization, rows }) => {
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) : null
     if (!creating && !post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
     const offset = saved?.queries.length ?? 0
     const places = locations.read(rows.slice(offset, offset + locations.queries.length), organization.id).locations
     const channels = presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
       connections.read(rows.slice(offset + locations.queries.length), organization.id)).channels
-    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels, query.publish_failure, query.schedule === 'true', query.publication_id)
+    const [changes, source, photos] = rows.slice(offset + locations.queries.length + connections.queries.length)
+    const draft = changes ? announcementDraft(changes.results as AnnouncedProduct[], sourceLocaleFromRows(organization.id, source!.results).locale, photos!.results) : null
+    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels, query.publish_failure, query.schedule === 'true', query.publication_id, draft)
   } }
 }
 
 type SavedPost = NonNullable<Awaited<ReturnType<ReturnType<typeof preparePost>['read']>>>
 
 function postEditorDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, queryLocationId: string | null, post: SavedPost | null,
-  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels'], failure: unknown, editSchedule: boolean, publicationId: unknown): CatalogScreenDocument {
+  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels'], failure: unknown, editSchedule: boolean, publicationId: unknown,
+  draft: AnnouncementDraft | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/posts`
@@ -108,17 +150,23 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       post.publications.some(publication => publication.channel === channel && (publication.state === 'published' || publication.state === 'publishing'))) return []
     return targets[channel] ? [targets[channel]!] : []
   }) : []
+  // An announcement starts on every connected destination that can take it; Instagram needs a photo.
+  const selected = draft ? Object.keys(targets).filter(value => value !== 'instagram' || draft.media.length) : ['organization']
+  // Its caption starts within the shortest limit among them.
+  const captionMax = Math.min(POST_BODY_MAX, ...Object.entries(SOCIAL_CAPTION_LIMITS).flatMap(([channel, limit]) => selected.includes(channel) ? [limit] : []))
   const fields: CatalogField[] = [
-    { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,
+    { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: draft ? draft.media.map(item => item.asset_id) : media.map(item => item.asset_id), upload,
       entry: { key: 'asset_id', first: { slot: 'cover' }, rest: { slot: 'gallery' } },
-      display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
-    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: t('available'), max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
-    { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
+      display_urls: Object.fromEntries(draft ? draft.media.flatMap(item => item.url ? [[item.asset_id, item.url]] : [])
+        : media.flatMap(item => { const url = item.thumbnail_url ?? (item.kind === 'image' ? item.public_url : null); return url ? [[item.asset_id, url]] : [] })) },
+    { key: 'body', label: t('caption'), kind: 'textarea', value: post?.body ?? draft?.body.slice(0, captionMax) ?? '', placeholder: t('write_a_caption'), optional: true, remaining_label: t('available'), max_length: POST_BODY_MAX, selected_limits: { field: 'targets', choices: post ? retry.map(target => target.channel!) : undefined, values: SOCIAL_CAPTION_LIMITS, call_to_action: { label: 'call_to_action.label', url: 'call_to_action.url' } } },
+    { key: 'title', label: t('headline'), kind: 'text', value: post?.title ?? draft?.title ?? '', optional: true, trim: true, max_length: POST_TITLE_MAX },
     { key: 'call_to_action.label', label: t('link_button_label'), kind: 'text', value: post?.call_to_action?.label ?? '', optional: true, trim: true, max_length: POST_CALL_TO_ACTION_LABEL_MAX },
     { key: 'call_to_action.url', label: t('link_destination'), kind: 'text', value: post?.call_to_action?.url ?? '', optional: true, trim: true, placeholder: t('https_or_tel_66') },
     { key: 'location_id', label: t('location'), kind: 'select', value: locationId ?? '', optional: true, empty_as_null: true,
       choices: [{ value: '', label: t('whole_website') }, ...places.map(place => ({ value: place.id, label: place.title }))] },
-    ...!post ? [{ key: 'targets', label: t('publish_to'), kind: 'tags' as const, choice_style: 'chips' as const, value: '', values: ['organization'], optional: true, display_only: true as const,
+    ...!post ? [{ key: 'targets', label: t('publish_to'), kind: 'tags' as const, choice_style: 'chips' as const, value: '', optional: true, display_only: true as const,
+      values: selected,
       choices: Object.keys(targets).map(value => ({ value, label: value === 'organization' ? t('website') : CHANNEL_NAMES[value as keyof typeof CHANNEL_NAMES] })) }] : [],
   ]
 
@@ -206,7 +254,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
     ...!post ? { require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
       any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
-    allow_unchanged: Boolean(post), require_valid_save: true, save_in_header: true,
+    allow_unchanged: Boolean(post ?? draft), require_valid_save: true, save_in_header: true,
     save_label: post?.status === 'published' ? t('save_changes') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }

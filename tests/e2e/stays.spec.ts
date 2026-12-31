@@ -1634,7 +1634,7 @@ test('arrival-day readiness uses the checkout on the same local day in a +07 hom
   const other = strip.getByTestId('task-kind-other')
   const results = body.getByTestId(/^today-item:task:/)
   const chips = strip.getByTestId(/^task-(filter|kind)-/)
-  await expect(chips).toHaveCount(11)
+  await expect(chips).toHaveCount(10)
   expect(await chips.evaluateAll(elements => new Set(elements.map(element => element.getBoundingClientRect().y)).size)).toBe(1)
   await expect(strip.getByTestId('task-filter-today')).toBeInViewport({ ratio: 1 })
   await expect(upcoming).toBeInViewport({ ratio: 1 })

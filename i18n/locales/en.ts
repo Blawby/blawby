@@ -5785,6 +5785,8 @@ export default {
     "no_organizations_yet": "No organizations yet",
     "setup_needed": "Needs setup",
     "setup_website": "{name}: website setup isn’t finished",
+    "setup_not_finished": "Setup isn’t finished",
+    "finish_setting_up_your_website_before_publishing": "Finish setting up your website before publishing.",
     "setup_no_menu": "{name}: no published menu",
     "setup_unpriced_dishes": "{name}: {count} published dish has no price | {name}: {count} published dishes have no price",
     "setup_no_payments": "{name}: payments aren’t enabled",

@@ -5811,6 +5811,8 @@
   "vertical.what_guests_say": "お客様の声。",
   "cms.setup_needed": "設定が必要",
   "cms.setup_website": "{name}: ウェブサイトの設定が完了していません",
+  "cms.setup_not_finished": "設定が完了していません",
+  "cms.finish_setting_up_your_website_before_publishing": "ウェブサイトを公開する前に、設定を完了してください。",
   "cms.setup_no_menu": "{name}: 公開されているメニューがありません",
   "cms.setup_unpriced_dishes": "{name}: 公開中の料理 {count} 品に価格がありません | {name}: 公開中の料理 {count} 品に価格がありません",
   "cms.setup_no_payments": "{name}: 支払いが有効になっていません",

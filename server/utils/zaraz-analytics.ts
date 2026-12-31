@@ -6,6 +6,7 @@ import { platformText } from '~/shared/platform-locales'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { ensureGoogleAdsConversionTags, type GoogleAdsConversionTag } from '~/server/utils/google-ads'
 import { CONVERSION_EVENT_CATALOG, GOOGLE_ADS_CONVERSIONS } from '~/utils/organization-conversion-events'
+import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 
 export interface ZarazEnv extends DomainEnv, CloudflareEnv {
   CLOUDFLARE_API_TOKEN?: string
@@ -762,8 +763,7 @@ export async function reconcileZarazAnalytics(
         ON analytics.organization_id = o.id AND analytics.provider = 'google_analytics'
       JOIN organization_domains domain
         ON domain.organization_id = o.id
-     WHERE o.status = 'active'
-       AND o.onboarding_status = 'active'
+     WHERE ${publicTenantVisibilitySql('o', false)}
        AND domain.status = 'active'
      ORDER BY o.id, domain.domain
   `)
@@ -791,7 +791,7 @@ export async function reconcileZarazAnalytics(
       FROM organization o
       JOIN organization_integrations ads ON ads.organization_id = o.id AND ads.provider = 'google_ads'
       JOIN organization_domains domain ON domain.organization_id = o.id
-     WHERE o.status = 'active' AND o.onboarding_status = 'active' AND domain.status = 'active'
+     WHERE ${publicTenantVisibilitySql('o', false)} AND domain.status = 'active'
      ORDER BY o.id, domain.domain
   `)
   const adsByOrganization = new Map<string, { accountId: string; customerId: string; consultation: boolean; schedulePath: string | null; hostnames: string[] }>()

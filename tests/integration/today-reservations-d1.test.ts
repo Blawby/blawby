@@ -1126,6 +1126,15 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
     // Publishing offers management, and nobody else, to announce it.
     assert.deepEqual([await suggestions(OWNER), await suggestions('hana'), await suggestions('mia')], [['catalog.announce:inn'], [], []])
+    // Its post editor goes back to the Today it was opened from.
+    const offering = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const offered = todayScreenResponseSchema.parse((await offering.read(await db.batch(offering.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document)
+    const announceCard = offered.screen.layout.body.children?.flatMap(node => node.children ?? []).find(node => node.id === 'today-item:catalog.announce:inn')
+    const write = announceCard?.action ?? announceCard?.children?.[0]?.action
+    assert.ok(write?.kind === 'route')
+    assert.equal(write.to, '/dashboard/inn/website/posts/new?announce=1&back=%2Fdashboard%2Finn')
+    // The editor, and the list of posts beside it on a wide screen.
+    assert.deepEqual(resolveDashboardLevels(write.to).slice(-2).map(level => level.over), ['/dashboard/inn', '/dashboard/inn'])
     // MCP and the released apps read the same suggestion, with the business bound as a parameter.
     const listed = await listOpportunities(db, { ...(await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER }))!, env })
     assert.equal(listed.opportunities[0]?.id, 'catalog.announce:inn')

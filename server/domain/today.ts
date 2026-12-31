@@ -667,7 +667,7 @@ async function presentToday(
   // Offered under the day's work and never counted as it. Frozen apps draw no second action, so they are not offered it.
   const announcement = input.document && range === 'today' && !released && category === undefined ? announcementView(supportingResults[3]!.results, locale) : null
   if (announcement) add({ id: announcement.id, noun: 'setup', order: [3, ''], bookings: [], day: '', when: null, image_url: null, icon: announcement.icon,
-    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: announcement.path, destination: null, draft: null,
+    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: taskBack === null ? announcement.path : `${announcement.path}&${taskBack}`, destination: null, draft: null,
     dismiss: { path: announcementDismissPath(viewer.organization_id), label: platformText(locale, 'cms.not_now') } })
 
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&

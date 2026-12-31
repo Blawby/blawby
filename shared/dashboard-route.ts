@@ -376,8 +376,9 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
   const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
-  // Guest forms and task details opened from Today return there while keeping their parent pane.
-  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task')
+  // Guest forms, task details and posts opened from Today return there while keeping their parent pane; beside a new post that pane is the
+  // list of posts, whose Back is the one the reader has.
+  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task' || entry.view === 'content' && (entry.leaf === 'post' || entry.leaf === 'posts'))
     ? workspaceTodayBack(slug, context.query.back) ?? opener : opener
   // Profile & availability opened from a workspace's calendar settings returns there (its document's `back_to`), so Account settings is not beside it.
   const calendarOpened = slug === null && entry.under === 'profile' && context.query.calendar_return !== undefined && context.path.startsWith('/dashboard/account/profile/calendar/')

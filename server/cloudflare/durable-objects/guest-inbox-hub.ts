@@ -198,7 +198,7 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
   private async runWake(organizationId: string, kind: BusinessWakeKind, now: number): Promise<number | null> {
     if (kind === 'outbox') {
       const { sendDueOutbox } = await import('~/server/domain/scheduled-guest-messages')
-      const { next } = await sendDueOutbox(this.env.DB, this.env, organizationId)
+      const { next } = await sendDueOutbox(this.env.DB, this.env, organizationId, new Date(now).toISOString())
       return next === null ? null : Date.parse(next)
     }
     if (kind === 'publications') {
@@ -269,10 +269,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         next = await this.runWake(organizationId, wake.kind, now)
       } catch (cause) {
         failure = new Error(`${wake.kind} wake for ${organizationId}`, { cause })
-        next = cause instanceof BusinessWakeFailure && cause.next !== null && cause.next > now ? cause.next : null
+        next = cause instanceof BusinessWakeFailure ? cause.next : null
         // #2871: preserve local deadlines after a store failure. Publication
         // replay reads saved destination receipts before it can send again.
-        if (wake.kind === 'publications' || wake.kind === 'retention'
+        if ((next !== null && next <= now) || wake.kind === 'publications' || wake.kind === 'retention'
           || ((wake.kind === 'outbox' || wake.kind === 'delivery_expiry') && !(cause instanceof BusinessWakeFailure))) next = now + 60_000
       }
       await this.ctx.storage.transaction(async storage => {

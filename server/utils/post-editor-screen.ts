@@ -73,22 +73,19 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   if (editSchedule) {
     if (!post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
     const here = `${list}/${encodeURIComponent(post.id)}`
-    const available = Object.values(targets).filter(target => {
+    const savedTargets = pending ? scheduled.targets ?? [] : []
+    const available = [...savedTargets, ...Object.values(targets).filter(target => {
+      if (savedTargets.some(saved => saved.channel === target.channel)) return false
       if (target.channel === 'organization') return post.status !== 'published'
       const existing = post.publications.find(publication => publication.channel === target.channel)
       return !existing || (existing.target_id === target.target_id && (existing.state === 'preparing'
         || (existing.state === 'failed' && existing.code !== 'provider_unreachable')))
-    })
-    if (pending) {
-      for (const target of scheduled.targets ?? []) {
-        if (!available.some(choice => choice.channel === target.channel)) available.push(target)
-      }
-    }
+    })]
     return { title: t('schedule_publication'), presentation: dashboardPresentation, back_to: here,
       fields: [
         { key: 'published_at', kind: 'datetime', label: t('publication_date'), value: publicationWallTime(pending ? scheduled.published_at : null, organization.timezone), today: localDateAt(new Date(), organization.timezone) },
         { key: 'schedule_channels', kind: 'tags', choice_style: 'chips', label: t('publish_to'), value: '',
-          values: pending ? (scheduled.targets ?? []).map(target => target.channel) : [],
+          values: savedTargets.map(target => target.channel),
           choices: available.map(target => ({ value: target.channel!, label: destinationName(target.channel!) })) },
       ], rows: [], save_label: t('schedule_publication'), cancel_label: t('cancel'), require_valid_save: true,
       commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}/publish`, method: 'POST',

@@ -129,9 +129,10 @@ test('an article date is either its public date or its pending publication deadl
     additionalQueriesAfter: [await articleCategoryMembershipQuery(db, { organizationId: 'platform', collection: 'blog', articleId: 'dated-article', categoryId: category.id })],
   })
   const past = '2020-01-02T08:30:00.000Z'
-  const dated = await updateBlogPost(db, document.id, { published_at: past, updated_at: document.updated_at }, 'platform', null, env)
-  assert.equal(dated.post.published, false)
-  await updateBlogLifecycle(db, document.id, { updated_at: dated.post.updated_at }, 'platform', null)
+  await updateBlogPost(db, document.id, { published_at: past, updated_at: document.updated_at }, 'platform', null, env)
+  const dated = await getBlogPost(db, document.id, 'platform', env)
+  assert.deepEqual([dated.status, dated.published, dated.published_at], ['draft', false, past])
+  await updateBlogLifecycle(db, document.id, { updated_at: dated.updated_at }, 'platform', null)
   const published = await getBlogPost(db, document.id, 'platform', env)
   assert.deepEqual([published.status, published.published, published.published_at], ['published', true, past])
   await updateBlogPost(db, document.id, { excerpt: 'Revision' }, 'platform', null, env)
@@ -148,7 +149,9 @@ test('an article date is either its public date or its pending publication deadl
     assert.deepEqual(posts.filter(post => post.id === document.id).map(post => [post.status, post.published_at]), status === 'scheduled' ? [['scheduled', first]] : [])
   }
   await assert.rejects(updateBlogPost(db, document.id, { published_at: later, updated_at: edited.updated_at }, 'platform', null, env), { status: 409 })
-  await updateBlogPost(db, document.id, { published_at: later, updated_at: scheduled.post.updated_at }, 'platform', null, env)
+  const unchanged = await getBlogPost(db, document.id, 'platform', env)
+  assert.deepEqual([unchanged.status, unchanged.published_at, unchanged.updated_at], ['scheduled', first, scheduled.post.updated_at])
+  await updateBlogPost(db, document.id, { published_at: later, updated_at: unchanged.updated_at }, 'platform', null, env)
   assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first)), Date.parse(later))
   const pending = await getBlogPost(db, document.id, 'platform', env)
   assert.equal(pending.status, 'scheduled')

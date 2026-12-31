@@ -465,7 +465,10 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeAlarm + 1)
     const failure = (await getPost(db, env, 'org-a', fifth.post.id))!.publication_schedule
     assert.deepEqual([failure?.status, failure?.outcomes?.[0]?.code], ['failed', 'provider_unreachable'])
-    assert.match((await db.prepare("SELECT notes FROM tasks WHERE organization_id = 'org-a' AND status = 'open'").first<string>('notes'))!, /Network connection lost/)
+    const task = await db.prepare("SELECT status, notes FROM tasks WHERE organization_id = 'org-a' AND dedupe_key = ?")
+      .bind(`publication:${fifth.post.id}`).first<{ status: string; notes: string }>()
+    assert.equal(task?.status, 'open')
+    assert.match(task.notes, /Network connection lost/)
     const fifthPublication = (await getPost(db, env, 'org-a', fifth.post.id))!.publications[0]!
     assert.equal((await reconcilePostPublication(env, 'org-a', fifthPublication.id, createdId)).state, 'published')
     await publishedOnMeta(fifth.post.id, 'facebook')

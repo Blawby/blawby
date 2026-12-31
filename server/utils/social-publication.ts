@@ -619,7 +619,8 @@ async function publishExternal(
   }], { operation: 'Record the destination before publishing' })
   if (admitted!.meta.changes !== 1) {
     const stored = await readPublication(db, organizationId, { postId: post.id, channel: target.channel })
-    return stored ? receipt(stored) : { channel: target.channel, target_id: target.target_id, status: 'failed', code: 'stale_revision', message: 'The post changed before publication' }
+    if (!stored) return { channel: target.channel, target_id: target.target_id, status: 'failed', code: 'stale_revision', message: 'The post changed before publication' }
+    return targetConflict(stored, target) ?? receipt(stored)
   }
   let sendStarted = false
   const context: PublishingContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets,
@@ -654,6 +655,12 @@ async function publishExternal(
   const base = { channel: target.channel, target_id: target.target_id, publication_id: id }
   if (failure) return { ...base, status: 'failed', ...failure }
   return { ...base, status: 'published', public_url: permalink, ...(published!.detail ? { code: 'details_unavailable', message: published!.detail } : {}) }
+}
+
+function targetConflict(publication: PublicationRecord, target: Extract<PublishTarget, { channel: SocialChannel }>): PublishOutcome | undefined {
+  if (publication.provider_target_id === target.target_id) return undefined
+  return { channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: publication.id, code: 'target_conflict',
+    message: `This post's ${target.channel} publication is to ${publication.provider_target_id}; a post is published to one ${target.channel} target. Create a new post for another.` }
 }
 
 /** A receipt for a publication that already exists, read without changing anything. */
@@ -715,9 +722,9 @@ export async function publishPost(
       const existing = post.publications.find(publication => publication.channel === target.channel)
       const record = existing ? await readPublication(db, organizationId, { id: existing.id }) : null
       if (existing && !record) throw new HTTPError({ statusCode: 404, statusMessage: 'Publication not found' })
-      if (record && record.provider_target_id !== target.target_id) {
-        outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: record.id, code: 'target_conflict',
-          message: `This post's ${target.channel} publication is to ${record.provider_target_id}; a post is published to one ${target.channel} target. Create a new post for another.` })
+      const conflict = record && targetConflict(record, target)
+      if (conflict) {
+        outcomes.push(conflict)
         continue
       }
       const triedThisSchedule = record && input.schedule_created_at && record.updated_at >= input.schedule_created_at

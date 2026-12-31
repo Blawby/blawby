@@ -36,6 +36,7 @@ export default defineHandler(async (event) => {
   await assertResourceAccess(db, { ...memberAccessPrincipal(organization.membership, { env, event }), resourceLocationId: postScope.location_id })
 
   if (body.cancel) return jsonResponse(await cancelScheduledPublication(env, organization.id, postId, body.updated_at, 'social_post'))
+  if (body.schedule_channels !== undefined && body.published_at === undefined) return jsonResponse({ error: 'Choose a publication date' }, { status: 400 })
   let targets = parsePublishTargets(body.targets)
   let published_at: string | undefined
   if (body.published_at !== undefined) {

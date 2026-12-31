@@ -157,7 +157,7 @@ function articleId(row: ArticleIdentity) {
   return row.by_id ?? row.by_slug ?? notFound('Post not found')
 }
 
-async function resolvePlatformContentId(db: DbClient, identifier: string, organizationId: string) {
+export async function resolvePlatformContentId(db: DbClient, identifier: string, organizationId: string) {
   const { query, params } = articleIdentityQuery(identifier, organizationId)
   return articleId((await queryFirst<ArticleIdentity>(db, query, params))!)
 }

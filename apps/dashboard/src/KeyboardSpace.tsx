@@ -7,6 +7,9 @@ import type { Caret } from './catalog/caret'
 /** Who measures again when the keyboard's space is laid out or its form scrolls. */
 const Moved = createContext<Set<() => void> | null>(null)
 
+/** Whether the keyboard has this surface's foot, so what the content keeps clear down there (the tab bar, the device's inset) is under the keyboard already. */
+export const KeyboardUp = createContext(false)
+
 /**
  * A surface's content in the space the device's keyboard leaves it, so a pinned footer, a composer or a sheet's foot stands on the keyboard. The
  * shell wraps its panes in one and every modal has its own (Dialog.tsx); the browser moves its page itself.
@@ -25,7 +28,12 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   const content = useRef<React.ComponentRef<typeof View>>(null)
   const moved = useRef(new Set<() => void>()).current
   useLayoutEffect(() => {
-    if (Platform.OS !== 'ios') return
+    if (Platform.OS === 'web') return
+    if (Platform.OS === 'android') {
+      const shown = Keyboard.addListener('keyboardDidShow', event => setKeyboardTop(event.endCoordinates.screenY))
+      const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardTop(undefined))
+      return () => { shown.remove(); hidden.remove() }
+    }
     const shown = Keyboard.addListener('keyboardWillShow', event => {
       Keyboard.scheduleLayoutAnimation(event)
       // With Prefer Cross-Fade Transitions, a keyboard moving away can report zero.
@@ -49,14 +57,14 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
       onLayout={({ nativeEvent: { layout } }) => {
         if (!pageSheet) content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setSurfaceBottom(pageY + layout.height))
       }}>
-      {body}
+      <KeyboardUp.Provider value={paddingBottom > 0}>{body}</KeyboardUp.Provider>
     </View>
   }
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
     onLayout={({ nativeEvent: { layout } }) => {
       content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    {body}
+    <KeyboardUp.Provider value={!idle && keyboardTop !== undefined}>{body}</KeyboardUp.Provider>
   </KeyboardAvoidingView>
 }
 

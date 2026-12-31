@@ -18,6 +18,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
+import { KeyboardUp } from '../KeyboardSpace'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset, SurfacePath } from '../SaveBar'
 import { OutlineButton } from '../FormControls'
@@ -631,6 +632,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const over = Boolean(levels[end]?.sheet)
   const dialog = arrangement.sheet >= 0
   const nativeSheet = native && dialog && !native.coveredSheet
+  // The keyboard covers the tab bar and the device's inset, so nothing is kept clear for them while it is up.
+  const keyboardUp = useContext(KeyboardUp)
+  const foot = native && !keyboardUp ? { inset: native.bottom, bar: native.after } : { inset: 0, bar: 0 }
   const sheetHead = lastLeaf ? headFor(levels[end]!) : undefined
   const sheetSize: ViewStyle = sheetHead?.compact_sheet ? { height: COMPACT_SHEET, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%' } : { top: 96 }
   const sheetFrame: ViewStyle = { display: 'flex', position: 'fixed' as 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, borderRightWidth: 0,
@@ -685,11 +689,11 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const hiddenStep = native.coveredSheet && index === end && (modal || native.overOpener)
     // A mounted opener keeps its viewport, so a wide side panel does not make the calendar request a different range.
     const inlineStyle: ViewStyle = native.overOpener && index === end ? {
-      position: 'absolute', top: native.top + native.before, right: 0, bottom: native.bottom, width: ASIDE, borderLeftWidth: 1,
+      position: 'absolute', top: native.top + native.before, right: 0, bottom: foot.inset, width: ASIDE, borderLeftWidth: 1,
     } : frameOf(index)
     const sheetStyle: ViewStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, overflow: 'hidden',
       ...over ? overPlace(at) : { ...sheetSize, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-      paddingBottom: native.bottom, paddingTop: over ? native.top : 0,
+      paddingBottom: foot.inset, paddingTop: over ? native.top : 0,
     }
     const underSheet = Boolean(nativeSheet && !modal)
     return <NativePane key={keyOf(level)} shown={shown} coveredStep={hiddenStep} underSheet={underSheet} sheet={modal} title={sheetHead?.title}
@@ -737,7 +741,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     return () => { for (const element of under) element.removeAttribute('inert') }
   }, [web, dialog, levels, end])
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row'),
-    ...native && { paddingTop: native.top + native.before, paddingBottom: native.bottom + native.after } }}>
+    ...native && { paddingTop: native.top + native.before, paddingBottom: foot.inset + foot.bar } }}>
     {Title && !covered ? <Title title={dashboardTabTitle(activeHead?.title, scope)} /> : null}
     {panes}
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>

@@ -6,7 +6,7 @@ import { purgePublicResourceCacheNow } from '../../server/utils/public-resource-
 import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
-import { getBlogPost, updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
+import { getBlogPost, listBlogPosts, updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { RETENTION_HUB, runDueBusinessWork } from '../../server/domain/due-business-work.ts'
@@ -131,17 +131,23 @@ test('an article date is either its public date or its pending publication deadl
   const past = '2020-01-02T08:30:00.000Z'
   const dated = await updateBlogPost(db, document.id, { published_at: past, updated_at: document.updated_at }, 'platform', null, env)
   assert.equal(dated.post.published, false)
-  const published = await updateBlogLifecycle(db, document.id, { updated_at: dated.post.updated_at }, 'platform', null)
-  assert.equal(published.published_at, past)
-  const edited = await updateBlogPost(db, document.id, { excerpt: 'Revision' }, 'platform', null, env)
-  assert.equal(edited.post.published_at, past)
+  await updateBlogLifecycle(db, document.id, { updated_at: dated.post.updated_at }, 'platform', null)
+  const published = await getBlogPost(db, document.id, 'platform', env)
+  assert.deepEqual([published.status, published.published, published.published_at], ['published', true, past])
+  await updateBlogPost(db, document.id, { excerpt: 'Revision' }, 'platform', null, env)
+  const edited = await getBlogPost(db, document.id, 'platform', env)
+  assert.deepEqual([edited.status, edited.published, edited.published_at, edited.excerpt], ['published', true, past, 'Revision'])
 
   const first = new Date(Date.now() + 120_000).toISOString()
   const later = new Date(Date.parse(first) + 120_000).toISOString()
-  const scheduled = await updateBlogPost(db, document.id, { published_at: first, updated_at: edited.post.updated_at }, 'platform', null, env)
+  const scheduled = await updateBlogPost(db, document.id, { published_at: first, updated_at: edited.updated_at }, 'platform', null, env)
   assert.equal(scheduled.post.published, false)
   assert.equal((await listScheduledPublications(env, 'platform'))[0]?.published_at, first)
-  await assert.rejects(updateBlogPost(db, document.id, { published_at: later, updated_at: edited.post.updated_at }, 'platform', null, env), { status: 409 })
+  for (const status of ['scheduled', 'draft', 'published']) {
+    const { posts } = await listBlogPosts(db, 'platform', status, env, { limit: 10, offset: 0 }, { resource: 'blog' })
+    assert.deepEqual(posts.filter(post => post.id === document.id).map(post => [post.status, post.published_at]), status === 'scheduled' ? [['scheduled', first]] : [])
+  }
+  await assert.rejects(updateBlogPost(db, document.id, { published_at: later, updated_at: edited.updated_at }, 'platform', null, env), { status: 409 })
   await updateBlogPost(db, document.id, { published_at: later, updated_at: scheduled.post.updated_at }, 'platform', null, env)
   assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first)), Date.parse(later))
   const pending = await getBlogPost(db, document.id, 'platform', env)

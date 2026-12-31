@@ -203,22 +203,31 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     }
     if (kind === 'publications') {
       const { runScheduledPublications } = await import('~/server/domain/scheduled-publications')
-      return runScheduledPublications({ ...this.env, waitUntil: promise => this.ctx.waitUntil(promise) }, organizationId, now)
+      return runScheduledPublications(this.env, organizationId, now)
     }
-    if (kind === 'rent') {
-      const { maintainOngoingRent } = await import('~/server/domain/rent-reminders')
-      const next = await maintainOngoingRent(this.env.DB, this.env, organizationId, new Date(now).toISOString())
-      if (next !== null) {
-        await this.scheduleWake(organizationId, 'outbox', now)
-        this.ctx.waitUntil(publishBusinessInvalidation(this.env, organizationId))
+    if (kind === 'rent' || kind === 'delivery_expiry') {
+      let next: string | null
+      let changed: boolean
+      const instant = new Date(now).toISOString()
+      if (kind === 'rent') {
+        const { maintainOngoingRent } = await import('~/server/domain/rent-reminders')
+        next = await maintainOngoingRent(this.env.DB, this.env, organizationId, instant)
+        changed = next !== null
+      } else {
+        const { expireStayDeliveryTasks } = await import('~/server/domain/tasks')
+        const result = await expireStayDeliveryTasks(this.env.DB, organizationId, instant)
+        next = result.next
+        changed = result.changed
       }
-      return next === null ? null : Date.parse(next)
-    }
-    if (kind === 'delivery_expiry') {
-      const { expireStayDeliveryTasks } = await import('~/server/domain/tasks')
-      const { next, changed } = await expireStayDeliveryTasks(this.env.DB, organizationId, new Date(now).toISOString())
-      if (changed) this.ctx.waitUntil(publishBusinessInvalidation(this.env, organizationId))
-      return next === null ? null : Date.parse(next)
+      const deadline = next === null ? null : Date.parse(next)
+      if (!changed) return deadline
+      try {
+        if (kind === 'rent') await this.scheduleWake(organizationId, 'outbox', now)
+        await publishBusinessInvalidation(this.env, organizationId)
+      } catch (cause) {
+        throw new BusinessWakeFailure([cause], `${kind} changes could not be announced: ${describeFailure(cause)}`, deadline)
+      }
+      return deadline
     }
     if (kind === 'checkout') {
       const { dispatchStayCheckoutDeadlines } = await import('~/server/domain/stays')
@@ -263,8 +272,8 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         next = cause instanceof BusinessWakeFailure && cause.next !== null && cause.next > now ? cause.next : null
         // #2871: preserve local deadlines after a store failure. Publication
         // replay reads saved destination receipts before it can send again.
-        if (wake.kind === 'publications' || wake.kind === 'delivery_expiry' || wake.kind === 'retention'
-          || (wake.kind === 'outbox' && !(cause instanceof BusinessWakeFailure))) next = now + 60_000
+        if (wake.kind === 'publications' || wake.kind === 'retention'
+          || ((wake.kind === 'outbox' || wake.kind === 'delivery_expiry') && !(cause instanceof BusinessWakeFailure))) next = now + 60_000
       }
       await this.ctx.storage.transaction(async storage => {
         const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES)

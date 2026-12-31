@@ -564,7 +564,6 @@ async function validateSiteAuthor(db: DbClient, organizationId: string, id: stri
 }
 
 const articleSchedule = "json_extract(p.metadata_json, '$.publication_schedule')"
-const articleStatus = `CASE WHEN p.status = 'draft' AND json_extract(${articleSchedule}, '$.status') = 'scheduled' THEN 'scheduled' ELSE p.status END`
 function projectArticleSchedule(post: ApiRecord) {
   const { schedule, ...record } = post
   const publication_schedule = publicationSchedule(schedule as string | null, record.published_at)
@@ -573,8 +572,12 @@ function projectArticleSchedule(post: ApiRecord) {
 
 function blogListQuery(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null): BatchQuery {
   if (status && !['draft', 'published', 'scheduled'].includes(status)) badRequest('status must be draft, published or scheduled')
+  const rowStatus = status === 'scheduled' ? 'draft' : status
+  const scheduleStatus = "json_extract(p.metadata_json, '$.publication_schedule.status')"
+  const scheduleFilter = status === 'scheduled' ? `AND ${scheduleStatus} = 'scheduled'`
+    : status === 'draft' ? `AND ${scheduleStatus} IS NOT 'scheduled'` : ''
   return { query: `SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection, ${ARTICLE_CATEGORY_SELECT}, ${articleStatus} AS status, ${articleSchedule} AS schedule, p.visibility,
+      p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection, ${ARTICLE_CATEGORY_SELECT}, p.status, ${articleSchedule} AS schedule, p.visibility,
       p.seo_keywords, p.sort_order,
       ${COVER_SELECT},
       p.site_author_id, a.name AS author_name, a.image AS author_image,
@@ -583,9 +586,10 @@ function blogListQuery(organizationId: string | { sql: string }, status: string 
     ${articleAuthorJoinSql('p')}
     ${coverJoinSql('p')}
     ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${status ? `AND (${articleStatus}) = ?` : ''}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      ${rowStatus ? 'AND p.status = ?' : ''} ${scheduleFilter}
       ${collection ? "AND (p.metadata_json ->> '$.collection') = ?" : ''}
-    ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(status ? [status] : []), ...(collection ? [collection] : []), window.limit + 1, window.offset] }
+    ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(rowStatus ? [rowStatus] : []), ...(collection ? [collection] : []), window.limit + 1, window.offset] }
 }
 
 export function prepareBlogList(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null) {

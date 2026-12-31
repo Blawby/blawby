@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:354a9785ce639e0a1296aef9bb9bd57d8592e3f7ddc7ecc517e259dd34979581",
-  "documentationFingerprint": "sha256:dadde8fc87839d3152d643a2a45985aaf5da98b4b742420764f9e256a44e2ae0",
+  "fingerprint": "sha256:61b34c987c7c7a2ff621d7c6a0c5da9cb6285725c89228ffcdcd2507c972edcc",
+  "documentationFingerprint": "sha256:adc99bee3debc3ff5f52b8c9c214c6f222de659eb24abc05f7a2629063f834ba",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -31364,6 +31364,124 @@
       "uiResourceUri": null
     },
     {
+      "name": "delete_seasonal_rule",
+      "title": "Delete seasonal rule",
+      "description": "Delete a seasonal rule. Its coming nights return to each home’s own price and stay rules.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "seasonal_rule_id": {
+            "description": "From list_seasonal_rules.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "seasonal_rule_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "homes": {
+            "description": "Homes whose coming nights changed.",
+            "items": {
+              "properties": {
+                "channel_push": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "null"
+                        },
+                        "state": {
+                          "const": "pushed"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "state": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "seasonal_rule_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "seasonal_rule_id",
+          "homes"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Delete seasonal rule"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "delete_shipping_zone",
       "title": "Delete shipping zone",
       "description": "Delete a shipping zone and its rates. Its countries can no longer order shipping from that location.",
@@ -61878,6 +61996,10 @@
                     "null"
                   ]
                 },
+                "seasonal_rule_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sibling_closure": {
                   "properties": {
                     "booking_id": {
@@ -70278,6 +70400,170 @@
         }
       ],
       "domain": "posts",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_seasonal_rules",
+      "title": "List seasonal rules",
+      "description": "List seasonal rules, each a named price change and stay rules, with the dates each is on at each home.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "seasonal_rules": {
+            "items": {
+              "properties": {
+                "dates": {
+                  "items": {
+                    "properties": {
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "internal_name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "product_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "Exclusive.",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "product_id",
+                      "internal_name",
+                      "from",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "day_of_week_min_nights": {
+                  "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "minItems": 7,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "max_nights": {
+                  "maximum": 1125,
+                  "minimum": 1,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "min_nights": {
+                  "maximum": 1125,
+                  "minimum": 1,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "price_change_percent": {
+                  "description": "Of each home’s own nightly price; null keeps each night’s price.",
+                  "maximum": 500,
+                  "minimum": -99,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "restricted_checkin_weekdays": {
+                  "description": "No check-in; 0 is Sunday.",
+                  "items": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "restricted_checkout_weekdays": {
+                  "items": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "price_change_percent",
+                "min_nights",
+                "day_of_week_min_nights",
+                "max_nights",
+                "restricted_checkin_weekdays",
+                "restricted_checkout_weekdays"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "seasonal_rules"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List seasonal rules"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86797,6 +87083,263 @@
       "uiResourceUri": null
     },
     {
+      "name": "save_seasonal_rule",
+      "title": "Save seasonal rule",
+      "description": "Create a seasonal rule, or with seasonal_rule_id change only the fields sent; every coming night it is on changes too, on connected channels as well. Put it on dates with set_stay_nights.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "day_of_week_min_nights": {
+            "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 7,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "max_nights": {
+            "maximum": 1125,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_nights": {
+            "maximum": 1125,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "price_change_percent": {
+            "description": "Of each home’s own nightly price; null keeps each night’s price.",
+            "maximum": 500,
+            "minimum": -99,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "restricted_checkin_weekdays": {
+            "description": "No check-in; 0 is Sunday.",
+            "items": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "restricted_checkout_weekdays": {
+            "items": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "seasonal_rule_id": {
+            "description": "From list_seasonal_rules.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "homes": {
+            "description": "Homes whose coming nights changed.",
+            "items": {
+              "properties": {
+                "channel_push": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "null"
+                        },
+                        "state": {
+                          "const": "pushed"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "state": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "seasonal_rule": {
+            "properties": {
+              "day_of_week_min_nights": {
+                "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "max_nights": {
+                "maximum": 1125,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_nights": {
+                "maximum": 1125,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "price_change_percent": {
+                "description": "Of each home’s own nightly price; null keeps each night’s price.",
+                "maximum": 500,
+                "minimum": -99,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "restricted_checkin_weekdays": {
+                "description": "No check-in; 0 is Sunday.",
+                "items": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "restricted_checkout_weekdays": {
+                "items": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "price_change_percent",
+              "min_nights",
+              "day_of_week_min_nights",
+              "max_nights",
+              "restricted_checkin_weekdays",
+              "restricted_checkout_weekdays"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "seasonal_rule",
+          "homes"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Save seasonal rule"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "save_shipping_zone",
       "title": "Save shipping zone",
       "description": "Create a shipping zone, or with shipping_zone_id replace its countries and all its rates.",
@@ -93168,6 +93711,13 @@
             "description": "Removes all nightly settings in the range; not with others.",
             "type": "boolean"
           },
+          "seasonal_rule_id": {
+            "description": "Puts a seasonal rule on the nights, replacing their stay rules; null takes it off, and so does a price or stay rule set on a night. Not with other settings.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "to": {
             "description": "Exclusive; at most 500 days after from.",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -93867,6 +94417,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "seasonal_rule_id": {
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "sibling_closure": {
                   "properties": {

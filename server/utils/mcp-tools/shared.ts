@@ -794,6 +794,10 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Maps listings onto homes in Airbnb through Channex and can merge one home into another.
   sync_airbnb_listings: { ...D, openWorldHint: true, idempotentHint: false },
   set_stay_nights: { ...D, openWorldHint: true, idempotentHint: false },
+  list_seasonal_rules: R,
+  // Saving or deleting a rule changes every coming night it is on, at each home's channel too.
+  save_seasonal_rule: { ...D, openWorldHint: true },
+  delete_seasonal_rule: { ...D, openWorldHint: true },
   list_message_templates: R,
   create_message_template: { ...D, openWorldHint: true },
   update_message_template: { ...D, openWorldHint: true },

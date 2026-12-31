@@ -1,4 +1,4 @@
-import { dashboardFrameCommit, dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
@@ -76,7 +76,6 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     read: chrome?.page_failure_label ?? words.failed, retry: chrome?.retry_label ?? words.retry, report: host.reportError }), [chrome, words, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
-  // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
   latestHost.current = host
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
@@ -147,7 +146,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const tabs = useMemo(() => dashboardTabs(workspace, levels, scopeKnown), [workspace, levels, scopeKnown])
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
-  // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.
+  // The reader's intended tab can start its read while the current screen stays open.
   const tabDocuments = useMemo(() => new Map(tabs
     .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
     .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
@@ -191,11 +190,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     })
     return () => controller.abort()
   }, [store, url, seeded])
-  const tabActivity = useRef(0)
   // Download the screen code alongside its document before a visit.
   const readAhead = async (level: DashboardLevel, followRows: boolean, signal: AbortSignal) => {
     const mark = store.generation(level.documentPath)
-    const activity = tabActivity.current
     const [value] = await Promise.all([
       store.prefetch(level.documentPath, signal).then(async value => {
         if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
@@ -203,16 +200,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       }),
       preloadScreen(level.screen, undefined, level.id),
     ])
-    if (!followRows || signal.aborted || activity !== tabActivity.current || store.generation(level.documentPath) !== mark) return
+    if (!followRows || signal.aborted || store.generation(level.documentPath) !== mark) return
     if (!openingCalendar()) await follow(level, value, level.path, signal)
   }
   const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
   const tabReads = useRef<AbortController>(undefined)
-  const intent = (to: string, followRows = false) => {
+  const intent = (to: string) => {
     const level = tabDocuments.get(to)
     const signal = tabReads.current?.signal
     if (!openingCalendar() && level && signal && !signal.aborted && level.tab !== activeTab.current) {
-      void readAhead(level, followRows || !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
+      void readAhead(level, !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
     }
   }
   useEffect(() => {
@@ -288,47 +285,18 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!tabDocuments.size || covered || offline || failure) return
     const controller = new AbortController()
     tabReads.current = controller
-    const ahead = (followRows = false) => { if (levels.length === 1) for (const to of tabDocuments.keys()) intent(to, followRows) }
     const focus = (event: FocusEvent) => {
       const link = event.target
       if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
         intent(link.pathname + link.search)
       }
     }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let idle: number | undefined
-    const schedule = () => {
-      tabActivity.current++
-      clearTimeout(timer)
-      if (idle !== undefined) cancelIdleCallback(idle)
-      if (openingCalendar()) return
-      // Let foreground input settle before reading the rows eligible tabs open beside them.
-      timer = setTimeout(() => {
-        if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => ahead(true))
-        else ahead(true)
-      }, 1000)
-    }
-    if (web) {
-      window.addEventListener('focusin', focus)
-      window.addEventListener('pointerdown', schedule, true)
-      window.addEventListener('keydown', schedule, true)
-      if (openingCalendar()) window.addEventListener(dashboardFrameCommit, schedule, { once: true })
-    }
-    if (web && !openingCalendar()) ahead()
-    schedule()
+    if (web) window.addEventListener('focusin', focus)
     return () => {
       controller.abort()
-      tabActivity.current++
-      clearTimeout(timer)
-      if (idle !== undefined) cancelIdleCallback(idle)
-      if (web) {
-        window.removeEventListener('focusin', focus)
-        window.removeEventListener('pointerdown', schedule, true)
-        window.removeEventListener('keydown', schedule, true)
-        window.removeEventListener(dashboardFrameCommit, schedule)
-      }
+      if (web) window.removeEventListener('focusin', focus)
     }
-  }, [tabDocuments, store, active, levels.length, covered, offline, failure])
+  }, [tabDocuments, store, active, covered, offline, failure])
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint

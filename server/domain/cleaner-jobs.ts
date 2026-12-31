@@ -1,10 +1,10 @@
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
-import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, d1JsonValue, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { MAX_BODY, jobSeating, jobThreadParticipantsKey, postAutomaticTeamMessage } from '~/server/domain/team-messages'
 import { firstName, jobHandover, type JobFacts } from '~/server/domain/guest-threads/presentation'
 import { bookingDay } from '~/server/domain/requests'
-import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
+import { acceptedCleanLine, isJobTask, jobBookingIdSql, jobEndKeys, jobKey, jobSubject, planTurnoverClockChange, taskViewForUser, turnoverStartDay, type JobSubject, type TaskRow, type TaskView } from '~/server/domain/tasks'
 import { notifyTaskStarting, resumeTeamAssignmentNotification } from '~/server/utils/notifications'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -105,22 +105,46 @@ function startReminder(task: ReminderTask) {
 interface PlannedSend { id: string; due_at: string; body: string; conversation_id: string | null }
 
 /** The task's pending sends become exactly these: new ones stored, changed ones rewritten, the rest cancelled. A sent one is never touched. */
-function plannedSendQueries(task: Pick<TaskRow, 'id' | 'organization_id' | 'timezone'>, plan: PlannedSend[], now: string): BatchQuery[] {
+function plannedSendQueries(organizationId: string, tasks: Array<{ id: string; timezone: string; version: number; plan: PlannedSend[] }>, now: string, warningsOnly = false): BatchQuery[] {
+  if (!tasks.length) return []
+  const plans = d1JsonValue(tasks.map(({ id, timezone, version, plan }) => ({ id, timezone, version, plan })))
+  const current = `EXISTS (SELECT 1 FROM tasks t WHERE t.id = task.value ->> 'id' AND t.organization_id = ?
+    AND t.version = task.value ->> 'version')`
   return [{
     query: `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = 'job_changed', reason = NULL, updated_at = ?
-      WHERE organization_id = ? AND task_id = ? AND status = 'pending' AND id NOT IN (SELECT value FROM json_each(?))`,
-    params: [now, task.organization_id, task.id, d1JsonStringSet(plan.map(send => send.id))],
-  }, ...plan.map(send => ({
+      FROM json_each(?) task WHERE organization_id = ? AND task_id = task.value ->> 'id' AND status = 'pending'
+        AND ${current}
+        ${warningsOnly ? "AND substr(scheduled_guest_messages.id, 1, 8) = 'warning:'" : ''}
+        AND scheduled_guest_messages.id NOT IN (SELECT value ->> 'id' FROM json_each(task.value -> 'plan'))`,
+    params: [now, plans, organizationId, organizationId],
+  }, {
     query: `INSERT INTO scheduled_guest_messages (id, organization_id, task_id, conversation_id, body, due_at, timezone, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+      SELECT send.value ->> 'id', ?, task.value ->> 'id', send.value ->> 'conversation_id', send.value ->> 'body',
+        send.value ->> 'due_at', task.value ->> 'timezone', 'pending', ?, ?
+      FROM json_each(?) task CROSS JOIN json_each(task.value -> 'plan') send WHERE ${current}
       ON CONFLICT (id) DO UPDATE SET conversation_id = excluded.conversation_id, body = excluded.body, due_at = excluded.due_at,
         timezone = excluded.timezone, status = 'pending', reason = NULL, error_code = NULL, started_at = NULL, updated_at = excluded.updated_at
         WHERE (scheduled_guest_messages.status = 'cancelled' AND scheduled_guest_messages.error_code IN ('job_changed', 'job_reminder_passed'))
           OR (scheduled_guest_messages.status = 'pending'
           AND (scheduled_guest_messages.conversation_id IS NOT excluded.conversation_id OR scheduled_guest_messages.body <> excluded.body
             OR scheduled_guest_messages.due_at <> excluded.due_at OR scheduled_guest_messages.timezone <> excluded.timezone))`,
-    params: [send.id, task.organization_id, task.id, send.conversation_id, send.body, send.due_at, task.timezone, now, now],
-  }))]
+    params: [organizationId, now, now, plans, organizationId],
+  }]
+}
+
+function warningBody(task: ReminderTask, home: string) {
+  const arrival = formatTimestamp(task.due_at!, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })
+  return `${home} is not marked done and the next guests arrive at ${arrival}.`
+}
+
+export async function turnoverClockQueries(db: DbClient, organizationId: string, change: Parameters<typeof planTurnoverClockChange>[2], now: string) {
+  const { queries, tasks } = await planTurnoverClockChange(db, organizationId, change, now)
+  const schedules = tasks.map(task => {
+    const plan = task.conversation_id === null ? [] : reminders(task).filter(reminder => reminder.kind === 'warning' && now < reminder.until.toISOString())
+      .map(reminder => ({ id: reminder.key, due_at: reminder.at.toISOString(), body: warningBody(task, task.home_name), conversation_id: task.conversation_id }))
+    return { id: task.id, timezone: task.timezone, version: task.version + 1, plan }
+  })
+  return { queries: [...queries, ...plannedSendQueries(organizationId, schedules, now, true)], tasks }
 }
 
 /** Post and schedule only the tasks recorded by the write. */
@@ -221,7 +245,7 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
         .sort(([a], [b]) => Number(carries(b)) - Number(carries(a)))
       const roster = subject ? rosterFor(task, members) : null
       if (!subject && !elsewhere.length) {
-        await executeBatch(db, plannedSendQueries(task, task.status === 'open' ? startAlert(task) : [], stamp), { operation: 'Store task start alert' })
+        await executeBatch(db, plannedSendQueries(organizationId, [{ ...task, plan: task.status === 'open' ? startAlert(task) : [] }], stamp), { operation: 'Store task start alert' })
         continue
       }
       const view = roster || task.status === 'open' ? await taskViewForUser(db, env, organizationId, task.id, roster?.cleaners[0] ?? hostUsers[0] ?? null, now) : null
@@ -268,11 +292,11 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
       if (seating.length) await executeBatch(db, seating, { operation: 'Bring a job conversation up to today’s roster' })
       for (const userId of leaving) await publishDashboardInvalidation(env, { event_id: crypto.randomUUID(), type: 'CONVERSATION_LEAVE', organization_id: organizationId, conversation_id: heldIn!, user_id: userId, occurred_at: stamp })
       if (task.status !== 'open' || !view || !task.assigned_member_id) {
-        await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Cancel job reminders' })
+        await executeBatch(db, plannedSendQueries(organizationId, [{ ...task, plan }], stamp), { operation: 'Cancel job reminders' })
         continue
       }
       if (!roster || !subject || !facts) {
-        await executeBatch(db, plannedSendQueries(task, startAlert(task), stamp), { operation: 'Store task start alert' })
+        await executeBatch(db, plannedSendQueries(organizationId, [{ ...task, plan: startAlert(task) }], stamp), { operation: 'Store task start alert' })
         continue
       }
       const last = heldIn ? lastPost(heldIn) : undefined
@@ -311,10 +335,10 @@ export async function postJobs(env: CloudflareEnv, db: DbClient, organizationId:
           : jobPhrase(view, about, when)
         const body = reminder.kind === 'evening' ? `Tomorrow: ${job}.`
           : reminder.kind === 'morning' ? `Today: ${job}.`
-            : `${view.sheet.title} is not marked done and the next guests arrive at ${formatTimestamp(task.due_at!, 'en', task.timezone, { hour: 'numeric', minute: '2-digit' })}.`
+            : warningBody(task, view.sheet.title)
         plan.push({ id: reminder.key, due_at: reminder.at.toISOString(), body, conversation_id: heldIn! })
       }
-      await executeBatch(db, plannedSendQueries(task, plan, stamp), { operation: 'Store job reminders' })
+      await executeBatch(db, plannedSendQueries(organizationId, [{ ...task, plan }], stamp), { operation: 'Store job reminders' })
     } catch (error) {
       failures.push(error)
     }

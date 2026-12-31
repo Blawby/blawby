@@ -472,6 +472,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
       {row.runs.map((entry, index) => {
+          const deliveryFailed = conversationDeliveryFailed(entry.deliveries)
           const items = [
             ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
               ? [{ label: option.label, run: () => {
@@ -508,11 +509,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         </View>
             {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
               {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
-        {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
+        {entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: deliveryFailed ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
-        {!team && entry.automatic && !data.personal ? <Text testID="conversation-sent-automatically" style={{ fontSize: 12, color: ink.secondary }}>{L('cms_metadata.messages.sent_automatically')}
-          {scheduledTo ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => open(scheduledTo)}>{` · ${L('cms.manage')}`}</Text> : null}</Text> : null}
+        {!team && entry.automatic && !data.personal && (!deliveryFailed || scheduledTo) ? <Text testID={deliveryFailed ? undefined : 'conversation-sent-automatically'} style={{ fontSize: 12, color: ink.secondary }}>
+          {deliveryFailed ? null : L('cms_metadata.messages.sent_automatically')}
+          {scheduledTo ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => open(scheduledTo)}>{`${deliveryFailed ? '' : ' · '}${L('cms.manage')}`}</Text> : null}</Text> : null}
         {renderNotificationFailures(entry, row.mine)}
       </View>})}
     </View>

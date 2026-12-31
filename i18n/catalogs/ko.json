@@ -6314,5 +6314,11 @@
   "cms_metadata.messages.inquiry": "문의",
   "cms_metadata.messages.paid": "결제 완료",
   "cms.recent": "최근",
-  "cms.only_visible_to_you": "나에게만 표시됨"
+  "cms.only_visible_to_you": "나에게만 표시됨",
+  "cms.reply_to_comments": "Instagram 또는 Facebook에 댓글이 달리면",
+  "cms.reply_to_first_messages": "Instagram 또는 Facebook에서 처음 메시지를 받으면",
+  "cms.comment_reply_words": "댓글 속 단어",
+  "cms.comment_public_reply": "공개 답글",
+  "cms.comment_reply_schedule": "댓글에 {value_1}이(가) 있으면",
+  "cms.first_message_reply_schedule": "처음 메시지를 받으면"
 }

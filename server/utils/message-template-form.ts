@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { messageText, messagingError, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
+import { isSocialReplySchedule, messageText, messagingError, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
 import { getMessageTemplate, messageTemplate, saveMessageTemplate, type MessageTemplate, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { stayAccessFor } from '~/server/domain/stays'
 import { applicationLocale } from './localization'
@@ -20,7 +20,9 @@ export function messageTemplateKind(event: H3Event): MessageTemplateKind {
 /** A template as the released app's editor reads it: that editor has hours or a day and time, so a day at the booking's own time is its hours. */
 export function nativeMessageTemplate(event: H3Event, template: MessageTemplate): MessageTemplate {
   const { schedule } = template
-  if (!releasedApp(event) || !schedule || !('offset_days' in schedule) || schedule.local_time !== undefined) return template
+  if (!releasedApp(event) || !schedule) return template
+  if (isSocialReplySchedule(schedule)) messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'The automatic message was not found', 'template_id')
+  if (!('offset_days' in schedule) || schedule.local_time !== undefined) return template
   const { offset_days, local_time: _time, ...rest } = schedule
   return { ...template, schedule: { ...rest, offset_hours: offset_days * 24 } }
 }
@@ -40,9 +42,15 @@ export async function writeMessageTemplateForm(event: H3Event, templateId: strin
   const id = templateId === null ? null : messageText(templateId, 'template_id', 200)
   const value = await readRequiredBody(event)
   let input = value
-  if (releasedApp(event) && isRecord(value) && isRecord(value.schedule)) {
+  if (releasedApp(event)) {
     const stored = id === null ? null : messageTemplate(await getMessageTemplate(db, access.organizationId, id)).schedule
-    input = { ...value, schedule: nativeSchedule(stored, value.schedule) }
+    if (stored && isSocialReplySchedule(stored)) messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'The automatic message was not found', 'template_id')
+    if (isRecord(value) && isRecord(value.schedule)) {
+      if (value.schedule.trigger === 'comment' || value.schedule.trigger === 'first_message') {
+        messagingError(422, 'INVALID_MESSAGING_FIELD', 'Choose a booking trigger', 'schedule.trigger')
+      }
+      input = { ...value, schedule: nativeSchedule(stored, value.schedule) }
+    }
   }
   return jsonResponse({ template: nativeMessageTemplate(event, await saveMessageTemplate(db, env, access, id, input, undefined, applicationLocale(event))) }, { status: id === null ? 201 : 200 })
 }

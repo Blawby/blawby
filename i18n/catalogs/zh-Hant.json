@@ -6314,5 +6314,11 @@
   "cms_metadata.messages.inquiry": "詢問",
   "cms_metadata.messages.paid": "已付款",
   "cms.recent": "最近",
-  "cms.only_visible_to_you": "僅你可見"
+  "cms.only_visible_to_you": "僅你可見",
+  "cms.reply_to_comments": "有人在 Instagram 或 Facebook 上留言時",
+  "cms.reply_to_first_messages": "有人首次在 Instagram 或 Facebook 上傳訊息給你時",
+  "cms.comment_reply_words": "留言中的字詞",
+  "cms.comment_public_reply": "公開回覆",
+  "cms.comment_reply_schedule": "留言包含 {value_1} 時",
+  "cms.first_message_reply_schedule": "有人首次傳訊息給你時"
 }

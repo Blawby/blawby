@@ -10,6 +10,7 @@ import { prepareMessageTemplates, type MessageTemplateRow } from '~/server/domai
 import { messageScheduleLabel } from '~/server/utils/message-schedule-presentation'
 import { applicationLocale } from '~/server/utils/localization'
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { releasedApp } from '~/server/utils/app-version'
 
 export default defineHandler(async (event) => {
   const params = getQuery(event)
@@ -22,7 +23,8 @@ export default defineHandler(async (event) => {
   if (productId !== undefined && (typeof productId !== 'string' || !productId.trim() || productId !== productId.trim())) {
     messagingError(400, 'INVALID_MESSAGING_QUERY', 'product_id must be one product ID', 'product_id')
   }
-  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, query, productId, messageTemplateKind(event))
+  const kind = messageTemplateKind(event)
+  const plan = prepareMessageTemplates({ sql: BATCH_VIEWER.organization }, query, productId, releasedApp(event) && kind === 'automatic' ? 'booking' : kind)
   const { env, organization, rows } = await readDashboardMemberResources(event, undefined, [plan.statement])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const page = plan.read(rows[0]!.results as MessageTemplateRow[])

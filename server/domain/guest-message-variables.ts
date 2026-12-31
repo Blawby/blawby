@@ -354,6 +354,13 @@ export function renderGuestMessage(body: string, booking: GuestMessageBooking, l
   return result.body
 }
 
+/** A social conversation can supply a name, without booking or listing details. */
+export function renderSocialReply(body: string, name: string | null): string {
+  const result = fillGuestMessage(body, name, null, 'en')
+  if ('failure' in result) messagingError(result.failure.statusCode, result.failure.code, result.failure.message, result.failure.field)
+  return result.body
+}
+
 /** The text a guest would receive from this body and booking, as the send fills it; null when the send could not fill it either. */
 export function previewGuestMessage(body: string, booking: Omit<GuestMessageBooking, 'id'> & { id: string | null }, sourceLocale: string) {
   const result = fillGuestMessage(body, booking.guest_name, booking.id === null ? null : { ...booking, id: booking.id }, booking.guest_locale ?? sourceLocale)

@@ -277,7 +277,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'stay-home', group: 'summary', label: when, summary: title, ...cover ? { image: cover, image_size: 56 } : {},
       ...listing ? { external_url: new URL(STAY_PRESENTATION.productPath('', listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: listing.subdomain, canonicalDomain: listing.canonical_domain })).href } : {} })
   }
-  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.guest_review_claimed_at || guestReview.days_left !== null)) add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...(!guestReview.guest_review_submitted_at && guestReview.guest_review_claimed_at ? { summary: t('airbnb_guest_review_in_progress') } : {}), ...link('guest-review') })
+  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.days_left !== null)) add({ id: 'guest-review', group: 'actions', label: guestReview.guest_review_submitted_at ? guestReviewTitle(locale, guestReview) : t('review_guest'), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   // A direct stay's conversation is useful even when the guest has no reply destination.
@@ -480,7 +480,6 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     read_ahead: [...new Set(rows.flatMap(row => row.to && (row.to === dates || row.id === 'manage') ? [row.to] : []))],
-    ...(guestReview?.guest_review_claimed_at && !guestReview.guest_review_submitted_at ? { refresh_interval_seconds: 15 } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(!managed && photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),

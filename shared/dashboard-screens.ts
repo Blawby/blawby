@@ -153,7 +153,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   { path: 'tasks', id: 'organization-tasks', component: 'layout', endpoint: '/api/dashboard/today', with: { document: 'true', view: 'tasks' }, take: ['org=@org', ...TASK_FILTERS], index: true, blank: true, meta: { tab: 'today' } },
   { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id', ...TASK_FILTERS, '?back'], index: true, blank: true },
-  { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id', ...TASK_FILTERS, '?back'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
+  { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id', ...TASK_FILTERS, '?back'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit', 'guest-review-feedback'] } },
 
   { path: 'shipping', id: 'organization-shipping', view: 'shipping', leaf: 'index', index: true, name: 'cms.shipping_and_pickup', blank: true, meta: { tab: 'catalog', back: 'products' } },
   { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup' },

@@ -1,3 +1,5 @@
+import { announcementQuery, announcementView } from '~/server/domain/opportunities'
+import { announcementDismissPath } from '~/shared/dashboard-today'
 import { listingBadge } from './stay-publication-screen'
 import { firstMenuSectionSetupPath } from '~/server/utils/dashboard-links'
 import { matchesSearch } from '~/shared/search'
@@ -38,7 +40,7 @@ import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogMenu, prepareCatalogOfferings, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
 import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -498,6 +500,14 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   } else if (!location && draftRow) {
     document.intro = { rows: [...required.slice(0, 1), draftRow] }
   } else if (required.length) document.intro = { rows: required.slice(0, 1) }
+  // A change just saved here is offered as a post, above the list it was made in; the list stays usable and "Not now" clears it.
+  const announcement = query.view === 'section' || query.cursor !== undefined ? null : announcementView(data.announced, locale)
+  if (announcement) {
+    const back = isMenu ? catalogMenuLink(slug, location?.id).to! : catalogFilterLink(slug, kind, location?.id).to!
+    document.intro = { ...document.intro, rows: [...document.intro?.rows ?? [], { id: 'announce', label: announcement.title, summary: announcement.detail, icon: 'i-lucide-megaphone', to: announcement.path,
+      menu_label: t('more_options'), menu: [{ id: 'announce-dismiss', label: t('not_now'), icon: 'i-lucide-x', action: { kind: 'request', label: t('not_now'), return_to: back,
+        requests: [{ path: announcementDismissPath(organization.id), method: 'POST', body: {} }] } }] }] }
+  }
   if (!isMenu) {
     document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('add_a_photo') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
@@ -748,6 +758,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     ...offeringQueries,
     ...homes.queries,
     ...(drafts ? [drafts] : []),
+    announcementQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, workspaceManagementRoles)} THEN ${BATCH_VIEWER.organization} END` }, new Date()),
   ]
   return { queries, read }
 
@@ -760,6 +771,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
     const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
     return { catalog, locations, offerings, listing,
       drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
+      announced: catalogRows.at(-1)!.results,
       listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),
       kitchenLocations: kitchenLocationRows!.results as Array<{ location_id: string }>,
       kitchenDishes: kitchenDishRows!.results as Array<{ id: string; name: string; description: string }> }

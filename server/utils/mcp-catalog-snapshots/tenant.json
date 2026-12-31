@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:23091f1225f90c04b9d4cc4762fbaf813052e7d19109e7a6fca9d826b8237ab0",
-  "documentationFingerprint": "sha256:a2d7d9ed53ec80e06474d5eae3a7daa45cc6188966dba8bcf41be000b1221525",
+  "fingerprint": "sha256:17e722a4d50bdf12ab9518051c872c674f7fe78613d093adb644186edc9f30bd",
+  "documentationFingerprint": "sha256:b484b7f70cb1e33435f3c839670ccca32d4e827eb4b9983af69788a3fd042104",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -66356,7 +66356,7 @@
     {
       "name": "list_opportunities",
       "title": "List opportunities",
-      "description": "List what Today suggests: unfinished setup, and booked guests nobody has welcomed yet.",
+      "description": "List what Today suggests: catalog changes not yet announced, unfinished setup, and booked guests nobody has welcomed yet.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

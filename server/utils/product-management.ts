@@ -11,6 +11,7 @@ import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { stayWeekendPrice } from '~/shared/prices'
+import { ANNOUNCED_PRODUCT_FIELDS } from '~/server/domain/opportunities'
 import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
 import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
@@ -3671,7 +3672,7 @@ async function planMenuProducts(db: DbClient, input: {
   organizationId: string
   products: Array<MenuSectionInput['items'][number] & { kind: 'dish' }>
   actor: Actor
-}): Promise<{ perProduct: BatchQuery[][]; now: string; products: PlannedProduct[] }> {
+}): Promise<{ perProduct: BatchQuery[][]; now: string; products: PlannedProduct[]; addedIds: string[]; changedIds: string[] }> {
   // What is the same for every row in one menu update is asked once: the
   // tenant's attribute vocabulary, the site's currency, the organization's
   // slugs, who owns every id the request supplied, and the products the
@@ -3694,6 +3695,7 @@ async function planMenuProducts(db: DbClient, input: {
   const perProduct: BatchQuery[][] = []
   const plannedProducts: PlannedProduct[] = []
   const removals: Array<{ productId: string; keptVariants: string }> = []
+  const addedIds: string[] = [], changedIds: string[] = []
 
   for (const entry of input.products) {
     const { product_id: productId, ...rest } = entry
@@ -3707,6 +3709,8 @@ async function planMenuProducts(db: DbClient, input: {
       })
       plannedProducts.push(planned.product)
       perProduct.push(planned.writes)
+      // A menu update puts every item on sale, so one that was not on sale before is news too.
+      if (planned.changedFields.some(field => ANNOUNCED_PRODUCT_FIELDS.includes(field)) || !current.publications.some(publication => publication.published)) changedIds.push(current.id)
       removals.push({ productId: current.id, keptVariants: planned.keptVariants })
       continue
     }
@@ -3715,6 +3719,7 @@ async function planMenuProducts(db: DbClient, input: {
     })
     assertVariantPricesConsistent(planned)
     plannedProducts.push(planned)
+    addedIds.push(planned.id)
     const creates = productWrites(input.organizationId, planned, input.actor, now, 'insert')
     // Withheld until the menu update publishes it.
     if (input.organizationId) {
@@ -3746,7 +3751,7 @@ async function planMenuProducts(db: DbClient, input: {
   // carried the named products, a question with only one possible answer now.
   perProduct.push([publicResourceCacheInvalidationQuery(input.organizationId, 'products_reconciled')])
 
-  return { perProduct, now, products: plannedProducts }
+  return { perProduct, now, products: plannedProducts, addedIds, changedIds }
 }
 
 export interface MenuSectionInput {
@@ -3798,7 +3803,7 @@ export async function updateMenu(db: DbClient, input: {
   const products = sections.flatMap(section => section.items)
   const ids = products.map(product => product.product_id)
   if (new Set(ids).size !== ids.length) invalid('Each menu item must occur in exactly one supplied section')
-  const { perProduct, now, products: plannedProducts } = await planMenuProducts(db, { organizationId, products, actor })
+  const { perProduct, now, products: plannedProducts, addedIds, changedIds } = await planMenuProducts(db, { organizationId, products, actor })
   const currency = await organizationDefaultCurrency(db, organizationId)
   const unpriced = plannedProducts.filter(product => !currency || !product.variants.some(variant => variant.active && selectPrice(variant.prices, { currency, location_id: locationId })) && !product.details[PRICING_NOTE_HANDLE])
   if (unpriced.length) throw new HTTPError({ statusCode: 400, statusMessage: 'These menu items need their prices before the menu can be published', data: { missing_prices: unpriced.map(product => ({ product_id: product.id, name: product.name })) } })
@@ -3818,7 +3823,7 @@ export async function updateMenu(db: DbClient, input: {
   writes.push({ query: `INSERT INTO product_locations(organization_id,product_id,location_id,active,published,created_at,updated_at,created_by,updated_by)
     SELECT ?,value,?,1,1,?,?,?,? FROM json_each(?) WHERE true ON CONFLICT(product_id,location_id) DO UPDATE SET active=1,published=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, params: [organizationId, locationId, now, now, actor.actorId, actor.actorId, d1JsonArray(ids)] },
     { query: `UPDATE product_publications SET published=1,updated_at=?,updated_by=? WHERE organization_id=? AND product_id IN (SELECT value FROM json_each(?))`, params: [now, actor.actorId, organizationId, d1JsonArray(ids)] },
-    organizationEventQuery({ organizationId, locationId, actorId: actor.actorId, eventType: 'product.updated', entityType: 'menu', entityId: locationId, dedupeKey, metadata: { request_hash: requestHash, product_count: ids.length, section_count: sections.length } }))
+    organizationEventQuery({ organizationId, locationId, actorId: actor.actorId, eventType: 'product.updated', entityType: 'menu', entityId: locationId, dedupeKey, metadata: { request_hash: requestHash, product_count: ids.length, section_count: sections.length, added_ids: addedIds, changed_ids: changedIds } }))
   if (writes.length > MAX_D1_BATCH_STATEMENTS) invalid('This menu exceeds one atomic update; submit its sections in separate updates')
   try { await executeBatch(db, writes, { operation: 'Update public menu' }) } catch (error) {
     if (isStayBedAllocationConflict(error)) throw new HTTPError({ statusCode: 409, statusMessage: 'The listing bed total must cover its assigned room beds.', data: { code: 'STAY_BED_ALLOCATION_EXCEEDED', field: 'stay.beds' }, cause: error })

@@ -767,6 +767,19 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.deepEqual([acceptedAutomatic.outcome.ok, acceptedAutomatic.messageId, provider.sends], [true, refusedAutomatic.messageId, sendsBeforeAutomaticRetry + 1])
     const readBack = (await hostMessages(db, env, result.conversation_id)).filter(entry => entry.body === automatic.body)
     assert.deepEqual(readBack.map(entry => [entry.id, entry.automatic, entry.receipt, entry.retryable]), [[refusedAutomatic.messageId, true, 'Sent', false]])
+
+    const photo = { threadId: result.conversation_id, organizationId: ORG, body: '', idempotencyKey: 'photo-refused', actorUserId: OWNER, env }
+    provider.refuseAttachment = true
+    assert.equal((await sendGuestThreadReply(db, { ...photo, photos: [{ filename: 'entry.avif', bytes: GUEST_PHOTO }] })).ok, false)
+    const failedPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
+    assert.deepEqual([failedPhoto.photos.length, failedPhoto.receipt, failedPhoto.retryable], [1, 'Not delivered', true])
+    provider.refuseAttachment = false
+    const acceptedPhoto = await sendGuestThreadReply(db, { ...photo, retryMessageId: failedPhoto.id, retryPhotoCount: failedPhoto.photos.length })
+    assert.ok(acceptedPhoto.ok)
+    assert.equal(acceptedPhoto.message.id, failedPhoto.id)
+    const sentPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
+    assert.deepEqual([sentPhoto.id, sentPhoto.photos.map(item => item.id), sentPhoto.receipt], [failedPhoto.id, failedPhoto.photos.map(item => item.id), 'Sent'])
+    assert.equal(provider.uploads.at(-1)?.file, Buffer.from(GUEST_PHOTO).toString('base64'))
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

@@ -345,7 +345,7 @@ export async function advanceDeliveryStatus(
  * did not fail, was accepted under a provider ID, or is already being retried stays intact.
  */
 export async function reopenFailedDelivery(db: DbClient, deliveryId: string): Promise<boolean> {
-  const reopened = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', error = NULL, dismissed_at = NULL, updated_at = ?
+  const reopened = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', updated_at = ?
     WHERE id = ? AND status = 'failed' AND provider_message_id IS NULL`, [new Date().toISOString(), deliveryId])
   return reopened.meta.changes === 1
 }
@@ -429,7 +429,7 @@ export async function recordDeliveryOutcome(
 ): Promise<GuestThreadDeliveryRow> {
   const results = await executeBatch(db, [{
     query: `UPDATE guest_thread_deliveries
-      SET status = ?, provider_message_id = COALESCE(?, provider_message_id), error = ?, updated_at = ?
+      SET status = ?, provider_message_id = COALESCE(?, provider_message_id), error = ?, dismissed_at = NULL, updated_at = ?
       WHERE id = ? AND status NOT IN ('accepted', 'sent', 'delivered', 'read')
         ${input.status === 'skipped' ? "AND (purpose <> 'owner_alert' OR channel <> 'email' OR (status = 'pending' AND provider_message_id IS NULL))" : ''}`,
     params: [input.status, input.providerMessageId ?? null, input.error ?? null, new Date().toISOString(), input.deliveryId],

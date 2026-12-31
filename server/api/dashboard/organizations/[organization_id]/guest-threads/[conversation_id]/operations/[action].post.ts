@@ -10,10 +10,11 @@ import { memberConversation } from '~/server/utils/dashboard-guest-threads'
 import { moderateGuestThread, operationDedupeKey, sendGuestThreadReply, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
 import { assertConversationOperation } from '~/server/domain/send-conversation-message'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, messageChangesToday } from '~/server/domain/conversations'
+import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, appendChatMessage, messageChangesToday } from '~/server/domain/conversations'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { resendScheduledGuestMessage } from '~/server/domain/scheduled-guest-messages'
+import { deliverSessionReply } from '~/server/domain/session-conversations'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -54,13 +55,14 @@ export default defineHandler(async (event) => {
     }
     const prefix = operationDedupeKey({ threadId, idempotencyKey: '' })
     if (!entry || !entry.dedupe_key.startsWith(prefix)) return jsonResponse({ error: 'That reply is not in this conversation', code: 'MESSAGE_NOT_FOUND', field: 'message_id' }, { status: 404 })
-    if (entry.photos || !entry.body?.trim()) return jsonResponse({ error: 'Send the photo again from the composer', code: 'RETRY_TEXT_ONLY', field: 'message_id' }, { status: 409 })
-    const retry = { threadId, organizationId, body: entry.body, retryMessageId: entry.id, idempotencyKey: entry.dedupe_key.slice(prefix.length), env }
+    const retry = { threadId, organizationId, body: entry.body ?? '', retryMessageId: entry.id, retryPhotoCount: entry.photos, idempotencyKey: entry.dedupe_key.slice(prefix.length), env }
     let outcome
     if (entry.event_name === SCHEDULED_MESSAGE_EVENT) {
       if (entry.channel !== 'instagram' && entry.channel !== 'facebook') return jsonResponse({ error: 'That message is not in this conversation', code: 'MESSAGE_NOT_FOUND', field: 'message_id' }, { status: 404 })
       await assertRoleAllows({ ...principal, permissions: { operations: ['update'] } })
       outcome = (await sendScheduledGuestReply(db, retry)).outcome
+    } else if (conversation.kind === 'session') {
+      outcome = await deliverSessionReply(db, { ...retry, conversation, actorUserId: principal.userId, photos: [] }, appendChatMessage)
     } else {
       outcome = await sendGuestThreadReply(db, { ...retry, conversation, actorUserId: principal.userId })
     }

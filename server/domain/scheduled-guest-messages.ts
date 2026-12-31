@@ -367,7 +367,7 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
 async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow & { conversation_id: string }, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
-  const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
+  const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, dismissed_at = NULL, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
   [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, new Date().toISOString(), row.id])
   if (result.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
@@ -493,7 +493,7 @@ export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, ac
   const recorded = found.message_id === null ? null : await queryFirst<{ body: string | null }>(db,
     'SELECT body FROM messages WHERE organization_id = ? AND conversation_id = ? AND id = ?', [access.organizationId, found.conversation_id, found.message_id])
   if (found.message_id !== null && !recorded?.body?.trim()) messagingError(500, 'SCHEDULED_MESSAGE_ENTRY_REQUIRED', 'The message to send again could not be read', 'message_id')
-  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, dismissed_at = NULL, updated_at = ? WHERE organization_id = ? AND id = ? AND status = ? AND message_id IS ? AND updated_at = ?`,
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = ? AND message_id IS ? AND updated_at = ?`,
     [now, now, access.organizationId, messageId, found.status, found.message_id, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message changed; open it again', 'updated_at')
   await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, status: 'sending', started_at: now, updated_at: now }, { reminder, body: recorded?.body ?? null })

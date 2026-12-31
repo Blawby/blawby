@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, type appendChatMessage, type ConversationRow, type MessageRow } from './conversations'
+import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, findMessageByDedupeKey, parseMessagePayload, type appendChatMessage, type ConversationRow, type MessageRow } from './conversations'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
 import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
@@ -63,26 +63,33 @@ export async function deliverSessionReply(db: DbClient, input: {
   photos: MessagePhotoInput
   idempotencyKey: string
   retryMessageId?: string
+  retryPhotoCount?: number
   env: CloudflareEnv
 }, append: typeof appendChatMessage): Promise<{ ok: true; message: MessageRow } | OperationFailure> {
   const { conversation, actorUserId, idempotencyKey, env } = input
   if (conversation.kind !== 'session' || !conversation.product_session_id) throw new Error('A session reply needs a session conversation')
   const body = input.body.trim()
-  const photoCount = messagePhotoCount(input.photos)
+  const photoCount = input.retryMessageId && input.retryPhotoCount !== undefined ? input.retryPhotoCount : messagePhotoCount(input.photos)
   if (!body && !photoCount) return { ok: false, status: 400, reason: 'empty_body' }
   const photoIdentity = Array.isArray(input.photos)
     ? (await messagePhotoHashes(input.photos)).map((hash, index) => ({ filename: (input.photos as { filename: string }[])[index]!.filename, hash }))
     : input.photos.sourceIds
-  const [recipients, requestHash] = await Promise.all([sessionRecipients(db, conversation), creationRequestHash({ body, photos: photoIdentity })])
-  const emailed = recipients.filter((recipient): recipient is SessionRecipient & { email: string } => recipient.email !== null)
   const dedupeKey = operationDedupeKey({ threadId: conversation.id, idempotencyKey })
+  const [recipients, recorded, requestHash] = await Promise.all([
+    sessionRecipients(db, conversation),
+    input.retryMessageId ? findMessageByDedupeKey(db, dedupeKey) : null,
+    input.retryMessageId ? null : creationRequestHash({ body, photos: photoIdentity }),
+  ])
+  if (input.retryMessageId && recorded?.id !== input.retryMessageId) return { ok: false, status: 404, reason: 'thread_not_found' }
+  const emailed = recipients.filter((recipient): recipient is SessionRecipient & { email: string } => recipient.email !== null)
   const provider = emailProvider(env)
   const now = new Date().toISOString()
-  const scheduled = actorUserId === null
+  const scheduled = recorded ? recorded.event_name === SCHEDULED_MESSAGE_EVENT : actorUserId === null
   if (scheduled && photoCount) throw new HTTPError({ statusCode: 400, message: 'Scheduled messages carry text only', data: { code: 'SCHEDULED_MESSAGE_PHOTOS_UNSUPPORTED', field: 'photos' } })
   const message = await append(db, {
-    conversation, role: 'member', authorKind: scheduled ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: actorUserId,
-    channel: emailed.length ? 'email' : 'web', body: body || null, eventName: scheduled ? SCHEDULED_MESSAGE_EVENT : MEMBER_REPLY_EVENT, payload: { request_hash: requestHash }, dedupeKey,
+    conversation, role: 'member', authorKind: scheduled ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recorded ? recorded.author_user_id : actorUserId,
+    channel: recorded ? recorded.channel : emailed.length ? 'email' : 'web', body: body || null, eventName: scheduled ? SCHEDULED_MESSAGE_EVENT : MEMBER_REPLY_EVENT,
+    payload: recorded ? parseMessagePayload(recorded) : { request_hash: requestHash }, dedupeKey,
   }, {
     env, photos: input.photos, uploaderUserId: actorUserId, retryMessageId: input.retryMessageId,
     extra: emailed.map(recipient => ({

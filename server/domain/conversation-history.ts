@@ -1,4 +1,4 @@
-import { failedSendSql, notDeliveredSql } from '~/server/domain/guest-threads/repository'
+import { unpostedSendSql, notDeliveredSql } from '~/server/domain/guest-threads/repository'
 import { platformText } from '~/shared/platform-locales'
 import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
@@ -125,9 +125,9 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
-    // A refused reply is sent again as it was written, on the channel it was written for; a photo goes again from the composer.
+    // Use the recorded text and photos on the channel the reply was sent through.
     projected.retryable = input.resendable && conversationDeliveryFailed(projected.deliveries)
-      && !projected.photos.length && Boolean(projected.body?.trim())
+      && Boolean(projected.body?.trim() || projected.photos.length)
   }
   return projected
 }
@@ -379,7 +379,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
           FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
-            WHERE ${failedSendSql('c', 'm')}
+            WHERE ${unpostedSendSql('c', 'm')} AND m.status = 'failed'
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
             ORDER BY at DESC, m.id DESC LIMIT ${FAILED_SENDS_SHOWN + 1}) f) END` : 'NULL'} AS failed_sends,
         ${head ? `(SELECT json_group_array(json_object('locale', source.locale, 'status', source.status)) FROM (${sourceLocaleQuery({ sql: 'c.organization_id' }).query}) source)` : 'NULL'} AS source_locales,

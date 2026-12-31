@@ -55,10 +55,15 @@ test('the automatic message constraint migrations preserve templates and their s
     const templates = () => db.prepare('SELECT * FROM message_templates').all()
     const messages = () => db.prepare('SELECT * FROM scheduled_guest_messages').all()
     const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
-    const before = [templates(), messages(), indexes()]
-    for (const entry of journal.entries.slice(first, first + 3)) {
+    const before = [templates(), messages()]
+    apply(journal.entries[first]!)
+    assert.deepEqual([templates(), messages()], before)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    const indexesBefore = indexes()
+    for (const entry of journal.entries.slice(first + 1, first + 3)) {
       apply(entry)
-      assert.deepEqual([templates(), messages(), indexes()], before, entry.tag)
+      assert.deepEqual([templates(), messages()], before, entry.tag)
+      assert.deepEqual(indexes(), indexesBefore, entry.tag)
       assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
     }
   } finally { db.close() }

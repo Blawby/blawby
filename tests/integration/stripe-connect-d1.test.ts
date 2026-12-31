@@ -406,7 +406,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.deepEqual([refused.status, refused.body.data], [404, { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' }])
       // Earnings shows the payouts of both accounts, newest first, and opens each from the account that made it.
       payoutCalls.splice(0)
-      const landing = await earnings('view=overview&year=2026&month=2026-11') as unknown as EarningsOverview
+      const landing = await earnings('view=overview&year=2025&month=2025-11') as unknown as EarningsOverview
       assert.deepEqual(landing.performance.previous_accounts?.map(row => row.stripe_account_id), ['acct_payouts'])
       assert.deepEqual(payoutCalls.splice(0), [], 'The Earnings landing page still asks Stripe nothing')
       const both = await earnings('view=payouts') as { payouts: Array<{ id: string }>; balance: { available: unknown[] }; next_cursor: string | null }

@@ -13,7 +13,7 @@ import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite } from 
 import { siteRendersPageDocumentAt } from '~/shared/tenant-page-paths'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
 import { isLocalizedPublicAliasPath } from '~/shared/public-locale-routes'
-import { isArticleCollection } from '~/utils/article-collections'
+import { ARTICLE_COLLECTIONS, isArticleCollection } from '~/utils/article-collections'
 import { PUBLIC_LOCATION_SECTIONS } from '~/utils/public-resource-contracts'
 export { isTrackablePath, PAGEVIEW_SKIP_PREFIXES } from '~/utils/pageview-path'
 
@@ -149,7 +149,9 @@ export async function resolvePublicPageIdentity(env: CloudflareEnv, db: DbClient
       && (site.sitemap.exactPaths.includes(routing.sourcePath)
       || site.nonIndexableExactPaths.includes(routing.sourcePath))
       && (!siteRendersPageDocumentAt(site, routing.sourcePath)
-        || site.pageDocuments.optionalLocalizedPaths.includes(routing.sourcePath))
+        || site.pageDocuments.optionalLocalizedPaths.includes(routing.sourcePath)
+        // A collection's index is published in every language, with or without an authored page.
+        || Object.values(ARTICLE_COLLECTIONS).some(collection => collection.pathPrefix === routing.sourcePath))
     if (derivesLocaleRoute) {
       const representations = await listPublicLocaleRepresentations(env, db, {
         organizationId, sourcePath: routing.sourcePath, publishedLocaleRoute: true,

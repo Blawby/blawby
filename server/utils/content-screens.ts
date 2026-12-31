@@ -23,6 +23,7 @@ import { contentScreenEndpoint, type ContentLeaf } from '~/shared/catalog-routes
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath, type CareerJob } from '~/shared/career-jobs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { isDemoOrganization } from '~/shared/demo'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
@@ -378,11 +379,13 @@ function newsletterPane(event: H3Event, slug: string): MemberPane<CatalogScreenD
     const verified = newsletter.domain?.status === 'verified' && !newsletter.settings?.topic_id
     const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
     return { title: t('newsletter'), presentation: dashboardPresentation, groups: [{ id: 'main', label: '' }],
+      ...!newsletter.can_configure && { lead: t(isDemoOrganization(organization)
+        ? 'newsletter_sending_is_not_available_on_demo_businesses'
+        : 'ask_the_business_owner_to_configure_the_newsletter_sending_domain') },
       fields: newsletter.can_configure ? [{ key: 'from_email', label: t('sender_email'), hint: t('verify_your_business_s_own_sending_domain_before_collecting_contacts_or_sending'), placeholder: t('news_yourbusiness_com'),
         kind: 'text', value: newsletter.settings?.from_email ?? '', trim: true }] : [],
       ...(newsletter.can_configure ? { save_label: t('save_sending_domain'), commit: { kind: 'submit_request' as const, path, method: 'POST' as const, base: { action: 'configure', revision: newsletter.settings?.revision ?? null } } } : {}),
       rows: [
-        ...(newsletter.can_configure ? [] : [group({ id: 'owner', label: t('ask_the_business_owner_to_configure_the_newsletter_sending_domain') })]),
         ...(newsletter.domain ? [
           group({ id: 'domain', label: `${newsletter.domain.name} · ${newsletter.domain.status}` }),
           ...newsletter.domain.records.map((record): CatalogRow => group({ id: `${record.type}:${record.name}:${record.value}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, value: record.status,

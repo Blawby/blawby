@@ -5469,6 +5469,7 @@ test.describe('dashboard pane hierarchy', () => {
       const tasksPanel = page.locator('#dashboard-panel-organization-tasks')
       const tasksBody = tasksPanel.getByTestId('tasks-body')
       await expect(tasksBody.getByTestId(`today-item:task:${id}`)).toBeVisible()
+      await expect(page).toHaveTitle(`Tasks · ${tenant.name}`)
       const fullTasksHeader = tasksPanel.getByTestId('tasks-header')
       const fullBack = tasksPanel.getByTestId('dashboard-navbar-back').filter({ visible: true })
       const strip = tasksPanel.getByTestId('task-kinds')

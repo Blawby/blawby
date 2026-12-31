@@ -31,23 +31,28 @@ export function approvedStayBooking(snapshot: Record<string, unknown>): Approved
 }
 
 /** What a guest paid on the site for one booking, net of refunds; null when it was not paid online. */
-export async function paidOnline(db: DbClient, organizationId: string, bookingId: string): Promise<{ amount: number; currency: CurrencyCode } | null> {
+export async function paidOnline(db: DbClient, organizationId: string, bookingId: string): Promise<PaidOnline | null> {
   const { query, params } = paidOnlineQuery({ query: '?', params: [organizationId] }, { query: '?', params: [bookingId] })
   return paidOnlineFromRows(await queryAll(db, query, params))
 }
 
+/** A booking's online money: what is still held (`amount`), what was captured and given back, and what Stripe has on its way back. */
+export interface PaidOnline { amount: number; captured_amount: number; refunded_amount: number; refunding_amount: number; currency: CurrencyCode }
+
 export function paidOnlineQuery(organization: BatchQuery, booking: BatchQuery): BatchQuery {
-  return { query: `SELECT SUM(captured_amount - refunded_amount) AS amount, currency FROM payments
+  return { query: `SELECT SUM(captured_amount - refunded_amount) AS amount, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
+    SUM((SELECT COALESCE(SUM(COALESCE(r.amount, payments.captured_amount - payments.refunded_amount)), 0) FROM payment_refunds r
+      WHERE r.payment_id = payments.id AND r.status IN ('pending','requires_action'))) AS refunding_amount, currency FROM payments
     WHERE organization_id=${organization.query} AND subject_type='booking' AND subject_id=${booking.query} AND captured_amount>0 GROUP BY currency`,
     params: [...organization.params ?? [], ...booking.params ?? []] }
 }
 
-export function paidOnlineFromRows(rows: unknown[]): { amount: number; currency: CurrencyCode } | null {
+export function paidOnlineFromRows(rows: unknown[]): PaidOnline | null {
   if (rows.length > 1) throw new Error('Payments for one booking are in more than one currency')
-  const row = rows[0] as { amount: number; currency: string } | undefined
+  const row = rows[0] as (Omit<PaidOnline, 'currency'> & { currency: string }) | undefined
   if (!row) return null
   if (!isCurrencyCode(row.currency)) throw new Error('Paid payment has an unsupported currency')
-  return { amount: row.amount, currency: row.currency }
+  return { ...row, currency: row.currency }
 }
 
 export interface Payment {

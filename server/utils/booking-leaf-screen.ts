@@ -558,6 +558,10 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   // An appointment's change request: the sessions it can move to, grouped by day, and the party; nothing moves until the guest accepts.
   // Cancelling states what follows and lets the business say why; the note travels with the notification the guest receives.
   if (leaf === 'cancel') {
+    // Back after cancelling lands here again: the screen says so.
+    if ((night?.status ?? timed?.status) === 'cancelled') {
+      return { title: night ? platformText(locale, 'stay.phase_cancelled') : t('cancelled'), presentation: dashboardPresentation, rows: [], fields: [], back_to: back }
+    }
     const version = night?.version ?? timed?.version
     const guestName = night?.guest_name ?? timed?.guest_name ?? ''
     const first = guestName.trim().split(/\s+/)[0] || guestName

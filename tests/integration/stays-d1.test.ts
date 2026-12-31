@@ -22,6 +22,7 @@ import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { deleteSeasonalRule, saveSeasonalRule } from '../../server/domain/seasonal-rules.ts'
 import { closeTask, createTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { endOngoingRent, maintainOngoingRent } from '../../server/domain/rent-reminders.ts'
@@ -963,6 +964,34 @@ test('a channel stay is read-only here and is paid through its channel; an app s
   } finally {
     await runtime.dispose()
   }
+})
+
+test('a season follows its own edits and the listing price, and hands its dates back', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const read = async () => (await readHomeCalendar(db, manager, { productId: cabin.id, from: '2026-11-22', to: '2026-11-26' })).nights
+      .map(night => [night.price_minor, night.min_stay_arrival, night.max_stay, night.closed_to_arrival, Boolean(night.seasonal_rule_id)])
+    const plain = [15_000, 2, null, false, false]
+    const { seasonal_rule: season } = await saveSeasonalRule(db, env, manager, { name: 'Thanksgiving', price_change_percent: 20, min_nights: 5, max_nights: 14, restricted_checkin_weekdays: [1] })
+    await assert.rejects(saveSeasonalRule(db, env, manager, { name: 'Thanksgiving', min_nights: 3 }), code('SEASONAL_RULE_EXISTS'))
+    await setStayNights(db, env, manager, { product_id: cabin.id, from: '2026-11-22', to: '2026-11-25', seasonal_rule_id: season.id })
+    // 2026-11-23 is a Monday.
+    assert.deepEqual(await read(), [[18_000, 5, 14, false, true], [18_000, 5, 14, true, true], [18_000, 5, 14, false, true], plain])
+    // A date the host sets by hand leaves the season with everything else it held.
+    await setStayNights(db, env, manager, { product_id: cabin.id, from: '2026-11-24', to: '2026-11-25', price_minor: 30_000 })
+    await saveSeasonalRule(db, env, manager, { price_change_percent: 50, min_nights: 4 }, season.id)
+    assert.deepEqual(await read(), [[22_500, 4, 14, false, true], [22_500, 4, 14, true, true], [30_000, 5, 14, false, false], plain])
+    const variant = (await getProduct(db, ORG, cabin.id)).variants[0]!
+    await updateProduct(db, { env, organizationId: ORG, productId: cabin.id, actor: { actorId: OWNER }, patch: { variants: [{ id: variant.id, name: variant.name, prices: [{ id: variant.prices[0]!.id, unit_amount: 20_000, currency: 'USD' }] }] } })
+    assert.deepEqual((await read()).map(night => night[0]), [30_000, 30_000, 30_000, 20_000])
+    // The last-minute minimum still opens a season's dates close to arrival.
+    await updateStayHome(env, db, manager, cabin.id, { calendar_rules: { last_minute_days: 60, last_minute_min_nights: 1 } })
+    assert.equal((await read())[0]![1], 1)
+    await deleteSeasonalRule(db, env, manager, season.id)
+    assert.deepEqual((await read()).slice(0, 2).map(night => [night[0], night[2], night[3], night[4]]), [[20_000, null, false, false], [20_000, null, false, false]])
+  } finally { await runtime.dispose() }
 })
 
 test('the host sets nights apart from the defaults and resets them', { timeout: 120_000 }, async context => {

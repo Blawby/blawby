@@ -401,6 +401,8 @@ export interface StayNight {
   closed_to_arrival: boolean
   closed_to_departure: boolean
   source: 'host' | 'import' | null
+  /** The seasonal rule this night's price and stay rules come from. */
+  seasonal_rule_id?: string
   /** Open nights bounded by bookings, too short for every effective arrival minimum. */
   minimum_gap?: { from: string; to: string; nights: number; first_minimum: number }
   /** Delivery status for this night, including a mismatch with current settings. Null when there is no recorded push. */
@@ -410,7 +412,7 @@ export interface StayNight {
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
-function fail(statusCode: number, code: string, message: string, field?: string, detail: Record<string, unknown> = {}): never {
+export function fail(statusCode: number, code: string, message: string, field?: string, detail: Record<string, unknown> = {}): never {
   throw new HTTPError({ statusCode, statusMessage: message, data: { code, ...(field ? { field } : {}), ...detail } })
 }
 
@@ -440,7 +442,7 @@ function days(from: string, to: string): number {
 }
 
 /** Today's date where the home is. */
-function homeToday(timezone: string, now = new Date()): string {
+export function homeToday(timezone: string, now = new Date()): string {
   return dateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
@@ -465,7 +467,7 @@ function optionalText(value: unknown, field: string, max = 500): string | null {
   return text || null
 }
 
-function count(value: unknown, field: string, min: number, max = 99): number {
+export function count(value: unknown, field: string, min: number, max = 99): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) fail(422, 'INVALID_STAY_FIELD', `${field} must be a whole number from ${min} to ${max}`, field)
   return value
 }
@@ -2405,7 +2407,7 @@ async function homeNights(db: DbClient, organizationId: string, home: StayHomeCo
 
 /** What is read of each saved night and of what a channel last took, in the order homeNightsQueries reads them. */
 const NIGHT_FIELDS = ['date', 'closed', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure', 'cancellation_policy', 'source', 'has_inventory',
-  'price_minor', 'sibling_product_id', 'sibling_name', 'source_readable'] as const
+  'price_minor', 'sibling_product_id', 'sibling_name', 'source_readable', 'seasonal_rule_id'] as const
 const PUSH_FIELDS = ['date', 'state', 'detail', 'sent_minimum'] as const
 
 /**
@@ -2417,8 +2419,8 @@ const nightsByHome = (fields: readonly string[], query: string, home = '') =>
 type Stored = string | number | null
 /** A saved night, from its NIGHT_FIELDS in their order. Written out: a calendar reads thousands, and an object built from field names costs ten times one of a known shape. */
 const savedNight = ([date, closed, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure, cancellation_policy, source, has_inventory,
-  price_minor, sibling_product_id, sibling_name, source_readable]: Stored[]) => ({ date: date as string, closed, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure,
-  cancellation_policy, source, has_inventory, price_minor, sibling_product_id, sibling_name, source_readable })
+  price_minor, sibling_product_id, sibling_name, source_readable, seasonal_rule_id]: Stored[]) => ({ date: date as string, closed, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure,
+  cancellation_policy, source, has_inventory, price_minor, sibling_product_id, sibling_name, source_readable, seasonal_rule_id })
 type SavedNight = ReturnType<typeof savedNight>
 /** What a channel last took of a night, from its PUSH_FIELDS in their order. A mapped home with nothing sent has one, with no date. */
 const pushedNight = ([date, state, detail, sent_minimum]: Stored[]) => ({ date: date as string | null, state: state as 'pending' | 'pushed' | 'needs_review', detail: detail as string | null, sent_minimum })
@@ -2483,7 +2485,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
     n.closed_to_arrival, n.closed_to_departure, n.cancellation_policy, n.source, CASE WHEN n.cancellation_policy IS NOT NULL THEN ${nightHasInventory('n')} END AS has_inventory`
   const siblingBlocks = (homes: string) => `SELECT target.product_id, n.date, 1 AS closed, NULL AS min_stay_arrival, NULL AS max_stay,
       0 AS closed_to_arrival, 0 AS closed_to_departure, NULL AS cancellation_policy, n.source, 1 AS has_inventory,
-      NULL AS price_minor, source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable
+      NULL AS price_minor, source.product_id AS sibling_product_id, source.internal_name AS sibling_name, ${sourceAccess} AS source_readable, NULL AS seasonal_rule_id
     FROM ${homes}
     JOIN product_stay_configs source ON source.organization_id = target.organization_id AND source.unit_id = target.unit_id AND source.product_id <> target.product_id
     JOIN products source_home ON source_home.id = source.product_id AND source_home.organization_id = source.organization_id AND source_home.removed_at IS NULL
@@ -2503,7 +2505,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
       params: [...products.params!, ...organization.params!, from, to],
     }
     return [{
-      query: nightsByHome(NIGHT_FIELDS, `${savedFields}, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
+      query: nightsByHome(NIGHT_FIELDS, `${savedFields}, NULL AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, n.seasonal_rule_id
         FROM ${page} CROSS JOIN product_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
         UNION ALL ${siblingBlocks(`${page} CROSS JOIN product_stay_configs target ON target.product_id = page_home.product_id`)} AND n.date >= ? AND n.date < ?`),
@@ -2536,7 +2538,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const overrides = {
     query: nightsByHome(NIGHT_FIELDS, `WITH ${nightHomes(true)}
       ${savedFields},
-        CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable
+        CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor, NULL AS sibling_product_id, NULL AS sibling_name, 1 AS source_readable, n.seasonal_rule_id
       FROM night_homes home CROSS JOIN product_nights n ON n.product_id = home.product_id AND n.date >= home.first AND n.date < home.last
       WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR ${stayNightClosedSql('n', true)} OR n.min_stay_arrival IS NOT NULL)
       UNION ALL ${siblingBlocks('night_homes home CROSS JOIN product_stay_configs target ON target.product_id = home.product_id')} AND n.date >= home.first AND n.date < home.last`),
@@ -2624,13 +2626,14 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
         price_minor: price == null ? null : Number(price),
         min_stay_arrival: row?.min_stay_arrival == null ? null : Number(row.min_stay_arrival),
       })
-      // A minimum the host set on the night itself stays; otherwise a gap too short for the minimum takes any stay that fits.
-      if (reach && row?.min_stay_arrival == null && free(night)) {
+      // A minimum the host set on the night itself stays; otherwise, a season's included, a gap too short for the minimum takes any stay that fits.
+      const hostMinimum = row?.min_stay_arrival != null && row.seasonal_rule_id === null
+      if (reach && !hostMinimum && free(night)) {
         const length = gap(night)
         if (length !== null && length < policy.min_stay_arrival) policy.min_stay_arrival = 1
       }
       // So does one an arrival this soon takes, when the home's last-minute minimum is shorter.
-      if (lastMinute && row?.min_stay_arrival == null && night >= today && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
+      if (lastMinute && !hostMinimum && night >= today && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
       return policy
     }
     // Explain only complete gaps, using the occupied nights and overrides already in this read.
@@ -2680,6 +2683,7 @@ function homeNightsFrom(homes: ReadonlyArray<StayRestrictedWeekdays & Pick<StayH
         closed_to_departure: stayEndpointClosed(night, row?.closed_to_departure, home.restricted_checkout_weekdays),
         source: row && (row.cancellation_policy == null || Number(row.has_inventory) === 1 || price != null) ? row.source as 'host' | 'import' : null,
         ...(pushes ? { channel } : {}),
+        ...(row?.seasonal_rule_id ? { seasonal_rule_id: row.seasonal_rule_id as string } : {}),
         ...(minimumGap ? { minimum_gap: minimumGap } : {}),
       })
     }
@@ -4663,7 +4667,7 @@ function nightAudit(home: StayHomeCore, access: StayAccess, dates: readonly stri
       'date', d.value, 'override', CASE WHEN n.date IS NULL THEN NULL ELSE json_object(
         'closed', n.closed, 'price_minor', ${stayNightPriceSql(stayNightVariantSql('n.organization_id', 'n.product_id'))}, 'min_stay_arrival', n.min_stay_arrival,
         'max_stay', n.max_stay, 'cancellation_policy', n.cancellation_policy, 'closed_to_arrival', n.closed_to_arrival, 'closed_to_departure', n.closed_to_departure,
-        'source', n.source, 'updated_at', n.updated_at, 'updated_by', n.updated_by) END)))
+        'seasonal_rule_id', n.seasonal_rule_id, 'source', n.source, 'updated_at', n.updated_at, 'updated_by', n.updated_by) END)))
       FROM json_each(?) d LEFT JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = d.value`,
     params: [JSON.stringify({ currency: home.currency, base_price_minor: home.base_price_minor, min_nights: home.min_nights, cancellation_policy: home.cancellation_policy, calendar_rules: home.calendar_rules }), JSON.stringify([...dates].sort()), access.organizationId, home.product_id],
   } satisfies BatchQuery
@@ -4675,8 +4679,32 @@ function nightAudit(home: StayHomeCore, access: StayAccess, dates: readonly stri
   }
 }
 
+/** A price change and stay rules the business names once and puts on dates at any of its homes. */
+export interface SeasonalRule extends StayRestrictedWeekdays {
+  id: string
+  name: string
+  /** Whole percent of the listing's own price for the night; null keeps the price the night has. */
+  price_change_percent: number | null
+  min_nights: number | null
+  /** Monday first; -1 where that check-in day takes min_nights. */
+  day_of_week_min_nights: number[] | null
+  max_nights: number | null
+}
+
+export function seasonalRulesQuery(organization: BatchQuery): BatchQuery {
+  return { query: `SELECT id, name, price_change_percent, min_nights, day_of_week_min_nights, max_nights, restricted_checkin_weekdays, restricted_checkout_weekdays
+    FROM seasonal_rules WHERE organization_id = ${organization.query} ORDER BY name COLLATE NOCASE, id`, params: organization.params }
+}
+
+export function seasonalRulesFrom(result: { results: unknown[] } | undefined): SeasonalRule[] {
+  return ((result?.results ?? []) as Array<Omit<SeasonalRule, 'day_of_week_min_nights' | keyof StayRestrictedWeekdays> & Record<'day_of_week_min_nights' | keyof StayRestrictedWeekdays, string | null>>)
+    .map(row => ({ ...row, day_of_week_min_nights: row.day_of_week_min_nights === null ? null : JSON.parse(row.day_of_week_min_nights) as number[], ...readStayRestrictedWeekdays(row) }))
+}
+
 type StayNightInput = Record<string, unknown> & { product_id: string; from: unknown; to: unknown }
-type StayNightWriteOptions = { requireUnbooked: boolean; requireCurrentOrFuture?: boolean; respectWeeklyRules?: true }
+type StayNightWriteOptions = { requireUnbooked: boolean; requireCurrentOrFuture?: boolean; respectWeeklyRules?: true
+  /** The rule being saved or deleted, whose nights these are: `writes` change it once every home's nights have let go of it as it was, and before they take it as it is now. */
+  seasonalRule?: { rule: SeasonalRule | null; writes: BatchQuery[] } }
 
 /** Read settings and offers once for the selection. Decode each home in edit order after its write grant is checked. */
 async function readNightEditHomes(db: DbClient, access: StayAccess, inputs: StayNightInput[]) {
@@ -4684,23 +4712,46 @@ async function readNightEditHomes(db: DbClient, access: StayAccess, inputs: Stay
   const selected = { query: `SELECT c.product_id FROM product_stay_configs c
     WHERE c.organization_id = ? AND c.product_id IN (SELECT value FROM json_each(?)) AND ${scope.sql}`,
   params: [access.organizationId, d1JsonStringSet(inputs.map(input => input.product_id)), ...scope.params] }
-  const [rows, prices] = await executeBatch(db, stayHomeQueries({ query: '?', params: [access.organizationId] }, selected, { sql: '1', params: [] }), { operation: 'Read homes for night edits' })
+  const ruleIds = [...new Set(inputs.flatMap(input => typeof input.seasonal_rule_id === 'string' ? [input.seasonal_rule_id] : []))]
+  const [rows, prices, ruleRows] = await executeBatch(db, [...stayHomeQueries({ query: '?', params: [access.organizationId] }, selected, { sql: '1', params: [] }),
+    ...ruleIds.length ? [seasonalRulesQuery({ query: '?', params: [access.organizationId] })] : []], { operation: 'Read homes for night edits' })
+  const rules = new Map(seasonalRulesFrom(ruleRows).map(rule => [rule.id, rule]))
   const homes = new Map((rows!.results as Record<string, unknown>[]).map(row => [row.product_id, row]))
   const decode = stayHomeDecoder(prices!, stayHomeDetailsFrom)
-  return (id: string) => {
+  const homeFor = (id: string) => {
     const row = homes.get(id)
     if (!row) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     return decode(row)
   }
+  return { homeFor, rules }
+}
+
+/**
+ * The nightly prices of the nights a home's seasonal rules change the price of: the listing's own price for that date, moved by the rule's percent.
+ * Written when a rule is put on nights, and again when the listing's price they are worked out from changes.
+ */
+export function seasonalNightPricesQuery(home: Pick<StayHomeCore, 'product_id' | 'variant_id' | 'min_nights' | 'base_price_minor' | 'currency' | 'calendar_rules'>,
+  { organizationId, actorId, now, dates }: { organizationId: string; actorId: string; now: string; dates: { sql: string; params: unknown[] } }): BatchQuery {
+  // 2024-01-07 is a Sunday, the first of strftime's weekdays.
+  const listed = JSON.stringify(Array.from({ length: 7 }, (_, weekday) => resolveStayNightPolicy(home, addLocalDays('2024-01-07', weekday)).price_minor))
+  return {
+    query: `INSERT INTO prices (id, organization_id, product_variant_id, stay_date, currency, unit_amount, source, created_at, updated_at, created_by, updated_by)
+      SELECT lower(hex(randomblob(16))), n.organization_id, ?, n.date, ?, (json_extract(?, '$[' || strftime('%w', n.date) || ']') * (100 + r.price_change_percent) + 50) / 100, 'host', ?, ?, ?, ?
+      FROM product_nights n JOIN seasonal_rules r ON r.id = n.seasonal_rule_id
+      WHERE n.organization_id = ? AND n.product_id = ? AND ${dates.sql} AND r.price_change_percent IS NOT NULL
+      ON CONFLICT (product_variant_id, stay_date) DO UPDATE SET unit_amount = excluded.unit_amount, currency = excluded.currency,
+        source = excluded.source, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    params: [home.variant_id, home.currency, listed, now, now, actorId, actorId, organizationId, home.product_id, ...dates.params],
+  }
 }
 
 /** One home's night write, validated and ready to commit: its statements, refusals and completion. */
-async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: StayNightInput, homeFor: (id: string) => StayHomeCore, options?: StayNightWriteOptions) {
+async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, input: StayNightInput, { homeFor, rules }: { homeFor: (id: string) => StayHomeCore; rules: ReadonlyMap<string, SeasonalRule> }, options?: StayNightWriteOptions) {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
-  if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || 'cancellation_policy' in input || input.reset === true)) {
+  if (access.operationalOnly && ('price_minor' in input || 'price_change_percent' in input || 'cancellation_policy' in input || 'seasonal_rule_id' in input || input.reset === true)) {
     fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can change prices')
   }
-  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'exclude_dates', 'reset', 'closed', 'price_minor', 'price_change_percent', 'cancellation_policy', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure'].includes(key))
+  const unknown = Object.keys(input).find(key => !['organization_id', 'product_id', 'location_id', 'from', 'to', 'weekdays', 'exclude_dates', 'reset', 'closed', 'price_minor', 'price_change_percent', 'cancellation_policy', 'min_stay_arrival', 'max_stay', 'closed_to_arrival', 'closed_to_departure', 'seasonal_rule_id'].includes(key))
   if (unknown) fail(422, 'INVALID_STAY_FIELD', `${unknown} is not a night setting`, unknown)
   const { from, to } = range(input, STAY_CALENDAR_DAYS)
   // Weekdays narrow [from, to) to the nights falling on them, 0 Sunday to 6 Saturday.
@@ -4745,8 +4796,12 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   for (const field of endpointColumns) {
     if (input[field] !== undefined) { if (typeof input[field] !== 'boolean') fail(422, 'INVALID_STAY_FIELD', `${field} must be true or false`, field); patch[field] = input[field] ? 1 : 0 }
   }
+  const seasonal = input.seasonal_rule_id !== undefined
+  if (seasonal && (Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', 'seasonal_rule_id sets the nights’ price and stay rules; send it without other night settings', 'seasonal_rule_id')
+  const rule = input.seasonal_rule_id === null || !seasonal ? null : options?.seasonalRule?.rule ?? rules.get(input.seasonal_rule_id as string) ?? fail(404, 'SEASONAL_RULE_NOT_FOUND', 'That seasonal rule was not found', 'seasonal_rule_id')
+  if (rule && rule.price_change_percent !== null && home.base_price_minor === null) fail(422, 'STAY_PRICE_MISSING', `Set a nightly price for ${home.internal_name} before using a seasonal rule that changes it`, 'seasonal_rule_id')
   const reset = input.reset === true
-  if (reset === (Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', reset ? 'reset cannot be combined with night settings' : 'Name at least one night setting to change, or reset')
+  if (reset === (seasonal || Object.keys(patch).length > 0 || price !== undefined || percent !== null)) fail(422, 'INVALID_STAY_FIELD', reset ? 'reset cannot be combined with night settings' : 'Name at least one night setting to change, or reset')
   const shareUnit = reset || patch.closed !== undefined
   // Homes of a unit share availability, so a block is the unit's: opening or resetting a night opens it on every home of the unit.
   const unitOpening = (reset || patch.closed === 0) && Boolean(home.unit_id)
@@ -4782,14 +4837,16 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     fail(422, 'STAY_NIGHT_IN_PAST', 'Choose today or a future night in the home’s timezone', 'from')
   }
   const columns = Object.keys(patch)
-  const touchesChannel = reset || price !== undefined || percent !== null || columns.some(column => column !== 'cancellation_policy')
+  const touchesChannel = reset || seasonal || price !== undefined || percent !== null || columns.some(column => column !== 'cancellation_policy')
   if (touchesChannel) await requireChannelPush(db, env, access.organizationId, home.product_id)
   const nights = JSON.stringify(dates.map(date => ({
     id: crypto.randomUUID(), date, price_minor: percent === null ? price ?? null : listing.get(date) ?? null,
   })))
-  const written = [...columns, ...(price !== undefined || percent !== null ? ['price_minor'] : [])]
+  const written = [...columns, ...(price !== undefined || percent !== null ? ['price_minor'] : []), ...(seasonal ? ['seasonal_rule_id'] : [])]
+  // A price or stay rule set on the night itself takes it out of its season; a block and a cancellation policy are not the season's.
+  const leavesSeason = written.some(field => field !== 'closed' && field !== 'cancellation_policy')
   const audit = nightAudit(home, access, dates, 'stay.nights_changed', {
-    from, to, reset, fields: written.join(','), settings: { ...patch, ...(price === undefined ? {} : { price_minor: price }) },
+    from, to, reset, fields: written.join(','), settings: { ...patch, ...(price === undefined ? {} : { price_minor: price }), ...(seasonal ? { seasonal_rule_id: rule?.id ?? null } : {}) },
     ...(weekdays ? { weekdays: weekdays.join(',') } : {}), ...(percent === null ? {} : { price_change_percent: percent }),
   })
   // Night prices use the listing defaults, and availability edits use the unit read above.
@@ -4828,10 +4885,33 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM prices WHERE ${priceScope} AND stay_date IN (${datesSql}) AND unit_amount > 9007199254740991) THEN json('Night price too large') ELSE NULL END`,
     params: [...priceParams, nights],
   })
+  // Nights let go of the season they are in, then take the new one: the stay rules are the season's whole, and the price is when it changes one.
+  const nightScope = { sql: `organization_id = ? AND product_id = ? AND date IN (${datesSql})`, params: [access.organizationId, home.product_id, nights] }
+  const releaseSeason: BatchQuery[] = seasonal ? [{
+    query: `DELETE FROM prices WHERE ${priceScope} AND stay_date IN (SELECT n.date FROM product_nights n JOIN seasonal_rules r ON r.id = n.seasonal_rule_id
+      WHERE n.organization_id = ? AND n.product_id = ? AND n.date IN (${datesSql}) AND r.price_change_percent IS NOT NULL)`,
+    params: [...priceParams, ...nightScope.params],
+  }, {
+    query: `UPDATE product_nights SET seasonal_rule_id = NULL, min_stay_arrival = NULL, max_stay = NULL, closed_to_arrival = 0, closed_to_departure = 0, updated_at = ?, updated_by = ?
+      WHERE ${nightScope.sql} AND seasonal_rule_id IS NOT NULL`,
+    params: [now, access.actorId, ...nightScope.params],
+  }] : []
+  const takeSeason: BatchQuery[] = rule ? [{
+    query: `INSERT INTO product_nights (organization_id, product_id, date, source, updated_at, updated_by, seasonal_rule_id, min_stay_arrival, max_stay, closed_to_arrival, closed_to_departure)
+      SELECT r.organization_id, ?, night.date, 'host', ?, ?, r.id,
+        COALESCE(NULLIF(json_extract(r.day_of_week_min_nights, '$[' || ((strftime('%w', night.date) + 6) % 7) || ']'), -1), r.min_nights), r.max_nights,
+        EXISTS (SELECT 1 FROM json_each(r.restricted_checkin_weekdays) WHERE value = CAST(strftime('%w', night.date) AS INTEGER)),
+        EXISTS (SELECT 1 FROM json_each(r.restricted_checkout_weekdays) WHERE value = CAST(strftime('%w', night.date) AS INTEGER))
+      FROM (SELECT json_extract(value, '$.date') AS date FROM json_each(?)) night JOIN seasonal_rules r ON r.organization_id = ? AND r.id = ?
+      WHERE true ON CONFLICT (product_id, date) DO UPDATE SET source = excluded.source, updated_at = excluded.updated_at, updated_by = excluded.updated_by,
+        seasonal_rule_id = excluded.seasonal_rule_id, min_stay_arrival = excluded.min_stay_arrival, max_stay = excluded.max_stay,
+        closed_to_arrival = excluded.closed_to_arrival, closed_to_departure = excluded.closed_to_departure`,
+    params: [home.product_id, now, access.actorId, nights, access.organizationId, rule.id],
+  }, seasonalNightPricesQuery(home, { organizationId: access.organizationId, actorId: access.actorId, now, dates: { sql: `n.date IN (${datesSql})`, params: [nights] } })] : []
   const clearingPolicy = reset || patch.cancellation_policy === null
   const clearedPolicies = { query: `SELECT date FROM product_nights WHERE organization_id = ? AND product_id = ?
     AND date IN (${datesSql}) AND cancellation_policy IS NOT NULL ORDER BY date`, params: [access.organizationId, home.product_id, nights] }
-  const queries: BatchQuery[] = [
+  const before: BatchQuery[] = [
     ...(clearingPolicy ? [clearedPolicies] : []),
     listingGuard,
     ...(scoped.size ? [{
@@ -4851,7 +4931,11 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
         AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.organization_id = n.organization_id AND p.product_variant_id = ? AND p.stay_date = n.date)`,
       params: [access.organizationId, home.product_id, nights, home.variant_id],
     }] : []),
-    reset
+    ...releaseSeason,
+  ]
+  const queries: BatchQuery[] = [
+    ...before,
+    ...(seasonal ? takeSeason : [reset
       ? { query: `DELETE FROM product_nights WHERE organization_id = ? AND product_id = ? AND date IN (${datesSql})`, params: [access.organizationId, home.product_id, nights] }
       : !touchesChannel && patch.cancellation_policy === null
       ? { query: `UPDATE product_nights SET cancellation_policy = NULL, updated_at = ?, updated_by = ?
@@ -4861,11 +4945,11 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
           query: `INSERT INTO product_nights (organization_id, product_id, date, source, updated_at, updated_by${columns.map(column => `, ${column}`).join('')})
                   SELECT ?, ?, json_extract(value, '$.date'), ?, ?, ?${columns.map(column => scoped.has(column)
                     ? `, COALESCE(json_extract(?, '$."' || json_extract(value, '$.date') || '"'), 0)` : ', ?').join('')} FROM json_each(?) WHERE true
-                  ON CONFLICT (product_id, date) DO UPDATE SET ${touchesChannel ? "source = 'host', " : ''}updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => scoped.has(column)
+                  ON CONFLICT (product_id, date) DO UPDATE SET ${touchesChannel ? "source = 'host', " : ''}${leavesSeason ? 'seasonal_rule_id = NULL, ' : ''}updated_at = excluded.updated_at, updated_by = excluded.updated_by${columns.map(column => scoped.has(column)
                     ? `, ${column} = COALESCE(json_extract(?, '$."' || excluded.date || '"'), product_nights.${column})` : `, ${column} = excluded.${column}`).join('')}`,
           params: [access.organizationId, home.product_id, touchesChannel ? 'host' : 'import', now, access.actorId, ...columns.map(column => scoped.get(column) ?? patch[column]), nights,
             ...columns.flatMap(column => scoped.has(column) ? [scoped.get(column)] : [])],
-        },
+        }]),
     ...(siblingClosed ? [{
       query: `UPDATE product_nights SET closed = 0, closed_for_reservation = 0, updated_at = ?, updated_by = ?
         WHERE organization_id = ? AND date IN (${datesSql}) AND closed = 1 AND (source = 'host' OR closed_for_reservation = 0)
@@ -4923,7 +5007,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
     })
     return { ...result, airbnb_unsynced }
   }
-  return { queries, refusal, finish }
+  return { queries, before: before.length, refusal, finish }
 }
 
 /** Sets a home's nights: one D1 batch, then the channel push. */
@@ -4936,22 +5020,25 @@ export async function setStayNights(db: DbClient, env: StayMutationEnv, inputAcc
 
 /** The same nights write across several homes: every home's statements in one D1 batch, so a refused night leaves every home as it was. */
 export async function setStayNightsAtHomes(db: DbClient, env: StayMutationEnv, inputAccess: StayAccess, inputs: StayNightInput[], options?: StayNightWriteOptions) {
-  const homeFor = await readNightEditHomes(db, inputAccess, inputs)
+  const read = await readNightEditHomes(db, inputAccess, inputs)
   const writes: NonNullable<Awaited<ReturnType<typeof prepareStayNights>>>[] = []
   for (const input of inputs) {
-    const write = await prepareStayNights(db, env, inputAccess, input, homeFor, options)
+    const write = await prepareStayNights(db, env, inputAccess, input, read, options)
     if (write) writes.push(write)
   }
   if (!writes.length) fail(422, 'NO_EDITABLE_NIGHTS', 'The selected nights are restricted by the weekly rule', 'from')
-  const results = await executeBatch(db, writes.flatMap(write => write.queries), { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
+  // Every home's nights leave a changed seasonal rule before it changes, and take it after: the two halves of each home's statements run apart.
+  const ruleWrites = options?.seasonalRule?.writes ?? []
+  const split = (write: typeof writes[number]) => ruleWrites.length ? write.before : 0
+  const results = await executeBatch(db, [...writes.flatMap(write => write.queries.slice(0, split(write))), ...ruleWrites, ...writes.flatMap(write => write.queries.slice(split(write)))], { operation: 'Set stay nights' }).catch(async (cause: unknown) => {
     for (const write of writes) await write.refusal(cause)
     throw cause
   })
   // Every committed home publishes its change; a channel failure at one home is thrown after the rest have finished.
-  let offset = 0
+  let first = 0, offset = writes.reduce((sum, write) => sum + split(write), ruleWrites.length)
   const settled = await Promise.allSettled(writes.map(write => {
-    const batch = results.slice(offset, offset + write.queries.length)
-    offset += write.queries.length
+    const rest = write.queries.length - split(write)
+    const batch = [...results.slice(first, first += split(write)), ...results.slice(offset, offset += rest)]
     return write.finish(batch, ({ product_id }) => ({ product_id }))
   }))
   return settled.map(result => {
@@ -5006,9 +5093,10 @@ export async function importStayNights(db: DbClient, env: GuestInboxPublicationE
                 FROM json_each(?) WHERE true
               ON CONFLICT (product_id, date) DO UPDATE SET closed = excluded.closed, closed_for_reservation = excluded.closed_for_reservation, min_stay_arrival = excluded.min_stay_arrival,
                 max_stay = excluded.max_stay, closed_to_arrival = excluded.closed_to_arrival, closed_to_departure = excluded.closed_to_departure,
+                seasonal_rule_id = CASE WHEN excluded.min_stay_arrival IS product_nights.min_stay_arrival AND excluded.date NOT IN (SELECT value FROM json_each(?)) THEN product_nights.seasonal_rule_id END,
                 updated_at = excluded.updated_at, updated_by = excluded.updated_by
               WHERE ${readback ? "product_nights.organization_id = excluded.organization_id" : "product_nights.source = 'import'"}`,
-      params: [access.organizationId, productId, now, access.actorId, incoming],
+      params: [access.organizationId, productId, now, access.actorId, incoming, JSON.stringify([...readback?.priceDates ?? []])],
     },
     {
       query: `DELETE FROM prices WHERE organization_id = ? AND product_variant_id = ? AND stay_date IN

@@ -157,12 +157,15 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
   const automaticThread = inboxDoc.screen.auto_open
   const automaticThreadDoc = automaticThread ? catalogScreenDocumentSchema.parse(await read(automaticThread)) : undefined
   const inboxReturn = new URL(automaticThreadDoc?.auto_open ?? automaticThread ?? inbox, baseURL).pathname
-  const threads = actions(inboxDoc.screen.layout.body).filter(action => action.native === 'guest-conversation').map(action => action.to)
+  const inboxActions = actions(inboxDoc.screen.layout.body)
+  const firstInboxThread = inboxActions.find(action => action.id.startsWith('inbox-open:'))?.to
+  const threads = inboxActions.filter(action => action.native === 'guest-conversation').map(action => action.to)
   const todayDoc = layoutDocumentSchema.parse(await read(root))
   // Today reads ahead its first conversation card.
   const todayConversation = actions(todayDoc.screen.layout.body).find(action =>
     action.id.startsWith('today-item:') && action.to === todayDoc.screen.read_ahead?.[0] && action.to.startsWith(inbox + '/'))
-  if (!threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation')
+  if (!firstInboxThread || !threads[0] || !todayConversation) throw new Error('The fixture needs an Inbox guest thread and a Today conversation')
+  if (arm === 'candidate') expect(inboxDoc.screen.read_ahead).toEqual([firstInboxThread])
   const todayThread = todayConversation.to
   let guest: { thread: string; reservation: string; scheduled: string; manage: string; change: string } | undefined
   for (const address of new Set([todayThread, ...threads])) {
@@ -209,7 +212,7 @@ test('ten dashboard taps across a fresh read, a held read and a revisit', async 
     { name: 'per-night', from: price, to: price + '/nightly', control: byId('catalog-nightly'), marker: 'input[aria-label^="Per night"]' },
     { name: 'monthly-discount', from: price, to: price + '/monthly', control: byId('catalog-monthly'), marker: 'input[aria-label^="Discount"]' },
     { name: 'agreement-template', from: agreement, to: agreement + '/template', control: byId('catalog-template'), marker: '#dashboard-panel-product-agreement-template :is(textarea, [role="textbox"])[aria-label="Write your template"]', editable: ':is(textarea:not([disabled]):not([readonly]), [role="textbox"][contenteditable="true"])[aria-label="Write your template"]' },
-    { name: 'inbox-thread', from: inbox + '?editMode=translations', ...composer(threads[0]), control: link(threads[0]) },
+    { name: 'inbox-thread', from: inbox + '?editMode=translations', ...composer(firstInboxThread), control: link(firstInboxThread) },
     { name: 'thread-reservation', from: threadSource, to: reservation, prepare: details, control: showReservation, marker: reservationHeading },
     { name: 'nightly-price', from: nights, to: nightly, control: link(nightly), marker: 'input[aria-label^="Nightly price"]' },
     // The same conversation's Today card can change kind at local midnight.

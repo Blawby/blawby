@@ -358,7 +358,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       document: scope?.beside ? { kind: 'layout', endpoint: conversationListEndpoint(scope.slug, scope.beside, next) } : inboxScreenLink(slug,next).document}})
   }
   if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
-  const first = threads[0]?.children?.[0]?.action
+  const first = listed.find(row => row.role === 'listitem')?.children?.[0]?.action
   // The first visible conversation is the reader's likely next screen.
   const read_ahead = first?.kind === 'route' ? [first.to] : []
   return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },

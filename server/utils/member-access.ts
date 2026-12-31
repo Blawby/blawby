@@ -1,9 +1,10 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { bookedSessionOverlapSql, bookingAssignedMemberSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
+import { bookingAssignedMemberSql, bookingTakerConflictSql, taskBookingIdSql } from '~/server/utils/provider-allocation'
 import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
 import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
+import { isRecord } from '~/server/utils/type-guards'
 
 import { executeBatch, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
@@ -11,7 +12,7 @@ import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
-import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
+import { changedTaskIds, publishChangedJobs, publishEvent, type EventsEnv } from '~/server/events'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, departedParticipantsQuery, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
@@ -119,10 +120,12 @@ export async function findLocation(
 export const organizationOwnerSql = (organizationSql: string, except?: string) =>
   `(SELECT owner.id FROM member owner WHERE owner.organizationId = ${organizationSql} AND ${roleMatchesSql('owner.role', ['owner'])}${except ? ` AND owner.id IS NOT ${except}` : ''} ORDER BY owner.createdAt, owner.id LIMIT 1)`
 
+const PERSONAL_KINDS_SQL = PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')
+
 /** A consultation or experience still to happen or under way. One that is over keeps the person who actually did it. */
 export const upcomingPersonalBookingSql = (booking: string, at = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')") => `(${booking}.product_session_id IS NOT NULL AND ${booking}.status IN ('pending', 'confirmed')
   AND ${booking}.ends_at > ${at}
-  AND EXISTS (SELECT 1 FROM products p WHERE p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id AND p.kind IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')})))`
+  AND EXISTS (SELECT 1 FROM products p WHERE p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL})))`
 
 export const bookingPersonEligibleSql = (booking: string, recipient: string) => `EXISTS (
   SELECT 1 FROM member m JOIN user u ON u.id = m.userId
@@ -130,8 +133,9 @@ export const bookingPersonEligibleSql = (booking: string, recipient: string) => 
   LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
   WHERE m.id = ${recipient} AND m.organizationId = ${booking}.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
 
-export const bookingPersonCanTakeSql = (booking: string, handovers: string) =>
-  `(${bookingPersonEligibleSql(booking, `${booking}.recipient`)} AND NOT ${bookedSessionOverlapSql(booking, `${booking}.recipient`, handovers)})`
+/** Whether a handover's recipient can hold booking `booking` (a `bookingHandoversSql` row) and, given the bound `availability`, is free for it. */
+export const bookingPersonCanTakeSql = (booking: string, handovers: string, availability?: string) =>
+  `(${bookingPersonEligibleSql(booking, `${booking}.recipient`)}${availability ? ` AND NOT ${bookingTakerConflictSql(booking, `${booking}.recipient`, availability, handovers)}` : ''})`
 
 /** Who an upcoming booking goes to when its person leaves: the offering's current person, or the workspace owner when that is the person leaving. */
 export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assigned_member_id FROM product_booking_configs c
@@ -139,19 +143,57 @@ export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assi
     WHERE c.organization_id = ${booking}.organization_id AND c.product_id = ${booking}.product_id AND m.id IS NOT ${booking}.assigned_member_id),
   ${organizationOwnerSql(`${booking}.organization_id`, `${booking}.assigned_member_id`)})`
 
-/** Validate the same transfer before deleting a member, and again in the delete statement. */
+/** Who takes a departing member's consultation or experience: the member chosen for their work, or the workspace owner. */
+const offeringSuccessorSql = (config: string, chosen: string) => `COALESCE(${chosen}, ${organizationOwnerSql(`${config}.organization_id`, `${config}.assigned_member_id`)})`
+
+/**
+ * Validate the same transfer before deleting a member, and again in the delete statement: every upcoming booking and every consultation or
+ * experience they run goes to someone who can hold it.
+ */
 export function canHandOverBookingsSql(member: string, chosen: string, at?: string) {
   return `((${chosen} IS NULL OR EXISTS (SELECT 1 FROM member recipient
     WHERE recipient.id = ${chosen} AND recipient.organizationId = ${member}.organizationId AND recipient.id <> ${member}.id))
     AND NOT EXISTS (WITH handovers AS MATERIALIZED (${bookingHandoversSql(
       `b.organization_id = ${member}.organizationId AND b.assigned_member_id = ${member}.id`, chosen, at)})
-      SELECT 1 FROM handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers')}))`
+      SELECT 1 FROM handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers')})
+    AND NOT EXISTS (SELECT 1 FROM (${offeringHandoversSql(`c.organization_id = ${member}.organizationId AND c.assigned_member_id = ${member}.id`, chosen)}) o
+      WHERE o.on_sale AND NOT ${offeringPersonEligibleSql('o', 'o.recipient')}))`
 }
 
 export const bookingHandoversSql = (scope: string, chosen: string, at?: string) => `
-  SELECT b.id, b.organization_id, b.product_id, b.product_session_id, b.assigned_member_id, b.starts_at, b.ends_at,
+  SELECT b.id, b.organization_id, b.product_id, b.product_session_id, b.assigned_member_id, b.starts_at, b.ends_at, b.timezone,
     COALESCE(${chosen}, ${bookingSuccessorSql('b')}) AS recipient
   FROM bookings b WHERE ${scope} AND ${upcomingPersonalBookingSql('b', at)}`
+
+/** Who can run a departing member's offering: who can hold its bookings and, where they are booked in their own hours, has set working hours. */
+export const offeringPersonEligibleSql = (offering: string, recipient: string) => `(${bookingPersonEligibleSql(offering, recipient)}
+  AND (${offering}.scheduling_mode <> 'provider' OR EXISTS (SELECT 1 FROM member_scheduling hours
+    WHERE hours.member_id = ${recipient} AND hours.organization_id = ${offering}.organization_id AND hours.timezone IS NOT NULL)))`
+
+/**
+ * The consultations and experiences a departing member runs (`c` is their booking config), each with who takes it. One on sale must
+ * go to someone who can run it; a draft goes to them when they can, and is otherwise left for the business to assign.
+ */
+export const offeringHandoversSql = (scope: string, chosen: string) => `
+  SELECT c.organization_id, c.product_id, c.assigned_member_id, c.scheduling_mode, ${offeringSuccessorSql('c', chosen)} AS recipient,
+    EXISTS (SELECT 1 FROM products p JOIN product_publications pub ON pub.organization_id = p.organization_id AND pub.product_id = p.id AND pub.published = 1
+      WHERE p.id = c.product_id AND p.organization_id = c.organization_id AND p.active = 1) AS on_sale
+  FROM product_booking_configs c
+  WHERE ${scope} AND EXISTS (SELECT 1 FROM products p WHERE p.id = c.product_id AND p.organization_id = c.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL}))`
+
+/** The bookings a responsibility batch gave to someone else, as its booking statements return them. */
+export function handedBookings(batch: readonly D1Result[]): Array<{ booking_id: string; to_member_id: string; version: number }> {
+  return batch.flatMap(result => result.results.flatMap(row => isRecord(row) && typeof row.handed_booking_id === 'string' && typeof row.handed_to === 'string'
+    ? [{ booking_id: row.handed_booking_id, to_member_id: row.handed_to, version: Number(row.handed_version) }] : []))
+}
+
+/** The person each handed-over booking now sits with is told, as an accepted change of person tells them. */
+export async function publishBookingHandovers(env: EventsEnv, organizationId: string, handed: ReturnType<typeof handedBookings>, from: { id: string; name: string } | null) {
+  for (const booking of handed) {
+    await publishEvent(env, { type: 'booking.handover', organization_id: organizationId, booking_id: booking.booking_id, version: booking.version,
+      from_member_id: from?.id ?? null, from_name: from?.name ?? null, to_member_id: booking.to_member_id })
+  }
+}
 
 export { isOrganizationWideRole } from '~/utils/organization-access'
 
@@ -485,13 +527,16 @@ export async function assertResponsibleMember(db: DbClient, organizationId: stri
   return memberId as string | null
 }
 
-/** Move upcoming bookings before releasing the departed member's offerings and open work. */
+/** Move upcoming bookings, then hand on the departed member's consultations and experiences and release the rest of their offerings and open work. */
 export function departedResponsibilityQueries(organizationId: string, now: string, departure?: { from: string; to?: string; guard: BatchQuery }): BatchQuery[] {
   const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
   const targets = [
     { table: 'bookings', key: 'id', scope: `AND ${upcomingPersonalBookingSql('r', '(SELECT at FROM input)')}`,
       released: `COALESCE((SELECT recipient FROM input), ${bookingSuccessorSql('r')})`, stamp: ', version = version + 1' },
-    { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', stamp: ", updated_by = 'system'" },
+    // A consultation or experience goes with the bookings, to whoever can hold it; any other offering's operational responsibility ends.
+    { table: 'product_booking_configs', key: 'product_id', scope: '', stamp: ", updated_by = 'system'",
+      released: `CASE WHEN EXISTS (SELECT 1 FROM products p WHERE p.id = r.product_id AND p.organization_id = r.organization_id AND p.kind IN (${PERSONAL_KINDS_SQL}))
+        AND ${offeringPersonEligibleSql('r', offeringSuccessorSql('r', '(SELECT recipient FROM input)'))} THEN ${offeringSuccessorSql('r', '(SELECT recipient FROM input)')} END` },
     { table: 'tasks', key: 'id', scope: "AND r.status = 'open'", stamp: ', version = version + 1',
       released: `COALESCE((SELECT b.assigned_member_id FROM bookings b
         WHERE b.id = ${taskBookingIdSql('r')} AND b.organization_id = r.organization_id AND ${upcomingPersonalBookingSql('b', '(SELECT at FROM input)')}),
@@ -515,7 +560,7 @@ export function departedResponsibilityQueries(organizationId: string, now: strin
       query: `WITH affected AS MATERIALIZED (${affected.query})
         UPDATE ${table} AS r SET assigned_member_id = a.successor, updated_at = ?${stamp}
         FROM affected a WHERE r.organization_id = ? AND r.${key} = a.resource_id
-        ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : ''}`,
+        ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : table === 'bookings' ? 'RETURNING id AS handed_booking_id, assigned_member_id AS handed_to, version AS handed_version' : ''}`,
       params: [...affected.params, now, organizationId],
     }]
   })
@@ -527,6 +572,7 @@ export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & 
     departedParticipantsQuery(organizationId),
   ], { operation: 'Reconcile departed responsibility targets' })
   await publishChangedJobs({ EVENTS: env.EVENTS }, organizationId, changedTaskIds(results))
+  await publishBookingHandovers({ EVENTS: env.EVENTS }, organizationId, handedBookings(results), null)
   if (results.some(result => result.meta.changes > 0)) {
     await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId })
   }

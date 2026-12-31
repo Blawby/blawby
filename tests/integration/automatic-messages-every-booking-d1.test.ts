@@ -401,12 +401,15 @@ test('consultations, classes and table bookings are sent their automatic message
         headers: new Headers({ authorization: `Bearer ${token}` }),
         body: { organizationId: law.organizationId, memberIdOrEmail: attorney, assigned_member_id },
       })
-      await assert.rejects(removeAttorney(`${law.organizationId}-owner`), { status: 'BAD_REQUEST', body: {
-        code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.',
-      } })
+      await assert.rejects(removeAttorney(`${law.organizationId}-owner`), (error: { status: string; body: { code: string; message: string } }) => {
+        assert.equal(error.status, 'BAD_REQUEST'); assert.equal(error.body.code, 'INVALID_RESPONSIBILITY')
+        assert.match(error.body.message, /^These can’t move to the person taking them, who is away, busy or can’t hold them: Initial consultation on .+ \(to Owner\)/)
+        return true
+      })
       assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: attorney })
-      await db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES (?,?,'Attorney Owner',1,?,?)")
-        .bind(`${law.organizationId}-owner`, law.organizationId, NOW, OWNER).run()
+      // The owner takes it once they have an approved profile and working hours that cover it, as a new consultation with them would need.
+      await db.prepare("INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by) VALUES (?,?,'UTC',?,'[]','Attorney Owner',1,?,?)")
+        .bind(`${law.organizationId}-owner`, law.organizationId, JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, start: '00:00', end: '23:59' }))), NOW, OWNER).run()
       const removed = await removeAttorney()
       assert.equal(removed.member.id, attorney)
       assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: `${law.organizationId}-owner` })

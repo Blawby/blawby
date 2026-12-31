@@ -34,7 +34,7 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     await db.prepare(`INSERT INTO member_scheduling(member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by) VALUES(?,?,'Assigned attorney',1,'UTC','[{"weekday":0,"start":"00:00","end":"23:59"},{"weekday":1,"start":"00:00","end":"23:59"},{"weekday":2,"start":"00:00","end":"23:59"},{"weekday":3,"start":"00:00","end":"23:59"},{"weekday":4,"start":"00:00","end":"23:59"},{"weekday":5,"start":"00:00","end":"23:59"},{"weekday":6,"start":"00:00","end":"23:59"}]','[]','2099-01-01T00:00:00.000Z','host')`).bind('host-org', 'org').run()
     await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,held_online,scheduling_mode,assigned_member_id,confirmation_mode,created_by,updated_by) VALUES('p','org','slot',30,1,'provider','host-org','review','actor','actor'),('class','org','slot',30,1,'provider','host-org','instant','actor','actor')").run()
     await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,timezone,starts_at,ends_at,capacity,created_by,updated_by) VALUES('s','org','p','America/New_York','2099-11-01T14:00:00.000Z','2099-11-01T14:30:00.000Z',1,'actor','actor')").run()
-    await db.prepare(`INSERT INTO conversations(id,kind,organization_id,payload_json,last_message_at) VALUES('thread','booking','org','{"guest":{"name":"Jane Doe","email":"private@example.test","phone":null},"notes":"PRIVATE MATTER"}','2099-01-01T00:00:00.000Z')`).run()
+    await db.prepare(`INSERT INTO conversations(id,kind,organization_id,payload_json,last_message_at) VALUES('thread','booking','org','{"guest":{"name":"Jane Doe","email":"private@example.test","phone":null},"notes":"PRIVATE MATTER","ip_hash":null,"cancellation":{"token_hash":null,"expires_at":null,"used_at":null}}','2099-01-01T00:00:00.000Z')`).run()
     const queue = captureEvents()
     const env = { ...await mf.getBindings<CloudflareEnv>(), DB: db, EVENTS: queue.binding, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
     const { bookingId } = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: 'org', productId: 'p', sessionId: 's', productVariantId: 'v', partySize: 1 })
@@ -146,7 +146,8 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     const [eventId] = events.keys()
     assert.deepEqual(events.get(eventId!)?.attendees, event.attendees)
     await db.batch([
-      db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-owner','org','Owner attorney',1,'2099-01-01T00:00:00.000Z','owner')"),
+      db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by)
+        VALUES ('member-owner','org','UTC',?,'[]','Owner attorney',1,'2099-01-01T00:00:00.000Z','owner')`).bind(JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, start: '00:00', end: '23:59' })))),
       db.prepare("INSERT INTO session (id,expiresAt,token,userId) VALUES ('owner-session',unixepoch()+3600,'owner-session-token','owner')"),
     ])
     const queueFailure = new Error('Calendar event enqueue refused')
@@ -155,10 +156,25 @@ test('committed consultation projection is tenant scoped, private, idempotent an
       waitUntil: (promise: Promise<unknown>) => { deferred.push(promise.then(value => value, error => error)) } }
     const version = await db.prepare('SELECT version FROM bookings WHERE id = ?').bind(second.bookingId).first<number>('version')
     await assert.rejects(updateTimedBooking(db, failingQueue, { organizationId: 'org', bookingId: second.bookingId, principal: { organizationId: 'org', role: 'owner' } },
-      { version, assigned_member_id: 'host-org' }), queueFailure)
+      { version, assigned_member_id: 'member-owner' }), queueFailure)
     assert.deepEqual(deferred, [], 'a reassignment reports a failed Calendar enqueue even when waitUntil is available')
+    // Given back to its attorney with the queue working, the booking's Calendar event and its new person's alert are announced.
+    const reassigned = await updateTimedBooking(db, env, { organizationId: 'org', bookingId: second.bookingId, principal: { organizationId: 'org', role: 'owner' } },
+      { version: version! + 1, assigned_member_id: 'host-org' })
+    assert.deepEqual(queue.take('calendar.changed')?.body, { type: 'calendar.changed', organization_id: 'org', booking_id: second.bookingId })
+    assert.deepEqual(queue.take('booking.handover')?.body, { type: 'booking.handover', organization_id: 'org', booking_id: second.bookingId, version: reassigned.version,
+      from_member_id: 'member-owner', from_name: 'Owner attorney', to_member_id: 'host-org' })
     await createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: 'org', memberIdOrEmail: 'host-org' } })
     assert.deepEqual(queue.take('calendar.changed')?.body, { type: 'calendar.changed', organization_id: 'org', booking_id: null })
+    // The attorney who takes the consultation is told through the alert an accepted change sends; the client gets no email.
+    const handover = queue.take('booking.handover')
+    assert.partialDeepStrictEqual(handover?.body, { type: 'booking.handover', organization_id: 'org', booking_id: second.bookingId, from_member_id: 'host-org', from_name: 'Assigned attorney', to_member_id: 'member-owner' })
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner', 'reservations_bookings', 1, 0, 0)").run()
+    await queue.deliver({ ...env, EMAIL_DELIVERY_MODE: 'log_only', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof' } as CloudflareEnv, handover!)
+    const told = await db.prepare(`SELECT d.channel, d.purpose, d.status, json_extract(a.payload_json, '$.metadata.template') AS template FROM guest_thread_deliveries d
+      JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id = 'org' AND a.dedupe_key = ?`).bind(`alert:booking-handover:${second.bookingId}:${handover!.body.type === 'booking.handover' ? handover!.body.version : ''}`).all()
+    assert.deepEqual(told.results, [{ channel: 'email', purpose: 'owner_alert', status: 'sent', template: 'consultation.change_changed' }])
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM guest_thread_deliveries WHERE purpose <> 'owner_alert'").first('n'), 0, 'the client is sent nothing')
     assert.equal((await syncCalendarOrganization(env, 'org', 25, provider)).failed, 0)
     assert.equal(events.size, 1)
     assert.equal(events.get(eventId!)?.description, 'Status: pending\nAttorney: Owner attorney')

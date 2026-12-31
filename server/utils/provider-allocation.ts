@@ -53,34 +53,41 @@ export function providerUnavailableSql(s: string, replacingBooking = 'NULL', mem
   )) OR (EXISTS(SELECT 1 FROM product_booking_configs c WHERE c.organization_id=${s}.organization_id AND c.product_id=${s}.product_id AND c.scheduling_mode='provider') AND ${member} IS NULL) OR ${providerConflictSql(s, replacingBooking, member)})`
 }
 
-function providerConflictSql(s: string, replacingBooking: string, member: string): string {
-  const entry = "'$.\"' || ms.member_id || '\"'"
-  return `(${member} IS NOT NULL AND (
-    NOT EXISTS (SELECT 1 FROM member_scheduling ms
-      WHERE ms.member_id=${member} AND ms.organization_id=${s}.organization_id AND ms.timezone IS NOT NULL
-      AND EXISTS (SELECT 1 FROM json_each(?, ${entry} || '.windows') w WHERE json_extract(w.value,'$.start')<=${s}.starts_at AND json_extract(w.value,'$.end')>=${s}.ends_at)
-      AND NOT EXISTS (SELECT 1 FROM json_each(ms.time_off_json) t WHERE json_extract(t.value,'$.start')<${s}.ends_at AND json_extract(t.value,'$.end')>${s}.starts_at)
-      AND NOT EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=ms.member_id AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at))
-    OR ${providerBookingOverlapSql(s, replacingBooking, member)}
-  ))`
+function providerConflictSql(s: string, replacingBooking: string, member: string, availability = '?'): string {
+  return `(${member} IS NOT NULL AND (NOT ${memberHoursCoverSql(s, member, availability)} OR ${memberAwaySql(s, member, replacingBooking)}))`
 }
 
-/** Bookings in the same session share capacity. Different sessions cannot overlap for a provider. */
-export function providerBookingOverlapSql(s: string, replacingBooking: string, member: string): string {
-  return `EXISTS (SELECT 1 FROM bookings occupied
+/** The member's working hours, from the bound `memberAvailabilityJson`, cover the session. */
+function memberHoursCoverSql(s: string, member: string, availability: string): string {
+  const entry = "'$.\"' || ms.member_id || '\"'"
+  return `EXISTS (SELECT 1 FROM member_scheduling ms, json_each(${availability}, ${entry} || '.windows') w
+    WHERE ms.member_id=${member} AND ms.organization_id=${s}.organization_id AND ms.timezone IS NOT NULL
+      AND json_extract(w.value,'$.start')<=${s}.starts_at AND json_extract(w.value,'$.end')>=${s}.ends_at)`
+}
+
+/** The member is away across the session: their time off, a busy time from their Google calendar, or another session they hold. */
+function memberAwaySql(s: string, member: string, replacingBooking = 'NULL'): string {
+  return `(EXISTS (SELECT 1 FROM member_scheduling ms, json_each(ms.time_off_json) t WHERE ms.member_id=${member} AND ms.organization_id=${s}.organization_id
+      AND json_extract(t.value,'$.start')<${s}.ends_at AND json_extract(t.value,'$.end')>${s}.starts_at)
+    OR EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=${member} AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at)
+    OR EXISTS (SELECT 1 FROM bookings occupied
       LEFT JOIN product_booking_configs busy_config ON busy_config.product_id=occupied.product_id AND busy_config.organization_id=occupied.organization_id AND busy_config.scheduling_mode='provider'
       WHERE occupied.organization_id=${s}.organization_id AND ${bookingAssignedMemberSql('occupied', 'busy_config.assigned_member_id')}=${member} AND occupied.status IN ('pending','confirmed')
-      AND occupied.id IS NOT ${replacingBooking} AND occupied.product_session_id<>${s}.id AND occupied.starts_at<${s}.ends_at AND occupied.ends_at>${s}.starts_at)`
+      AND occupied.id IS NOT ${replacingBooking} AND occupied.product_session_id<>${s}.id AND occupied.starts_at<${s}.ends_at AND occupied.ends_at>${s}.starts_at))`
 }
 
-/** Reassigning an existing provider-mode booking respects the same session occupancy as a new allocation. */
-export const bookedSessionOverlapSql = (booking: string, member: string, handovers?: string) => `EXISTS (
-  SELECT 1 FROM product_sessions booked_session JOIN product_booking_configs booked_config
-    ON booked_config.organization_id = booked_session.organization_id AND booked_config.product_id = booked_session.product_id
-      AND booked_config.scheduling_mode = 'provider'
-  WHERE booked_session.organization_id = ${booking}.organization_id AND booked_session.id = ${booking}.product_session_id
-    AND (${providerBookingOverlapSql('booked_session', `${booking}.id`, member)}
+/**
+ * Whether `member` cannot take the existing booking `booking`, by the check a new booking for them goes through: a provider-scheduled
+ * offering's session needs their working hours (from `availability`, as `memberAvailabilityJson` builds it); every session needs them free
+ * of time off, Google busy times and their other sessions. `handovers` (columns of `bookingHandoversSql`) are the bookings moving with this
+ * one, which must not overlap each other for the same person.
+ */
+export const bookingTakerConflictSql = (booking: string, member: string, availability: string, handovers?: string) => `EXISTS (
+  SELECT 1 FROM product_sessions taken
+  LEFT JOIN product_booking_configs provider ON provider.organization_id = taken.organization_id AND provider.product_id = taken.product_id AND provider.scheduling_mode = 'provider'
+  WHERE taken.organization_id = ${booking}.organization_id AND taken.id = ${booking}.product_session_id
+    AND ((provider.product_id IS NOT NULL AND NOT ${memberHoursCoverSql('taken', member, availability)}) OR ${memberAwaySql('taken', member, `${booking}.id`)}
       ${handovers ? `OR EXISTS (SELECT 1 FROM ${handovers} peer
         WHERE peer.organization_id = ${booking}.organization_id AND peer.assigned_member_id = ${booking}.assigned_member_id
-          AND peer.recipient = ${member} AND peer.product_session_id <> booked_session.id
-          AND peer.starts_at < booked_session.ends_at AND peer.ends_at > booked_session.starts_at)` : ''}))`
+          AND peer.recipient = ${member} AND peer.product_session_id <> taken.id
+          AND peer.starts_at < taken.ends_at AND peer.ends_at > taken.starts_at)` : ''}))`

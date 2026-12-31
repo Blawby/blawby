@@ -544,6 +544,43 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
   })
 }
 
+/**
+ * A booking given to another member: the person who takes it, and its former person while they are still a member, are told through the
+ * alert an accepted change sends. The client is not emailed, as no client message exists for a change of person alone.
+ */
+export async function deliverBookingHandover(env: CloudflareEnv, event: Extract<DomainEvent, { type: 'booking.handover' }>): Promise<void> {
+  const db = env.DB
+  const record = await readBookedRecord(db, event.organization_id, event.booking_id)
+  if (!record?.conversation_id) throw new Error(`Handed-over booking ${event.booking_id} has no conversation`)
+  // A later handover of the same booking sends its own alert.
+  if (record.assigned_member_id !== event.to_member_id) return
+  const thread = await getGuestRequest(db, record.conversation_id, event.organization_id, 'booking')
+  const guestName = thread?.payload.guest.name
+  if (!thread || !guestName) throw new Error(`Handed-over booking ${event.booking_id} has no client conversation`)
+  const [organization, location, presentation, afterName] = await Promise.all([
+    queryFirst<{ name: string; vertical: string }>(db, 'SELECT name, vertical FROM organization WHERE id = ?', [event.organization_id]),
+    record.location_id ? queryFirst<{ title: string }>(db, 'SELECT title FROM business_locations WHERE id = ? AND organization_id = ?', [record.location_id, event.organization_id]) : null,
+    bookingPresentation(db, thread),
+    assignedMemberName(db, event.organization_id, event.to_member_id),
+  ])
+  if (!organization) throw new Error(`Handed-over booking ${event.booking_id} has no organization`)
+  const label = getVerticalCopy(organization.vertical, 'en').assigneeLabel
+  const at = localParts(record.starts_at, record.timezone)
+  const current = { date: at.date, time: at.time, nights: null, total: null, partySize: presentation.formatCount(record.party_size), location: location?.title || 'Online', assignee: event.from_name }
+  const requested = { ...current, assignee: afterName }
+  await notifyBookingChangeOwner(env, db, {
+    organizationId: event.organization_id, organizationName: organization.name, vertical: organization.vertical,
+    threadId: thread.id, submissionType: 'booking', submissionId: thread.id, bookingId: record.id, locationId: record.location_id,
+    eventKey: `booking-handover:${record.id}:${event.version}`,
+    assignment: { beforeMemberId: event.from_member_id, beforeName: event.from_name, afterMemberId: event.to_member_id, afterName, label },
+    change: {
+      recordKind: presentation.noun, offering: record.product_name, channel: null, guestName, requestedBy: { kind: 'business', name: null }, status: 'changed',
+      assigneeLabel: label, current, requested,
+      differences: occurrenceChangeDifferences(current, requested, { party: presentation.partyLabel, assignee: label }),
+    },
+  })
+}
+
 /** A proposal is an immutable fact in the existing conversation, not a second booking record. */
 export async function requestBookingChange(db: DbClient, env: CloudflareEnv, thread: GuestThreadRow, actorUserId: string, body: unknown, idempotencyKey: string) {
   const parsed = changeInputSchema.safeParse(body)

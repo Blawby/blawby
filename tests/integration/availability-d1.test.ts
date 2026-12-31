@@ -749,31 +749,36 @@ test('new legal consultations require an eligible named attorney while experienc
     const sessionBeforeDeparture = await db.prepare("SELECT * FROM product_sessions WHERE id='consultation-morgan'").first()
     await db.prepare("INSERT INTO session (id,expiresAt,token,userId) VALUES ('owner-session',unixepoch()+3600,'owner-session-token',?)").bind(ACTOR).run()
     const removeMorgan = () => createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: ORG, memberIdOrEmail: 'morgan' } })
-    await assert.rejects(removeMorgan, { status: 'BAD_REQUEST', body: { code: 'INVALID_RESPONSIBILITY', message: 'Choose an eligible team member to take the upcoming bookings before removing this member.' } })
+    // The owner cannot take Morgan's consultation or the practice area on sale: each is named. The draft practice area does not hold the removal up.
+    const refused = (pattern: RegExp) => (error: unknown) => {
+      const failure = error as { status: string; body: { code: string; message: string } }
+      assert.equal(failure.status, 'BAD_REQUEST'); assert.equal(failure.body.code, 'INVALID_RESPONSIBILITY'); assert.match(failure.body.message, pattern); return true
+    }
+    await assert.rejects(removeMorgan, refused(/^These can’t move to the person taking them, who is away, busy or can’t hold them: Family Law Consultation on .+ \(to Operator\); Family Law Consultation \(to Operator\)\./))
     assert.equal(await db.prepare("SELECT id FROM member WHERE id = 'morgan'").first('id'), 'morgan')
     assert.deepEqual(await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first(), bookedBeforeDeparture)
-    // The workspace owner can take consultations once their verified account has an approved profile.
+    // The workspace owner can take consultations and practice areas booked in their hours once their verified account has an approved profile and working hours.
     await db.batch([
       db.prepare('UPDATE user SET emailVerified=1 WHERE id=?').bind(ACTOR),
-      db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-actor',?,'Attorney Operator',1,?,?)").bind(ORG, NOW, ACTOR),
+      db.prepare("INSERT INTO member_scheduling (member_id, organization_id, timezone, weekly_json, time_off_json, public_name, public_approved, updated_at, updated_by) VALUES ('member-actor',?,'UTC',?,'[]','Attorney Operator',1,?,?)")
+        .bind(ORG, JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, start: '08:00', end: '18:00' }))), NOW, ACTOR),
     ])
     // The eligible owner cannot take the consultation while hosting the class at the same time.
     await db.prepare("UPDATE bookings SET assigned_member_id = 'member-actor' WHERE id = ?").bind(experience.bookingId).run()
-    await assert.rejects(removeMorgan, { status: 'BAD_REQUEST', body: { code: 'INVALID_RESPONSIBILITY', message: 'Choose an eligible team member to take the upcoming bookings before removing this member.' } })
+    await assert.rejects(removeMorgan, refused(/: Family Law Consultation on .+ \(to Attorney Operator\)\. Choose someone else, or move them first\./))
     assert.equal(await db.prepare("SELECT id FROM member WHERE id = 'morgan'").first('id'), 'morgan')
     assert.deepEqual(await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first(), bookedBeforeDeparture)
     await setBookingStatus(db, { organizationId: ORG, bookingId: experience.bookingId, status: 'cancelled' })
     const removed = await removeMorgan()
     assert.equal(removed.member.id, 'morgan')
-    assert.deepEqual((await getProduct(db, ORG, consultation)).booking, { ...onlineOffering.booking, assigned_member_id: null }, 'departure clears current responsibility while preserving the online offering and its authored booking facts')
-    // The upcoming consultation goes to the owner, as its practice area now has nobody; every other booked fact stays.
+    assert.deepEqual((await getProduct(db, ORG, consultation)).booking, { ...onlineOffering.booking, assigned_member_id: 'member-actor' }, 'departure hands the practice area to the owner and keeps its authored booking facts')
+    // The upcoming consultation goes to the owner with its practice area; every other booked fact stays.
     const bookedAfterDeparture = await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first<Record<string, unknown>>()
     assert.deepEqual({ ...bookedAfterDeparture, updated_at: bookedBeforeDeparture!.updated_at },
       { ...bookedBeforeDeparture, assigned_member_id: 'member-actor', version: Number(bookedBeforeDeparture!.version) + 1 }, 'membership removal moves the upcoming consultation to the owner')
     assert.deepEqual(await db.prepare("SELECT * FROM product_sessions WHERE id='consultation-morgan'").first(), sessionBeforeDeparture, 'membership removal retains the booked session')
-    const attorneyDeparted = (error: unknown) => { const failure = error as { status: number; data: unknown }; assert.equal(failure.status, 409); assert.deepEqual(failure.data, { code: 'ATTORNEY_REQUIRED', field: 'host' }); return true }
-    await assert.rejects(listScheduleSessions(db, { env, organizationId: ORG, productId: consultation, fromInstant: startsAt, toInstant: `${day}T23:59:59.999Z` }), attorneyDeparted)
-    await assert.rejects(claimSessionCapacity(db, { websiteSource: null, ...scope, sessionId: 'consultation-morgan', productVariantId: 'consultation-variant', partySize: 1 }), attorneyDeparted)
+    // The practice area keeps a public attorney, so it still offers consultations.
+    assert.deepEqual(await publicProductHosts(db, ORG, consultation, 'consultation-morgan'), [{ name: 'Attorney Operator', photo_url: null, bio: null }])
   } finally { await runtime.dispose() }
 })
 

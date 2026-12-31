@@ -238,8 +238,8 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({
-    name: 'remove_organization_member', description: 'Remove a teammate from this business. Their upcoming consultations and experiences go to assigned_member_id, or else each to its offering’s person or the owner.',
-    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' }, assigned_member_id: { type: 'string', description: 'A current member who takes all their upcoming bookings. A consultation needs a verified attorney with an approved public profile.' } }, required: ['member_id'],
+    name: 'remove_organization_member', description: 'Remove a teammate from this business. Their upcoming consultations and experiences, and the consultations and experiences they run, go to assigned_member_id; without it, each booking goes to its offering’s person or the owner, and each offering to the owner. Refused, naming each one, when that person cannot hold it or has time off, a Google Calendar busy time or another booking then, or is outside their working hours for an offering they schedule.',
+    domain: 'organizations', minimumRole: 'admin', inputSchema: { member_id: { type: 'string' }, assigned_member_id: { type: 'string', description: 'A current member who takes all their upcoming bookings and the offerings they run. A consultation needs a verified attorney with an approved public profile.' } }, required: ['member_id'],
     outputSchema: { type: 'object', properties: { member: memberObject }, required: ['member'], additionalProperties: false },
   }),
   organizationTool({

@@ -28,7 +28,7 @@ import * as schema from '~/server/db/schema'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { isCurrencyCode } from '~/shared/currencies'
-import { isValidTimezone } from '~/utils/timezone'
+import { formatTimestamp, isValidTimezone } from '~/utils/timezone'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { validatePassword } from '~/utils/password-validation'
 import { applicationLocale } from '~/server/utils/localization'
@@ -45,7 +45,8 @@ import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECON
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
 import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, departedResponsibilityQueries, reconcileResponsibilities } from '~/server/utils/member-access'
+import { bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, departedResponsibilityQueries, handedBookings, offeringHandoversSql, offeringPersonEligibleSql, publishBookingHandovers, reconcileResponsibilities } from '~/server/utils/member-access'
+import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
 import { isRecord } from '~/server/utils/type-guards'
 
@@ -53,6 +54,8 @@ import { isRecord } from '~/server/utils/type-guards'
 const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
 const loadZarazAnalytics = () => import('~/server/utils/zaraz-analytics')
 const loadConversations = () => import('~/server/domain/conversations')
+const loadMemberScheduling = () => import('~/server/domain/member-scheduling')
+const loadAvailability = () => import('~/server/utils/availability')
 const loadConversationParticipants = () => import('~/server/domain/conversation-participants')
 const loadNotifications = () => import('~/server/utils/notifications')
 const loadGuestAccounts = () => import('~/server/utils/guest-accounts')
@@ -360,12 +363,59 @@ async function requireDisconnectedGoogleAds(db: ReturnType<typeof createDb>, acc
 // Six responsibility statements, participant cleanup, cache invalidation and audit per workspace, plus the account delete.
 const MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS = Math.floor((MAX_D1_BATCH_STATEMENTS - 1) / 9)
 const accountHandoversSql = () => bookingHandoversSql('b.assigned_member_id IN (SELECT id FROM member WHERE userId = ?)', 'NULL', '?')
+const accountOfferingsSql = () => offeringHandoversSql('c.assigned_member_id IN (SELECT id FROM member WHERE userId = ?)', 'NULL')
+const recipientNameSql = (recipient: string) => `(SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId
+  LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId WHERE m.id = ${recipient})`
 
-function invalidBookingHandover(chosen?: string, leaving = false) {
-  return new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: chosen
-    ? 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.'
-    : leaving ? 'Reassign your upcoming bookings before leaving this workspace.'
-      : 'Choose an eligible team member to take the upcoming bookings before removing this member.' })
+/**
+ * Check where departing members' upcoming bookings and offerings go, as a new booking for each taker would be checked: each taker can hold
+ * them and, for every booking, is free of time off, Google Calendar busy times and their other bookings, and within their working hours
+ * where they schedule the offering themselves. Refused naming every booking and offering that cannot move. Returns the departing members'
+ * names and the statement that checks the takers are still free inside the departure's own batch.
+ */
+async function checkDepartureHandovers(db: DbClient, memberIds: string[], chosen: string | undefined, at: string, leaving: boolean) {
+  const departing = JSON.stringify(memberIds)
+  const handovers = { query: `WITH handovers AS MATERIALIZED (${bookingHandoversSql('b.assigned_member_id IN (SELECT value FROM json_each(?))', '?', '?')})`, params: [chosen ?? null, departing, at] }
+  const [spans, names, recipient] = await executeBatch(db, [
+    { query: `${handovers.query} SELECT organization_id, recipient, MIN(starts_at) AS starts_at, MAX(ends_at) AS ends_at FROM handovers WHERE recipient IS NOT NULL GROUP BY 1, 2`, params: handovers.params },
+    { query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name FROM member m JOIN user u ON u.id = m.userId
+      LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId WHERE m.id IN (SELECT value FROM json_each(?))`, params: [departing] },
+    { query: `SELECT 1 FROM member r WHERE r.id = ? AND r.id NOT IN (SELECT value FROM json_each(?))
+      AND r.organizationId IN (SELECT organizationId FROM member WHERE id IN (SELECT value FROM json_each(?)))`, params: [chosen ?? null, departing, departing] },
+  ], { operation: 'Read departure handovers' })
+  if (chosen !== undefined && !recipient!.results.length) throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member of this workspace to take their bookings and offerings.' })
+  const takers = new Map<string, { from: string; until: string; members: string[] }>()
+  for (const row of spans!.results as Array<{ organization_id: string; recipient: string; starts_at: string; ends_at: string }>) {
+    const span = takers.get(row.organization_id) ?? { from: row.starts_at, until: row.ends_at, members: [] }
+    takers.set(row.organization_id, { from: row.starts_at < span.from ? row.starts_at : span.from, until: row.ends_at > span.until ? row.ends_at : span.until, members: [...span.members, row.recipient] })
+  }
+  const { memberAvailabilityJson } = await loadMemberScheduling()
+  const hours = await Promise.all([...takers].map(async ([organizationId, span]) => JSON.parse(await memberAvailabilityJson(db, organizationId, span, span.members)) as Record<string, unknown>))
+  const availability = JSON.stringify(Object.assign({}, ...hours))
+  const [bookings, offerings] = await executeBatch(db, [
+    { query: `${handovers.query} SELECT p.name AS offering, h.starts_at, h.timezone, ${recipientNameSql('h.recipient')} AS recipient_name
+      FROM handovers h JOIN products p ON p.id = h.product_id AND p.organization_id = h.organization_id
+      WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers', '?')} ORDER BY h.starts_at`, params: [...handovers.params, availability] },
+    { query: `SELECT p.name AS offering, ${recipientNameSql('o.recipient')} AS recipient_name
+      FROM (${offeringHandoversSql('c.assigned_member_id IN (SELECT value FROM json_each(?))', '?')}) o JOIN products p ON p.id = o.product_id AND p.organization_id = o.organization_id
+      WHERE o.on_sale AND NOT ${offeringPersonEligibleSql('o', 'o.recipient')} ORDER BY p.name`, params: [chosen ?? null, departing] },
+  ], { operation: 'Check departure handovers' })
+  const refused = [
+    ...(bookings!.results as Array<{ offering: string; starts_at: string; timezone: string; recipient_name: string | null }>).map(row =>
+      `${row.offering} on ${formatTimestamp(row.starts_at, 'en-US', row.timezone)} (to ${row.recipient_name ?? 'no one'})`),
+    ...(offerings!.results as Array<{ offering: string; recipient_name: string | null }>).map(row => `${row.offering} (to ${row.recipient_name ?? 'no one'})`),
+  ]
+  if (refused.length) {
+    throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: `${leaving ? 'Reassign these before you leave' : 'These can’t move to the person taking them'}, who is away, busy or can’t hold them: ${refused.join('; ')}. ${leaving ? 'Ask the owner to reassign them.' : 'Choose someone else, or move them first.'} An attorney needs a verified account and an approved public profile, and an offering booked in someone’s own hours needs their working hours.` })
+  }
+  const named = new Map((names!.results as Array<{ id: string; name: string }>).map(row => [row.id, row.name]))
+  const { assertBookingBatchWrite } = await loadAvailability()
+  return { free: assertBookingBatchWrite({ query: `NOT EXISTS (${handovers.query} SELECT 1 FROM handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'handovers', '?')})`,
+    params: [...handovers.params, availability] }), name: (memberId: string) => {
+    const name = named.get(memberId)
+    if (name === undefined) throw new Error(`Departing member ${memberId} was not read before their handovers`)
+    return name
+  } }
 }
 
 /**
@@ -374,19 +424,17 @@ function invalidBookingHandover(chosen?: string, leaving = false) {
  * account stays until all of them succeed.
  */
 async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof createDb>, userId: string, request: Request | undefined) {
-  const [memberships, ownership, blocked] = await executeBatch(db, [
-    { query: 'SELECT COUNT(*) AS count FROM member WHERE userId = ?', params: [userId] },
+  const [memberships, ownership] = await executeBatch(db, [
+    { query: 'SELECT id FROM member WHERE userId = ?', params: [userId] },
     { query: `SELECT o.name FROM member m JOIN organization o ON o.id = m."organizationId"
       WHERE m."userId" = ? AND (',' || m.role || ',') LIKE '%,owner,%'
         AND NOT EXISTS (SELECT 1 FROM member other
           WHERE other."organizationId" = m."organizationId" AND other."userId" <> m."userId"
             AND (',' || other.role || ',') LIKE '%,owner,%')
       ORDER BY o.name`, params: [userId] },
-    { query: `WITH account_handovers AS MATERIALIZED (${accountHandoversSql()})
-      SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')} LIMIT 1`,
-      params: [userId, new Date().toISOString()] },
   ], { operation: 'Check account deletion' })
-  if ((memberships!.results[0] as { count: number }).count > MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS) {
+  const memberIds = (memberships!.results as Array<{ id: string }>).map(row => row.id)
+  if (memberIds.length > MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS) {
     throw new APIError('BAD_REQUEST', { code: 'ACCOUNT_WORKSPACE_LIMIT',
       message: `Leave enough workspaces to have at most ${MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS} memberships before deleting your account.` })
   }
@@ -398,9 +446,7 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
     })
   }
 
-  if (blocked!.results.length) {
-    throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Reassign your upcoming bookings before deleting your account.' })
-  }
+  await checkDepartureHandovers(db, memberIds, undefined, new Date().toISOString(), true)
 
   // Better Auth deletes sessions before its account deleteMany hooks. Preflight
   // the same condition before any part of a full user deletion can begin.
@@ -535,6 +581,7 @@ function buildAuth(env: CloudflareEnv) {
       const now = new Date().toISOString()
       const chosen = handover?.to
       const memberships = membership ? [membership] : account!.filter(row => row.kind === 'member')
+      const { free, name } = await checkDepartureHandovers(db, memberships.map(member => member.id), chosen, now, leaving || Boolean(account))
       // Better Auth authorizes the operation and owns the membership and account lifecycle. Its
       // delete statement and the application writes share one D1 transaction at the adapter boundary.
       const removal: BatchQuery = model === 'member'
@@ -555,8 +602,9 @@ function buildAuth(env: CloudflareEnv) {
             AND (SELECT COUNT(*) FROM member m WHERE m.userId = u.id) = ?
             AND NOT EXISTS (SELECT 1 FROM member m WHERE m.userId = u.id
               AND m.id NOT IN (SELECT value FROM json_each(?))))
-            AND NOT EXISTS (SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')})`,
-          params: [id, memberships.length, JSON.stringify(memberships.map(member => member.id))],
+            AND NOT EXISTS (SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')})
+            AND NOT EXISTS (SELECT 1 FROM (${accountOfferingsSql()}) o WHERE o.on_sale AND NOT ${offeringPersonEligibleSql('o', 'o.recipient')})`,
+          params: [id, memberships.length, JSON.stringify(memberships.map(member => member.id)), id],
         } } : { onlyIfPreviousChangedOneRow: true },
         metadata: { userId: member.userId, operation: account ? 'account_deleted' : leaving ? 'left' : 'removed' },
       }))
@@ -573,9 +621,13 @@ function buildAuth(env: CloudflareEnv) {
           publicResourceCacheInvalidationQuery(member.organizationId, 'member-change', guard),
         ]
       })
-      const batch = await executeBatch(db, [...account ? [...audits, removal] : [removal, ...audits], ...writes.flat()], { operation: 'Remove member and transfer upcoming bookings' })
-      if (!batch[account ? audits.length : 0]?.meta.changes) throw invalidBookingHandover(chosen, leaving || Boolean(account))
-      const results = batch.slice(1 + audits.length)
+      // The handovers were checked above; a booking or offering that changed since is refused by the same checks in the write.
+      const changed = () => new APIError('CONFLICT', { code: 'INVALID_RESPONSIBILITY', message: 'Their bookings or offerings changed while this was being saved. Try again.' })
+      const { bookingBatchWriteRefused } = await loadAvailability()
+      const batch = await executeBatch(db, [free, ...account ? [...audits, removal] : [removal, ...audits], ...writes.flat()], { operation: 'Remove member and transfer upcoming bookings' })
+        .catch((error: unknown) => { throw bookingBatchWriteRefused(error) ? changed() : error })
+      if (!batch[1 + (account ? audits.length : 0)]?.meta.changes) throw changed()
+      const results = batch.slice(2 + audits.length)
       await queueAfterTransactionHook(async () => {
         const queue = { EVENTS: env.EVENTS }
         let at = 0
@@ -583,6 +635,7 @@ function buildAuth(env: CloudflareEnv) {
           const next = at + writes[index]!.length
           await publishEvent(queue, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
           await publishChangedJobs(queue, member.organizationId, changedTaskIds(results.slice(at, next)))
+          await publishBookingHandovers(queue, member.organizationId, handedBookings(results.slice(at, next)), { id: member.id, name: name(member.id) })
           at = next
           try {
             await publishAccessInvalidation({ GUEST_INBOX_HUBS: env.GUEST_INBOX_HUBS }, { organizationId: member.organizationId })

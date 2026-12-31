@@ -460,14 +460,14 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await body(await page.request.patch(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG }, data: { version: handedOver.booking.version, assigned_member_id: actor.id } }), 200)
     expect((await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).booking.assigned_member_id).toBe(actor.id)
 
-    // Removing the attorney opens one form: how many upcoming bookings move, to the practice area's attorney by default or to whoever is chosen.
+    // Removing the attorney opens one form: their upcoming bookings and the offerings they run move, to the practice area's attorney by default or to whoever is chosen.
     await page.goto(`${DASHBOARD}/team`)
     await page.getByRole('button', { name: 'Options for Assigned attorney', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Remove member', exact: true }).click()
     await expect(page).toHaveURL(new URL(`${DASHBOARD}/team/${actor.id}/remove`, baseURL!).toString())
     const removal = page.locator('#dashboard-panel-team-member-remove')
     await expect(removal.getByRole('heading', { name: 'Remove Assigned attorney?', exact: true })).toBeVisible()
-    const moveTo = removal.getByRole('radiogroup', { name: /^Move \d+ upcoming bookings? to$/ })
+    const moveTo = removal.getByRole('radiogroup', { name: 'Their upcoming bookings and the offerings they run move to', exact: true })
     await expect(moveTo.getByRole('radio', { name: 'Dana Brooks, Esq.', exact: true })).toHaveAttribute('aria-checked', 'true')
     await removal.screenshot({ path: testInfo.outputPath('member-removal-moves-bookings.png') })
     await removal.getByRole('button', { name: 'Cancel', exact: true }).click()

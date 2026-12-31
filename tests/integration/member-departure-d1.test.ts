@@ -12,8 +12,8 @@ import { readHomeTeam } from '../../server/domain/home-cleaning.ts'
 import { applySchema } from './support/schema.ts'
 
 // Whoever leaves a business — removed by an owner, leaving on their own, or
-// deleting their account — stops being responsible for its homes and the
-// experiences they host, hands their upcoming bookings on, is no longer in any home's cleaning order, and open apps are told access changed. Each path runs through
+// deleting their account — stops being responsible for its homes, hands the
+// experiences they host and their upcoming bookings on, is no longer in any home's cleaning order, and open apps are told access changed. Each path runs through
 // Better Auth's own HTTP handler, the way the dashboard and the app call it.
 
 const BASE = 'https://departure-proof.example'
@@ -21,7 +21,7 @@ const PASSWORD = 'DepartureProof123!'
 const ORG = 'org'
 const PEOPLE = ['owner', 'removed', 'leaver', 'deleter'] as const
 
-test('every way a member leaves clears their homes, experiences and cleaning orders and publishes access.changed', { timeout: 120_000 }, async () => {
+test('every way a member leaves clears their homes and cleaning orders, hands on their experiences and tours, and publishes access.changed', { timeout: 120_000 }, async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'departure-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -119,11 +119,13 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       ])
     }
     const upcoming = new Date(Date.now() + 7 * 86_400_000).toISOString()
-    for (const person of PEOPLE.slice(1)) {
-      await tour(`upcoming-${person}`, experiences[person]!, `m-${person}`, upcoming)
+    // Two days apart, so whoever takes several of them is free for each.
+    const later = (days: number) => new Date(Date.parse(upcoming) + days * 86_400_000).toISOString()
+    for (const [index, person] of PEOPLE.slice(1).entries()) {
+      await tour(`upcoming-${person}`, experiences[person]!, `m-${person}`, later(index * 2))
       await tour(`past-${person}`, experiences[person]!, `m-${person}`, '2026-01-10T17:00:00.000Z')
     }
-    await tour('upcoming-removed-for-deleter', experiences.deleter!, 'm-removed', new Date(Date.parse(upcoming) + 86_400_000).toISOString())
+    await tour('upcoming-removed-for-deleter', experiences.deleter!, 'm-removed', later(1))
     await db.batch([
       db.prepare(`INSERT INTO scheduled_guest_messages
         (id, organization_id, product_id, booking_id, body, template_title, template_version, due_at, timezone, status, created_at, updated_at)
@@ -161,6 +163,16 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     assert.equal(refused.status, 400, await refused.clone().text())
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM member WHERE id = 'm-removed'").first('n'), 1)
     assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
+    // Someone on time off when a tour runs cannot take it: the removal is refused naming the tour, and nothing moves.
+    await db.prepare(`UPDATE member_scheduling SET time_off_json = json_array(json_object('start', ?, 'end', ?)) WHERE member_id = 'm-leaver'`)
+      .bind(new Date(Date.parse(upcoming) - 3_600_000).toISOString(), new Date(Date.parse(upcoming) + 3_600_000).toISOString()).run()
+    const away = await departures[0]![1]()
+    assert.equal(away.status, 400, await away.clone().text())
+    assert.match((await away.json() as { message: string }).message, /^These can’t move to the person taking them, who is away, busy or can’t hold them: Tour removed on .+ \(to Host leaver\)\./)
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM member WHERE id = 'm-removed'").first('n'), 1)
+    assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
+    assert.deepEqual(await experienceAssignee('removed'), { assigned_member_id: 'm-removed' })
+    await db.prepare("UPDATE member_scheduling SET time_off_json = '[]' WHERE member_id = 'm-leaver'").run()
     // A failed booking write rolls back the membership and its removal audit.
     await db.prepare(`CREATE TRIGGER reject_handover BEFORE UPDATE OF assigned_member_id ON bookings
       WHEN OLD.id = 'upcoming-removed' BEGIN SELECT RAISE(ABORT, 'handover write failed'); END;`).run()
@@ -192,7 +204,8 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
       }
       assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, person).first('n'), 0)
       assert.equal(await homeAssignee(person), null, `${person}'s home is unassigned`)
-      assert.deepEqual(await experienceAssignee(person), { assigned_member_id: null }, `${person}'s experience is kept, unassigned`)
+      // The experience they ran keeps taking bookings, with whoever took their tours.
+      assert.deepEqual(await experienceAssignee(person), { assigned_member_id: person === 'removed' ? 'm-leaver' : 'm-owner' }, `${person}'s experience moves on`)
       // The home's cleaning order, which its Cleaning screens list by name, no longer holds them.
       assert.equal(await grants(person), 0, `${person}'s home team places are removed`)
       assert.deepEqual(await cleaners(person), [], `${person} is out of the cleaning order`)
@@ -216,8 +229,8 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     await Promise.all(deferred)
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user WHERE id = 'deleter'").first('n'), 0)
 
-    // Three homes, three experiences, seven upcoming tour moves and two scheduled reply task transfers.
-    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 15)
+    // Three homes, four experience handovers (the removed member's twice, as the leaver took it on), seven upcoming tour moves and two scheduled reply task transfers.
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 16)
 
     // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
     const organization = { id: ORG, role: 'owner', vertical: 'lodging', timezone: 'UTC' }

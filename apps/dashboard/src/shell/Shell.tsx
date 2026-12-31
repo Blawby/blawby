@@ -1,4 +1,4 @@
-import { dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
+import { dashboardFrameCommit, dashboardFrameId, finishDashboardFrame } from '../../../../shared/dashboard-frame'
 import { dashboardTabs } from '../../../../shared/dashboard-web-nav'
 import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Unreachable, useMessage } from '../catalog/ink'
@@ -202,53 +202,99 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!openingCalendar()) await follow(level, value, level.path, signal)
   }
   const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
-  const tabReads = useRef<AbortController>(undefined)
+  const prefer = useRef<(level: DashboardLevel) => void>(undefined)
+  const touched = useRef<() => void>(undefined)
+  // The reader is about to choose a tab (pointing at, focusing or pressing it): its read goes first.
   const intent = (to: string) => {
     const level = tabDocuments.get(to)
-    const signal = tabReads.current?.signal
-    if (!openingCalendar() && level && signal && !signal.aborted && level.tab !== activeTab.current) {
-      void readAhead(level, !web, signal).catch(error => { if (!signal.aborted) readAheadError(error) })
-    }
+    if (!openingCalendar() && level && level.tab !== activeTab.current) prefer.current?.(level)
   }
+  // Every read ahead of the reader goes through one queue, one request at a time: the tab the reader is about to choose, then once the page is idle
+  // and no screen waits for a read, the destinations the shown documents name, then the other tabs in their order. A press stops the idle reads
+  // until the page is idle again; leaving the address cancels them all.
   useEffect(() => {
     if (!destinationDocument || !foregroundDocument || covered || offline || failure) return
-    const controller = new AbortController()
+    const visit = new AbortController()
+    const current = levels.at(-1)
     const sources = new Set([foregroundDocument])
     if (web && lg) {
       for (const index of arrangement.inline) sources.add(levels[index]!.documentPath)
     }
+    // An addressed beside pane loads its own document even while hidden. Its hints start when it shows.
+    const shownDocuments = new Set([...sources, destinationDocument])
     const scheduled = new Map<string, string>()
-    const queued = new Map<string, string[]>()
+    const hinted: DashboardLevel[] = []
+    const preferred: DashboardLevel[] = []
+    const tabsLeft = [...tabDocuments.values()].filter(level => level.tab !== active)
+    const tabLevels = new Set(tabsLeft)
+    const done = new Set<string>()
+    let running: { level: DashboardLevel; intended: boolean; controller: AbortController } | undefined
+    let ready = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
     let idle = 0
-    let reading = false
-    const ahead = async () => {
-      idle = 0
-      reading = true
-      const current = levels.at(-1)
-      // An addressed beside pane loads its own document even while hidden. Its hints start when it shows.
-      const targets = new Set([...sources, destinationDocument])
-      while (queued.size && !controller.signal.aborted) {
-        // Count a paired address within the same document budget at every width.
-        const destinations = [...queued.values()].flatMap(routes => routes.flatMap(to => {
-          if (!to.startsWith('/dashboard/')) return []
-          const chain = resolveDashboardLevels(to)
-          const leaf = chain.at(-1)
-          return chain.slice(leaf?.beside && leaf.thirdPane ? -2 : -1)
-        }).slice(0, DASHBOARD_READ_AHEAD_LIMIT))
-        queued.clear()
-        for (const level of destinations) {
-          if (controller.signal.aborted) return
-          // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
-          if (!lg && level.beside && level.thirdPane) continue
-          if (level.org !== current?.org || targets.has(level.documentPath)) continue
-          targets.add(level.documentPath)
-          try { await readAhead(level, false, controller.signal) } catch (error) {
-            if (!controller.signal.aborted) readAheadError(error)
-          }
-        }
+    const unscheduled = () => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+      if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
+      timer = undefined
+      frame = idle = 0
+    }
+    // An idle read is made once a visit; the reader's intended tab is read again once a change has dropped it.
+    const take = (list: DashboardLevel[]) => {
+      while (list.length) {
+        const level = list.shift()!
+        if (!shownDocuments.has(level.documentPath) && (list === preferred || !done.has(level.documentPath))) return level
       }
-      reading = false
+    }
+    const pump = () => {
+      if (running || visit.signal.aborted) return
+      const intended = take(preferred)
+      const level = intended ?? (ready && !store.busy() && !openingCalendar() ? take(hinted) ?? take(tabsLeft) : undefined)
+      if (!level) return
+      const controller = new AbortController()
+      const reading = { level, intended: Boolean(intended), controller }
+      running = reading
+      const tab = tabLevels.has(level)
+      void readAhead(level, tab && !web, controller.signal).then(() => { done.add(level.documentPath) }, error => {
+        if (controller.signal.aborted) {
+          if (!visit.signal.aborted) (reading.intended ? preferred : tab ? tabsLeft : hinted).unshift(level)
+        } else {
+          done.add(level.documentPath)
+          readAheadError(error)
+        }
+      }).finally(() => {
+        running = undefined
+        pump()
+      })
+    }
+    // Wait for the page to draw and the main thread to be free; after a press, for input to settle as well.
+    const whenIdle = (settle: number) => {
+      ready = false
+      unscheduled()
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            frame = 0
+            const start = () => { idle = 0; ready = true; pump() }
+            if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(start)
+            else start()
+          })
+        })
+      }, settle)
+    }
+    const pressed = () => {
+      if (running && !running.intended) running.controller.abort()
+      whenIdle(1000)
+    }
+    prefer.current = level => {
+      if (running?.level.documentPath === level.documentPath) {
+        running.intended = true
+        return
+      }
+      if (!preferred.some(item => item.documentPath === level.documentPath)) preferred.push(level)
+      if (running && !running.intended) running.controller.abort()
+      else pump()
     }
     const schedule = (path: string, value: unknown) => {
       if (!sources.has(path)) return
@@ -260,41 +306,50 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const signature = routes.join('\n')
       if ((scheduled.get(path) ?? '') === signature) return
       scheduled.set(path, signature)
-      queued.set(path, routes)
-      if (frame || idle || reading) return
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          frame = 0
-          if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(() => { void ahead() })
-          else void ahead()
-        })
-      })
+      // Count a paired address within the same document budget at every width.
+      hinted.push(...routes.flatMap(to => {
+        if (!to.startsWith('/dashboard/')) return []
+        const chain = resolveDashboardLevels(to)
+        const leaf = chain.at(-1)
+        return chain.slice(leaf?.beside && leaf.thirdPane ? -2 : -1)
+      }).slice(0, DASHBOARD_READ_AHEAD_LIMIT)
+        // A phone shows only the conversation. Opening it starts the reservation read for Trip details.
+        .filter(level => level.org === current?.org && (lg || !(level.beside && level.thirdPane))))
+      if (ready) pump()
     }
     const unwatch = store.watch(schedule)
+    const unquiet = store.whenQuiet(() => { if (!running) whenIdle(0) })
     for (const path of sources) schedule(path, store.drawn(path))
-    return () => {
-      unwatch()
-      controller.abort()
-      cancelAnimationFrame(frame)
-      if (idle && typeof cancelIdleCallback === 'function') cancelIdleCallback(idle)
-    }
-  }, [store, url, destinationDocument, foregroundDocument, arrangement, lg, covered, offline, failure])
-  useEffect(() => {
-    if (!tabDocuments.size || covered || offline || failure) return
-    const controller = new AbortController()
-    tabReads.current = controller
     const focus = (event: FocusEvent) => {
       const link = event.target
-      if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) {
-        intent(link.pathname + link.search)
+      if (link instanceof HTMLAnchorElement && link.closest('[data-shell="nav"]')) intent(link.pathname + link.search)
+    }
+    const committed = () => whenIdle(0)
+    if (web) {
+      window.addEventListener('focusin', focus)
+      // Bubbling, so a tab's own press marks its read as intended first.
+      window.addEventListener('pointerdown', pressed)
+      window.addEventListener('keydown', pressed)
+    }
+    touched.current = pressed
+    if (openingCalendar()) window.addEventListener(dashboardFrameCommit, committed, { once: true })
+    else whenIdle(0)
+    return () => {
+      visit.abort()
+      running?.controller.abort()
+      unscheduled()
+      unwatch()
+      unquiet()
+      prefer.current = undefined
+      touched.current = undefined
+      if (web) {
+        window.removeEventListener('focusin', focus)
+        window.removeEventListener('pointerdown', pressed)
+        window.removeEventListener('keydown', pressed)
+        window.removeEventListener(dashboardFrameCommit, committed)
       }
     }
-    if (web) window.addEventListener('focusin', focus)
-    return () => {
-      controller.abort()
-      if (web) window.removeEventListener('focusin', focus)
-    }
-  }, [tabDocuments, store, active, covered, offline, failure])
+  }, [store, url, destinationDocument, foregroundDocument, arrangement, lg, covered, offline, failure, tabDocuments, active])
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -329,7 +384,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     overOpener, coveredSheet,
   }
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: overOpener && !hideContent ? 'transparent' : ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><EmptyDateLabel.Provider value={chrome?.empty_date_label}><DialogsHidden.Provider value={hideContent || Boolean(covered)}><View {...data({ shell: 'root' })} onTouchStart={web ? undefined : () => touched.current?.()} style={{ flex: 1, minHeight: 0, backgroundColor: overOpener && !hideContent ? 'transparent' : ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {!native && navFirst ? nav : null}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}

@@ -1,5 +1,6 @@
 import { errors, expect, test, type APIRequestContext, type WebSocket } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { resolveDashboardRoute } from '../../shared/dashboard-route'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
 
 test('a signed-in reader sees an empty inbox until a message arrives and loses workspace inbox access when removed', async ({ browser, playwright, baseURL }, testInfo) => {
@@ -69,6 +70,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       return url.pathname === '/api/dashboard/guest-inbox/socket' && url.searchParams.get('org') === slug
     }
     const page = await browser.newPage(readerPageOptions)
+    const read = new Set<string>()
+    page.on('requestfinished', request => { const url = new URL(request.url()); read.add(url.pathname + url.search) })
     const offlineReader = await browser.newPage(readerPageOptions)
     try {
       await page.bringToFront()
@@ -143,13 +146,10 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const nav = page.getByTestId('dashboard-nav')
       const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
       const messages = nav.getByRole('link', { name: 'Messages', exact: true })
-      // Tabbing onto a tab reads its document ahead; once the idle read of every tab has gone stale, a focus reads it again.
-      await expect.poll(async () => {
-        await calendar.blur()
-        const read = page.waitForRequest(request => request.url().includes('pagination=grid'), { timeout: 1_000 }).then(() => true, () => false)
-        await calendar.focus()
-        return read
-      }, { timeout: 20_000 }).toBe(true)
+      // Tabbing onto a tab reads its document ahead, unless the idle read of the other tabs already has.
+      const calendarDocument = resolveDashboardRoute((await calendar.getAttribute('href'))!)!.documentPath
+      await calendar.focus()
+      await expect.poll(() => read.has(calendarDocument)).toBe(true)
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen'
         && url.searchParams.get('org') === slug && !url.searchParams.has('conversation_id')
       await calendar.click()

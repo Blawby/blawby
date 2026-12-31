@@ -177,7 +177,7 @@ test('a read its callers left that fails is reported once and not kept; an inval
     reported.push([cause, context])
   })
   const closing = new AbortController()
-  const left = assert.rejects(store.prefetch(path, closing.signal), { name: 'AbortError' })
+  const left = assert.rejects(store.read(path, closing.signal), { name: 'AbortError' })
   closing.abort()
   await left
   failed.reject(failure)
@@ -196,6 +196,31 @@ test('a read its callers left that fails is reported once and not kept; an inval
   assert.equal(reported.length, 1)
   assert.equal(await store.read(path), 'Today')
   assert.equal(reads, 3)
+})
+
+test('a read ahead every caller left is cancelled, kept nowhere and not reported', async () => {
+  const path = '/api/dashboard/catalog?org=fixture&document=true&pagination=grid'
+  const reads: AbortSignal[] = []
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    reads.push(signal!)
+    return reads.length === 1 ? new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))) : Promise.resolve('Catalog')
+  }, unexpectedReport)
+  const idle = new AbortController()
+  const ahead = assert.rejects(store.prefetch(path, idle.signal), { name: 'AbortError' })
+  assert.equal(store.busy(), false)
+  idle.abort()
+  await ahead
+  assert.equal(reads[0]?.aborted, true)
+  assert.equal(store.arriving(path), undefined)
+  let quiet = 0
+  const unquiet = store.whenQuiet(() => { quiet++ })
+  const opened = store.read(path)
+  assert.equal(store.busy(), true)
+  assert.equal(await opened, 'Catalog')
+  assert.equal(store.busy(), false)
+  assert.equal(quiet, 1)
+  unquiet()
+  assert.equal(reads.length, 2)
 })
 
 test('read-ahead and refresh never make an opened document more recent', async () => {

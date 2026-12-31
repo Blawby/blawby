@@ -7,7 +7,7 @@ import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery, translationControl } from '~/server/utils/localization'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { announcementQuery, type AnnouncedProduct } from '~/server/domain/opportunities'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { preparePost } from '~/server/utils/post-management'
@@ -236,6 +236,12 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
         label: t('connect_value_1', { value_1: CHANNEL_NAMES[channel.channel] }), external_url: channel.connect_url })
     }
   }
+  // A draft or scheduled post can be removed here; the delete operation is the owners' and admins'.
+  const remove: CatalogRow[] = post && post.status !== 'published' && isOrganizationWideRole(organization.role)
+    ? [{ id: 'delete', label: t('delete_post'), action: { kind: 'request', label: t('delete_post'), return_to: `${list}${tail}`,
+      requests: [{ path: `${api}/${encodeURIComponent(post.id)}`, method: 'DELETE' }],
+      confirm: { title: t('delete_this_post'), detail: t('this_cannot_be_undone'), confirm_label: t('delete_post'), cancel_label: t('keep_post') } } }]
+    : []
   const view = post ? post.status === 'published' ? post.canonical_url : post.preview_url : null
 
   const feedback = post && failures.size ? [
@@ -251,7 +257,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
     ...(post ? { groups: [{ id: 'publish', label: t('publish_to') }] } : {}),
     rows: [...destinations,
       ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
-      ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
+      ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : [], ...remove],
     ...!post ? { require_one_of: ['title', 'body', 'media', 'call_to_action.url'], publish: { label: t('publish'), path: `${api}/{id}/publish`, id_key: 'post.id', revision_key: 'post.updated_at',
       any_content: ['body', 'media', 'call_to_action.url'], targets: { field: 'targets', values: targets } } } : {},
     allow_unchanged: Boolean(post ?? draft), require_valid_save: true, save_in_header: true,

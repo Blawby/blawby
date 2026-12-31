@@ -2,7 +2,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, localDateTimeToInstant, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
 import { executeBatch, mergeStatements, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
-import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
+import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, JOINED_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { bookingDay } from '~/server/domain/requests'
@@ -289,9 +289,9 @@ export function prepareAgenda(
     ? { query: `SELECT NULL AS organization_id, ${buyer.query} AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide`, params: buyer.params }
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
-  const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
+  const booked = bookedRecordsInRange(document ? { ...JOINED_VIEWER, organizationWide: roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ operations: ['read'] })) } : BATCH_VIEWER, {
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
-    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: true, sessionConversations: false,
+    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: wants('stay'), timedOnly: !wants('stay'), sessionConversations: false,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1

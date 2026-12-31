@@ -5860,7 +5860,7 @@ export default {
     "questions_17d5ef": "questions",
     "copy_value_1_value_2": "Copy {value_1} {value_2}",
     "no_hero_photo": "No hero photo",
-    "busy_on_your_calendar_booked_out_on_your_website_new_bookings_show": "Busy on your calendar? Booked out on your website. New bookings show up on your calendar.",
+    "busy_on_your_calendar_booked_out_on_your_website": "Busy on your calendar? Booked out on your website.",
     "choose_your_timezone_in_hours_before_adding_time_off": "Choose your timezone in Hours before adding time off.",
     "save_changes": "Save changes",
     "no_q_a_yet": "No Q&A yet",

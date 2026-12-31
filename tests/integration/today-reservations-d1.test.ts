@@ -501,7 +501,7 @@ test('Today shows every booking type as one card for its own business, with the 
       ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming home to clean', 'count_rule']]])
     assert.deepEqual(swiftHeading.children.flatMap(part => part.action?.kind === 'route' ? [part.action.to] : []),
       ['/dashboard/inn?range=upcoming&category=reservation', '/dashboard/inn?range=upcoming&category=clean'])
-    assert.deepEqual(['count_literal', 'count_rule'].map(key => swiftScreen.styles[key]?.foreground ?? swiftScreen.styles[key]?.background), ['text', 'text'])
+    assert.deepEqual([swiftScreen.styles.count_literal?.foreground, swiftScreen.styles.count_rule?.background], ['text', 'text'])
     const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
     const upcomingTasks = tasksEntry(upcomingLayout)

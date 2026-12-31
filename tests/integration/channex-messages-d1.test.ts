@@ -807,11 +807,11 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     assert.equal(init?.method, 'POST')
     assert.equal(new Headers(init?.headers).get('user-api-key'), 'test-provider-key')
     assert.deepEqual(JSON.parse(String(init?.body)), { review })
-    const errors: Record<number, { code: string; title: string; details?: Record<string, string[]> }> = {
+    const errors: Record<number, { code: string; title: string; details?: Record<string, string[] | number> }> = {
       401: { code: 'unauthorized', title: 'Unauthorized' },
       410: { code: 'review_expired', title: 'Review window closed' },
       422: { code: 'validation_error', title: 'Validation Error', details: { public_review: ['contains a link'] } },
-      429: { code: 'rate_limit', title: 'Too Many Requests' },
+      429: { code: 'http_too_many_requests', title: 'Too Many Requests', details: { retry_after: 0 } },
       500: { code: 'internal_error', title: 'Airbnb did not respond' },
     }
     if (status === 200 && accepted) {
@@ -987,7 +987,8 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     assert.equal((await read())?.channex_review_id, 'reimported-review')
     assert.deepEqual((await reviewCards()).map(card => card.id), [`guest-review:${soon.id}`])
     assert.equal((await send(review)).status, 409)
-    assert.equal(calls, 6)
+    // The 429 is sent three times: once, then Channex's two rate-limit retries.
+    assert.equal(calls, 8)
     status = 410
     const readsBeforeExpiry = reads
     const closedAtProvider = await request(`/api/dashboard/bookings/${soon.id}/guest-review?org=${ORG}`, review, { authorization: `Bearer ${hostToken}` })
@@ -1015,7 +1016,7 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     await mirror(airbnbReviewResource(soonReview.id, { ...soonReview, is_expired: true }, 'soon'), 'updated_review')
     assert.deepEqual(await reviewCards(), [])
     assert.equal((await read(now, soon.id))?.expired, true)
-    assert.equal(calls, 7)
+    assert.equal(calls, 9)
     await db.prepare("UPDATE product_channel_mappings SET enabled = 0 WHERE provider = 'channex' AND organization_id = ?").bind(ORG).run()
     await db.prepare('UPDATE bookings SET channex_review_property_id = NULL WHERE id = ?').bind(stay.id).run()
     assert.deepEqual((await read())?.guest_review, review)

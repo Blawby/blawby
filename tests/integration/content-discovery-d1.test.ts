@@ -7,7 +7,7 @@ import { HTTPError } from 'nitro'
 import { createContentDocumentWithBlocks, updateContentDocument } from '../../server/utils/content/documents.ts'
 import { searchPublicResources } from '../../server/utils/public-search.ts'
 import { listSocialCardOwners } from '../../server/utils/social-card.ts'
-import { deleteBlogPost, getPublishedBlogPost, listPublishedArticles } from '../../server/utils/content/publishing.ts'
+import { deleteBlogPost, getPublishedBlogPost, readPublicArticleCollection } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { createDb, executeBatch } from '../../server/db/index.ts'
 import { prepareOrganizationLocalizationProgress } from '../../server/utils/organization-localization-opportunities.ts'
@@ -70,8 +70,8 @@ test('public discovery resolves translations through current publication owners'
     assert(cards.some(owner => owner.owner_type === 'content_document' && owner.owner_id === 'about'))
     assert(!cards.some(owner => owner.owner_type === 'content_document' && ['home', 'unpublished'].includes(owner.owner_id)))
     // An article belongs to one collection: the doc is read, listed and addressed only as a doc.
-    assert.deepEqual((await listPublishedArticles(db, env, 'platform', 'docs', 'en')).map(row => row.id), ['guide'])
-    assert.deepEqual((await listPublishedArticles(db, env, 'platform', 'blog', 'en')).map(row => row.id), ['news'])
+    assert.deepEqual(((await readPublicArticleCollection(db, env, 'platform', 'docs', 'en')).posts).map(row => row.id), ['guide'])
+    assert.deepEqual(((await readPublicArticleCollection(db, env, 'platform', 'blog', 'en')).posts).map(row => row.id), ['news'])
     assert.equal((await getPublishedBlogPost(db, 'platform', 'docs', 'guide', 'en', env))?.id, 'guide')
     assert.equal(await getPublishedBlogPost(db, 'platform', 'blog', 'guide', 'en', env), null)
     // A translation saved from the dashboard changes its words alone, reads in the article's order and needs no words where the article has none.
@@ -270,14 +270,14 @@ test('public discovery resolves translations through current publication owners'
       assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: path }), null, path)
     }
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, requestedLocale: 'en', pagePath: '/th/locations/branch/experiences' }), null)
-    const translated = await listPublishedArticles(db, env, 'tenant', 'blog', 'th')
+    const translated = (await readPublicArticleCollection(db, env, 'tenant', 'blog', 'th')).posts
     assert.deepEqual(translated.map(row => [row.id, row.title, row.excerpt, row.slug]), [
       ['tenant-story', 'Translated story', 'Translated summary', 'tenant-story'],
     ])
     const source = await db.prepare("SELECT updated_at FROM content_documents WHERE id = 'tenant-story'").first<string>('updated_at')
     assert(source)
     await updateContentDocument(db, 'tenant-story', { updated_at: source, changes: { visibility: 'unlisted' } })
-    assert.deepEqual(await listPublishedArticles(db, env, 'tenant', 'blog', 'th'), [])
+    assert.deepEqual((await readPublicArticleCollection(db, env, 'tenant', 'blog', 'th')).posts, [])
     assert.deepEqual(await searchPublicResources(db, 'tenant-story', { surface: 'tenant_blog', organizationId: 'tenant' }), [])
     await disableOrganizationLanguage(createDb(db), { organizationId: 'tenant', locale: 'th' })
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: '/th/locations/branch/experiences' }), null)

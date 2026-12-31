@@ -10,6 +10,8 @@
   "cms.settlement_currency": "结算币种",
   "cms.processing_fees_billed_separately": "单独结算的处理费",
   "cms.open_stripe_dashboard": "打开 Stripe 控制面板",
+  "cms.previous_stripe_account": "打开之前的 Stripe 管理平台",
+  "cms.previous_stripe_account_detail": "用于处理 {value_1} 支付费用方式变更之前所用账户的退款、争议和提现。",
   "cms.payments_not_offered": "Blawby Payments 适用于在网站上接受预订或销售的商家。",
   "cms.payment_terms_not_yet_published": "更新后的条款发布后，即可设置收款。",
   "cms.payment_fee_method": "手续费结算方式",

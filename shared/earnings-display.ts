@@ -40,6 +40,8 @@ export interface EarningsPerformance {
  comparison?:{year:number;currency:string;months:EarningsMonth[]}
  currency:string
  payouts_connected?:boolean|null
+ /** The Stripe accounts the business used before its fee method changed, each with its own payouts. */
+ previous_accounts?:Array<{stripe_account_id:string;retained_at:string}>
  channel_reservations:ChannelReservation[]
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */

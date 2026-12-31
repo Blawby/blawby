@@ -2199,7 +2199,7 @@ async function planProductUpdate(db: DbClient, input: {
   })
   planned.source = current.source
   assertVariantPricesConsistent(planned)
-  const { requireAirbnbAcceptable, touchesAirbnbSettings } = await import('~/server/domain/stays')
+  const { homeToday, requireAirbnbAcceptable, seasonalNightPricesQuery, seasonalPriceHome, touchesAirbnbSettings } = await import('~/server/domain/stays')
   // Changing the direct booking method must not restate Airbnb's settings.
   const resendListing = patch.stay?.confirmation_mode === undefined || patch.stay.calendar_rules !== undefined
   const airbnbSettings = touchesAirbnbSettings({ stay: planned.stay ?? undefined, details: planned.details }, { stay: current.stay ?? undefined, details: current.details }, patch.variants === undefined ? (input.homeEdit ? input.homeEdit.submittedRules : patch.stay?.calendar_rules) : undefined, resendListing, input.partialRules)
@@ -2334,6 +2334,17 @@ async function planProductUpdate(db: DbClient, input: {
   if (planned.stay && (writesPrices || airbnbSettings?.availability)) {
     const location = await queryFirst<{ timezone: string }>(db, 'SELECT timezone FROM business_locations WHERE organization_id = ? AND id = ?', [organizationId, planned.stay.location_id])
     if (!location) throw new Error(`Home ${productId} has no booking location`)
+    // A seasonal rule's price is a percent of the listing's, so its coming nights move with it.
+    const [variant] = planned.variants
+    const currency = input.organization?.currency ?? await organizationDefaultCurrency(db, organizationId)
+    const base = selectPrice(variant!.prices, { currency, location_id: planned.stay.location_id })
+    const from = homeToday(location.timezone)
+    writes.push(base ? seasonalNightPricesQuery(JSON.stringify([seasonalPriceHome({ product_id: productId, variant_id: variant!.id, currency: base.currency, base_price_minor: base.unit_amount, min_nights: planned.stay.min_nights, calendar_rules: planned.stay.calendar_rules })]),
+      { organizationId, actorId: input.actor.actorId, now, from }) : {
+      query: `DELETE FROM prices WHERE organization_id = ? AND product_variant_id = ? AND stay_date IN (SELECT n.date FROM product_nights n JOIN seasonal_rules r ON r.id = n.seasonal_rule_id
+        WHERE n.organization_id = ? AND n.product_id = ? AND n.date >= ? AND r.price_change_percent IS NOT NULL)`,
+      params: [organizationId, variant!.id, organizationId, productId, from],
+    })
     writes.push(pendingConnectedChannelCalendarQuery(organizationId, productId, location.timezone, now))
   }
   return { writes, keptVariants, product: planned, airbnbSettings, changedFields, updatedAt: changedFields.length ? now : current.updated_at }

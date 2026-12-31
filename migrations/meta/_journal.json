@@ -267,6 +267,13 @@
       "when": 1798708150995,
       "tag": "0037_airbnb_guest_review_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798719936881,
+      "tag": "0039_seasonal_rules",
+      "breakpoints": true
     }
   ]
 }

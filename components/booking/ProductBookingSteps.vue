@@ -46,7 +46,7 @@
           <BookingRecap
             v-if="timeSelection"
             :main-line="`${timeSelection.label} · ${formatTime(timeSelection.time, locale)}`"
-            :meta-line="allowTimezoneSelection ? (bookingTimezone ? timezoneLabel(bookingTimezone) : '') : showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : ''"
+            :meta-line="[showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : '', allowTimezoneSelection && bookingTimezone ? timezoneLabel(bookingTimezone) : ''].filter(Boolean).join(' · ')"
             :edit-label="t('site.experience_detail.change')"
             @edit="bookingStep = 1"
           />

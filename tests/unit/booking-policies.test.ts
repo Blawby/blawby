@@ -54,6 +54,7 @@ test('the terms frozen on a booking are the offering\'s, at the price it was mad
   assert.deepEqual(bookingPolicy(config, { unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive' }), {
     advance_notice_minutes: 120, party_size_min: 1, party_size_max: 12, minimum_guest_age: null, accessibility_contact_required: false,
     payment: { basis: 'per_booking', unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive', min_party_size: 6, prepayment: null }, cancellation: null,
+    price: { unit_amount: 2500, currency: 'USD', basis: 'per_booking' },
   })
   // A deposit toward the price (#2179) is frozen with the price it is paid toward.
   assert.deepEqual(bookingPolicy({ ...config, prepayment_minor: 500, prepayment_basis: 'per_guest', prepayment_refundable: false }, { unit_amount: 2500, currency: 'USD', tax_behavior: 'inclusive' }).payment?.prepayment,

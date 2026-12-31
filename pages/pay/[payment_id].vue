@@ -320,7 +320,7 @@ const policySummary = computed(() => {
   if (stayPolicy.value) return stayPolicy.value.terms[0]
   if (!value?.starts_at || !value.timezone) return ''
   return value.free_cancellation_until
-    ? t('payment.free_cancellation_until', { time: formatTimestampWithZone(value.free_cancellation_until, locale.value, guestTimezone.value ?? value.timezone, { dateStyle: 'medium', timeStyle: 'short' }) })
+    ? t('payment.free_cancellation_until', { time: formatTimestampWithZone(value.free_cancellation_until, locale.value, guestTimezone.value ?? value.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
     : t('payment.non_refundable')
 })
 // The offering's own page: where what was picked can be changed.

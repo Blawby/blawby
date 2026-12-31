@@ -2322,6 +2322,21 @@ export default {
       "inquiry": "Inquiry",
       "paid": "Paid"
     },
+    "announce": {
+      "name": "Announce {name}",
+      "menu": "Announce your menu update",
+      "practice_areas": "Announce your practice area update",
+      "experiences": "Announce your experience update",
+      "places_to_stay": "Announce your places to stay",
+      "catalog": "Announce your catalog update",
+      "new_on_our_menu": "New on our menu: {names}",
+      "updated_on_our_menu": "Updated on our menu: {names}",
+      "new_in_our_practice": "New in our practice: {names}",
+      "updated_in_our_practice": "Updated in our practice: {names}",
+      "new_with_us": "New with us: {names}",
+      "updated_with_us": "Updated: {names}",
+      "not_dismissed": "The suggestion could not be dismissed"
+    },
     "today": {
       "clean_done": "Clean done",
       "clean_scheduled": "Clean scheduled with {cleaner}",

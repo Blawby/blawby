@@ -1,6 +1,7 @@
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { platformLocale } from '~/shared/platform-locales'
 import { TENANT_NON_INDEXABLE_EXACT_PATHS } from '~/utils/site-routing'
+import type { TenantContext } from '~/composables/useTenantOrganization'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const state = useState<string>('public-locale', () => 'en')
@@ -63,7 +64,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const event = useRequestEvent()
   const organizationId = event?.context.organizationId as string | null | undefined
-  if (!event || !organizationId) return
+  if (!event) return
+  if (!organizationId) {
+    // Rendering an error reads no tenant; the failing request's organization arrives with the error.
+    const failed = (useError().value as { tenantContext?: TenantContext } | undefined)?.tenantContext?.organization
+    if (!failed) return
+    sourceLocale.value = failed.source_locale
+    state.value = failed.source_locale
+    await $setAppLocale(failed.source_locale)
+    return
+  }
   const [{ cloudflareEnv }, { readPublicOrganizationLanguage, readPublicSourceLocale }] = await Promise.all([
     import('~/server/utils/api-response'),
     import('~/server/utils/localization'),

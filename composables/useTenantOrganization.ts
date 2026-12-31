@@ -20,6 +20,7 @@ export interface TenantOrganizationInfo {
   theme_id: string
   vertical: string
   has_payment_account?: boolean
+  source_locale: string
   site: PublicSiteDefinition
   fontPreset: OrganizationFontPreset
   palette: SitePalette | null

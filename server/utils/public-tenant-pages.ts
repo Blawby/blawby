@@ -1,10 +1,10 @@
 import { parseCookie } from 'cookie-es'
 import type { ProductKind } from '~/shared/product-details'
 import { HTTPError, type H3Event } from 'nitro'
-import { executeBatch, MERGED_SET, mergeStatements, statementsOverSet, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, MERGED_SET, mergeStatements, statementsOverSet, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { faqBlockSource, faqItems, qaListQuery, type QaDocument } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
-import { prepareTenantPageAtPath, publicTenantPageSql, type TenantPageDto } from '~/server/utils/content/pages'
+import { prepareTenantPageAtPath, publicTenantPageSql, type PublicPageIdentity, type TenantPageDto } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath, validateContentBlockData, type TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { productPhotosFromPlacements, type MediaPlacementItem } from '~/server/utils/media-placement'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, type CoverMedia } from '~/server/utils/content/cover'
@@ -556,8 +556,8 @@ type AuthoredPageLocation = PublicLocationPrivacySource & {
   thumbnail_url: string | null; kind: string | null; alt_text: string | null;
 }
 
-export function preparePublicAuthoredPage(organization: string, path: string, locale: string, preview = false) {
-  const page = prepareTenantPageAtPath(organization, path, locale, preview)
+export function preparePublicAuthoredPage(organization: string, path: string, locale: string, preview = false, identity: PublicPageIdentity | null = null) {
+  const page = prepareTenantPageAtPath(organization, path, locale, preview, identity)
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const language = { sql: '(SELECT locale FROM page_scope)' }
@@ -596,13 +596,7 @@ export function preparePublicAuthoredPage(organization: string, path: string, lo
   const referenceOffset = feedOffset + feeds.queries.length
   const related: BatchQuery[] = [media, offeringPhotos, alternates, site, location, ...catalogQueries, ...feeds.queries, ...blockReferences.queries]
   return {
-    queries: [...page.queries, ...related.map(statement => {
-      const sql = statement.query.trimStart()
-      return {
-        query: `WITH page_scope AS (${page.statement.query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
-        params: [...page.statement.params ?? [], ...statement.params ?? []],
-      }
-    })],
+    queries: [...page.queries, ...related.map(statement => withCte('page_scope', page.statement, statement))],
     read(rows: D1Result[]) {
       const record = page.read(rows)
       if (!record) return null
@@ -641,9 +635,10 @@ export async function getPublicTenantPageForPath(
   const translated = locale !== source.locale
   if (translated) await (event ? readPublicOrganizationLanguage(event, db, organizationId, locale, source)
     : assertPublicOrganizationLanguage(db, organizationId, locale, source))
-  const known = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string; exists: boolean } | undefined
-  if (!preview && known?.organizationId === organizationId && known.locale === locale && known.path === path && !known.exists) return null
-  const plan = preparePublicAuthoredPage(organizationId, path, locale, preview)
+  const read = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string; identity: PublicPageIdentity | null } | undefined
+  const known = !preview && read?.organizationId === organizationId && read.locale === locale && read.path === path ? read : null
+  if (known && !known.identity) return null
+  const plan = preparePublicAuthoredPage(organizationId, path, locale, preview, known?.identity)
   const localizationRead = translated && !options.localizations ? publicLocalizationsQuery(organizationId, locale) : null
   const rows = await executeBatch(db, [...plan.queries, ...localizationRead ? [localizationRead] : []], { operation: 'Read authored public page' })
   const record = plan.read(rows)

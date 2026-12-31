@@ -1,6 +1,6 @@
 import { PAYMENTS_FEE_TERMS_HEADING, PAYMENTS_FEE_TERMS_PATH, PAYMENTS_FEE_TERMS_VERSION } from '~/shared/billing-model'
 import { HTTPError } from 'nitro';
-import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import {
   contentBlocksQuery,
@@ -515,11 +515,17 @@ export function prepareTenantPageTranslation(organization: string | { sql: strin
   }
 }
 
-export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), 'page')
+/** The document a public address was already found to name. */
+export type PublicPageIdentity = Pick<PageRepresentationRow, 'id' | 'page_id' | 'organization_id' | 'locale' | 'path' | 'product_id'>
+
+export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, identity: PublicPageIdentity | null = null) {
+  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), 'page', identity)
 }
 
-function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation') {
+function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation', identity: PublicPageIdentity | null = null) {
+  // D1 plans a CTE again at every reference, so a page already identified is named by its values.
+  const scope: BatchQuery = identity ? { query: 'SELECT ? AS id, ? AS page_id, ? AS organization_id, ? AS locale, ? AS path, ? AS product_id',
+    params: [identity.id, identity.page_id, identity.organization_id, identity.locale, identity.path, identity.product_id] } : page
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (
@@ -530,14 +536,8 @@ function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | '
   if (mode !== 'page') material.push(qaListQuery(scoped, null, locale, true, pageWithFaq))
   if (mode === 'editor') material.push(publicLocalizationsQuery(scoped, locale))
   return {
-    statement: page,
-    queries: [
-      page,
-      ...material.map(query => ({
-        query: `WITH page_scope AS (${page.query}) ${query.query}`,
-        params: [...(page.params ?? []), ...(query.params ?? [])],
-      })),
-    ],
+    statement: scope,
+    queries: [page, ...material.map(query => withCte('page_scope', scope, query))],
     // Public readers append their own statements to this batch, so only the editor's own FAQ read is read here.
     read([result, blockRows, mediaRows, faqRows, localizationRows]: D1Result[]) {
       const row = result!.results[0] as (PageRepresentationRow & ContentDocumentRow & { public_path?: string | null; source_path: string | null; theme_id: string | null }) | undefined

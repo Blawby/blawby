@@ -2,7 +2,7 @@ import type { BatchQuery } from '~/server/db'
 import { careerJobsQuery, publishedCareerJobQuery } from '~/server/domain/career-jobs'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
 import { documentOfRootSql } from '~/server/utils/content/documents'
-import { configuredPageLocaleQuery, pageRepresentationQuery } from '~/server/utils/content/pages'
+import { configuredPageLocaleQuery, pageRepresentationQuery, type PublicPageIdentity } from '~/server/utils/content/pages'
 import { publicArticleCollectionQueries, publishedArticleQueries } from '~/server/utils/content/publishing'
 import { organizationLanguageQuery } from '~/server/utils/localization'
 import { preparePublicPost, preparePublicPostFeed } from '~/server/utils/post-management'
@@ -12,7 +12,7 @@ import { publicDocumentLocaleQuery, publicResourceLocaleQuery } from '~/server/u
 import { publicLocalizationsQuery } from '~/server/utils/public-localization'
 import { preparePublicProductCollection, productKindQuery, publicProductReviewQueries, publicVerticalQuery } from '~/server/utils/public-products'
 import { publicProductHostsQuery } from '~/server/utils/public-provider'
-import { decodedSegment } from '~/server/utils/public-redirects'
+import { preparePublicReview } from '~/server/utils/review-management'
 import { publicRouteQueries } from '~/server/utils/public-route'
 import { publicBookingSessionQueries } from '~/server/utils/public-session-booking'
 import { preparePublicShellRows, publicDocumentCollectionKind } from '~/server/utils/public-shell-query'
@@ -31,7 +31,7 @@ type NamedProduct = { id: string; kind: ProductKind }
 
 /** The published records a public page's path names, read with the tenant so that the page's one batch can ask for everything about them. */
 export interface PublicDocumentTarget {
-  page: { product: NamedProduct | null } | null
+  page: { identity: PublicPageIdentity; product: NamedProduct | null } | null
   product: NamedProduct | null
   location_id: string | null
   article: { id: string; articleId: string; faqSources: FaqBlockSource[] } | null
@@ -51,7 +51,7 @@ const LAYOUT_PAGE = new RegExp(`^/(?:${[
 
 function parsePublicDocumentPath(path: string) {
   const [first, ...rest] = path.slice(1).split('/')
-  const [second, third, fourth] = rest.map(decodedSegment)
+  const [second, third, fourth] = rest.map(decodeURIComponent)
   const depth = rest.length
   const articles: ArticleCollection | null = first === 'blog' || first === 'docs' ? first : null
   const category = articles && depth === 2 && second === 'category'
@@ -79,7 +79,8 @@ export function publicDocumentTargetQuery(organization: string, path: string, pa
   const published = (product: string) => `EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = ${organization} AND pub.product_id = ${product} AND pub.published = 1)`
   type Part = [name: keyof PublicDocumentTarget, sql: string, params: unknown[]]
   const parts: Part[] = [
-    ...page ? [['page', `(SELECT json_object('product', json((SELECT json_object('id', p.id, 'kind', p.kind) FROM products p
+    ...page ? [['page', `(SELECT json_object('identity', json_object('id', page.id, 'page_id', page.page_id, 'organization_id', page.organization_id, 'locale', page.locale,
+      'path', page.path, 'product_id', page.product_id), 'product', json((SELECT json_object('id', p.id, 'kind', p.kind) FROM products p
       WHERE p.organization_id = ${organization} AND p.id = page.product_id AND ${published('p.id')}))) FROM (${page.query}) page)`, page.params ?? []] satisfies Part] : [],
     ...route.product ? [['product', `(SELECT json_object('id', id, 'kind', kind) FROM products WHERE organization_id = ${organization} AND slug = ? AND ${published('products.id')})`, [route.product.slug]] satisfies Part] : [],
     // A location's page in another language is its translation, at the same slug.
@@ -121,7 +122,7 @@ const translationQueries = (organizationId: string, locale: string, sourceLocale
 
 /** One page document as `/api/public/pages` answers it: no layout. */
 export function publicPageDocumentQueries({ tenant, pagePath, locale, sourceLocale, target }: PublicDocumentRequest): BatchQuery[] {
-  return target.page && pagePath ? [...preparePublicAuthoredPage(tenant.id, pagePath, locale).queries, ...translationQueries(tenant.id, locale, sourceLocale)] : []
+  return target.page && pagePath ? [...preparePublicAuthoredPage(tenant.id, pagePath, locale, false, target.page.identity).queries, ...translationQueries(tenant.id, locale, sourceLocale)] : []
 }
 
 /** Whether the address names a record or a page this site does not have. Its 404 draws only the site's identity, so nothing else is read. */
@@ -162,13 +163,14 @@ export function publicDocumentQueries(request: PublicDocumentRequest): BatchQuer
     ...legal ? [publicConsultationSettingsQuery(organizationId), ...bookableConsultationQueries(organizationId)] : [],
     ...tenant.has_compliance ? publicComplianceQueries(organizationId) : [],
     ...translationQueries(organizationId, locale, sourceLocale),
-    ...target.page && pagePath && !datasets && !collection ? preparePublicAuthoredPage(organizationId, pagePath, locale).queries : [],
+    ...target.page && pagePath && !datasets && !collection ? preparePublicAuthoredPage(organizationId, pagePath, locale, false, target.page.identity).queries : [],
     ...pagePath === '/contact' || route.careerJob ? [preparePublicInquiryForm(organizationId, locale).statement] : [],
-    ...datasets ? publicRouteQueries(organizationId, page, { themeId: tenant.theme_id, sourcePath, undocumentedPath: target.page ? null : pagePath, locale, locationId: target.location_id }) : [],
+    ...datasets ? publicRouteQueries(organizationId, page, { themeId: tenant.theme_id, sourcePath, pagePath, page: target.page?.identity ?? null, locale, locationId: target.location_id }) : [],
     ...sourcePath === '/posts' ? preparePublicPostFeed(organizationId, { locale, window: { limit: 12, offset: 0 } }).queries : [],
     ...target.location_id && (page.page === 'location' || page.page === 'posts')
       ? preparePublicPostFeed(organizationId, { locale, locationId: target.location_id, window: { limit: page.page === 'posts' ? 12 : 3, offset: 0 } }).queries : [],
     ...route.post && target.post_id ? [...preparePublicPost(organizationId, route.post.slug, locale, sourceLocale).queries, publicDocumentLocaleQuery(organizationId, target.post_id)] : [],
+    ...route.review ? preparePublicReview(organizationId, route.review.location, route.review.id).queries : [],
     // An article's page lists the others of its collection.
     ...collection ? publicArticleCollectionQueries(organizationId, collection, locale) : [],
     ...route.article ? publishedArticleQueries(organizationId, route.article.collection, route.article.slug, locale, sourceLocale, target.article) : [],

@@ -292,7 +292,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
       ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
-  if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, exists: target.page !== null }
+  if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,
       event.url.host, claim, await queryFirst(db, returnPlan.query, returnPlan.params), { locale, source: locale === source[0]!.locale })
@@ -618,6 +618,10 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const host = (event.req.headers.get("host")) || "";
   const env = cloudflareEnv(event);
   const dashboard = tenantPath === '/dashboard' || tenantPath.startsWith('/dashboard/')
+  // A dashboard address answers its own invalid segment (server/plugins/path-decoding.ts); H3's answer to any other undecodable path is a bad request.
+  if (!dashboard) {
+    try { decodeURI(tenantPath) } catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Bad Request', cause }) }
+  }
 
   // The local harness and the staging alias name the tenant explicitly.
   // An unresolvable selector must never become the platform's homepage.

@@ -17,6 +17,7 @@ import { loadExactPublicLocalizations, projectExactLocalizedCollection, projectL
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { readPublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { preparePublicCollectionRows, publicDocumentCollectionKind, readPublicShellRows } from '~/server/utils/public-shell-query'
+import type { PublicPageIdentity } from '~/server/utils/content/pages'
 import { getPublicTenantPageForPath, preparePublicAuthoredPage } from '~/server/utils/public-tenant-pages'
 import type { Product, PublicMenuProduct, PublicProduct } from '~/server/types/products'
 import { siteRendersPageDocumentAt } from '~/shared/tenant-page-paths'
@@ -70,8 +71,8 @@ function publicPageDocumentPath(site: ReturnType<typeof resolvePublicSite>, page
   return page === 'location' && siteRendersPageDocumentAt(site, sourcePath) ? sourcePath : site.pageDocuments.recipes[page] ?? null
 }
 
-/** What `readPublicRoute` reads for a page beside the shell, given the location its URL names and its own path when no document is there. */
-export function publicRouteQueries(organizationId: string, request: Omit<PublicPageRequest, 'locale'>, context: { themeId: string | null; sourcePath: string; undocumentedPath: string | null; locale: string; locationId: string | null }): BatchQuery[] {
+/** What `readPublicRoute` reads for a page beside the shell, given the location and the page document its URL names. */
+export function publicRouteQueries(organizationId: string, request: Omit<PublicPageRequest, 'locale'>, context: { themeId: string | null; sourcePath: string; pagePath: string | null; page: PublicPageIdentity | null; locale: string; locationId: string | null }): BatchQuery[] {
   const { datasets, location: slug } = request
   const { locationId, locale } = context
   const page = request.page ?? 'home'
@@ -88,7 +89,8 @@ export function publicRouteQueries(organizationId: string, request: Omit<PublicP
     ...locationId && reads('reviews') ? preparePublicLocationReviews(organizationId, locationId, page !== 'location').queries : [],
     ...reads('photos') ? [publicPhotosQuery(organizationId, locationId ?? undefined)] : [],
     ...reads('qa') ? [qaListQuery(organizationId, locationId, locale, true, null)] : [],
-    ...documentPath && documentPath !== context.undocumentedPath ? preparePublicAuthoredPage(organizationId, documentPath, locale).queries : [],
+    ...documentPath && (documentPath !== context.pagePath || context.page)
+      ? preparePublicAuthoredPage(organizationId, documentPath, locale, false, documentPath === context.pagePath ? context.page : null).queries : [],
   ]
 }
 

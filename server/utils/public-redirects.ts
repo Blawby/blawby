@@ -53,27 +53,16 @@ export function platformRedirectQuery(organization: string | { sql: string }, pa
   params: [...typeof organization === 'string' ? [organization, organization] : [], articlePathWithoutCategory(pathname) ?? pathname] }
 }
 
-/** A path segment as its route reads it. A stale link can carry anything; one percent-decoding rejects is not a slug we ever issued. */
-export function decodedSegment(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return null
-  }
-}
-
 /** The offering an old location-scoped product address names, when its page is now the site's own; none for any other path. */
 export function retiredProductQuery(organization: string | { sql: string }, path: string): BatchQuery[] {
   const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
   if (!moved) return []
-  const slug = decodedSegment(moved[1]!)
-  if (slug === null) return []
   // Product kind owns the route. A service can take bookings while retaining
   // its branch's product URL.
   return [{ query: `SELECT p.slug, p.kind FROM products p
       JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND pp.published = 1
      WHERE p.slug = ? AND p.active = 1 AND p.kind IN ('experience', 'stay', 'item')
-     LIMIT 1`, params: [...typeof organization === 'string' ? [organization] : [], slug] }]
+     LIMIT 1`, params: [...typeof organization === 'string' ? [organization] : [], decodeURIComponent(moved[1]!)] }]
 }
 
 /** The redirect rules a public page's URL is checked against before the page is read. */

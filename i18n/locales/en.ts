@@ -2498,7 +2498,7 @@ export default {
     "processing_fees_billed_separately": "Processing fees billed separately",
     "open_stripe_dashboard": "Open Stripe Dashboard",
     "previous_stripe_account": "Open previous Stripe Dashboard",
-    "previous_stripe_account_detail": "For refunds, disputes and payouts on payments taken before {value_1}, when your payment fee method changed.",
+    "previous_stripe_account_detail": "For refunds, disputes and payouts on the account you used before your payment fee method changed on {value_1}.",
     "payments_powered_by_stripe": "Payments powered by Stripe.",
     "payment_fee_method": "Payment fee method",
     "payment_fees_standard": "Standard",

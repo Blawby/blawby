@@ -11,7 +11,7 @@
   "cms.processing_fees_billed_separately": "別請求の決済処理手数料",
   "cms.open_stripe_dashboard": "Stripeダッシュボードを開く",
   "cms.previous_stripe_account": "以前のStripeダッシュボードを開く",
-  "cms.previous_stripe_account_detail": "決済手数料の方法が変更された{value_1}より前に受け取った支払いの返金、不審請求の申し立て、入金はこちらで確認できます。",
+  "cms.previous_stripe_account_detail": "{value_1}に決済手数料の方法が変更される前に使用していたアカウントの返金、異議申し立て、入金はこちらで確認できます。",
   "cms.payments_not_offered": "Blawby Paymentsは、ウェブサイトで予約を受け付ける、または販売を行うビジネス向けです。",
   "cms.payment_terms_not_yet_published": "改定された利用規約が公開されると、決済を設定できるようになります。",
   "cms.payment_fee_method": "手数料の支払い方法",

@@ -17,7 +17,7 @@ import { Miniflare } from 'miniflare'
 import { getPlatformProxy, startRemoteProxySession, unstable_readConfig } from 'wrangler'
 import { queryAll, queryFirst, type DbClient } from '../server/db/index.ts'
 import type { CloudflareEnv } from '../server/utils/auth.ts'
-import { createReplacementStripeAccount, moveStripeConnectedAccount } from '../server/domain/payments/change-account.ts'
+import { businessStripeAccount, createReplacementStripeAccount, moveStripeConnectedAccount } from '../server/domain/payments/change-account.ts'
 import { readCheckoutSeller } from '../server/utils/billing-access.ts'
 import { createStripeClient } from '../server/utils/stripe-client.ts'
 import { buildStripeConnectOnboardingUrls, createStripeConnectOnboardingLink, getStripeConnectedAccount, paymentsStripe, servicedStripeAccountsSql } from '../server/utils/stripe-connect.ts'
@@ -75,9 +75,9 @@ try {
   if (values.open) {
     required('origin')
     const account = await createReplacementStripeAccount(stripe, current, { organizationName: organization.name, contactEmail: required('email'), feeMode: feeMode(values.open) })
-    console.log(JSON.stringify({ replacement: account.id, onboarding_url: await onboarding(account.id), taking_payments: current.stripe_account_id }, null, 2))
+    console.log(JSON.stringify({ stripe_account_id: account.id, onboarding_url: await onboarding(account.id) }, null, 2))
   } else if (values.link) {
-    console.log(JSON.stringify({ onboarding_url: await onboarding(values.link) }, null, 2))
+    console.log(JSON.stringify({ onboarding_url: await onboarding((await businessStripeAccount(stripe, organization.id, values.link)).id) }, null, 2))
   } else if (values.move) {
     let agreement
     if (values['fee-mode'] || values['accepted-by']) {
@@ -88,16 +88,17 @@ try {
       agreement = { feeMode: feeMode(values['fee-mode']), acceptedBy: member.userId }
     }
     const moved = await moveStripeConnectedAccount(db, env, { organizationId: organization.id, stripeAccountId: values.move, agreement })
-    console.log(JSON.stringify({ taking_payments: moved.stripe_account_id, fee_mode: moved.fee_mode, terms: moved.fee_terms_version, effective_at: moved.updated_at, kept: current.stripe_account_id }, null, 2))
+    console.log(JSON.stringify({ stripe_account_id: moved.stripe_account_id, fee_mode: moved.fee_mode, fee_terms_version: moved.fee_terms_version, previous: { stripe_account_id: current.stripe_account_id, retained_at: moved.updated_at } }, null, 2))
   } else {
     const accounts = await queryAll<{ stripe_account_id: string; fee_mode: string; fee_terms_version: string | null; retained_at: string | null }>(db, servicedStripeAccountsSql, [organization.id, organization.id])
     const report = []
     for (const { stripe_account_id: id, ...agreement } of accounts) {
       const account = { stripeAccount: id }
-      const [native, balance, payouts, disputes, subscriptions, drafts, open, stored] = await Promise.all([
+      const [native, balance, pendingPayouts, payoutsInTransit, disputes, subscriptions, drafts, open, stored] = await Promise.all([
         stripe.v2.core.accounts.retrieve(id, { include: ['configuration.merchant', 'defaults', 'identity', 'requirements'] }),
         stripe.balance.retrieve({}, account),
         stripe.payouts.list({ status: 'pending', limit: 100 }, account),
+        stripe.payouts.list({ status: 'in_transit', limit: 100 }, account),
         stripe.disputes.list({ limit: 100 }, account),
         stripe.subscriptions.list({ status: 'all', limit: 100 }, account),
         stripe.invoices.list({ status: 'draft', limit: 100 }, account),
@@ -114,7 +115,7 @@ try {
       report.push({ stripe_account_id: id, ...agreement,
         stripe: { dashboard: native.dashboard, responsibilities: native.defaults?.responsibilities, country: native.identity?.country, card_payments: native.configuration?.merchant?.capabilities?.card_payments?.status,
           requirements: native.requirements?.entries?.length ?? 0 },
-        balance: { available: balance.available, pending: balance.pending }, payouts_in_transit: listed(payouts),
+        balance: { available: balance.available, pending: balance.pending }, payouts: { pending: listed(pendingPayouts), in_transit: listed(payoutsInTransit) },
         open_disputes: listed(disputes, disputes.data.filter(row => !['won', 'lost', 'warning_closed', 'prevented'].includes(row.status)).length),
         memberships: listed(subscriptions, subscriptions.data.filter(row => !['canceled', 'incomplete_expired'].includes(row.status)).length),
         invoices_to_collect: { draft: listed(drafts), open: listed(open) }, blawby: stored })

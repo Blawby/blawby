@@ -22,6 +22,13 @@ export async function createReplacementStripeAccount(stripe: Stripe, current: St
   )
 }
 
+/** A Stripe account opened for this business, whether or not it has taken payments. */
+export async function businessStripeAccount(stripe: Stripe, organizationId: string, stripeAccountId: string) {
+  const account = await stripe.v2.core.accounts.retrieve(stripeAccountId, { include: STRIPE_CONNECT_ACCOUNT_INCLUDE })
+  if (account.metadata?.[CONNECT_ORGANIZATION_KEY] !== organizationId) throw new Error('That Stripe account was not opened for this business')
+  return account
+}
+
 /**
  * Sends a business's new payments to another Stripe account of its own: the
  * replacement for its fee method, or an earlier account when a move is undone.
@@ -44,8 +51,11 @@ export async function moveStripeConnectedAccount(db: DbClient, env: CloudflareEn
   if (!earlier && !await queryFirst(db, publishedPaymentTermsQuery.query, publishedPaymentTermsQuery.params)) throw new Error('The Blawby Payments terms are not published')
   const agreement = earlier ?? { fee_mode: input.agreement!.feeMode, fee_terms_version: PAYMENTS_FEE_TERMS_VERSION, fee_terms_accepted_by: input.agreement!.acceptedBy }
 
-  const account = await paymentsStripe(env, current.livemode).v2.core.accounts.retrieve(stripeAccountId, { include: STRIPE_CONNECT_ACCOUNT_INCLUDE })
-  if (!earlier && account.metadata?.[CONNECT_ORGANIZATION_KEY] !== organizationId) throw new Error('That Stripe account was not opened for this business')
+  const stripe = paymentsStripe(env, current.livemode)
+  // An earlier account is the business's by its stored row; one from before the rename carries another metadata key.
+  const account = earlier
+    ? await stripe.v2.core.accounts.retrieve(stripeAccountId, { include: STRIPE_CONNECT_ACCOUNT_INCLUDE })
+    : await businessStripeAccount(stripe, organizationId, stripeAccountId)
   if (account.livemode !== current.livemode) throw new Error('That Stripe account is in another mode')
   const projection = accountProjection({ ...current, fee_mode: agreement.fee_mode }, account)
   if (!projection.financialContractSupported) throw new Error(`Stripe did not configure that account for ${agreement.fee_mode} fees in ${current.country}`)

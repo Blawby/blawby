@@ -397,7 +397,8 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       assert.equal(rows.find(row => row.id === 'fee-mode')?.value, 'Standard')
       const previous = rows.find(row => row.label === 'Open previous Stripe Dashboard')!
       assert.equal((await call('/dashboard', app_, previous.action!.requests[0]!.body)).body.url, 'https://connect.stripe.com/express/acct_payouts/proof')
-      assert.equal((await call('/dashboard', app_, { stripe_account_id: 'acct_of_another_business' })).status, 404)
+      const refused = await call('/dashboard', app_, { stripe_account_id: 'acct_of_another_business' })
+      assert.deepEqual([refused.status, refused.body.data], [404, { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' }])
       // Undoing it restores the account with the agreement it had, and keeps the replacement for what it took.
       await moveStripeConnectedAccount(db, env, { organizationId: 'org', stripeAccountId: 'acct_payouts' })
       const restored = (await getStripeConnectedAccount(db, 'org'))!

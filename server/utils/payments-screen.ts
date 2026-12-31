@@ -40,10 +40,10 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
   }
 }
 
-/** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. */
+/** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. An account the business used before is named by its ID. */
 export function stripeDashboardRow(locale: string, slug: string, stripeAccountId?: string): CatalogRow {
-  const label = platformText(locale, 'cms.open_stripe_dashboard')
-  return { id: 'stripe-dashboard', label, icon: 'i-lucide-credit-card',
+  const label = platformText(locale, stripeAccountId ? 'cms.previous_stripe_account' : 'cms.open_stripe_dashboard')
+  return { id: stripeAccountId ? `stripe-dashboard-${stripeAccountId}` : 'stripe-dashboard', label, icon: 'i-lucide-credit-card',
     action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST', ...(stripeAccountId ? { body: { stripe_account_id: stripeAccountId } } : {}) }], open_response_url: 'url' } }
 }
 
@@ -128,7 +128,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     if (account) rows.push({ id: 'fee-mode', label: t('cms.payment_fee_method'), value: t(account.fee_mode === 'standard' ? 'cms.payment_fees_standard' : 'cms.payment_fees_separate') })
     // The accounts payments were taken on before the fee method changed keep their own balance, refunds and payouts at Stripe.
     if (canManage) for (const previous of resources.rows[connect.queries.length + 2]!.results as Array<{ stripe_account_id: string; retained_at: string }>) {
-      rows.push({ ...stripeDashboardRow(locale, slug, previous.stripe_account_id), id: `stripe-dashboard-${previous.stripe_account_id}`, label: t('cms.previous_stripe_account'),
+      rows.push({ ...stripeDashboardRow(locale, slug, previous.stripe_account_id),
         summary: t('cms.previous_stripe_account_detail', { value_1: formatCalendarDate(localDateAt(new Date(previous.retained_at), resources.organization.timezone), locale, { month: 'long', day: 'numeric', year: 'numeric' }) }) })
     }
     const disclosures = canManage && entitled && !account

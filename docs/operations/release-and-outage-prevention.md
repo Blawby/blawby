@@ -622,32 +622,37 @@ business that takes test payments.
    accepts it in writing for the new method. Tell the business that customers
    with a saved card are asked for it again, and that memberships and rent
    autopay continue on the earlier account until each customer signs up again.
-3. **Open the new account.** `--open standard --email <contact> --origin
-   https://blawby.com` creates it and prints the onboarding link. The business
-   completes verification itself. `--link <acct>` prints a new link when that
-   one has expired. Payments still go to the current account.
-4. **Prepare the account at Stripe.** In its Dashboard, match the payment
-   methods, Stripe Tax registrations, statement descriptor and payout schedule
-   of the earlier account. These settings do not carry over.
-5. **Move new payments.** `--move <acct> --fee-mode standard --accepted-by
-   <member email>` asks Stripe for the account again and refuses one that is not
-   ready, was opened for another business, or has other responsibilities. It
-   then records the agreement and switches checkout in one write. Keep the
-   printed `effective_at`, and `kept`, which undoing needs.
-6. **Check the first payment.** Its Stripe charge has the 1.4% application fee,
-   Earnings shows the fees deducted, and the next Blawby invoice gains no
-   Payments fee for it. Check the first payout, then a refund on a payment from
-   the earlier account.
-7. **Close the last metered period.** Leave the Payments fee and Stripe fees
-   prices on the subscription: captures before `effective_at`, renewals on the
-   earlier account and late Stripe costs still bill there. When the first
-   command shows nothing open on the earlier account and an invoice has closed
-   without either line, the prices can be removed in Stripe.
+3. **Open the new account.** `--open <standard|separate> --email <contact>
+   --origin https://blawby.com` creates it for the method the business is moving
+   to and prints the onboarding link. The business completes verification
+   itself. `--link <acct> --origin https://blawby.com` prints a new link when
+   that one has expired. Payments still go to the current account.
+4. **Prepare the account at Stripe.** Match the payment methods, Stripe Tax
+   registrations, statement descriptor and payout schedule of the earlier
+   account. These settings do not carry over.
+5. **Move new payments.** `--move <acct> --fee-mode <standard|separate>
+   --accepted-by <member email>` asks Stripe for the account again and refuses
+   one that is not ready, was opened for another business, or has other
+   responsibilities. It then records the agreement and switches checkout in one
+   write. Keep the printed `previous` account, which undoing needs, and its
+   `retained_at`, when the move took effect.
+6. **Check the first payment.** After a move to Standard, its Stripe charge has
+   the 1.4% application fee and the next Blawby invoice gains no Payments fee
+   for it. After a move to Separate, its charge has no application fee and the
+   next invoice gains the Payments fee and Stripe fees for it. In both, check
+   Earnings, the first payout, and a refund on a payment from the earlier
+   account.
+7. **Close the last metered period.** After a move to Standard, leave the
+   Payments fee and Stripe fees prices on the subscription. Captures before
+   `retained_at`, renewals on the earlier account and Stripe costs reported
+   later still bill there, and without usage they bill nothing. Read the first
+   command again after the period closes and compare its invoice with the
+   payments taken before the move.
 
 **Stop and undo.** To stop taking payments on the new account, run `--move
-<earlier acct>` with the account from `kept`. It restores that account and its
-agreement if Stripe still has it ready. Payments already taken on the new
-account stay there and are serviced from it.
+<acct>` with the `previous` account and no other option. It restores that
+account and its agreement if Stripe still has it ready. Payments already taken
+on the new account stay there and are serviced from it.
 
 ## Incident recovery
 

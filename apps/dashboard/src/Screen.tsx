@@ -99,7 +99,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     views.current.set(path, pages.current)
     scrolled.set(path, offset.current)
     pages.current = views.current.get(documentPath) ?? 1
-    restoreOffset.current = scrolled.get(documentPath) ?? (opening.current ? 0 : offset.current)
+    restoreOffset.current = opening.current ? 0 : scrolled.get(documentPath) ?? offset.current
     opening.current = false
     setAddress(documentPath)
     setPath(documentPath)

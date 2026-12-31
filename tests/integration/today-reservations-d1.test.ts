@@ -389,6 +389,14 @@ test('Today shows every booking type as one card for its own business, with the 
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
+    // On web the same card's conversation says which Today to go back to.
+    const studioWeb = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/today?org=studio&range=upcoming&document=true', {
+      headers: { cookie, origin: 'https://proof.example' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const classCard = todayScreenResponseSchema.parse(await studioWeb.json()).screen.layout.body.children?.flatMap(node => node.children ?? [])
+      .find(node => node.id === `today-item:class:${pottery.session.id}`)
+    const classAction = classCard?.action ?? classCard?.children?.[0]?.action
+    assert.equal(classAction?.kind === 'route' && classAction.to, `/dashboard/studio/messages/${classConversation}?back=%2Fdashboard%2Fstudio%3Frange%3Dupcoming`)
     // The owner looks after the home, so the clean after Diana's stay is theirs too, on its own day.
     const turnover = String(await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id'))
     const turnoverConversation = await db.prepare("SELECT id FROM conversations WHERE organization_id = 'inn' AND kind = 'team' AND booking_id = ?").bind(stay.id).first<string>('id')

@@ -144,8 +144,9 @@ export async function updateTimedBooking(db: DbClient, env: CloudflareEnv, scope
   if (!saved) throw new HTTPError({ statusCode: 409, message: 'This booking changed since you opened it. Reload and try again.' })
   if (person !== undefined) {
     // The calendar event and the moved work follow the booking to its new person.
-    await publishEvent(env, { type: 'calendar.changed', organization_id: scope.organizationId, booking_id: scope.bookingId })
-    await publishChangedJobs(env, scope.organizationId, changedTaskIds(writes))
+    const queue = { EVENTS: env.EVENTS }
+    await publishEvent(queue, { type: 'calendar.changed', organization_id: scope.organizationId, booking_id: scope.bookingId })
+    await publishChangedJobs(queue, scope.organizationId, changedTaskIds(writes))
   }
   return saved
 }

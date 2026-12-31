@@ -13,6 +13,7 @@ import { organizationAdapter } from '../../server/utils/member-access.ts'
 import { INTEGRATION_SCOPES } from '../../shared/organization-settings.ts'
 import { applySchema } from './support/schema.ts'
 import { captureEvents } from './support/events.ts'
+import { updateTimedBooking } from '../../server/domain/bookings.ts'
 
 test('committed consultation projection is tenant scoped, private, idempotent and removed on cancellation and cleanup', { timeout: 120_000 }, async (t) => {
   const mf = new Miniflare({ workers: [{ config: {
@@ -148,6 +149,14 @@ test('committed consultation projection is tenant scoped, private, idempotent an
       db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-owner','org','Owner attorney',1,'2099-01-01T00:00:00.000Z','owner')"),
       db.prepare("INSERT INTO session (id,expiresAt,token,userId) VALUES ('owner-session',unixepoch()+3600,'owner-session-token','owner')"),
     ])
+    const queueFailure = new Error('Calendar event enqueue refused')
+    const deferred: Promise<unknown>[] = []
+    const failingQueue = { ...env, EVENTS: { ...queue.binding, async send() { throw queueFailure } },
+      waitUntil: (promise: Promise<unknown>) => { deferred.push(promise.then(value => value, error => error)) } }
+    const version = await db.prepare('SELECT version FROM bookings WHERE id = ?').bind(second.bookingId).first<number>('version')
+    await assert.rejects(updateTimedBooking(db, failingQueue, { organizationId: 'org', bookingId: second.bookingId, principal: { organizationId: 'org', role: 'owner' } },
+      { version, assigned_member_id: 'host-org' }), queueFailure)
+    assert.deepEqual(deferred, [], 'a reassignment reports a failed Calendar enqueue even when waitUntil is available')
     await createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: 'org', memberIdOrEmail: 'host-org' } })
     assert.deepEqual(queue.take('calendar.changed')?.body, { type: 'calendar.changed', organization_id: 'org', booking_id: null })
     assert.equal((await syncCalendarOrganization(env, 'org', 25, provider)).failed, 0)

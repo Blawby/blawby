@@ -373,24 +373,23 @@ function invalidBookingHandover(chosen?: string, leaving = false) {
  * account stays until all of them succeed.
  */
 async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof createDb>, userId: string, request: Request | undefined) {
-  const memberships = await queryFirst<{ count: number }>(db, 'SELECT COUNT(*) AS count FROM member WHERE userId = ?', [userId])
-  if (memberships!.count > MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS) {
+  const [memberships, ownership, blocked] = await executeBatch(db, [
+    { query: 'SELECT COUNT(*) AS count FROM member WHERE userId = ?', params: [userId] },
+    { query: `SELECT o.name FROM member m JOIN organization o ON o.id = m."organizationId"
+      WHERE m."userId" = ? AND (',' || m.role || ',') LIKE '%,owner,%'
+        AND NOT EXISTS (SELECT 1 FROM member other
+          WHERE other."organizationId" = m."organizationId" AND other."userId" <> m."userId"
+            AND (',' || other.role || ',') LIKE '%,owner,%')
+      ORDER BY o.name`, params: [userId] },
+    { query: `WITH account_handovers AS MATERIALIZED (${accountHandoversSql()})
+      SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')} LIMIT 1`,
+      params: [userId, new Date().toISOString()] },
+  ], { operation: 'Check account deletion' })
+  if ((memberships!.results[0] as { count: number }).count > MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS) {
     throw new APIError('BAD_REQUEST', { code: 'ACCOUNT_WORKSPACE_LIMIT',
       message: `Leave enough workspaces to have at most ${MAX_ACCOUNT_DEPARTURE_MEMBERSHIPS} memberships before deleting your account.` })
   }
-  // An organization keeps an owner. Deleting its only owner would leave a
-  // business nobody can manage, so ownership is transferred or the
-  // organization deleted first.
-  const soleOwned = await queryAll<{ name: string }>(db, `
-    SELECT o.name FROM member m JOIN organization o ON o.id = m."organizationId"
-    WHERE m."userId" = ? AND (',' || m.role || ',') LIKE '%,owner,%'
-      AND NOT EXISTS (
-        SELECT 1 FROM member other
-        WHERE other."organizationId" = m."organizationId" AND other."userId" <> m."userId"
-          AND (',' || other.role || ',') LIKE '%,owner,%'
-      )
-    ORDER BY o.name
-  `, [userId])
+  const soleOwned = ownership!.results as Array<{ name: string }>
   if (soleOwned.length) {
     throw new APIError('BAD_REQUEST', {
       code: 'SOLE_ORGANIZATION_OWNER',
@@ -398,8 +397,7 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
     })
   }
 
-  if (await queryFirst(db, `WITH account_handovers AS MATERIALIZED (${accountHandoversSql()})
-    SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonCanTakeSql('h', 'account_handovers')}`, [userId, new Date().toISOString()])) {
+  if (blocked!.results.length) {
     throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Reassign your upcoming bookings before deleting your account.' })
   }
 
@@ -504,8 +502,9 @@ function buildAuth(env: CloudflareEnv) {
     await publishAccessInvalidation(env, { organizationId })
   }
   // The provider's endpoint schema strips additional fields. Capture the picker choice before parsing.
-  const removalHandover = defineRequestState<{ to?: string }>(() => ({}))
-  type AccountDeparture = { kind: 'member' | 'calendar'; id: string; organizationId: string; userId: string }
+  type DepartureMember = { id: string; organizationId: string; userId: string }
+  const removalHandover = defineRequestState<{ to?: string; member?: DepartureMember }>(() => ({}))
+  type AccountDeparture = DepartureMember & { kind: 'member' | 'calendar' }
   const accountDeparture = defineRequestState<{ userId: string; records: AccountDeparture[] } | null>(() => null)
   const baseAdapter = drizzleAdapter(drizzle(d1, { schema }), { provider: 'sqlite', schema })
   const database: typeof baseAdapter = (options) => {
@@ -513,6 +512,10 @@ function buildAuth(env: CloudflareEnv) {
     const withDeparture: typeof adapter = { ...adapter, transaction: callback => adapter.transaction(() => callback(withDeparture)), delete: async (input) => {
       const { model, where } = input
       if (model !== 'member' && model !== 'user') return adapter.delete(input)
+      const context = getCurrentAuthEndpointContext()
+      const leaving = context.path === '/organization/leave'
+      const removing = context.path === '/organization/remove-member'
+      if (model === 'member' && !leaving && !removing) return adapter.delete(input)
       const key = where[0]
       if (where.length !== 1 || key?.field !== 'id' || (key.operator && key.operator !== 'eq') || typeof key.value !== 'string') {
         throw new Error(`Unexpected Better Auth ${model} delete predicate`)
@@ -520,15 +523,14 @@ function buildAuth(env: CloudflareEnv) {
       const id = key.value
       const snapshot = model === 'user' ? await accountDeparture.get() : null
       const account = snapshot?.userId === id ? snapshot.records : null
-      const membership = model === 'member' ? await queryFirst<AccountDeparture>(db,
-        "SELECT 'member' AS kind, id, organizationId, userId FROM member WHERE id = ?", [id]) : undefined
-      if (model === 'member' && !membership) throw new APIError('CONFLICT', { message: 'This member has already left the workspace.' })
+      const handover = removing ? await removalHandover.get() : undefined
+      const membership = model !== 'member' ? undefined : removing ? handover?.member : await queryFirst<DepartureMember>(db,
+        'SELECT id, organizationId, userId FROM member WHERE id = ?', [id])
+      if (model === 'member' && membership?.id !== id) throw new APIError('CONFLICT', { message: 'This member has already left the workspace.' })
       if (model === 'user' && !account) throw new Error('The account’s memberships were not read before deletion')
 
       const now = new Date().toISOString()
-      const context = getCurrentAuthEndpointContext()
-      const leaving = context.path === '/organization/leave'
-      const chosen = model === 'member' && !leaving ? (await removalHandover.get()).to : undefined
+      const chosen = handover?.to
       const memberships = membership ? [membership] : account!.filter(row => row.kind === 'member')
       // Better Auth authorizes the operation and owns the membership and account lifecycle. Its
       // delete statement and the application writes share one D1 transaction at the adapter boundary.
@@ -572,12 +574,13 @@ function buildAuth(env: CloudflareEnv) {
       if (!batch[account ? audits.length : 0]?.meta.changes) throw invalidBookingHandover(chosen, leaving || Boolean(account))
       const results = batch.slice(1 + audits.length)
       await queueAfterTransactionHook(async () => {
+        const queue = { EVENTS: env.EVENTS }
         let at = 0
         for (const [index, member] of memberships.entries()) {
           const next = at + writes[index]!.length
-          await publishChangedJobs(env, member.organizationId, changedTaskIds(results.slice(at, next)))
+          await publishEvent(queue, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
+          await publishChangedJobs(queue, member.organizationId, changedTaskIds(results.slice(at, next)))
           at = next
-          await publishEvent(env, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
           await publishAccessInvalidation(env, { organizationId: member.organizationId })
         }
       })
@@ -646,11 +649,8 @@ function buildAuth(env: CloudflareEnv) {
           })
         }
       },
-      beforeRemoveMember: async ({ member }: { member: { id: string; organizationId: string } }) => {
-        const { to } = await removalHandover.get()
-        if (!await queryFirst(db, `WITH choice(recipient) AS (VALUES (?))
-          SELECT 1 FROM member m WHERE m.id = ? AND m.organizationId = ? AND ${canHandOverBookingsSql('m', '(SELECT recipient FROM choice)')}`,
-        [to ?? null, member.id, member.organizationId])) throw invalidBookingHandover(to)
+      beforeRemoveMember: async ({ member }: { member: DepartureMember }) => {
+        await removalHandover.set({ ...await removalHandover.get(), member })
       },
       afterUpdateMemberRole: async ({ member, previousRole }: { member: { id: string; organizationId: string; userId: string; role: string }; previousRole: string }) => {
         if (previousRole === member.role) return

@@ -429,12 +429,13 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 }
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow & { conversation_id: string }, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }, shouldNotify = false): Promise<void> {
   const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, dismissed_at = NULL, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
   [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, new Date().toISOString(), row.id])
   if (result.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
-  const publication = publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
+  const publication = row.conversation_id === null ? Promise.resolve()
+    : publishScheduledGuestMessageChange(db, env, { ...row, conversation_id: row.conversation_id }, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
   if (!shouldNotify || values.status !== 'failed') return publication
   const outcomes = await Promise.allSettled([publication, notifyMessageNotDelivered(env, db, row.organization_id, { scheduledMessageId: row.id })])
   raiseSettledFailures('Scheduled message failure', row.id, outcomes, ['publish conversation change', 'notify responsible members'])

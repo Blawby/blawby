@@ -236,6 +236,8 @@ test('recently viewed and cart cards stay private, tenant-scoped and consented w
   const headers = seededSiteHeaders('experience')
   const home = await openTenantPage(page, base + '/', headers)
   expect(home?.status()).toBe(200)
+  // The home says who the business is in the served HTML, for crawlers that run no scripts.
+  expect(serverSchemaTypes(await home!.text())).toEqual(expect.arrayContaining(['LocalBusiness', 'WebSite', 'WebPage']))
   await expect(page.locator('[data-recently-viewed]')).toHaveCount(0)
   await context.addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])
   await page.goto(`${base}/products/${product.slug}`)

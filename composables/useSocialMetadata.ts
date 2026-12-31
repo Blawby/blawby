@@ -10,6 +10,7 @@ import type { PublicLocaleRepresentation } from '~/utils/public-resource-contrac
 import type { TenantPageHowToData } from '~/utils/tenant-page-blocks'
 import { markdownToPlainText } from '~/utils/markdown'
 import { isDemoHost, isDemoOrganization } from '~/shared/demo'
+import { getBusinessSchemaTypes } from '~/utils/vertical-copy'
 
 export interface PageBreadcrumb {
   name: string
@@ -178,8 +179,11 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
     // An article's transcript is its video's: the first transcript block, as plain text, on the first video.
     const transcriptBlock = value.article ? blocks.find(block => block.type === 'transcript') : undefined
     const videos = videoObjectNodes(blocks, tags.canonicalUrl, transcriptBlock ? markdownToPlainText(String(transcriptBlock.data.markdown ?? '')) : null)
+    // A site's home names the business itself, so it always says who the business is.
+    const isHome = value.path === '/'
     const shouldEmitSchema = (
       site === 'platform'
+      || isHome
       || value.schema === true
       || Boolean(value.breadcrumbs?.length)
       || Boolean(value.faqItems?.length)
@@ -203,7 +207,7 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
       ...(shell?.compliance.value?.same_as ?? []),
     ])).filter(Boolean)
     const organizationNode: ApiRecord = {
-      '@type': 'Organization',
+      '@type': site === 'platform' ? 'Organization' : getBusinessSchemaTypes(organization.vertical),
       '@id': organizationId,
       name: organization.name,
       url: organizationRoot,
@@ -316,6 +320,8 @@ export function useSocialMetadata(input: MaybeRefOrGetter<PageSocialMetadataInpu
         }
       }
     }
+
+    if (isHome && site !== 'platform') webpageNode.mainEntity ??= { '@id': organizationId }
 
     if (value.schemaPageType === 'SoftwareApplication' && value.softwareApplication) {
       Object.assign(webpageNode, {

@@ -6,7 +6,7 @@ import { isDemoOrganization } from '~/shared/demo'
 import { groupMessagePhotos, messagePhotosQuery, type MessagePhotoRow } from './attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import type { ReplyEmailEnv } from '~/server/utils/submission-messages'
-import { MessageStateConflictError, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
+import { MIRRORED_EVENT, MessageStateConflictError, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
 import { buildReplyToAddress } from '~/server/utils/reply-address'
 import { emailSender, getEmailDeliveryMode, isEmailMessageId, sendEmail, type EmailInput } from '~/server/utils/email-delivery'
 import { isRecord } from '~/server/utils/type-guards'
@@ -369,7 +369,8 @@ export const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
 /**
  * Whether this delivery is a failure still waiting on the business, the "!" of
  * iOS Messages: not sent again, not dismissed, and no later message on the same
- * channel was accepted (in a class or date's conversation, to the same address).
+ * channel was accepted (in a class or date's conversation, to the same address)
+ * or written by the business on that channel itself and mirrored here.
  */
 export const markedDeliverySql = (d: string) => `(${d}.purpose IN ${REPLY_PURPOSES_SQL}
   AND (${d}.status = 'failed' OR (${d}.status = 'pending' AND ${d}.error IS NOT NULL)) AND ${d}.dismissed_at IS NULL
@@ -380,7 +381,11 @@ export const markedDeliverySql = (d: string) => `(${d}.purpose IN ${REPLY_PURPOS
     JOIN guest_thread_deliveries accepted ON accepted.message_id = later.id
     WHERE failed.id = ${d}.message_id AND accepted.purpose IN ${REPLY_PURPOSES_SQL} AND accepted.channel = ${d}.channel
       AND accepted.status IN ('accepted', 'sent', 'delivered', 'read')
-      AND (held.kind <> 'session' OR json_extract(accepted.email_json, '$.message.to') = json_extract(${d}.email_json, '$.message.to'))))`
+      AND (held.kind <> 'session' OR json_extract(accepted.email_json, '$.message.to') = json_extract(${d}.email_json, '$.message.to')))
+  AND NOT EXISTS (SELECT 1 FROM messages failed
+    JOIN messages answered ON answered.conversation_id = failed.conversation_id AND answered.sequence > failed.sequence
+    WHERE failed.id = ${d}.message_id AND answered.event_name = '${MIRRORED_EVENT}' AND answered.author_kind = 'member' AND answered.channel = ${d}.channel
+      AND julianday(COALESCE(json_extract(answered.payload_json, '$.provider_inserted_at'), answered.occurred_at)) > julianday(failed.occurred_at)))`
 
 /**
  * The Blawby delivery status a Resend email event means, or null for an
@@ -500,8 +505,11 @@ export async function latestEmailAttempt(db: DbClient, original: Pick<GuestThrea
  * The new attempt carries the failure it retries until its own outcome is written.
  */
 async function emailReplyAttempt(db: DbClient, original: GuestThreadDeliveryRow, to: string, resend: boolean) {
+  // A retry whose outcome is not written yet is the other request's send.
+  if (resend && original.status === 'pending' && original.error) throw new DeliveryAlreadyResentError()
   if (original.status !== 'failed') return original
   const current = await latestEmailAttempt(db, original)
+  if (resend && current.status === 'pending' && current.error) throw new DeliveryAlreadyResentError()
   if (!resend || current.status !== 'failed') return current
   const sameAddress = current.email_json === null || readEmailSnapshot(current.email_json).message.to.trim().toLowerCase() === to.trim().toLowerCase()
   if (current.provider_message_id === null && sameAddress) return current

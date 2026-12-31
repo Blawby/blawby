@@ -3,7 +3,7 @@ import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/d
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, findMessageByDedupeKey, parseMessagePayload, type appendChatMessage, type ConversationRow, type MessageRow } from './conversations'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
-import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, latestEmailAttempt, supersededDeliverySql } from './guest-threads/deliveries'
+import { DeliveryAlreadyResentError, deliverGuestThreadEmail, getDeliveryById, isDeliverySent, latestEmailAttempt, supersededDeliverySql } from './guest-threads/deliveries'
 import { emailProvider, getOrganizationBrandName, operationDedupeKey, renderMemberReply, type OperationFailure } from './guest-threads/operations'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -54,7 +54,7 @@ function sessionDeliveryId(conversationId: string, idempotencyKey: string, booki
  * one at its start or end (`actorUserId` null): written once, with a
  * pending email receipt for each booking that has an address, then emailed
  * to each. A replay of the key returns the same message and sends only what
- * has not been sent. Any email that fails is reported, with the message saved.
+ * has not been tried; a failed email is sent again only by Try again. Any email that fails is reported, with the message saved.
  */
 export async function deliverSessionReply(db: DbClient, input: {
   conversation: ConversationRow
@@ -103,6 +103,7 @@ export async function deliverSessionReply(db: DbClient, input: {
   const fromName = await getOrganizationBrandName(db, conversation.organization_id)
   const failed: string[] = []
   let retried = 0
+  let inFlight = 0
   for (const recipient of emailed) {
     const delivery = await getDeliveryById(db, sessionDeliveryId(conversation.id, idempotencyKey, recipient.booking_id))
     // A booking confirmed after the message was first written has no receipt for it: it reads the message in the thread.
@@ -111,7 +112,8 @@ export async function deliverSessionReply(db: DbClient, input: {
     if (input.retryMessageId) {
       // Try again reaches only those whose delivery failed.
       const latest = await latestEmailAttempt(db, delivery)
-      if (latest.status !== 'failed' && !(latest.status === 'pending' && latest.error)) continue
+      if (latest.status === 'pending' && latest.error) inFlight++
+      if (latest.status !== 'failed') continue
       retried++
     } else if (isDeliverySent(delivery) && !delivery.error) continue
     const email = await renderMemberReply(env, db, conversation.organization_id, fromName, message, recipient.locale ?? undefined, photoCount, recipient.conversation_id)
@@ -120,9 +122,11 @@ export async function deliverSessionReply(db: DbClient, input: {
     })
     if (outcome.status === 'failed' || outcome.error) failed.push(recipient.name ?? recipient.email)
   }
+  // What is left is another request's send.
+  if (input.retryMessageId && !retried && inFlight) throw new DeliveryAlreadyResentError()
   // Whoever it failed to is no longer booked: nothing was sent, and the person is told so.
   if (input.retryMessageId && !retried && await queryFirst(db, `SELECT 1 FROM guest_thread_deliveries d
-    WHERE d.message_id = ? AND d.status = 'failed' AND NOT ${supersededDeliverySql('d')}`, [message.id])) {
+    WHERE d.message_id = ? AND (d.status = 'failed' OR (d.status = 'pending' AND d.error IS NOT NULL)) AND NOT ${supersededDeliverySql('d')}`, [message.id])) {
     return {
       ok: false, status: 409, reason: 'delivery_failed', code: 'GUEST_UNREACHABLE', field: 'guests', operation_completed: false,
       conversation_id: conversation.id, message: 'The guest this failed to reach is no longer booked, so there is nobody to send it to again.',
@@ -131,8 +135,8 @@ export async function deliverSessionReply(db: DbClient, input: {
   if (failed.length) {
     return {
       ok: false, status: 502, reason: 'delivery_failed', code: 'SESSION_EMAIL_FAILED', field: 'guests', mutation_applied: true, operation_completed: false,
-      conversation_id: conversation.id, retry_with_same_idempotency_key: true,
-      message: `Your message is in the conversation, but the email to ${failed.join(', ')} was not sent. Send it again to retry.`,
+      conversation_id: conversation.id, retry_with_same_idempotency_key: false,
+      message: `Your message is in the conversation, but the email to ${failed.join(', ')} was not sent. Use Try again on the message.`,
     }
   }
   return { ok: true, message }

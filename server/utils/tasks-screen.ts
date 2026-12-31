@@ -199,7 +199,8 @@ function taskControls(slug: string, vertical: string | null, locale: string, lis
   const selectedKinds = kind ? kind.split(',') : []
   const kindNodes: DashboardLayoutNode[] = kinds.map(({ value, label, members }) => {
     const selected = value === 'all' ? !scope && !selectedKinds.length : members.some(kind => selectedKinds.includes(kind))
-    const next = scope ? members : selected ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
+    // A filter only partly on is completed by a click, not cleared.
+    const next = scope ? members : members.every(member => selectedKinds.includes(member)) ? selectedKinds.filter(kind => members.every(member => member !== kind)) : [...new Set([...selectedKinds, ...members])]
     return { id: `task-kind-${value}`, kind: 'text', text: t(label), selected, style: selected ? 'filter_on' : 'filter',
       action: scope && selected && value !== 'all' && selectedKinds.every(kind => members.some(member => member === kind)) ? scopedTarget(scope, {}) : target({ kind: value === 'all' ? undefined : next.join(',') || undefined }) }
   })

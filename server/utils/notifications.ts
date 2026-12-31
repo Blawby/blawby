@@ -2114,6 +2114,11 @@ export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClie
     JOIN conversations c ON c.organization_id = f.organization_id
       AND (c.id = f.conversation_id OR (f.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = f.booking_id))
     JOIN organization o ON o.id = c.organization_id`, [organizationId, id])
+  // Try again can take the failure back before it is read here: there is nothing left to tell.
+  if (!row && await queryFirst(db, scheduled
+    ? "SELECT 1 FROM scheduled_guest_messages WHERE organization_id = ? AND id = ? AND status <> 'failed'"
+    : "SELECT 1 FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status <> 'failed'",
+  [organizationId, id])) return
   if (!row?.title) throw new Error(`Failed automatic message ${id} has no title or conversation to open`)
   if (row.blocked_at !== null) return
   const conversationUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: row.location_id, threadId: row.conversation_id })

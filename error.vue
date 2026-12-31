@@ -24,7 +24,7 @@
         v-if="organization"
         type="button"
         class="inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer"
-        @click="clearError({ redirect: '/' })"
+        @click="clearError({ redirect: localePath('/') })"
       >
         {{ t('error_page.home') }}
       </button>
@@ -81,7 +81,7 @@ const route = useRoute()
 // The language of an error is the URL's prefix when the site publishes it, else the site's own. It is decided here, so
 // the server's render and the browser's are the same page.
 const publicLocale = useState<string>('public-locale', () => 'en')
-const { t } = useI18n()
+const { t, localePath } = useI18n()
 if (organization) {
   const prefix = splitLocalePrefix(route.path).localeSegment
   publicLocale.value = prefix && organization.published_locales.includes(prefix) ? prefix : organization.source_locale

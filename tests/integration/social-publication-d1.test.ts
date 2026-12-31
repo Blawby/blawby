@@ -670,6 +670,7 @@ test('publication: one external post per target, and a lost provider reply needs
     const publishedMeanwhile = await publishPost(env, 'org-a', editedMeanwhile.post.id, { expectedUpdatedAt: editedMeanwhile.post.updated_at, targets: [targets.instagram()] }, 'owner')
     assert.deepEqual([editRefused, publishedMeanwhile.outcomes[0]!.status], [true, 'published'])
     assert.equal((await getPost(db, env, 'org-a', editedMeanwhile.post.id))!.body, 'As published')
+    await publishedOnMeta(editedMeanwhile.post.id, 'instagram')
 
     // A destination Publish now refused stays scheduled, and is sent at its time once the post can go.
     const refusedNow = await create('key-refused-now', { body: '#tag '.repeat(31), media: [{ asset_id: 'a1', slot: 'cover' }] })

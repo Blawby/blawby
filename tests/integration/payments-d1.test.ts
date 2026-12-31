@@ -1056,11 +1056,18 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     let nativeStatus = 'processing'
     let cancellations = 0
     let intentReads = 0
+    let intentCustomer: string | null = null
+    const sessionCustomers: string[] = []
     const originalFetch = globalThis.fetch
     t.mock.method(globalThis, 'fetch', async (request, init) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
       if (url.origin !== 'https://api.stripe.com') return originalFetch(request, init)
       assert.equal(new Headers(init?.headers).get('stripe-account'), 'acct_seller')
+      if (url.pathname === '/v1/customer_sessions') {
+        const customer = new URLSearchParams(String(init?.body)).get('customer')!
+        sessionCustomers.push(customer)
+        return Response.json({ object: 'customer_session', client_secret: `cuss_${customer}`, customer })
+      }
       if (init?.method === 'POST') {
         assert.equal(url.pathname, '/v1/payment_intents/pi_changing/cancel')
         assert.equal(new URLSearchParams(String(init.body)).get('cancellation_reason'), 'requested_by_customer')
@@ -1073,7 +1080,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
         assert.equal(url.pathname, '/v1/payment_intents/pi_changing')
         intentReads++
       }
-      return Response.json({ id: 'pi_changing', object: 'payment_intent', status: nativeStatus, amount: 20000, currency: 'usd', livemode: false, payment_method_types: ['card'], metadata: { krabiclaw_payment_id: 'changing' } })
+      return Response.json({ id: 'pi_changing', object: 'payment_intent', status: nativeStatus, amount: 20000, currency: 'usd', livemode: false, customer: intentCustomer, payment_method_types: ['card'], metadata: { krabiclaw_payment_id: 'changing' } })
     })
     const app = new H3()
     app.use(event => { event.context.organizationId = event.req.headers.get('x-test-organization') ?? ORG })
@@ -1105,6 +1112,20 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
       payment_method_configuration: 'pmc_cabin', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })
+    // The guest's email is later verified by an account with a Customer here, which takes over the payment. Whoever holds the
+    // claim gets that account's saved cards only when the intent was opened for its Customer.
+    const checkoutBuyer = await db.prepare("SELECT buyer_user_id FROM payments WHERE id='changing'").first<string | null>('buyer_user_id')
+    await db.prepare("INSERT INTO stripe_connected_customers(user_id,stripe_account_id,livemode,stripe_customer_id,created_at) SELECT 'verified',stripe_account_id,livemode,'cus_linked',? FROM payments WHERE id='changing'").bind(NOW).run()
+    await db.prepare("UPDATE payments SET buyer_user_id='verified' WHERE id='changing'").run()
+    for (const [customer, secret] of [[null, null], ['cus_other', null], ['cus_linked', 'cuss_cus_linked']] as const) {
+      intentCustomer = customer
+      const linked = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/payments/changing?claim=${claims.get('changing')!}`), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(linked.status, 200, await linked.clone().text())
+      assert.deepEqual(await linked.json(), { ...open, customer_session_client_secret: secret })
+    }
+    assert.deepEqual(sessionCustomers, ['cus_linked'])
+    intentCustomer = null
+    await db.prepare("UPDATE payments SET buyer_user_id=? WHERE id='changing'").bind(checkoutBuyer).run()
     for (const column of ['checkout_expires_at', 'return_expires_at']) {
       const expiry = await db.prepare(`SELECT ${column} AS expires_at FROM payments WHERE id='changing'`).first<string>('expires_at')
       assert(expiry)

@@ -21,6 +21,14 @@
       </p>
 
       <button
+        v-if="isFailed"
+        type="button"
+        class="mb-3 inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer"
+        @click="reload"
+      >
+        {{ t('checkout_state.try_again') }}
+      </button>
+      <button
         v-if="organization"
         type="button"
         class="inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer"
@@ -55,6 +63,9 @@ const errorStatusCode = computed(() => props.error.statusCode ?? props.error.sta
 const isNotFound = computed(() => errorStatusCode.value === 404)
 const isGone = computed(() => errorStatusCode.value === 410)
 const isLocked = computed(() => errorStatusCode.value === 403)
+const isFailed = computed(() => !isNotFound.value && !isGone.value && !isLocked.value)
+// The document itself again, at the address it has: a payment link's claim is in its fragment.
+const reload = () => window.location.reload()
 
 // An unknown host has no organization. Error rendering must not invoke the
 // strict context used by a resolved public site. Nuxt's native error payload

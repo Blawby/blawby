@@ -241,15 +241,16 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
     const stripe = createStripeClient(keys.secretKey, 'payments', env.DB)
     // A checkout still held whose buyer has never had a method reviewed has nothing at Stripe to report: the form opens from
     // what was saved. After a review only Stripe knows whether the payment is processing, was refused, or waits on the
-    // microdeposit page whose address it issues, and a released checkout's cancellation reason is Stripe's.
-    const untouched = payment.checkout_active === 1 && payment.review_json === null && payment.captured_amount === 0
+    // microdeposit page whose address it issues, and a released checkout's cancellation reason is Stripe's. A buyer with a
+    // Customer here is read too: the payment's buyer can change after checkout, and only the intent says whose it was opened for.
+    const untouched = payment.stripe_customer_id === null && payment.checkout_active === 1 && payment.review_json === null && payment.captured_amount === 0
     const { intent, state } = untouched ? { intent: null, state: lapsed(payment, now) ? 'expired' as const : 'open' as const } : await readCheckoutIntent(stripe, payment, now)
     const snapshot = snapshotOf(payment)
     if (intent && stripeMetadataId('payment', intent.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
-    // Stripe's own saved-card features for a signed-in buyer, scoped to the Customer the intent was opened for.
+    // Stripe's own saved-card features, only for the Customer the intent was opened for: whoever holds the claim gets this secret.
     let customerSession: string | null = null
-    const customerId = payment.stripe_customer_id
-    if (state === 'open' && customerId) {
+    const customerId = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id
+    if (state === 'open' && customerId && payment.stripe_customer_id === customerId) {
       const session = await stripe.customerSessions.create({ customer: customerId, components: { payment_element: { enabled: true, features: { payment_method_save: 'enabled', payment_method_save_usage: 'off_session', payment_method_redisplay: 'enabled', payment_method_redisplay_limit: 10, payment_method_remove: 'enabled' } } } }, { stripeAccount: payment.stripe_account_id })
       customerSession = session.client_secret
     }

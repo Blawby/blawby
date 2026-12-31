@@ -4560,7 +4560,7 @@ test.describe('dashboard pane hierarchy', () => {
         { channel: 'instagram', status: 'skipped', code: 'not_connected' },
       ] })
       await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts/${id}?publish_failure=instagram%3Anot_connected`)
-      await expect(editor.getByText('Instagram · Not published. Reconnect Instagram, then publish again.', { exact: false })).toBeVisible()
+      await expect(editor.getByText('Instagram · Not published. Connect Instagram, then publish.', { exact: false })).toBeVisible()
       await expect(editor.getByText('Published on Website', { exact: true })).toBeVisible()
       await expect(editor.getByRole('button', { name: 'Publish again', exact: true })).toHaveCount(0)
       await saveDashboardFixesEvidence(page, testInfo, 'website-post-partial-publish-375.png')

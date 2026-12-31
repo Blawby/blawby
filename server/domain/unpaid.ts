@@ -349,7 +349,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
   const money = stayMoney(booking, booking)
   return {
-    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: money.balance_minor,
+    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
   }
 }

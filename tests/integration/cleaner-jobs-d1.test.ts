@@ -284,10 +284,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     }
     // Under its own job's card a reminder says only when the job is; its alert still names the job.
     const said = async (kind: 'evening' | 'morning') => (await conversationPageFor(db, env, cleaner, thread.id)).entries
-      .filter(entry => entry.type === 'message' && entry.automatic).map(entry => 'body' in entry ? entry.body : null).filter(body => body === `Reminder · ${kind === 'evening' ? 'tomorrow' : 'today'}, 10:00 AM`).length
+      .filter(entry => entry.type === 'message' && entry.automatic).map(entry => 'body' in entry ? entry.body : null).filter(body => body === `Reminder · ${kind === 'evening' ? 'tomorrow' : 'today'}, 10:00 AM MT`).length
     assert.deepEqual([await said('evening'), await said('morning')], [1, 1])
     assert.deepEqual((await db.prepare("SELECT body FROM scheduled_guest_messages WHERE task_id = ? AND id LIKE 'reminder:%' ORDER BY due_at").bind(turnover.id).all()).results,
-      [{ body: 'Tomorrow: clean Cabin after the 10:00 AM checkout.' }, { body: 'Today: clean Cabin after the 10:00 AM checkout.' }])
+      [{ body: 'Tomorrow: clean Cabin after the 10:00 AM MT checkout.' }, { body: 'Today: clean Cabin after the 10:00 AM MT checkout.' }])
     const warningId = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.key') = ?").bind(thread.id, `warning:${turnover.id}:${turnover.due_at}`).first<string>('id')
     assert.deepEqual(await alerted(warningId!), ['admin@example.test'], 'only the host who enabled Tasks email receives it')
     assert.equal(await runOrganizationJobs(queue, env, db, ORG, at(day(3), '13:05')), at(day(4), '18:00').toISOString(), 'only Lee’s turnover is still pending')
@@ -549,19 +549,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       { kind: 'maintenance', subject_type: 'message', subject_id: 'ac-report', product_id: cabin.id, location_id: 'cabin-site', assigned_member_id: 'm-fixer', claim_role: null })
 
     const readToday = async (input: Parameters<typeof prepareToday>[0]) => { const plan = prepareToday(input); return plan.read(await executeBatch(db, plan.queries)) }
-    const beforePost = await readToday({ slug: ORG, userId: owner.userId, range: 'today', now: at(day(5), '09:00'), document: true })
-    const repairItem = `task:${ac.id}`
-    // The owner can open the repair. Only the assignee gets a separate Done control.
-    const repairDetailAction = beforePost.document?.screen.layout.body.children?.flatMap(section => section.children ?? [])
-      .find(card => card.id === `today-item:${repairItem}`)?.action
-    assert.ok(repairDetailAction?.kind === 'route')
-    const repairDetail = resolveDashboardRoute(repairDetailAction.to)
+    // The write that assigned the job opened its conversation, so its screen has it before any queued job runs.
+    const repairTo = `/dashboard/${ORG}/tasks/${ac.id}`
+    const repairDetail = resolveDashboardRoute(repairTo)
     assert.ok(repairDetail?.id === 'organization-task')
     const pendingLabel = platformText('en', 'cms.job_conversation_pending')
-    const pendingRepair = await readTaskDetail(repairDetail.documentPath)
-    assert.deepEqual(pendingRepair.find(row => row.id === 'job-conversation-pending'),
-      { id: 'job-conversation-pending', group: 'links', label: pendingLabel })
-    assert.equal(pendingRepair.some(row => row.id === 'conversation'), false)
+    const writtenRepair = await readTaskDetail(repairDetail.documentPath)
+    assert.equal(writtenRepair.some(row => row.id === 'job-conversation-pending' || row.label === pendingLabel), false)
+    assert.equal(writtenRepair.some(row => row.id === 'conversation'), true)
 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '09:00'))
 
@@ -572,7 +567,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const postedRepair = await readTaskDetail(repairDetail.documentPath)
     assert.equal(postedRepair.some(row => row.id === 'job-conversation-pending' || row.label === pendingLabel), false)
     const conversationTo = `/dashboard/${ORG}/messages/${repairThread!.id}`
-    const repairConversation = `${conversationTo}?${new URLSearchParams({ back: repairDetailAction.to })}`
+    const repairConversation = `${conversationTo}?${new URLSearchParams({ back: repairTo })}`
     assert.deepEqual(postedRepair.find(row => row.to === repairConversation),
       { id: 'conversation', group: 'links', label: platformText('en', 'cms.open_conversation'), to: repairConversation, pill_action: true, icon: 'i-lucide-message-circle' })
     assert.equal((await db.prepare('SELECT location_id FROM conversations WHERE id = ?').bind(repairThread!.id).first<string>('location_id')), 'cabin-site')
@@ -1042,24 +1037,15 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:32'))
     await acceptTask(db, cara, fayClean.id, { version: fayClean.version })
     assert.equal((await getTask(db, ownerViewer, fayClean.id)).confirmation?.label, 'Confirmed by Cara')
-    // The owner already sits in the thread when taking the clean by hand. The old post is still there while the new assignment is queued.
+    // The owner already sits in the thread when taking the clean by hand: the write posts their job, so Done is theirs at once.
     const fayThread = (await teamThreads(owner)).find(item => item.booking_id === fay.id)
     assert.ok(fayThread)
-    const fayPost = (await conversationPageFor(db, env, owner, fayThread.id)).entries.find(entry => entry.type === 'message' && entry.job)
-    assert.ok(fayPost?.type === 'message')
     const ownerHandoff = await updateTask(db, ownerViewer, fayClean.id, { version: (await taskRow(`turnover:${fay.id}`))!.version, assigned_member_id: ownerViewer.memberId })
+    // Whoever takes the job has read their own post, before any queued delivery.
+    assert.equal(await isUnread(db, owner, fayThread.id), false)
     const ownerHandoffPage = await conversationPageFor(db, env, owner, fayThread.id)
-    const previousFayPost = ownerHandoffPage.entries.find(entry => entry.id === fayPost.id)
-    assert.ok(previousFayPost?.type === 'message' && previousFayPost.job)
-    assert.equal(ownerHandoffPage.job_actions?.[fayPost.id], fayClean.id)
-    assert.equal(ownerHandoffPage.job_responses?.[fayPost.id], undefined)
-    for (const answer of [acceptTask, declineTask]) {
-      await assert.rejects(answer(db, ownerViewer, fayClean.id, { version: ownerHandoff.version, reason: null }),
-        { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
-      const after = await conversationPageFor(db, env, owner, fayThread.id)
-      assert.equal(after.job_responses?.[fayPost.id], undefined)
-      assert.equal(await db.prepare('SELECT id FROM messages WHERE dedupe_key = ?').bind(`task-response:${fayClean.id}:${ownerHandoff.version + 1}`).first(), null)
-    }
+    assert.deepEqual(Object.values(ownerHandoffPage.job_actions ?? {}), [fayClean.id])
+    assert.deepEqual(Object.values(ownerHandoffPage.job_responses ?? {}).map(response => response.task_id), [fayClean.id])
     // Handed back by hand, it is confirmed only once Cara accepts again.
     await updateTask(db, ownerViewer, fayClean.id, { version: ownerHandoff.version, assigned_member_id: cara.memberId })
     assert.equal((await getTask(db, ownerViewer, fayClean.id)).confirmation?.label, 'Not confirmed yet')
@@ -1124,24 +1110,25 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.ok(afterOpen)
     assert.deepEqual([afterOpen.assigned_member_id, afterOpen.accepted_member_id, afterOpen.accepted_at, afterOpen.claim_role, afterOpen.version],
       [gusClean.assigned_member_id, null, null, gusClean.claim_role, gusClean.version])
+    // The write that assigns a job records the alert the queued delivery sends, by the preferences held then.
+    for (const userId of [cara.principal.userId, dot.principal.userId]) {
+      await setNotificationPreference(db, env, userId, 'tasks', { email: true, whatsapp: false, push: false })
+    }
     const race = await Promise.allSettled([acceptTask(db, cara, gusClean.id, { version: gusClean.version }), acceptTask(db, dot, gusClean.id, { version: gusClean.version })])
     assert.equal(race.filter(result => result.status === 'fulfilled').length, 1)
     assert.ok(race.some(result => result.status === 'rejected' && (result.reason as { data?: { code?: string } }).data?.code === 'TASK_CLAIM_UNAVAILABLE'))
     const won = (await taskRow(`turnover:${gus.id}`))!
     assert.ok(['m-cara', 'm-dot'].includes(won.assigned_member_id!) && won.accepted_member_id === won.assigned_member_id && won.claim_role === null)
-    // Neither Done nor Skip can leave the winning cleaner’s team without a record.
+    // Taking it opens its conversation in the same write, so the winner can close it at once.
     const winner = won.assigned_member_id === cara.memberId ? cara : dot
     const claimed = race.find(result => result.status === 'fulfilled')!.value
     const listedWinner = async () => (await listTasks(db, winner, { range: 'today', assignee: 'me' }, offerAt))
       .sections.flatMap(section => section.tasks).find(task => task.id === won.id)
-    const pendingJob = await listedWinner()
-    assert.deepEqual([pendingJob?.can.complete, pendingJob?.can.skip, pendingJob?.action, pendingJob?.dismiss], [false, false, null, null])
-    assert.deepEqual([claimed.can.complete, claimed.can.skip, claimed.action, claimed.dismiss], [false, false, null, null])
+    const takenJob = await listedWinner()
+    assert.deepEqual([takenJob?.can.complete, takenJob?.can.skip, claimed.can.complete, claimed.can.skip], [true, true, true, true])
     const membership = membershipBySlugQuery(ORG, winner.principal.userId)
     const winningDetail = () => executeBatch(db, detailPlan.queries.map(query => withViewer(membership, query))).then(rows => detailPlan.read(rows, winner))
-    assert.equal((await winningDetail()).can.complete, false)
-    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, winner, won.id, { status, env }),
-      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
+    assert.equal((await winningDetail()).can.complete, true)
     assert.equal((await taskRow(`turnover:${gus.id}`))!.status, 'open')
     // An offered clean handed to Ann by hand is hers, not offered: no one else can take it.
     const hal = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'hal', check_in_date: day(28), check_out_date: day(29), adults: 1, guest_name: 'Hal', guest_email: 'hal@example.test', total_minor: 15_000 })
@@ -1150,15 +1137,10 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await updateTask(db, ownerViewer, halClean.id, { version: halClean.version, assigned_member_id: 'm-cara' })
     const handedHal = (await taskRow(`turnover:${hal.id}`))!
     assert.deepEqual([handedHal.claim_role, handedHal.accepted_member_id, (await getTask(db, ownerViewer, halClean.id)).confirmation?.label], [null, null, 'Not confirmed yet'])
-    for (const status of ['done', 'skipped'] as const) await assert.rejects(closeTask(db, cara, halClean.id, { status, env }),
-      { status: 409, data: { code: 'JOB_CONVERSATION_PENDING', field: 'task_id' } })
-    const assignedBeforePost = await getTask(db, cara, halClean.id)
-    assert.deepEqual([assignedBeforePost.can.complete, assignedBeforePost.can.skip], [false, false])
+    const assignedByWrite = await getTask(db, cara, halClean.id)
+    assert.deepEqual([assignedByWrite.can.complete, assignedByWrite.can.skip], [true, true])
 
     // The cleaner can finish as soon as D1 commits the assignment, while its email alert is still being prepared.
-    for (const userId of new Set([winner.principal.userId, cara.principal.userId])) {
-      await setNotificationPreference(db, env, userId, 'tasks', { email: true, whatsapp: false, push: false })
-    }
     const assignmentPosts = db.prepare(`SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
       WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id = ? AND m.author_kind = ?
         AND json_extract(m.payload_json, '$.job.task_id') = ? AND json_extract(m.payload_json, '$.member_id') = ?`)
@@ -1183,17 +1165,19 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     } })
     const failingEnv = { ...env }
     delete failingEnv.EMAIL_REPLY_SECRET
-    for (const [deliveryDb, taskId] of [[racing, won.id], [db, halClean.id]] as const) {
-      await assert.rejects(postJobs(failingEnv, deliveryDb, ORG, [taskId], false, null), (error: unknown) => {
-        assert.ok(error instanceof AggregateError)
-        assert.equal(error.errors.length, 1)
-        const [notification] = error.errors
-        assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
-        assert.equal(notification.cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
-        return true
-      })
-    }
-    assert.ok(interleavedPost, 'the winning assignment committed before the alert failed')
+    // Whoever takes a clean is not alerted about it: the queued delivery owes them nothing, so it needs no mail to send.
+    await postJobs(failingEnv, racing, ORG, [won.id], false, winner.principal.userId)
+    await assert.rejects(postJobs(failingEnv, db, ORG, [halClean.id], false, ownerViewer.principal.userId), (error: unknown) => {
+      assert.ok(error instanceof AggregateError)
+      assert.equal(error.errors.length, 1)
+      const [notification] = error.errors
+      assert.ok(notification instanceof AggregateError && notification.cause instanceof Error)
+      let cause: Error = notification.cause
+      while (cause.cause instanceof Error) cause = cause.cause
+      assert.equal(cause.message, 'EMAIL_REPLY_SECRET is required to sign and verify reply addresses')
+      return true
+    })
+    assert.ok(interleavedPost, 'the winner closed during the delivery of their own claim')
 
     // The handoff's alert failed before any outcome existed. The cleaner can still finish before a retry.
     const directAssignment = assignmentPosts.bind(ORG, hal.id, PLATFORM_MESSAGE_AUTHOR_KIND, halClean.id, cara.memberId)
@@ -1226,17 +1210,11 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       .bind(PLATFORM_MESSAGE_AUTHOR_KIND, winner === cara ? 'Cara accepted this clean.' : 'Dot accepted this clean.', won.id).all()).results,
     [{ post_id: interleavedPost, body: 'Done', author_user_id: winner.principal.userId }])
 
-    // A pending alert must respect an opt-out before the same job comes back to the cleaner.
-    const claimEmail = assignmentEmails.bind(interleavedPost)
-    const pendingClaim = await claimEmail.first<{ id: string; status: string }>()
-    assert.equal(pendingClaim?.status, 'pending')
-    const { tasks: winnerAlerts } = await getNotificationPreferences(db, winner.principal.userId)
-    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', { ...winnerAlerts, email: false })
+    // Their own claim left them no alert, at the write or on any delivery.
+    assert.deepEqual((await assignmentEmails.bind(interleavedPost).all()).results, [])
     await reopenTask(db, ownerViewer, won.id, { version: (await getTask(db, winner, won.id)).version })
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
     assert.deepEqual((await winningAssignment.all()).results, [{ id: interleavedPost }])
-    assert.deepEqual((await claimEmail.all()).results, [{ id: pendingClaim.id, status: 'skipped', recipient: null }])
-    await setNotificationPreference(db, env, winner.principal.userId, 'tasks', winnerAlerts)
     await assert.rejects(acceptTask(db, dot, halClean.id, { version: handedHal.version }), { status: 404 })
 
     // A default-assigned clean can open to the other cleaners, including a cleaner who manages guest messages.
@@ -1271,11 +1249,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([onOffer?.detail, onOffer?.state], ['', null])
     const halThread = (await teamThreads(owner)).find(item => item.booking_id === hal.id)
     assert.ok(halThread)
-    const beforeClaim = await conversationPageFor(db, env, cara.principal, halThread.id)
     await acceptTask(db, managerCleaner, halClean.id, { version: (await getTask(db, managerCleaner, halClean.id)).version })
-    const beforeHandover = await conversationPageFor(db, env, cara.principal, halThread.id)
-    assert.deepEqual(beforeHandover.entries.map(entry => entry.id), beforeClaim.entries.map(entry => entry.id),
-      'claiming an offer adds no transcript entry while the previous cleaner can still read the thread')
+    await assert.rejects(conversationPageFor(db, env, cara.principal, halThread.id), { status: 404 },
+      'the claim hands the conversation to its new cleaner in the same write')
     assert.equal((await getTask(db, ownerViewer, halClean.id)).confirmation?.label, 'Confirmed by Dot')
     assert.deepEqual(await halWords(), ['Dot accepted', 'Dot accepted'])
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '10:35'))
@@ -1471,7 +1447,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     await updateStayHome(env, db, manager, studio.id, { check_in_time: '16:00' }, 'en')
     const laterCheckIn = await getTask(db, ownerViewer, firstMoveOut.id)
     assert.deepEqual([laterCheckIn.due_at, laterCheckIn.sheet.checkin?.guest], [at(day(56), '16:00').toISOString(), 'Uma · 1 guest'])
-    assert.deepEqual((await warning()).results, [{ due_at: at(day(56), '14:00').toISOString(), body: 'Studio is not marked done and the next guests arrive at 4:00 PM.' }])
+    assert.deepEqual((await warning()).results, [{ due_at: at(day(56), '14:00').toISOString(), body: 'Studio is not marked done and the next guests arrive at 4:00 PM MT.' }])
     const otherClean = await getTask(db, ownerViewer, oldHomeClean.id)
     const scheduledStart = at(day(48), '12:30').toISOString()
     await updateTask(db, ownerViewer, oldHomeClean.id, { version: otherClean.version, starts_at: scheduledStart })
@@ -1481,7 +1457,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     assert.deepEqual([newZone.starts_at, newZone.due_at, newZone.timezone], [returningClean.starts_at,
       localDateTimeToInstant(day(56), '16:00', timezone, 'compatible').toISOString(), timezone])
     assert.deepEqual((await warning()).results, [{ due_at: localDateTimeToInstant(day(56), '14:00', timezone, 'compatible').toISOString(),
-      body: 'Studio is not marked done and the next guests arrive at 4:00 PM.' }])
+      body: 'Studio is not marked done and the next guests arrive at 4:00 PM CT.' }])
     const siblingClean = await getTask(db, ownerViewer, oldHomeClean.id)
     assert.deepEqual([siblingClean.starts_at, siblingClean.timezone], [scheduledStart, timezone])
     // A later booking cannot refresh the clean for an earlier arrival.

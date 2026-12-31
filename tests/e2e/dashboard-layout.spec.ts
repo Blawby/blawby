@@ -6274,16 +6274,21 @@ test('a failed automatic message is marked in Messages, dismissed from its row a
     await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
   } finally {
     try {
-      if (phone) expect((await page.request.patch(locationApi, { params, data: { phone } })).status()).toBe(200)
+      if (phone) {
+        expect((await page.request.patch(locationApi, { params, data: { phone } })).status()).toBe(200)
+        expect((await (await page.request.get(locationApi, { params })).json()).location.phone).toBe(phone)
+      }
       if (template) {
         const removed = await page.request.delete(`/api/dashboard/message-templates/${template.id}`, { params, data: { version: template.version } })
         expect(removed.status(), await removed.text()).toBe(200)
+        expect((await page.request.get(`/api/dashboard/message-templates/${template.id}`, { params })).status()).toBe(404)
       }
       if (bookingId) {
         const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })
         expect(read.status()).toBe(200)
         const cancelled = await page.request.post(`/api/dashboard/bookings/${bookingId}/cancel`, { params, data: { version: (await read.json()).booking.version } })
         expect(cancelled.status(), await cancelled.text()).toBe(200)
+        expect((await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })).json()).booking.status).toBe('cancelled')
       }
     } finally { await release() }
   }

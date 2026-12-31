@@ -528,19 +528,21 @@ function socialReplySender(db: DbClient, env: Parameters<typeof sendScheduledGue
 }
 
 /** The public comment reply an automatic private reply carries, sent once that private reply has been. */
-async function sendSocialPublicReply(send: ReturnType<typeof socialReplySender>, privateReply: MessageRow, commentEntryId: string): Promise<void> {
+async function sendSocialPublicReply(send: ReturnType<typeof socialReplySender>, privateReply: MessageRow, commentEntryId: string): Promise<boolean> {
   const publicReply = parseMessagePayload(privateReply).meta_public_reply
-  if (typeof publicReply === 'string') await send(publicReply, `automatic-reply:${commentEntryId}:public`, commentEntryId)
+  if (typeof publicReply !== 'string') return false
+  await send(publicReply, `automatic-reply:${commentEntryId}:public`, commentEntryId)
+  return true
 }
 
 /** After a person sends a failed automatic reply again: what the original send would have sent after it. */
-export async function finishSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], sent: MessageRow): Promise<void> {
+export async function finishSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], sent: MessageRow): Promise<boolean> {
   const prefix = operationDedupeKey({ threadId: sent.conversation_id, idempotencyKey: 'automatic-reply:' })
-  if (!sent.dedupe_key.startsWith(prefix) || sent.dedupe_key.endsWith(':public')) return
+  if (!sent.dedupe_key.startsWith(prefix) || sent.dedupe_key.endsWith(':public')) return false
   const inbound = await queryFirst<MessageRow>(db, 'SELECT * FROM messages WHERE organization_id = ? AND conversation_id = ? AND id = ?',
     [sent.organization_id, sent.conversation_id, sent.dedupe_key.slice(prefix.length)])
   if (!inbound) throw new Error('The comment this automatic reply answers could not be read')
-  await sendSocialPublicReply(socialReplySender(db, env, inbound), sent, inbound.id)
+  return await sendSocialPublicReply(socialReplySender(db, env, inbound), sent, inbound.id)
 }
 
 export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], input: {

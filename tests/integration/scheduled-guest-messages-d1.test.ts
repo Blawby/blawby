@@ -487,6 +487,8 @@ test('the business outbox sends due messages, leaves future ones pending and rec
           assert.deepEqual([page.not_delivered, entry.not_delivered, entry.retryable], [true, true, true])
           assert.equal((await deliverSessionReply(db, { ...reply, retryMessageId: messageId! }, appendChatMessage)).ok, false)
           assert.deepEqual(posted, ['late@pottery-proof.org'])
+          assert.deepEqual((await db.prepare("SELECT json_extract(email_json, '$.message.to') AS recipient, status FROM guest_thread_deliveries WHERE message_id = ? ORDER BY recipient")
+            .bind(messageId).all()).results, [{ recipient: 'class@example.test', status: 'failed' }, { recipient: 'late@pottery-proof.org', status: 'sent' }])
         } finally {
           globalThis.fetch = realFetch
         }

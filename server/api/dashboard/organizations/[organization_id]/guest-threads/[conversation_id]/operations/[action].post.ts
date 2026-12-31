@@ -71,7 +71,6 @@ export default defineHandler(async (event) => {
       if (entry.channel !== 'instagram' && entry.channel !== 'facebook') return jsonResponse({ error: 'That message is not in this conversation', code: 'MESSAGE_NOT_FOUND', field: 'message_id' }, { status: 404 })
       await assertRoleAllows({ ...principal, permissions: { operations: ['update'] } })
       outcome = (await sendScheduledGuestReply(db, retry)).outcome
-      if (outcome.ok) await finishSocialAutomaticReply(db, env, outcome.message)
     } else if (conversation.kind === 'session') {
       outcome = await deliverSessionReply(db, { ...retry, conversation, actorUserId: principal.userId, photos: [] }, appendChatMessage).catch((error: unknown) => {
         if (error instanceof DeliveryAlreadyResentError) return { ok: false as const, status: 409 as const, reason: 'already_resent' as const }
@@ -83,6 +82,10 @@ export default defineHandler(async (event) => {
     const message = outcome.ok ? { id: outcome.message.id, sequence: outcome.message.sequence } : undefined
     if (outcome.ok || outcome.reason === 'delivery_failed') {
       await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE', chat: !messageChangesToday(conversation, 'member') || undefined })
+    }
+    // After the private reply is published, so a public reply that fails does not hide that it was sent.
+    if (outcome.ok && entry.event_name === SCHEDULED_MESSAGE_EVENT && await finishSocialAutomaticReply(db, env, outcome.message)) {
+      await publishConversationEvent(env, db, { conversationId: threadId, type: 'MESSAGE_UPDATE', chat: true })
     }
     assertConversationOperation(outcome, applicationLocale(event), entry.channel)
     return jsonResponse({ message })

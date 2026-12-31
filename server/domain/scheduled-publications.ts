@@ -49,13 +49,20 @@ const preparationSql = (column: string) => `CASE WHEN kind = 'social_post' AND $
 // from its website publication, independently of the time set for delivery.
 export function publicationSchedule(raw: string | null, publishedAt?: string | null): PublicationSchedule | null {
   if (raw === null) return null
-  const { actor_user_id: _actor, created_at: _created, ...schedule } = JSON.parse(raw) as PublicationSchedule & { actor_user_id?: string | null; created_at?: string }
+  const { actor_user_id: _actor, created_at: _created, run_started: _run, ...schedule } = JSON.parse(raw) as PublicationSchedule & { actor_user_id?: string | null; created_at?: string; run_started?: boolean }
   const date = schedule.published_at ?? publishedAt
   // An invalid stored deadline has no display date. The failed schedule and reason remain on the record and in the host task.
   if (schedule.status === 'failed' && (typeof date !== 'string' || !Number.isFinite(Date.parse(date)))) return null
   if (schedule.published_at !== undefined) return schedule
   if (publishedAt == null) throw new Error('A publication schedule has no publish date')
   return { ...schedule, published_at: publishedAt }
+}
+
+/** A listed record with its schedule read; its status says `scheduled` while one is waiting. */
+export function withPublicationSchedule(row: ApiRecord) {
+  const { schedule, ...record } = row
+  const publication_schedule = publicationSchedule(schedule as string | null, record.published_at)
+  return { ...record, publication_schedule, status: publication_schedule?.status === 'scheduled' ? 'scheduled' : record.status }
 }
 
 export function publicationInstant(value: unknown, timezone?: string): string {
@@ -275,6 +282,9 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
   let outcomes: PublishOutcome[]
   let savedTargets: PublishTarget[] | undefined
   let earlier: PublishOutcome[] = []
+  // Until the run has saved its own results, the schedule's outcomes are Publish now's refusals:
+  // those destinations are still scheduled and are sent at their time.
+  const { run_started } = JSON.parse(document.schedule) as { run_started?: boolean }
   try {
     const date = publicationInstant(document.published_at)
     if (document.kind === 'article') {
@@ -286,7 +296,7 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
     const plan = publicationSchedule(document.schedule, date)!
     savedTargets = parsePublishTargets(plan.targets)
     if (!document.schedule_created_at) throw new Error('The scheduled post has no creation time')
-    earlier = plan.outcomes ?? []
+    earlier = run_started ? plan.outcomes ?? [] : []
     const targets = savedTargets.filter(target => !earlier.some(outcome => outcome.channel === target.channel))
     const result = targets.length ? await publishPost(env, organizationId, document.id, {
       expectedUpdatedAt: document.updated_at, targets, schedule_created_at: document.schedule_created_at,
@@ -302,8 +312,8 @@ async function runPublication(env: CloudflareEnv, organizationId: string, docume
     // Instagram is processing the media: the schedule keeps the other destinations' results and runs again at the next check.
     const settled = outcomes.filter(outcome => outcome.status !== 'preparing')
     // A new preparation is announced; a check that found Instagram still processing changed nothing.
-    if (settled.length === earlier.length) return document.checks_from === null
-    await executeBatch(env.DB, [{ query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}.outcomes', json(?)) WHERE ${where}`,
+    if (run_started && settled.length === earlier.length) return document.checks_from === null
+    await executeBatch(env.DB, [{ query: `UPDATE content_documents SET metadata_json = json_set(metadata_json, '${schedulePath}.outcomes', json(?), '${schedulePath}.run_started', json('true')) WHERE ${where}`,
       params: [JSON.stringify(settled), organizationId, document.id, document.published_at] }])
     return true
   }

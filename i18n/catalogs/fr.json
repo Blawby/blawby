@@ -10,6 +10,8 @@
   "cms.settlement_currency": "Devise de règlement",
   "cms.processing_fees_billed_separately": "Frais de traitement facturés séparément",
   "cms.open_stripe_dashboard": "Ouvrir le Dashboard Stripe",
+  "cms.previous_stripe_account": "Ouvrir le Dashboard Stripe précédent",
+  "cms.previous_stripe_account_detail": "Pour les remboursements, litiges et virements du compte utilisé avant le changement de votre mode de frais de paiement, le {value_1}.",
   "cms.payments_not_offered": "Blawby Payments s’adresse aux entreprises qui prennent des réservations ou vendent sur leur site web.",
   "cms.payment_terms_not_yet_published": "La configuration des paiements sera disponible après la publication des conditions mises à jour.",
   "cms.payment_fee_method": "Mode de facturation des frais",

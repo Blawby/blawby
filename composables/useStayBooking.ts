@@ -378,6 +378,11 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   const breakdown = computed(() => quote.value
     ? quote.value.nightly_groups.map(group => ({ label: t('stay.nightly_line', { price: money(group.price_minor), nights: nightsLabel(group.nights) }), amount: money(group.total_minor) }))
     : [])
+  /** The refundable deposit the home asks for, which the guest pays the host apart from the quote's total. */
+  const depositAmount = computed(() => {
+    const minor = context.value.product.stay?.deposit_minor
+    return minor ? money(minor) : null
+  })
   const priceSummary = computed(() => {
     const current = quote.value
     if (!current) return null
@@ -481,7 +486,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   return {
     checkout, enquiryPath, needsApproval, actionLabel, submittedRequest,
     bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, calendar, calendarPending, calendarError, checkIn, checkOut, dateField, adults, children, infants, rate, maxGuests,
-    quote, quotePending, bookingError, submitting, breakdown, priceSummary, rangeLabel, guestsLabel, nightCount,
+    quote, quotePending, bookingError, submitting, breakdown, depositAmount, priceSummary, rangeLabel, guestsLabel, nightCount,
     openCalendar, loadCalendar, horizon, night, canCheckIn, canCheckOut, checkInHint, checkOutHint, firstCheckIn, earliestCheckOut, selectDay, setCheckIn, setCheckOut, clearDates, clearCheckOut, openBooking, submitBooking, money, nightsLabel, dateLabel,
   }
 }

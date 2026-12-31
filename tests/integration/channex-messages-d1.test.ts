@@ -727,7 +727,7 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.deepEqual(await sendGuestThreadReply(db, { ...cohostRetry, retryMessageId: 'missing-message' }),
       { ok: false, status: 404, reason: 'thread_not_found' })
     const explicitRetry = { ...cohostRetry, retryMessageId: refusedEntry.id }
-    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id })
+    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id, guard: { sql: '1', params: [] } })
     assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
     provider.refuseMessage = true
     assert.partialDeepStrictEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, code: 'CHANNEL_REPLY_FAILED' })
@@ -774,7 +774,7 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     const readBack = (await hostMessages(db, env, result.conversation_id)).filter(entry => entry.body === automatic.body)
     assert.deepEqual(readBack.map(entry => [entry.id, entry.automatic, entry.receipt, entry.retryable]), [[refusedAutomatic.messageId, true, 'Sent', false]])
 
-    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id })
+    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id, guard: { sql: '1', params: [] } })
     const photo = { threadId: result.conversation_id, organizationId: ORG, body: '', idempotencyKey: 'photo-refused', actorUserId: OWNER, env }
     provider.refuseAttachment = true
     assert.equal((await sendGuestThreadReply(db, { ...photo, photos: [{ filename: 'entry.avif', bytes: GUEST_PHOTO }] })).ok, false)

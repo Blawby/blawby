@@ -351,7 +351,8 @@ export const jwks = sqliteTable("jwks", {
 
 // Work someone has to do (server/domain/tasks.ts). Every task but a custom
 // one is opened and closed by the batch that changes its subject: a stay's
-// turnover, a booking awaiting approval, a change that needs the business. Kinds other
+// turnover, a failed scheduled message, a
+// booking awaiting approval, a change that needs the business. Kinds other
 // than custom take their words from the subject, so title is NULL there.
 // assigned_member_id is a Better Auth member.id; like every responsibility it
 // is cleared by reconcileResponsibilities when the member leaves.
@@ -359,10 +360,9 @@ export const tasks = sqliteTable('tasks', {
   id: text().primaryKey(),
   organization_id: text().notNull().references(() => organization.id, { onDelete: 'cascade' }),
   // payment_due: something a booking still has to pay (server/domain/unpaid.ts), written and closed by the money writes.
-  // The SQL constraint also accepts historical delivery tasks during release and rollback.
-  kind: text({ enum: ['turnover', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due'] }).notNull(),
+  kind: text({ enum: ['turnover', 'message_delivery', 'booking_review', 'booking_change', 'custom', 'stay_ready', 'consultation_prep', 'consultation_follow_up', 'maintenance', 'order_fulfillment', 'payment_due'] }).notNull(),
   // A maintenance job's subject is the guest's message that reported it, when it came from one.
-  subject_type: text({ enum: ['booking', 'product_session', 'message', 'order'] }),
+  subject_type: text({ enum: ['scheduled_guest_message', 'booking', 'product_session', 'message', 'order'] }),
   subject_id: text(),
   product_id: text(),
   location_id: text(),

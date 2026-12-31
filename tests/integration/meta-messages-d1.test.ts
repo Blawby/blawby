@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import threadOperationRoute from '../../server/api/dashboard/organizations/[organization_id]/guest-threads/[conversation_id]/operations/[action].post.ts'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
@@ -70,6 +71,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const sent: Array<{ path: string; body: unknown }> = []
     let replies = 0
     let photoLink = 503
+    let refusePrivate = true
     const unsubscribed: string[] = [], subscribed: string[] = []
     let unsubscribeRefused = true, subscribeRefused = false
     // Which Pages Meta sends to Blawby, and a write that lands while Meta answers a subscribe.
@@ -133,7 +135,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       if (path === 'comment-hidden/replies') return Response.json({ error: { message: 'Cannot reply to a hidden comment', type: 'OAuthException', code: 10 } }, { status: 400 })
       if (path.endsWith('/replies')) return Response.json({ id: `reply-${replies}` })
       if (path === `${IG}/messages`) {
-        if (body.recipient?.comment_id === 'comment-private-refused') return Response.json({ error: { message: 'This person cannot receive this message', code: 551 } }, { status: 400 })
+        if (body.recipient?.comment_id === 'comment-private-refused' && refusePrivate) return Response.json({ error: { message: 'This person cannot receive this message', code: 551 } }, { status: 400 })
         if (body.message?.text === 'Provider response missing') throw new TypeError('Meta connection ended without a response')
         return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
       }
@@ -156,6 +158,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     // The Facebook integration screen's document, as the dashboard catalog serves it.
     app.get('/integration/facebook', defineHandler(event => readMemberPane(event, integrationScreenPane(event, 'org-a', 'facebook', null, null))))
     app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
+    app.post('/api/dashboard/organizations/:organization_id/guest-threads/:conversation_id/operations/:action', threadOperationRoute)
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {
       const body = JSON.stringify(payload)
@@ -444,6 +447,14 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const refusalAlert = await db.prepare(`SELECT count(*) AS count FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
       WHERE d.purpose = 'owner_alert' AND m.dedupe_key = 'meta-comment:comment-private-refused'`).first()
     assert.deepEqual(refusalAlert, { count: 1 })
+    // Try again sends the private reply and then the public comment reply the original send would have sent.
+    refusePrivate = false
+    const failedReply = (await read(movedThread!.conversation_id)).at(-1)!
+    const retried = await request(`/api/dashboard/organizations/org-b/guest-threads/${movedThread!.conversation_id}/operations/retry`, {
+      method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify({ message_id: failedReply.id, idempotency_key: 'retry-refused-private' }),
+    })
+    assert.equal(retried.status, 200, await retried.clone().text())
+    assert.deepEqual(sent.slice(beforeRefusal).map(call => call.path), [`${IG}/messages`, `${IG}/messages`, 'comment-private-refused/replies'])
 
     const beforeCommentThread = sent.length
     const commentThread = comments(['comment-first-contact', 'May I see the menu?'])

@@ -4,15 +4,20 @@ import { Miniflare } from 'miniflare'
 import { H3Event } from 'nitro/h3'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
-import { cancelStay, createStay, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, updateStay, type StayAccess } from '../../server/domain/stays.ts'
+import { deliverSessionReply } from '../../server/domain/session-conversations.ts'
+import { appendChatMessage, type ConversationRow } from '../../server/domain/conversations.ts'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplates, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { guestMessageDueAt } from '../../server/domain/guest-message-schedule.ts'
 import { planSourceMessages, resendScheduledGuestMessage, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, type ConversationPage } from '../../shared/messages-contract.ts'
+import { prepareToday } from '../../server/domain/today.ts'
+import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
+import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, type ConversationPage } from '../../shared/messages-contract.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
@@ -94,9 +99,38 @@ test('the business outbox sends due messages, leaves future ones pending and rec
       assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
     }
 
-    // Phone alone, with no email and no Blawby account, is nowhere to send: Dee's messages are planned as anyone's, and each fails when it is due.
-    const deeMessages = async () => (await db.prepare('SELECT template_title, status, error_code FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(dee.id).all()).results
-    assert.deepEqual(await deeMessages(), [{ template_title: 'Welcome', status: 'pending', error_code: null }, { template_title: 'Arrival', status: 'pending', error_code: null }])
+    // Phone alone, with no email and no Blawby account, is nowhere to send: nothing is stored for Dee, and her stay is one task naming the first message waiting.
+    const deeMessages = async () => (await db.prepare('SELECT template_title, status FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(dee.id).all()).results
+    const deeContact = async () => (await db.prepare("SELECT kind, subject_type, title, status FROM tasks WHERE dedupe_key = ?").bind(`guest_contact:${dee.id}`).all()).results
+    assert.deepEqual(await deeMessages(), [])
+    assert.deepEqual(await deeContact(), [{ kind: 'message_delivery', subject_type: 'booking', title: 'Welcome', status: 'open' }])
+
+    // Fay booked an hour ago with no email, so her welcome fell due while nothing could reach her. Her email plans what her booking would have, and the welcome goes at once.
+    const fay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'fay', check_in_date: day(33), check_out_date: day(34), adults: 1, guest_name: 'Fay', total_minor: 15_000 })
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString(), earlier = new Date(Date.now() - 7_200_000).toISOString()
+    await db.prepare('UPDATE bookings SET created_at = ?, received_at = ? WHERE id = ?').bind(hourAgo, hourAgo, fay.id).run()
+    await db.prepare('UPDATE message_templates SET schedule_enabled_at = ? WHERE id = ?').bind(earlier, welcome.id).run()
+    await queue.drain(env, 'stay.changed')
+    assert.equal(await planned(fay.id, welcome.id), null)
+    await updateStay(db, env, manager, fay.id, { version: fay.version, guest_email: 'fay@example.test' }, 'en')
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual([(await planned(fay.id, welcome.id))?.status, (await planned(fay.id, welcome.id))?.due_at], ['pending', new Date(Date.parse(hourAgo) + 5 * 60_000).toISOString()])
+    assert.equal((await planned(fay.id, arrival.id))?.status, 'pending')
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0 })
+    assert.deepEqual(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND event_name = 'thread.scheduled_message'").bind(fay.conversation_id).first(), { body: 'Hey Fay, thanks for booking.' })
+    assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key = ?').bind(`guest_contact:${fay.id}`).first('status'), 'done')
+
+    // Gil's request was dismissed. His email still sends him what waited, and the request stays dismissed.
+    const owner = await taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId: 'm-owner', userId: OWNER, role: 'owner' }, { env }))
+    const gil = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gil', check_in_date: day(36), check_out_date: day(37), adults: 1, guest_name: 'Gil', total_minor: 15_000 })
+    await db.prepare('UPDATE bookings SET created_at = ?, received_at = ? WHERE id = ?').bind(hourAgo, hourAgo, gil.id).run()
+    await queue.drain(env, 'stay.changed')
+    const gilContact = () => db.prepare('SELECT id, status FROM tasks WHERE dedupe_key = ?').bind(`guest_contact:${gil.id}`).first<{ id: string; status: string }>()
+    await closeTask(db, owner, (await gilContact())!.id, { status: 'skipped', env })
+    await updateStay(db, env, manager, gil.id, { version: gil.version, guest_email: 'gil@example.test' }, 'en')
+    await queue.drain(env, 'stay.changed')
+    assert.deepEqual([(await planned(gil.id, welcome.id))?.status, (await gilContact())?.status], ['pending', 'skipped'])
+    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0 })
 
     // Eve's conversation is addressed through Channex. The provider's answer to
     // the read before any send is malformed, so nothing is sent and the
@@ -118,13 +152,12 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // Ten minutes later every welcome is due and no arrival note is.
     const later = new Date(Date.now() + 10 * 60_000).toISOString()
     try {
-      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 2, failed: 2 })
+      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 2, failed: 1 })
     } finally { globalThis.fetch = realFetch }
     assert.deepEqual(providerCalls.filter(call => call.startsWith('POST')), [])
     const providerFailed = (await planned(eve.id, welcome.id))!
-    assert.deepEqual([providerFailed.status, providerFailed.error_code, providerFailed.error_field, providerFailed.message_id, providerFailed.sent_at], ['failed', 'DELIVERY_FAILED', 'delivery', null, null])
+    assert.deepEqual([providerFailed.status, providerFailed.error_code, providerFailed.error_field, providerFailed.message_id, providerFailed.sent_at], ['failed', 'INVALID_PROVIDER_RESPONSE', 'delivery', null, null])
     assert.ok(providerFailed.reason)
-    assert.deepEqual((await deeMessages())[0], { template_title: 'Welcome', status: 'failed', error_code: 'DELIVERY_FAILED' })
 
     const sent = (await planned(ana.id, welcome.id))!
     assert.equal(sent.status, 'sent')
@@ -132,12 +165,21 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual(await db.prepare('SELECT e.conversation_id, e.author_kind, e.author_user_id, e.event_name, e.body, d.channel, d.purpose, d.status FROM messages e JOIN guest_thread_deliveries d ON d.message_id = e.id WHERE e.id = ?').bind(sent.message_id).first(), {
       conversation_id: ana.conversation_id, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: null, event_name: 'thread.scheduled_message', body: 'Hey Ana, thanks for booking.', channel: 'email', purpose: 'scheduled_message', status: 'sent',
     })
+    const read = async (at: string) => { const plan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(at) }); return await plan.read(await executeBatch(db, plan.queries)) }
+    const today = await read(later)
+    // A message a provider refused is no task: it is marked on its conversation.
+    assert.ok(!today.cards.some(card => card.headline?.includes('didn’t send')))
+    const contact = today.cards.find(card => card.headline === 'Add Dee’s email')
+    assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])
+    const { sections } = await listTasks(db, owner, parseTaskListQuery({ kind: 'message_delivery' }), new Date(later))
+    const contactTask = sections.flatMap(section => section.tasks).find(task => task.booking_id === dee.id)
+    assert.deepEqual([contactTask?.title, contactTask?.detail], ['Add Dee’s email', 'Welcome'])
     for (const stay of [ana, cy, eve]) assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
 
     // A failed message shows in its conversation with why, and can be sent again.
     const failedSends = async (conversationId: string) => (await conversationPageFor(db, env, OWNER, conversationId) as ConversationPage)
     // The unsent message reads as its guest would have received it, filled as Ana's was.
-    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.reason, send.body]), [[providerFailed.id, 'The message could not be delivered. Check the recipient’s contact details before trying again.', 'Hey Eve, thanks for booking.']])
+    assert.deepEqual((await failedSends(eve.conversation_id)).failed_sends?.map(send => [send.id, send.reason, send.body]), [[providerFailed.id, 'Not delivered', 'Hey Eve, thanks for booking.']])
     // Past twenty, the thread shows the newest twenty and its line to Sent and upcoming, which lists them all.
     await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20)
       INSERT INTO scheduled_guest_messages (id, organization_id, conversation_id, author_user_id, body, due_at, status, reason, error_code, error_field, started_at, created_at, updated_at)
@@ -152,7 +194,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
 
     // A repeated run sends nothing again and changes no recorded outcome.
     assert.deepEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 0, failed: 0, next: (await planned(ana.id, arrival.id))?.due_at })
-    assert.equal(await db.prepare("SELECT count(*) AS n FROM messages WHERE event_name = 'thread.scheduled_message'").first('n'), 2)
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM messages WHERE event_name = 'thread.scheduled_message'").first('n'), 4)
 
     // A schedule saved after its event has passed records the miss instead of sending late.
     const lateNote = await saveMessageTemplate(db, env, manager, null, { title: 'Pre-arrival', body: 'Your stay is a week away.', schedule: { trigger: 'check_in', offset_days: -7, local_time: '09:00', product_ids: [cabin.id] } })
@@ -168,7 +210,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const changed = await saveMessageTemplate(db, env, manager, lateNote.id, { title: 'Pre-arrival', body: 'Your stay is coming up.', version: lateNote.version,
       schedule: { trigger: 'check_in', offset_days: -6, local_time: '09:00', product_ids: [cabin.id] } })
     assert.equal((await planned(cy.id, lateNote.id))?.body, 'Your stay is coming up.')
-    assert.deepEqual((await publications()).slice(observed).filter(event => event.type === 'MESSAGE_UPDATE').map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, dee, eve].map(stay => stay.conversation_id).sort())
+    assert.deepEqual((await publications()).slice(observed).filter(event => event.type === 'MESSAGE_UPDATE').map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, eve, fay, gil].map(stay => stay.conversation_id).sort())
     observed = (await publications()).length
     const cyNote = (await planned(cy.id, lateNote.id))!
     await cancelScheduledGuestMessage(db, env, manager, cyNote.id!)
@@ -178,7 +220,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await deleteMessageTemplate(db, env, manager, lateNote.id, changed.version)
     assert.equal(await db.prepare('SELECT count(*) FROM message_templates WHERE id = ?').bind(lateNote.id).first('count(*)'), 0)
     assert.deepEqual(await db.prepare('SELECT template_id, status FROM scheduled_guest_messages WHERE id = ?').bind(cyNote.id).first(), { template_id: null, status: 'cancelled' })
-    assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, dee, eve].map(stay => stay.conversation_id).sort())
+    assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, eve, fay, gil].map(stay => stay.conversation_id).sort())
     const immediate = await saveMessageTemplate(db, env, manager, null, {
       title: 'Contact after booking', body: 'Contact us through your reservation.',
       schedule: { trigger: 'booking_received', delay_minutes: 0, product_ids: [cabin.id] },
@@ -256,6 +298,15 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(deliveredReview?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(deliveredReview?.message_id).first(),
       { conversation_id: ana.conversation_id, body: 'Thanks for staying. We would love your feedback.' })
+
+    await sendDueOutbox(db, env, ORG, dee.ends_at)
+    assert.deepEqual(await db.prepare('SELECT status, closed_at FROM tasks WHERE kind = ? AND subject_id = ?')
+      .bind('message_delivery', dee.id).first(), { status: 'cancelled', closed_at: dee.ends_at })
+    assert.deepEqual(await deeMessages(), [])
+    const checkoutToday = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(dee.ends_at) })
+    const checkoutFeed = await checkoutToday.read(await executeBatch(db, checkoutToday.queries))
+    assert.ok(checkoutFeed.cards.some(card => card.id === `departure:${dee.id}`))
+    assert.ok(!checkoutFeed.cards.some(card => card.id === contact?.id))
 
     const zone = 'America/Denver'
     const relativeDay = { trigger: 'check_in' as const, offset_days: -1, product_ids: [cabin.id] }
@@ -397,7 +448,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
           const late = await createProductBooking(event, {
             organizationId: ORG, slug: studio.slug, financialWritesAllowed: false,
             operator: { userId: OWNER, idempotencyKey: 'pottery-late', source: 'operator', externalReference: null, guestAcknowledgement: false },
-            body: { guest_name: 'Late Guest', guest_email: 'late@example.test', product_session_id: 'pottery', party_size: 1 },
+            body: { guest_name: 'Late Guest', guest_email: 'late@pottery-proof.org', product_session_id: 'pottery', party_size: 1 },
           })
           assert.equal(late.status, 201, JSON.stringify(late.body))
           const id = String(late.body.booking_id)
@@ -411,6 +462,33 @@ test('the business outbox sends due messages, leaves future ones pending and rec
           assert.equal((await shared())?.status, 'failed')
         } finally {
           lateCase.mock.timers.reset()
+        }
+      })
+
+      await sessionCase.test('a message that failed for one person in a class is marked, and Try again reaches only them', async () => {
+        const conversation = (await db.prepare("SELECT * FROM conversations WHERE organization_id = ? AND kind = 'session' AND product_session_id = 'pottery'")
+          .bind(ORG).first<ConversationRow>())!
+        // In provider mode the reserved address is refused before the provider is asked; the other address reaches it.
+        const reply = { conversation, actorUserId: OWNER, body: 'Parking is behind the studio.', photos: [], idempotencyKey: 'class-parking',
+          env: { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example', RESEND_API_KEY: 're_proof' } }
+        const posted: string[] = []
+        const realFetch = globalThis.fetch
+        globalThis.fetch = async (input, init) => {
+          assert.equal(String(input instanceof Request ? input.url : input), 'https://api.resend.com/emails')
+          posted.push(String((JSON.parse(String(init!.body)) as { to: string | string[] }).to))
+          return Response.json({ id: `class-email-${posted.length}` })
+        }
+        try {
+          assert.equal((await deliverSessionReply(db, reply, appendChatMessage)).ok, false)
+          const messageId = await db.prepare('SELECT id FROM messages WHERE conversation_id = ? AND body = ?').bind(conversation.id, reply.body).first<string>('id')
+          const page = await conversationPageFor(db, env, OWNER, conversation.id) as ConversationPage
+          const entry = page.entries.find(item => item.type === 'message' && item.id === messageId)
+          assert.ok(entry?.type === 'message')
+          assert.deepEqual([page.not_delivered, entry.not_delivered, entry.retryable], [true, true, true])
+          assert.equal((await deliverSessionReply(db, { ...reply, retryMessageId: messageId! }, appendChatMessage)).ok, false)
+          assert.deepEqual(posted, ['late@pottery-proof.org'])
+        } finally {
+          globalThis.fetch = realFetch
         }
       })
 

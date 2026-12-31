@@ -7,7 +7,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
 import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
-import { changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverCarryover, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
+import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverCarryover, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
 import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -450,7 +450,7 @@ async function presentToday(
       continue
     }
     if (work.kind !== 'turnover') {
-      // A change waiting on the business is today's work.
+      // A guest the business must add an email for and a change waiting on it are today's work.
       if (range !== 'today' || !work.booking_id || !work.booking_starts_at || !work.booking_ends_at) continue
       const to = recordPath(work.booking_id, work.guest_conversation_id, work.viewer_seated, work.viewer_can_read_booking)
       if (!to) continue
@@ -459,10 +459,17 @@ async function presentToday(
       const bookedWhen = work.booking_unit === 'nights' ? nights({ starts_at: work.booking_starts_at, ends_at: work.booking_ends_at, timezone: bookingZone }) : dayTime(work.booking_starts_at, bookingZone)
       const place = [work.product_kind === 'table' ? null : work.product_name, work.booking_unit === 'nights' ? null : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title].filter(Boolean).join(' · ') || null
       const image = work.product_kind === 'table' ? picture('business_location', work.location_id) : picture('product', work.product_id)
-      const group = guestGroup(work.party_size === null ? null : work.guest_name, work.party_size ?? 1, locale, legal)
-      add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
-        headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
-        action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now) }, locale) })
+      if (work.kind === 'message_delivery') {
+        if (!work.title) throw new Error(`Guest contact task ${work.id} names no message`)
+        add({ id: `task:${work.id}`, noun: 'task', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, draft: null,
+          to: webEditor(`${bookingEditorPath(viewer.slug, work.booking_id)}/guest?${taskBack ?? new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range) })}`, true),
+          headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale) }, locale) })
+      } else {
+        const group = guestGroup(work.party_size === null ? null : work.guest_name, work.party_size ?? 1, locale, legal)
+        add({ id: `task:${work.id}`, noun: 'change', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, to, draft: null,
+          headline: changeTitle(group, { proposed: work.starts_at !== null, service: facts.service, nights: work.booking_unit === 'nights' }, locale),
+          action: taskNextStep({ ...facts, kind: 'booking_change', proposal: changeProposal(work.starts_at, now) }, locale) })
+      }
       continue
     }
     if (!listed) continue
@@ -754,8 +761,8 @@ function countHeading(counts: Array<{ category: TodayCategory; count: number }>,
 /**
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
  * today's arrivals, departures, stays and jobs in time order, then requests; overdue
- * cleans, tasks and payments follow together under "Overdue", oldest first.
- * Setup is not counted: a business with only setup left reads "Finish
+ * cleans, tasks and payments follow together under "Overdue", oldest first;
+ * then each other section over its own cards. Setup is not counted: a business with only setup left reads "Finish
  * setting up to take bookings".
  */
 function todaySections(cards: Card[], range: TodayRange, locale: string, category?: TodayCategory) {

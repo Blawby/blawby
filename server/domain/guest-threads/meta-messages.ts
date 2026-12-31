@@ -10,7 +10,7 @@ import { instagramAccessToken, INSTAGRAM_GRAPH_VERSION } from '~/server/utils/in
 import { facebookPageToken, FACEBOOK_GRAPH_VERSION } from '~/server/utils/facebook-pages'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, reopenFailedDelivery, type ProviderReplyOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, claimFailedDelivery, DeliveryAlreadyResentError, type ProviderReplyOutcome } from './deliveries'
 import { mirrorMessagePhotos } from './channel-messages'
 import type { GuestThreadDeliveryRow } from './types'
 
@@ -460,7 +460,7 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
   if (!resend && (entry.id !== input.messageId || receipt.status !== 'pending')) return recordedProviderReply(entry, receipt)
   await assertMessageWriteAccess(db, address.conversation_id, input.guard)
-  if (resend && !await reopenFailedDelivery(db, deliveryId)) throw new HTTPError({ statusCode: 409, message: 'This reply is already being sent again', data: { code: 'DELIVERY_RESEND_STARTED', field: 'delivery' } })
+  if (resend && !await claimFailedDelivery(db, receipt)) throw new DeliveryAlreadyResentError()
   let providerMessageId: string
   try {
     providerMessageId = await sendToMeta(env, connected, address, recordedTarget(entry), input.body)

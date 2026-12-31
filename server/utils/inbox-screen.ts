@@ -1,3 +1,4 @@
+import { sendFailureSentence } from '~/server/domain/guest-threads/inbox'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
 import { conversationDestination, conversationReservationPath } from '~/shared/messages-contract'
@@ -518,7 +519,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
       lines.push(label('scheduled-reason:' + id, t(scheduledCancellationReason(code, message.booking_cancelled)), 'detail'))
     }
-    if (failing) lines.push(label('scheduled-reason:' + id, t('scheduled_failure_delivery'), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, sendFailureSentence(locale, code), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) {
       const path = base + '/' + encodeURIComponent(message.conversation_id)

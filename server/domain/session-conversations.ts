@@ -3,7 +3,7 @@ import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/d
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, findMessageByDedupeKey, parseMessagePayload, type appendChatMessage, type ConversationRow, type MessageRow } from './conversations'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './guest-threads/attachments'
-import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
+import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, latestEmailAttempt } from './guest-threads/deliveries'
 import { emailProvider, getOrganizationBrandName, operationDedupeKey, renderMemberReply, type OperationFailure } from './guest-threads/operations'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -107,7 +107,11 @@ export async function deliverSessionReply(db: DbClient, input: {
     // A booking confirmed after the message was first written has no receipt for it: it reads the message in the thread.
     if (!delivery) continue
     if (delivery.message_id !== message.id) throw new Error('Session reply receipt does not match its message')
-    if (isDeliverySent(delivery) && !delivery.error) continue
+    if (input.retryMessageId) {
+      // Try again reaches only those whose delivery failed.
+      const latest = await latestEmailAttempt(db, delivery)
+      if (latest.status !== 'failed' && !(latest.status === 'pending' && latest.error)) continue
+    } else if (isDeliverySent(delivery) && !delivery.error) continue
     const email = await renderMemberReply(env, db, conversation.organization_id, fromName, message, recipient.locale ?? undefined, photoCount, recipient.conversation_id)
     const outcome = await deliverGuestThreadEmail(db, {
       delivery, env, to: recipient.email, fromName, email, conversationId: conversation.id, resend: input.retryMessageId !== undefined,

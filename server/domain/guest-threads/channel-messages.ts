@@ -7,7 +7,7 @@ import { publishConversationEvent, publishStayInvalidation, type GuestInboxPubli
 import { channexAccount, channexList, ChannexError, productionTransfer, type ChannexEnv } from '~/server/integrations/channex/client'
 import { getChannexThread, listChannexMessages, listChannexThreads, parseChannexMessageWebhook, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
-import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, reopenFailedDelivery, type ProviderReplyOutcome } from './deliveries'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, claimFailedDelivery, DeliveryAlreadyResentError, type ProviderReplyOutcome } from './deliveries'
 import { assertMessagePhotos, attachGuestPhotos, hasMessagePhotos, isMessagePhoto, sortGuestFiles, type MessagePhoto } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { getMediaAsset } from '~/server/utils/media-asset-manager'
@@ -631,7 +631,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     if (asset.provider === 'cloudflare_r2' && photo.contentType !== asset.mime_type) fail(409, 'CHANNEL_REPLY_PHOTO_UNAVAILABLE', 'The saved reply photo type differs from its recorded file', 'photos')
   }
   await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
-  if (resend && !await reopenFailedDelivery(db, deliveryId)) fail(409, 'DELIVERY_RESEND_STARTED', 'This reply is already being sent again', 'delivery')
+  if (resend && !await claimFailedDelivery(db, receipt)) throw new DeliveryAlreadyResentError()
   // Store acceptance and remove any copy that arrived before the provider replied
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage

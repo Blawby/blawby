@@ -14,7 +14,7 @@ import { groupConversationEntries, messageTimes } from '../../../../shared/messa
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, tones, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack, SurfacePath } from '../SaveBar'
@@ -443,8 +443,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const notDelivered = (key: string, text: string, again: (() => void) | null) => <View testID="conversation-not-delivered" style={{ alignItems: 'flex-end', gap: 6 }}>
     <Pressable accessibilityRole={again ? 'button' : 'text'} accessibilityLabel={again ? `${text}. ${L('cms.try_again')}` : text} disabled={!again} hitSlop={8}
       onPress={() => setOffered(offered === key ? null : key)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <Text style={{ fontSize: 12, color: ink.accent }}>{text}</Text>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.accent, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 12, color: tones(ink).error }}>{text}</Text>
+      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View>
     </Pressable>
     {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null, 'conversation-try-again') : null}
@@ -523,8 +523,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         </View>
             {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
               {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
-        {deliveryFailed && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null)
-          : entry.receipt && entry.id === newestBusinessId ? <Text style={{ fontSize: 12, color: ink.secondary }}>{entry.receipt}</Text> : null}
+        {entry.not_delivered && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null)
+          : entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: ink.secondary }}>{entry.receipt}</Text> : null}
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
         {!team && entry.automatic && !data.personal && (!deliveryFailed || scheduledTo) ? <Text testID={deliveryFailed ? undefined : 'conversation-sent-automatically'} style={{ fontSize: 12, color: ink.secondary }}>
           {deliveryFailed ? null : L('cms_metadata.messages.sent_automatically')}
@@ -571,7 +571,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           {row.send.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View> : null}
-          <Text style={{ fontSize: 12, color: ink.secondary, textAlign: 'right' }}>{row.send.reason}</Text>
+          {row.send.reason === L('cms_metadata.messages.not_delivered') ? null : <Text style={{ fontSize: 12, color: ink.secondary, textAlign: 'right' }}>{row.send.reason}</Text>}
           {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id))}
         </View>
         : renderRun(row))}
@@ -579,7 +579,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {page.owed && !data.personal ? <View testID="conversation-owed" style={{ alignSelf: 'center', width: '100%', maxWidth: 448, marginTop: 12, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 8,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{page.owed.text}</Text>
-        {page.owed.kind !== 'order_fulfillment' && reservationTo ? button(L('cms.show_reservation'), () => open(reservationTo), false, 'conversation-owed-action') : null}
+        {page.owed.kind === 'message_delivery' && page.owed.to ? button(L('cms_metadata.today.add_email'), () => open(page.owed!.to!), false, 'conversation-owed-action')
+          : page.owed.kind !== 'order_fulfillment' && reservationTo ? button(L('cms.show_reservation'), () => open(reservationTo), false, 'conversation-owed-action') : null}
         <Text style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.only_visible_to_you')}</Text>
       </View> : null}
     </ScrollView>

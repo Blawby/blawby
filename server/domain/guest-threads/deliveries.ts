@@ -1,3 +1,4 @@
+import { HTTPError } from 'nitro'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { WebhookEventPayload } from 'resend'
@@ -339,16 +340,47 @@ export async function advanceDeliveryStatus(
   return result.meta.changes > 0
 }
 
-/**
- * A person's Send again on a reply a provider refused: its failed receipt is
- * the one send that is made again, once, as that person asked. A receipt that
- * did not fail, was accepted under a provider ID, or is already being retried stays intact.
- */
-export async function reopenFailedDelivery(db: DbClient, deliveryId: string): Promise<boolean> {
-  const reopened = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', updated_at = ?
-    WHERE id = ? AND status = 'failed' AND provider_message_id IS NULL`, [new Date().toISOString(), deliveryId])
-  return reopened.meta.changes === 1
+/** A concurrent Try again that another request is already making. */
+export class DeliveryAlreadyResentError extends HTTPError {
+  constructor() {
+    super({ statusCode: 409, message: 'This message was already sent again.', data: { code: 'DELIVERY_ALREADY_RESENT', field: 'delivery' } })
+  }
 }
+
+/**
+ * A person's Send again on a reply a provider refused: of the requests that read
+ * the same failed receipt, one makes the send. The receipt stays failed until
+ * that send's outcome is written, so an interrupted retry is still a failed one.
+ */
+export async function claimFailedDelivery(db: DbClient, receipt: Pick<GuestThreadDeliveryRow, 'id' | 'updated_at'>): Promise<boolean> {
+  const claimed = await execute(db, `UPDATE guest_thread_deliveries SET updated_at = ?
+    WHERE id = ? AND status = 'failed' AND provider_message_id IS NULL AND updated_at = ?`, [new Date().toISOString(), receipt.id, receipt.updated_at])
+  return claimed.meta.changes === 1
+}
+
+/** A recipient's attempts share their receipt's ID: each email sent again adds `:again:` and its own. */
+const recipientSql = (id: string) => `substr(${id}, 1, instr(${id} || ':again:', ':again:') - 1)`
+export const supersededDeliverySql = (d: string) => `EXISTS (SELECT 1 FROM guest_thread_deliveries again WHERE again.message_id = ${d}.message_id
+  AND again.rowid > ${d}.rowid AND ${recipientSql('again.id')} = ${recipientSql(`${d}.id`)})`
+
+/** A reply's deliveries to the guest: a member's own, or one the outbox sent. Alerts to the business are not the message's delivery. */
+export const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
+
+/**
+ * Whether this delivery is a failure still waiting on the business, the "!" of
+ * iOS Messages: not sent again, not dismissed, and no later message on the same
+ * channel was accepted (in a class or date's conversation, to the same address).
+ */
+export const markedDeliverySql = (d: string) => `(${d}.purpose IN ${REPLY_PURPOSES_SQL}
+  AND (${d}.status = 'failed' OR (${d}.status = 'pending' AND ${d}.error IS NOT NULL)) AND ${d}.dismissed_at IS NULL
+  AND NOT ${supersededDeliverySql(d)}
+  AND NOT EXISTS (SELECT 1 FROM messages failed
+    JOIN conversations held ON held.id = failed.conversation_id
+    JOIN messages later ON later.conversation_id = failed.conversation_id AND later.sequence > failed.sequence
+    JOIN guest_thread_deliveries accepted ON accepted.message_id = later.id
+    WHERE failed.id = ${d}.message_id AND accepted.purpose IN ${REPLY_PURPOSES_SQL} AND accepted.channel = ${d}.channel
+      AND accepted.status IN ('accepted', 'sent', 'delivered', 'read')
+      AND (held.kind <> 'session' OR json_extract(accepted.email_json, '$.message.to') = json_extract(${d}.email_json, '$.message.to'))))`
 
 /**
  * The Blawby delivery status a Resend email event means, or null for an
@@ -446,22 +478,36 @@ export async function recordDeliveryOutcome(
   return updated
 }
 
-/** Record a new send only when a person retries a failed email that Resend already knows, or corrects its address. */
+const latestAttemptQuery = (original: Pick<GuestThreadDeliveryRow, 'id' | 'message_id'>): BatchQuery => {
+  const prefix = `${original.id}:again:`
+  return { query: 'SELECT * FROM guest_thread_deliveries WHERE message_id = ? AND (id = ? OR SUBSTR(id, 1, ?) = ?) ORDER BY rowid DESC LIMIT 1',
+    params: [original.message_id, original.id, prefix.length, prefix] }
+}
+
+/** The newest attempt at one recipient's email. */
+export async function latestEmailAttempt(db: DbClient, original: Pick<GuestThreadDeliveryRow, 'id' | 'message_id'>): Promise<GuestThreadDeliveryRow> {
+  const { query, params } = latestAttemptQuery(original)
+  const current = await queryFirst<GuestThreadDeliveryRow>(db, query, params)
+  if (!current) throw new Error('Failed email delivery could not be read')
+  return current
+}
+
+/**
+ * Record a new send only when a person retries a failed email that Resend already knows, or corrects its address.
+ * The new attempt carries the failure it retries until its own outcome is written.
+ */
 async function emailReplyAttempt(db: DbClient, original: GuestThreadDeliveryRow, to: string, resend: boolean) {
   if (original.status !== 'failed') return original
-  const prefix = `${original.id}:again:`
-  const latest = `SELECT * FROM guest_thread_deliveries WHERE message_id = ? AND (id = ? OR SUBSTR(id, 1, ?) = ?) ORDER BY rowid DESC LIMIT 1`
-  const params = [original.message_id, original.id, prefix.length, prefix] as const
-  const current = await queryFirst<GuestThreadDeliveryRow>(db, latest, [...params])
-  if (!current) throw new Error('Failed email delivery could not be read')
+  const current = await latestEmailAttempt(db, original)
   if (!resend || current.status !== 'failed') return current
   const sameAddress = current.email_json === null || readEmailSnapshot(current.email_json).message.to.trim().toLowerCase() === to.trim().toLowerCase()
   if (current.provider_message_id === null && sameAddress) return current
   const now = new Date().toISOString()
-  const id = prefix + crypto.randomUUID()
-  const created = await execute(db, `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, created_at, updated_at)
-    SELECT ?, message_id, channel, provider, purpose, 'pending', ?, ? FROM (${latest}) WHERE id = ? AND status = 'failed'`, [id, now, now, ...params, current.id])
-  if (created.meta.changes !== 1) throw new MessageStateConflictError('The message changed before it could be sent again')
+  const id = `${original.id}:again:${crypto.randomUUID()}`
+  const latest = latestAttemptQuery(original)
+  const created = await execute(db, `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, error, created_at, updated_at)
+    SELECT ?, message_id, channel, provider, purpose, 'pending', error, ?, ? FROM (${latest.query}) WHERE id = ? AND status = 'failed'`, [id, now, now, ...latest.params ?? [], current.id])
+  if (created.meta.changes !== 1) throw new DeliveryAlreadyResentError()
   const delivery = await getDeliveryById(db, id)
   if (!delivery) throw new Error('The new email attempt could not be read')
   return delivery
@@ -518,8 +564,10 @@ export function threadDeliveriesQuery(threadId: string, messageIds?: string[], p
 }
 
 export const HISTORY_DELIVERY_FIELDS = ['id', 'message_id', 'channel', 'provider', 'purpose', 'status', 'error', 'created_at', 'updated_at'] as const satisfies (keyof GuestThreadDeliveryRow)[]
-export const HISTORY_DELIVERY_COLUMNS = HISTORY_DELIVERY_FIELDS.map(field => `d.${field}`).join(', ')
-export type HistoryDelivery = Pick<GuestThreadDeliveryRow, typeof HISTORY_DELIVERY_FIELDS[number]>
+/** What a transcript reads of a delivery beside its columns: whether it is still marked, and whether a later attempt replaced it. */
+export const HISTORY_DELIVERY_STATE = ['marked', 'superseded'] as const
+export const HISTORY_DELIVERY_COLUMNS = [...HISTORY_DELIVERY_FIELDS.map(field => `d.${field}`), `${markedDeliverySql('d')} AS marked`, `${supersededDeliverySql('d')} AS superseded`].join(', ')
+export type HistoryDelivery = Pick<GuestThreadDeliveryRow, typeof HISTORY_DELIVERY_FIELDS[number]> & Record<typeof HISTORY_DELIVERY_STATE[number], number>
 
 /** Enrich a page of messages in one D1 call after the page reveals its IDs. */
 export async function readConversationEnrichment(db: DbClient, env: MediaLinkEnv, messageIds: string[], authorIds: string[], receipts: BatchQuery | null = null) {

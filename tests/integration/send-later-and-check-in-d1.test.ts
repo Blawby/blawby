@@ -187,7 +187,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
       conversation_id: ana.conversation_id, author_kind: 'member', author_user_id: OWNER, body: 'Enjoy the hot tub!',
     })
     const refused = await db.prepare('SELECT status, error_code, message_id FROM scheduled_guest_messages WHERE id = ?').bind(orphaned.id).first()
-    assert.deepEqual(refused, { status: 'failed', error_code: 'DELIVERY_FAILED', message_id: null })
+    assert.deepEqual(refused, { status: 'failed', error_code: 'SEND_LATER_AUTHOR_NOT_MEMBER', message_id: null })
     const sendEvents = (await publications()).slice(beforeSending)
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_UPDATE' && event.scheduled && event.conversation_id === ana.conversation_id), 'a failure without a transcript message updates the outbox')
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_CREATE' && !event.scheduled && event.conversation_id === ana.conversation_id), 'a delivered reply reaches the transcript')

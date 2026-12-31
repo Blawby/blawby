@@ -10,6 +10,7 @@ import {
   addressedToSql, archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestConversationMemberSql, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
+import { markedDeliverySql, REPLY_PURPOSES_SQL } from './deliveries'
 import { conversationGuestName } from './inbox'
 import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -580,7 +581,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const shownName = opts.buyerAudience ? row.organization_name
       : request && !support && party > 1 && row.product_kind !== 'service' ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: firstName(guestName), count: party }) : guestName
     const traveler = opts.buyerAudience && row.user_id !== opts.userId
-    const owed = support ? null : owedText(row, locale, now)
+    const owed = support ? null : owedText(row, guestName, locale, now)
     const inquiry = request?.kind === 'booking' ? request.payload.inquiry : undefined
     return {
       id: row.id,
@@ -659,8 +660,8 @@ type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: strin
 const update = (locale: string) => platformText(locale, 'cms_metadata.messages.blawby_update')
 
 /** What the viewer owes in a conversation, as its Priority row says it. */
-const owedText = (row: ListRow, locale: string, now: Date) => row.owed_task === null ? null
-  : owedWork(JSON.parse(row.owed_task) as OwedTask, row.product_kind === 'service', locale, now)
+const owedText = (row: ListRow, guestName: string, locale: string, now: Date) => row.owed_task === null ? null
+  : owedWork(JSON.parse(row.owed_task) as OwedTask, firstName(guestName), row.product_kind === 'service', locale, now)
 
 function previewFrom(message: LatestMessage, context: { guestName: string; viewerId: string; primaryGuestId: string | null; buyer: boolean; business: string; locale: string }): string {
   // The booking's own opening message is the guest's, as the conversation draws it.
@@ -924,39 +925,37 @@ export async function setConversationSeat(db: DbClient, input: { organizationId:
  * A conversation the quiet rule keeps in Past cannot be brought back by
  * unarchiving, and a blocked one is in Blocked, not in either.
  */
-/** A reply's deliveries to the guest: a member's own, or one the outbox sent. Alerts to the business are not the message's delivery. */
-const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
-
 /** A scheduled message of this conversation that has no transcript entry yet. */
 export const unpostedSendSql = (conversation: string, scheduled: string) => `${scheduled}.organization_id = ${conversation}.organization_id
   AND ${scheduled}.message_id IS NULL AND ${scheduled}.task_id IS NULL
   AND (${scheduled}.conversation_id = ${conversation}.id OR (${scheduled}.conversation_id IS NULL AND ${conversation}.kind = 'booking' AND ${scheduled}.booking_id = ${conversation}.booking_id))`
 
 /**
- * Whether a message in this conversation was not delivered, as iOS Messages marks the conversation: a reply every delivery of which
- * failed and nobody dismissed, or a scheduled message that never reached it. Sending it again, or dismissing it, takes the mark away.
+ * Whether a message in this conversation was not delivered, as iOS Messages marks the conversation: a reply with any delivery still
+ * marked (markedDeliverySql), or a scheduled message that never reached it. Sending it again, or dismissing it, takes the mark away.
  */
 export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM messages fm JOIN guest_thread_deliveries fd ON fd.message_id = fm.id
-    WHERE fm.conversation_id = ${conversation}.id AND fd.purpose IN ${REPLY_PURPOSES_SQL} AND (fd.status = 'failed' OR (fd.status = 'pending' AND fd.error IS NOT NULL)) AND fd.dismissed_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries sd WHERE sd.message_id = fm.id AND sd.purpose IN ${REPLY_PURPOSES_SQL}
-        AND sd.status IN ('accepted', 'sent', 'delivered', 'read')))
+    WHERE fm.conversation_id = ${conversation}.id AND ${markedDeliverySql('fd')})
   OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${unpostedSendSql(conversation, 'fs')} AND fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND fs.dismissed_at IS NULL))`
 
 /** Clear the Inbox mark while keeping each message and its delivery failure in the thread. */
-export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string }): Promise<{ not_delivered: boolean }> {
+export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string; guard: ConversationGuard }): Promise<{ not_delivered: boolean }> {
   const now = new Date().toISOString()
+  // The seat that may send here, checked by each write itself.
+  const seated = `EXISTS (SELECT 1 FROM conversations c WHERE c.organization_id = ? AND c.id = ? AND c.kind <> 'team' AND (${input.guard.sql}))`
+  const seatedParams = [input.organizationId, input.conversationId, ...input.guard.params]
   const [, , after] = await executeBatch(db, [{
     query: `UPDATE guest_thread_deliveries SET dismissed_at = ? WHERE (status = 'failed' OR (status = 'pending' AND error IS NOT NULL)) AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
-      AND message_id IN (SELECT id FROM messages WHERE organization_id = ? AND conversation_id = ?)`,
-    params: [now, input.organizationId, input.conversationId],
+      AND message_id IN (SELECT id FROM messages WHERE organization_id = ? AND conversation_id = ?) AND ${seated}`,
+    params: [now, input.organizationId, input.conversationId, ...seatedParams],
   }, {
     query: `UPDATE scheduled_guest_messages SET dismissed_at = ? WHERE dismissed_at IS NULL
       AND id IN (SELECT fs.id FROM conversations c JOIN scheduled_guest_messages fs ON ${unpostedSendSql('c', 'fs')}
-        WHERE fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND c.organization_id = ? AND c.id = ?)`,
-    params: [now, input.organizationId, input.conversationId],
+        WHERE fs.status IN ('failed', 'sending') AND fs.reason IS NOT NULL AND c.organization_id = ? AND c.id = ?) AND ${seated}`,
+    params: [now, input.organizationId, input.conversationId, ...seatedParams],
   }, {
-    query: `SELECT ${notDeliveredSql('c')} AS not_delivered FROM conversations c WHERE c.organization_id = ? AND c.id = ?`,
-    params: [input.organizationId, input.conversationId],
+    query: `SELECT ${notDeliveredSql('c')} AS not_delivered FROM conversations c WHERE c.organization_id = ? AND c.id = ? AND (${input.guard.sql})`,
+    params: seatedParams,
   }], { operation: 'Dismiss not delivered' })
   const left = after!.results[0] as { not_delivered: number } | undefined
   if (!left) conversationAccessDenied()

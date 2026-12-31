@@ -82,9 +82,9 @@ export interface ConversationDelivery {
   updated_at: string
 }
 
-/** All selected delivery attempts failed or were skipped; derived from recorded provider states. */
+/** A delivery to someone failed, or every one was skipped; derived from recorded provider states. */
 export function conversationDeliveryFailed(deliveries: readonly Pick<ConversationDelivery, 'status'>[]): boolean {
-  return deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'failed' || delivery.status === 'skipped')
+  return deliveries.some(delivery => delivery.status === 'failed') || (deliveries.length > 0 && deliveries.every(delivery => delivery.status === 'skipped'))
 }
 
 /** A message. `checklist` is a turnover checklist submitted with Done, each item as required and answered, flagged first, its photo one of
@@ -119,6 +119,8 @@ interface ConversationMessageFields {
   unshown_files: number
   receipt: string | null
   retryable: boolean
+  /** A delivery of this message failed and still waits on the business: the "!" under it. */
+  not_delivered?: true
   deliveries: ConversationDelivery[]
   actions?: DashboardLayoutNode['options']
 }
@@ -194,8 +196,8 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   }
   /** What the viewer does here: Done for the job this conversation is about, or Review a request or change waiting on them. */
   work: { type: 'done'; task_id: string; version: number } | { type: 'review' } | null
-  /** For a member: the work they owe in this conversation, the card only they see at its foot, as Airbnb's suggestion. A booking's opens the reservation. */
-  owed?: { kind: 'booking_review' | 'booking_change' | 'order_fulfillment'; text: string }
+  /** For a member: the work they owe in this conversation, the card only they see at its foot, as Airbnb's suggestion. A booking's opens the reservation; a missing email opens the guest's details. */
+  owed?: { kind: 'booking_review' | 'booking_change' | 'message_delivery' | 'order_fulfillment'; text: string; to?: string }
   /** The open task each actionable job message represents, keyed by message ID. */
   job_actions?: Record<string, string>
   /** The job messages whose Done opens the home's turnover checklist. */

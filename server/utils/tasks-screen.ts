@@ -34,13 +34,14 @@ const withQuery = (path: string, params: Record<string, string>) => Object.keys(
 type Task = Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>
 type JobConversation = ReturnType<ReturnType<typeof prepareTask>['jobConversation']>
 /** The kind of work, drawn where the home has no picture. */
-const KIND_ICONS: Record<Task['kind'], TodayItem['icon']> = { turnover: 'i-lucide-house', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check',
+const KIND_ICONS: Record<Task['kind'], TodayItem['icon']> = { turnover: 'i-lucide-house', message_delivery: 'i-lucide-calendar-check', booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check',
   maintenance: 'i-lucide-list-checks', order_fulfillment: 'i-lucide-package', custom: 'i-lucide-list-checks' }
 
 /** The day the work or its booking is, said once, so two tasks with the same title and place are told apart: "Overdue since Wed, Dec 9 · 11:00 AM", "Fri, Jan 8 – Mon, Jan 11", "Ship by Wed, Dec 9". `today`: the card is under Today, so a time is enough. */
 function taskWhen(task: Task, today = false): string | null {
   if (task.status !== 'open') return task.sheet.date
   if (task.kind === 'booking_review' || task.kind === 'booking_change') return task.detail ?? task.sheet.date
+  if (task.kind === 'message_delivery') return task.status_line
   if (task.kind === 'order_fulfillment') return task.overdue ?? task.when ?? task.sheet.date
   return [task.overdue ?? (today && task.when ? null : task.sheet.date), task.when].filter(Boolean).join(' · ') || null
 }
@@ -150,6 +151,7 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   } }
 }
 
+const asksForContact = (task: Task) => task.kind === 'message_delivery' && task.path !== null
 
 export function taskCountControls(slug: string, vertical: string | null, locale: string, scope: TaskCount, browser?: (path: string) => string): TaskAgendaControls {
   return taskControls(slug, vertical, locale, scope.filters, scope, browser)
@@ -185,7 +187,7 @@ function taskControls(slug: string, vertical: string | null, locale: string, lis
     { value: 'maintenance', label: 'repairs', members: ['maintenance'], available: hasRepairFilter },
     { value: 'booking_change', label: 'change_requests', members: ['booking_change'], available: hasBookings },
     { value: 'order_fulfillment', label: 'insights_orders', members: ['order_fulfillment'], available: hasOrders },
-    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', ...hasRepairFilter ? [] : ['maintenance']], available: true },
+    { value: 'other', label: 'other_tasks', members: ['custom', 'booking_review', 'message_delivery', ...hasRepairFilter ? [] : ['maintenance']], available: true },
   ].filter(kind => kind.available)
   const kind = list.kind
   const selectedKinds = kind ? kind.split(',') : []
@@ -227,9 +229,11 @@ function taskList(event: H3Event, slug: string, organization: DashboardOrganizat
   })
 
   function taskCard(task: Task, today = false): TodayItem {
+    // A guest nothing can reach is the one task whose work is another screen's: its card opens the contact it asks for.
+    const contact = task.status === 'open' && asksForContact(task) ? withQuery(task.path!, { back: listPath(base, list) }) : null
     const mine = !task.assignee || task.assignee.you
     return { id: `task:${task.id}`, when: task.status === 'open' ? taskWhen(task, today) : task.status_line, image_url: task.image_url, guest: null, icon: KIND_ICONS[task.kind], headline: task.title,
-      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: withQuery(`${base}/${encodeURIComponent(task.id)}`, detailParams), destination: null, draft: null,
+      line: [task.place, task.card?.state].filter(Boolean).join(' · ') || null, to: contact ?? withQuery(`${base}/${encodeURIComponent(task.id)}`, detailParams), destination: null, draft: null,
       action: task.card ? { title: task.card.title, detail: task.card.detail, icon: task.card.icon } : { title: task.outcome?.closed_by ? t('closed_by_value_1', { value_1: task.outcome.closed_by }) : t('details'), detail: '', icon: TASK_GLYPHS[task.kind] },
       done: task.card && mine && task.can.complete && (task.kind === 'custom' || task.kind === 'maintenance') ? { path: `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}/complete` } : null,
       ...task.claim ? { claim: { path: task.claim.path, version: task.claim.version, label: task.kind === 'turnover' ? t('accept') : platformText(locale, 'cms_metadata.today.claim') } } : {} }
@@ -316,7 +320,7 @@ async function readTask(event: H3Event, slug: string, task: Task, leaf: TaskLeaf
   const opensConversation = subjectConversation !== null && task.path === subjectConversation
   const openBooking = (key: 'open_booking' | 'open_the_reservation') => platformText(locale, `cms_metadata.today.${organization.vertical === 'service' ? 'open_the_consultation' : key}`)
   const opens = task.kind === 'booking_change' && task.starts_at !== null ? openBooking('open_booking') : task.kind === 'booking_review' || task.kind === 'booking_change' ? t('review') : task.kind === 'order_fulfillment' ? platformText(locale, 'cms_metadata.today.open_order')
-    : opensConversation ? t(outcomeConversation ? 'guest_conversation' : 'open_conversation') : openBooking('open_the_reservation')
+    : opensConversation ? t(outcomeConversation ? 'guest_conversation' : 'open_conversation') : asksForContact(task) ? platformText(locale, 'cms_metadata.today.add_email') : openBooking('open_the_reservation')
   if (task.path) items.push({ id: 'record', label: opens, to: opensConversation ? openThread(task.path) : task.path, ...task.action?.type === 'open' ? { group: 'next', button: 'primary' as const }
     : { group: 'links', pill_action: true as const, icon: task.kind === 'order_fulfillment' ? 'i-lucide-package' : opensConversation ? 'i-lucide-message-circle' : 'i-lucide-calendar' } })
   const conversation = outcomeConversation ?? subjectConversation

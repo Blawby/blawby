@@ -14,7 +14,7 @@ import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, GUEST_ACCOUNT_READABLE_SQL, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
 import type { StayAccess } from '~/server/domain/stays'
 import { bookingReviewDueAt, revokeReviewRequestQuery } from '~/server/utils/review-requests'
-import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome } from './deliveries'
+import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, DeliveryAlreadyResentError } from './deliveries'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationMessageGuard, findMessageByDedupeKey, getMessage, messageQueries, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
@@ -51,6 +51,7 @@ export type OperationFailure =
   | { ok: false; status: 404; reason: 'source_not_found' }
   | { ok: false; status: 409; reason: 'invalid_transition'; message: string }
   | { ok: false; status: 400; reason: 'empty_body' }
+  | { ok: false; status: 409; reason: 'already_resent' }
   | { ok: false; status: 409; reason: 'guest_unreachable'; code: 'GUEST_UNREACHABLE'; field: 'conversation_id'; message: string }
   | { ok: false; status: 400; reason: 'missing_idempotency_key' }
   | { ok: false; status: 400; reason: 'invalid_photo'; message: string }
@@ -624,6 +625,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     if (destination.channel === null || destination.channel === 'airbnb') return { ok: false, status: 409, reason: 'guest_unreachable', code: 'GUEST_UNREACHABLE', field: 'conversation_id', message: destination.channel === null ? destination.reason : GUEST_UNREACHABLE_MESSAGE }
     entry = await commit()
   } catch (error) {
+    if (error instanceof DeliveryAlreadyResentError) return { ok: false, status: 409, reason: 'already_resent' }
     if (error instanceof MessagePhotoRejection) return { ok: false, status: 400, reason: 'invalid_photo', message: error.message }
     if (error instanceof MessageStateConflictError) return { ok: false, status: 404, reason: 'thread_not_found' }
     if (error instanceof MessageDedupeConflictError) {
@@ -656,10 +658,12 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     guard,
     resend: input.retryMessageId !== undefined,
   }).catch((error: unknown) => {
+    if (error instanceof DeliveryAlreadyResentError) return 'already_resent' as const
     if (error instanceof MessageStateConflictError) return null
     throw error
   })
 
+  if (outcome === 'already_resent') return { ok: false, status: 409, reason: 'already_resent' }
   if (outcome === null) return { ok: false, status: 404, reason: 'thread_not_found' }
   if (isDeliverySent(outcome)) {
     return sentReply(entry)

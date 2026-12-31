@@ -1,6 +1,6 @@
 import { unpostedSendSql, notDeliveredSql } from '~/server/domain/guest-threads/repository'
 import { platformText } from '~/shared/platform-locales'
-import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
+import { bookingEditorPath, conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
@@ -23,7 +23,7 @@ import {
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL,
   isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
-import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
+import { conversationDeliveryReceipt, conversationReplyDeliveries, sendFailureSentence, conversationGuestName } from './guest-threads/inbox'
 import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { ONGOING_RENT_SQL } from './payments'
@@ -125,8 +125,10 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
+    const marked = conversationReplyDeliveries(deliveries).some(delivery => delivery.marked === 1)
+    if (marked) projected.not_delivered = true
     // Use the recorded text and photos on the channel the reply was sent through.
-    projected.retryable = input.resendable && conversationDeliveryFailed(projected.deliveries)
+    projected.retryable = input.resendable && marked
       && Boolean(projected.body?.trim() || projected.photos.length)
   }
   return projected
@@ -376,8 +378,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ) END` : 'NULL'} AS reservation,
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN ${notDeliveredSql('c')} ELSE 0 END` : '0'} AS not_delivered,
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
-          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'error_code', f.error_code, 'at', f.at, 'booking', json(f.booking)))
+          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, m.error_code, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
             WHERE ${unpostedSendSql('c', 'm')} AND m.status = 'failed'
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
@@ -458,13 +460,13 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       conversationGroupCapabilities(membership, conversation),
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; at: string; booking: GuestMessageBooking | null }[]
+    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; error_code: string; at: string; booking: GuestMessageBooking | null }[]
     const sourceLocale = () => sourceLocaleFromRows(conversation.organization_id, JSON.parse(context.source_locales!) as unknown[]).locale
     // Read newest first so the limit keeps the latest; the thread places them oldest first.
     const failedSends = failedRows.slice(0, FAILED_SENDS_SHOWN).reverse().map(row => {
       // The message as its guest would have received it; none when its booking cannot fill it.
       const body = scheduledGuestMessageText({ ...row, status: 'failed', sent_body: null }, sourceLocale())
-      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: platformText(locale, 'cms.scheduled_failure_delivery'), sent_at: row.at }
+      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: sendFailureSentence(locale, row.error_code, context.airbnb ? 'airbnb' : context.social), sent_at: row.at }
     })
     const canReadBooking = activityPath !== null || context.can_read_booking === 1
     // A team chat keeps the name it was given, or its people's; with no one else in it, its place's. A guest conversation is headed by its listing, as Airbnb's are.
@@ -496,7 +498,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
       ...(owed && role === 'member' ? { owed: {
-        kind: owed[0], text: owedWork(owed, context.product_kind === 'service', locale, now),
+        kind: owed[0], text: owedWork(owed, !unnamedClient && participantName ? firstName(participantName) : null, context.product_kind === 'service', locale, now),
+        ...(owed[0] === 'message_delivery' && conversation.booking_id ? { to: `${bookingEditorPath(context.organization_slug, conversation.booking_id)}/guest` } : {}),
       } } : {}),
       ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),

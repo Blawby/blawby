@@ -1,4 +1,4 @@
-import { defineHandler } from 'nitro'
+import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { queryFirst } from '~/server/db'
 import { applicationLocale } from '~/server/utils/localization'
@@ -14,7 +14,10 @@ import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, appendChatMessage, message
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { resendScheduledGuestMessage } from '~/server/domain/scheduled-guest-messages'
+import { finishSocialAutomaticReply } from '~/server/domain/guest-messaging'
 import { deliverSessionReply } from '~/server/domain/session-conversations'
+import { DeliveryAlreadyResentError } from '~/server/domain/guest-threads/deliveries'
+import { sendFailureSentence } from '~/server/domain/guest-threads/inbox'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -49,8 +52,15 @@ export default defineHandler(async (event) => {
         (SELECT s.id FROM scheduled_guest_messages s WHERE s.organization_id = e.organization_id AND s.message_id = e.id AND s.author_user_id IS NULL) AS scheduled_id
       FROM messages e WHERE e.id = ? AND e.conversation_id = ? AND e.event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')`, [messageId, conversation.id]) : null
     if (entry?.event_name === SCHEDULED_MESSAGE_EVENT && entry.scheduled_id !== null) {
-      const resent = await resendScheduledGuestMessage(db, env, await stayAccessFor(principal), entry.scheduled_id)
-      if (resent.status === 'failed') return jsonResponse({ error: resent.reason, code: resent.error_code, field: resent.error_field }, { status: 502 })
+      const locale = applicationLocale(event)
+      const resent = await resendScheduledGuestMessage(db, env, await stayAccessFor(principal), entry.scheduled_id).catch((error: unknown) => {
+        if (error instanceof DeliveryAlreadyResentError) assertConversationOperation({ ok: false, status: 409, reason: 'already_resent' }, locale)
+        throw error
+      })
+      // The sentence is what the person reads; the recorded reason goes to the error report.
+      if (resent.status === 'failed') {
+        throw new HTTPError({ statusCode: 502, message: sendFailureSentence(locale, resent.error_code, entry.channel), data: { code: resent.error_code, field: resent.error_field }, cause: new Error(resent.reason ?? undefined) })
+      }
       return jsonResponse({ message: { id: entry.id } })
     }
     const prefix = operationDedupeKey({ threadId, idempotencyKey: '' })
@@ -61,8 +71,12 @@ export default defineHandler(async (event) => {
       if (entry.channel !== 'instagram' && entry.channel !== 'facebook') return jsonResponse({ error: 'That message is not in this conversation', code: 'MESSAGE_NOT_FOUND', field: 'message_id' }, { status: 404 })
       await assertRoleAllows({ ...principal, permissions: { operations: ['update'] } })
       outcome = (await sendScheduledGuestReply(db, retry)).outcome
+      if (outcome.ok) await finishSocialAutomaticReply(db, env, outcome.message)
     } else if (conversation.kind === 'session') {
-      outcome = await deliverSessionReply(db, { ...retry, conversation, actorUserId: principal.userId, photos: [] }, appendChatMessage)
+      outcome = await deliverSessionReply(db, { ...retry, conversation, actorUserId: principal.userId, photos: [] }, appendChatMessage).catch((error: unknown) => {
+        if (error instanceof DeliveryAlreadyResentError) return { ok: false as const, status: 409 as const, reason: 'already_resent' as const }
+        throw error
+      })
     } else {
       outcome = await sendGuestThreadReply(db, { ...retry, conversation, actorUserId: principal.userId })
     }
@@ -70,7 +84,7 @@ export default defineHandler(async (event) => {
     if (outcome.ok || outcome.reason === 'delivery_failed') {
       await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE', chat: !messageChangesToday(conversation, 'member') || undefined })
     }
-    assertConversationOperation(outcome, applicationLocale(event))
+    assertConversationOperation(outcome, applicationLocale(event), entry.channel)
     return jsonResponse({ message })
   }
 

@@ -22,7 +22,7 @@ import { sendGuestThreadReply } from '../../server/domain/guest-threads/operatio
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
-import { resendScheduledGuestMessage, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayout, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
@@ -943,7 +943,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const calendarDocument = catalogScreenDocumentSchema.parse(await read(calendar.documentPath, token!))
     assert.ok(calendarDocument.rows.some(row => row.id === `booking:${ian.body.conversation_id}`))
 
-    // Diana was added with no email: her welcome is planned as anyone's, is not delivered when it falls due, and is sent again once she can be reached.
+    // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
     const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
@@ -953,14 +953,25 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const stay = await createStay(db, env, manager, { product_id: home.id, idempotency_key: 'diana', check_in_date: day, check_out_date: addLocalDays(day, 3), adults: 2, guest_name: 'Diana Lee', total_minor: 45_000 })
     await events.drain(env, 'stay.changed')
     const messages = () => db.prepare('SELECT template_title, status FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(stay.id).all().then(rows => rows.results)
-    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'pending' }])
+    assert.deepEqual(await messages(), [])
+    const contact = await task('message_delivery', stay.id)
+    assert.deepEqual(await card('inn', contact), ['Add Diana’s email', 'Seaview Cottage', 'Add email', 'Welcome'])
+    const asked = (await today('inn', 'today')).cards.find(item => item.id === `task:${contact}`)
+    assert.deepEqual([asked?.headline, asked?.line, asked?.action, asked?.to],
+      ['Add Diana’s email', 'Seaview Cottage', { title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `/dashboard/inn/bookings/${stay.id}/guest?${new URLSearchParams({ back: '/dashboard/inn' })}`])
+    // It is the owner's to do today; the cleaner's own job is days away.
+    assert.deepEqual([await dot('inn'), await dot('inn', miaToken)], [on, off])
+    // Nothing failed, so the day counts it as a task.
+    assert.equal((await today('inn', 'today')).title, 'You have 1 task')
+    // The welcome fell due while she could not be reached; with her email it is planned as her booking would have planned it, and goes.
     const due = new Date(Date.now() + 10 * 60_000).toISOString()
-    assert.deepEqual(await sendDueOutbox(db, env, 'inn', due).then(({ sent, failed }) => ({ sent, failed })), { sent: 0, failed: 1 })
-    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'failed' }])
+    assert.deepEqual(await sendDueOutbox(db, env, 'inn', due).then(({ sent, failed }) => ({ sent, failed })), { sent: 0, failed: 0 })
     await updateStay(db, env, manager, stay.id, { version: stay.version, guest_email: 'diana@proof.example' }, 'en')
     await events.drain(env, 'stay.changed')
-    const welcome = await db.prepare('SELECT id FROM scheduled_guest_messages WHERE booking_id = ?').bind(stay.id).first<string>('id')
-    assert.equal((await resendScheduledGuestMessage(db, env, manager, welcome!)).status, 'sent')
+    assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'pending' }])
+    assert.equal(await db.prepare('SELECT status FROM tasks WHERE id = ?').bind(contact).first('status'), 'done')
+    assert.equal((await today('inn', 'today')).cards.some(item => item.id === `task:${contact}`), false)
+    await sendDueOutbox(db, env, 'inn', due)
     assert.deepEqual(await messages(), [{ template_title: 'Welcome', status: 'sent' }])
 
     assert.deepEqual(await dot('inn'), off)

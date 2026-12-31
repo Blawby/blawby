@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:d9d2c5f4a085088fe69c3272a9239cd297f9cbc61ca07a26f8e2a3fa67eaa68a",
-  "documentationFingerprint": "sha256:46cd6d2ef418271044c214b5e6deefd26caae7cef11475de54c9037f09ee0ffe",
+  "documentationFingerprint": "sha256:953936d8116c0e8664cdfa5bb04b208d4e2b21d5bb5d1631a9b37bab11dac783",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -50744,7 +50744,7 @@
                         "description": "Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it."
                       },
                       "refunded_minor": {
-                        "description": "Refunded. The amount paid is paid_minor plus this.",
+                        "description": "Refunded from the payments paid_minor counts; the two add up to the amount paid on them.",
                         "type": "integer"
                       },
                       "starts_at": {
@@ -126219,7 +126219,7 @@
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
         "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_product_booking": "sha256:b92f85bd759d912c6f5793d263f104c224ebc2a8eae29cf81ea97150d2feeef2",
+        "get_product_booking": "sha256:4178b5a43fb518714688efa46ee354b5b7934c0a5d2b34fc4cd90ea2d5e36093",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",

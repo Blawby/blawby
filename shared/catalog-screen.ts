@@ -131,6 +131,8 @@ const catalogDialogSchema = z.object({
 const catalogItinerarySchema = z.object({
   title: z.string(), organization_name: z.string(), address: z.nullable(z.string()), photo_url: z.nullable(z.string()), host_name: z.nullable(z.string()),
   party_size: z.int().check(z.positive()), confirmation_code: z.string(), paid: z.array(z.object({ amount: z.int(), currency: z.string() })),
+  /** Present where money was refunded from what was paid: the refund and the net after it. */
+  refunded: z.optional(z.array(z.object({ amount: z.int(), currency: z.string() }))), net: z.optional(z.array(z.object({ amount: z.int(), currency: z.string() }))),
   schedule: z.discriminatedUnion('unit', [
     z.object({ unit: z.literal('nights'), check_in_date: z.string(), check_out_date: z.string(), check_in_time: z.nullable(z.string()), check_out_time: z.nullable(z.string()) }),
     z.object({ unit: z.literal('slot'), starts_at: z.string(), ends_at: z.string(), timezone: z.string() }),

@@ -7,7 +7,7 @@ export const publicationInstructions = {
   connection_changed: 'post_reconnect_channel',
   connection_error: 'post_reconnect_channel',
   connection_incomplete: 'post_reconnect_channel',
-  not_connected: 'post_reconnect_channel',
+  not_connected: 'post_connect_channel',
   caption_too_long: 'post_shorten_caption',
   container_expired: 'try_again',
   details_unavailable: 'refresh_status',

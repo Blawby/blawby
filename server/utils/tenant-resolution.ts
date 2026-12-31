@@ -23,7 +23,7 @@ import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type Sit
 import { pageRepresentationQuery, publicTenantPageSql } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
-import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
+import { type CloudflareEnv, dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
 import { dashboardOrganizationFrom, getDashboardSession, readDashboardMembership } from '~/server/utils/dashboard-context'
 import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
@@ -52,6 +52,8 @@ import { publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/se
 import { preparePublicShellRows, publicDocumentCollectionKind, type PublicDocumentShell } from '~/server/utils/public-shell-query'
 import { isRecord } from '~/server/utils/type-guards'
 import { readAnalyticsConsent } from '~/utils/zaraz-consent'
+import type { PaymentAccount } from '~/utils/stripe-client'
+import { paymentsStripeKeys } from '~/server/utils/stripe-connect'
 import { openPaymentReturnDocument, paymentReturnDocumentGuard, sealPaymentReturnDocument, type AuthorizedPaymentReturnDocument } from '~/server/utils/payment-return-document'
 
 interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'>, Omit<PublicConfigRow, 'default_currency'> {
@@ -77,8 +79,8 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   palette: string | null;
   source_locale_rows: string;
   published_locales: string;
+  payment_account: string | null;
   platform_privacy_locales: string;
-  has_payment_account: number;
 }
 
 const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
@@ -95,8 +97,8 @@ const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
 const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              ${PUBLIC_CACHE_REVISION_SQL} AS public_cache_revision, o.subdomain, o.status, o.onboarding_status,
              ${TENANT_MEDIA_SELECT_SQL} AS media_json, o.timezone,
-             EXISTS (SELECT 1 FROM stripe_connected_accounts account WHERE account.organization_id = o.id
-               AND account.stripe_account_id IS NOT NULL) AS has_payment_account,
+             (SELECT json_object('stripe_account_id', account.stripe_account_id, 'livemode', account.livemode)
+               FROM stripe_connected_accounts account WHERE account.organization_id = o.id AND account.status = 'ready') AS payment_account,
              (SELECT json_group_array(json_object('id', src.id, 'organization_id', src.organization_id,
                'locale', src.locale, 'label', src.label, 'is_source', src.is_source, 'status', src.status,
                'created_at', src.created_at, 'updated_at', src.updated_at))
@@ -515,6 +517,14 @@ function isSpentSubdomainResolution(
   return 'spent' in value
 }
 
+/** What a guest's browser needs to open this business's Stripe form; null until the account can take payments in a configured mode. */
+function publicPaymentAccount(env: CloudflareEnv, row: string | null): PaymentAccount | null {
+  if (!row) return null
+  const account = JSON.parse(row) as { stripe_account_id: string; livemode: number }
+  const publishable_key = paymentsStripeKeys(env, account.livemode === 1)?.publishableKey
+  return publishable_key ? { stripe_account_id: account.stripe_account_id, publishable_key } : null
+}
+
 function requireTenantMetadata(tenant: Pick<TenantRow, 'theme_id' | 'vertical' | 'name'>, source: string) {
   const themeId = tenant.theme_id?.trim()
   const vertical = tenant.vertical?.trim()
@@ -607,7 +617,7 @@ function setResolvedTenantContext(
     vertical: metadata.vertical,
     // The business's own clock: a visit is counted on its local day.
     timezone: tenant.timezone,
-    has_payment_account: tenant.has_payment_account === 1,
+    payments: publicPaymentAccount(cloudflareEnv(event), tenant.payment_account),
     source_locale: sourceLocaleFromRows(tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[]).locale,
     published_locales: JSON.parse(tenant.published_locales) as string[],
     platform_privacy_locales: JSON.parse(tenant.platform_privacy_locales) as string[],

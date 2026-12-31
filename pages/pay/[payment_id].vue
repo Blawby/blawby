@@ -11,7 +11,11 @@
   <main class="platform-theme min-h-screen bg-white px-5 py-10 lg:py-14 text-default dark:bg-default [--site-action:var(--ui-primary)] [--site-on-action:var(--ui-bg)]">
     <div class="mx-auto max-w-5xl">
       <!-- Anything but the open form is the whole screen: loading, confirming, paid, stopped. -->
-      <CheckoutState v-if="screen" v-bind="screen" :business="organization?.name ?? null" />
+      <CheckoutState v-if="screen" id="checkout-screen" v-bind="screen" :business="organization?.name ?? null" />
+      <!-- Shown by the document itself when the page's own script does not load, as nothing else is running to say so. -->
+      <div v-if="!mounted" id="checkout-load-failed" hidden>
+        <CheckoutState state="not_completed" :business="organization?.name ?? null" :title="t('checkout_state.load_failed')" :action="{ label: t('checkout_state.try_again') }" />
+      </div>
       <!-- Hidden, not removed, while a state shows: Stripe's form keeps the method the buyer entered for Try again. -->
       <div v-show="!screen">
       <div class="mb-8 flex items-center gap-4 lg:-ml-14">
@@ -161,7 +165,8 @@
 <script setup lang="ts">
 import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
-import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
+import type { ReleaseTrain, Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
+import { stripeClient } from '~/utils/stripe-client'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
@@ -178,7 +183,17 @@ import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } fro
 
 definePageMeta({ layout: 'standalone' })
 useResponseHeader('cache-control').value = 'private, no-store'
-useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }] })
+// The package adds Stripe.js only once the page's own code runs; this starts the same file with the document.
+const stripeRelease: ReleaseTrain = 'dahlia'
+const loadFailureScript = `addEventListener('error',e=>{if(!(e.target instanceof HTMLScriptElement)||!e.target.src.startsWith(location.origin+'/_nuxt/'))return;
+const show=()=>{const failed=document.getElementById('checkout-load-failed');if(!failed)return;document.getElementById('checkout-screen').remove();failed.hidden=false;failed.querySelector('[data-checkout-action]').addEventListener('click',()=>location.reload())};
+document.readyState==='loading'?addEventListener('DOMContentLoaded',show):show()},true)`
+useHead({
+  meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }],
+  // On staging a load whose scripts all failed stayed on "Reviewing payment details" for good (1 January 2027).
+  script: import.meta.server ? [{ innerHTML: loadFailureScript }] : [],
+  link: import.meta.server ? [{ rel: 'preload', as: 'script', href: `https://js.stripe.com/${stripeRelease}/stripe.js` }] : [],
+})
 const { t, locale, localePath } = useI18n()
 const route = useRoute()
 const { organization } = useTenantOrganization()
@@ -192,10 +207,13 @@ const receiptContext = useState<string | null>(`payment-return-document:${paymen
 // Otherwise the claim the checkout handed this browser is in the fragment: no server, log or referrer sees it.
 const claim = computed(() => typeof route.query.claim === 'string' ? route.query.claim : route.hash.slice(1))
 
+// Stripe's own frames load beside the handoff, which mounts the form on this same account.
+if (import.meta.client && claim.value && !returned && organization?.payments) void stripeClient(organization.payments)
+
 type Handoff = Awaited<ReturnType<typeof paymentHandoff>>
 type Review = Awaited<ReturnType<typeof reviewPayment>>
 type Confirmation = Awaited<ReturnType<typeof confirmPayment>>
-const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && Number.isSafeInteger(value.subtotal) && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && Array.isArray(value.payment_method_types) && value.payment_method_types.every(type => typeof type === 'string') && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
+const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && Number.isSafeInteger(value.subtotal) && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && typeof value.payment_method_configuration === 'string' && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
@@ -208,7 +226,6 @@ const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
 // The fragment never reaches the server, so a missing claim is known only once mounted.
 const mounted = useMounted()
-const loadError = computed(() => !claim.value ? t('payment.unavailable') : error.value ? getErrorMessage(error.value, t('payment.unavailable')) : '')
 useSocialMetadata(() => ({ path: route.path, title: t('payment.title'), description: t('payment.title'), socialImage: null, discoverability: 'private' }))
 
 const mount = ref<HTMLElement | null>(null)
@@ -228,7 +245,9 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props'] | null>(() 
   if (status.value === 'pending' || (status.value === 'idle' && !(mounted.value && !claim.value)) || (completing.value && !confirmed.value)) {
     return { state: 'reviewing', live: true, title: t('checkout_state.reviewing'), help: t('checkout_state.keep_open') }
   }
-  if (loadError.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
+  // A link this site refuses says so; anything else is a load that failed, with the server's reason when it gave one.
+  if (error.value && ![400, 404].includes(error.value.statusCode ?? 0)) return { state: 'not_completed', title: t('checkout_state.load_failed'), help: error.value.statusCode === 409 ? getErrorMessage(error.value, '') : null, action: { label: t('checkout_state.try_again'), onClick: () => loadHandoff() } }
+  if (!claim.value || error.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
   if (!value) return null
   const again = offeringPath.value ? { label: t('checkout_state.start_again'), to: offeringPath.value } : null
   if (confirmed.value) {
@@ -380,11 +399,13 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
   if (!value || value.state !== 'open' || !container || mounting || import.meta.server) return
   mounting = true
   try {
-    stripe = await loadStripe(value.publishable_key, { stripeAccount: value.stripe_account_id })
+    stripe = await stripeClient(value)
     if (!stripe) throw new Error('Stripe could not be loaded')
     elements = stripe.elements({
       mode: 'payment', amount: value.subtotal, currency: value.currency.toLowerCase(),
-      paymentMethodTypes: value.payment_method_types,
+      // The configuration and future use the PaymentIntent was opened with, so Stripe offers the methods it accepts.
+      paymentMethodConfiguration: value.payment_method_configuration,
+      ...(value.stay?.installments ? { setupFutureUsage: 'off_session' as const } : {}),
       // The method is created here and attached by the server, which prices it before anything is confirmed.
       paymentMethodCreation: 'manual',
       ...(value.customer_session_client_secret ? { customerSessionClientSecret: value.customer_session_client_secret } : {}),
@@ -399,15 +420,22 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
       ...(value.billing_details ? { defaultValues: { billingDetails: value.billing_details } } : {}),
     })
     paymentElement.on('ready', () => { ready.value = true })
+    paymentElement.on('loaderror', ({ error: cause }) => formFailed(cause))
     paymentElement.on('change', () => { if (review.value) review.value = null })
     paymentElement.mount(container)
   } catch (cause) {
-    stripe = null
-    elements = null
-    mounting = false
-    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
+    formFailed(cause)
   }
 }, { immediate: true })
+
+/** Stripe's form did not load, and Stripe has removed it: say why, and let Try again mount a new one. */
+function formFailed(cause: unknown) {
+  stripe = null
+  elements = null
+  mounting = false
+  ready.value = false
+  actionError.value = getErrorMessage(cause, t('checkout_state.load_failed'))
+}
 
 /**
  * Airbnb's one button. The method is priced first; when tax and surcharge add

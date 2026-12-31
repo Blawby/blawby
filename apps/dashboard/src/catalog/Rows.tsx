@@ -73,6 +73,7 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{row.eyebrow}</Text>
       <Text style={{ color: ink.text, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{row.value}</Text>
+      <Text style={bodyText}>{row.label}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {row.status ? <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
         <Text style={{ ...bodyText, flexShrink: 1 }}>{row.summary}</Text>

@@ -93,11 +93,13 @@ export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv 
  */
 export class ChannexError extends HTTPError<{ code: string; field: string; resource?: string; provider_status: number }> {
   readonly providerStatus: number
+  readonly provider?: { code?: string; message?: string }
   declare readonly data: { code: string; field: string; resource?: string; provider_status: number }
-  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }) {
+  constructor(message: string, providerStatus: number, context?: { code: string; field: string; resource?: string }, provider?: ChannexError['provider']) {
     const coded = context ?? { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response' }
     super({ status: coded.code === 'CHANNEX_NOT_CONFIGURED' ? 500 : 502, message, data: { ...coded, provider_status: providerStatus } })
     this.providerStatus = providerStatus
+    this.provider = provider
   }
 }
 
@@ -105,6 +107,13 @@ const MAX_RESPONSE_BYTES = 10_000_000
 /** How many times a call Channex answered 429 is made again, and the longest wait before each. */
 export const CHANNEX_RATE_LIMIT_RETRIES = 2
 export const CHANNEX_RATE_LIMIT_MAX_WAIT_MS = 5_000
+
+const errorResponse = z.object({ errors: z.object({
+  code: z.string().optional(),
+  title: z.string().trim().optional(),
+  details: z.unknown().optional(),
+}) })
+const errorFields = z.record(z.string(), z.union([z.string(), z.array(z.string())]))
 
 /**
  * The wait Channex asked for on a 429, in milliseconds: its `Retry-After`
@@ -161,8 +170,25 @@ export async function channexRequest(env: ChannexEnv, path: string, method: 'GET
     if (delay > CHANNEX_RATE_LIMIT_MAX_WAIT_MS) break
     await wait(delay)
   }
-  if (!response.ok) throw new ChannexError(`Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`, response.status)
   if (text.length > MAX_RESPONSE_BYTES) throw new ChannexError(`Channex's answer to ${label} exceeds 10 MB`, 502)
+  if (!response.ok) {
+    const message = `Channex answered ${response.status} to ${label}: ${text.slice(0, 500)}`
+    let body: unknown
+    try {
+      body = JSON.parse(text)
+    } catch {
+      throw new ChannexError(message, response.status, undefined, {})
+    }
+    const provider = errorResponse.safeParse(body)
+    if (!provider.success) throw new ChannexError(message, response.status, undefined, {})
+    const { code, title, details } = provider.data.errors
+    const parsed = errorFields.safeParse(details)
+    const fields = Object.entries(parsed.data ?? {}).map(([field, reasons]) =>
+      `${field.replaceAll('_', ' ')}: ${[reasons].flat().join(', ')}`)
+    throw new ChannexError(message, response.status, undefined, {
+      code, message: [title, ...fields].filter(Boolean).join(' · ') || undefined,
+    })
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)

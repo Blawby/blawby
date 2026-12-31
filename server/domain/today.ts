@@ -34,7 +34,7 @@ import { isDemoOrganization } from '~/shared/demo'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
 import { stayReadinessPhase, turnoverReadiness, type StoredTurnover } from '~/shared/turnover-checklist'
 import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '~/server/utils/guest-review-screen'
-import { guestReviewState, type GuestReviewRow } from '~/server/utils/review-management'
+import { guestReviewFeedbackQuery, guestReviewState, type GuestReviewFeedbackRow, type GuestReviewRow } from '~/server/utils/review-management'
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
@@ -133,7 +133,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
     }),
     withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
     ...(input.document
-      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now))] : [])
+      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now)), withViewer(membership, guestReviewFeedbackQuery(now))] : [])
       : [
           ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
           withViewer(membership, taskAssigneesQuery(managed)),
@@ -596,11 +596,21 @@ async function presentToday(
       const title = guestReviewTitle(locale, state)
       const group = guestGroup(row.guest_name, 1, locale)
       const path = `${bookingEditorPath(viewer.slug, row.booking_id)}/guest-review?${new URLSearchParams({ back })}`
-      add({ id: `guest-review:${row.booking_id}`, noun: 'follow_up', order: [1, String(state.days_left).padStart(8, '0')],
+      add({ id: `guest-review:${row.booking_id}`, noun: 'follow_up', order: [1, state.expiresAt.toISOString()],
         bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, state.days_left), image_url: null, guest: portrait(row.guest_name, null),
         icon: todayIcon('stay'), headline: platformText(locale, 'cms_metadata.today.group_checked_out', { group: group.charAt(0).toUpperCase() + group.slice(1) }), line: row.home_name, action: { title, detail: '', icon: 'i-lucide-star' },
         to: frozenAndroid ? webEditor(path) : path, destination: releasedIOS ? { native: 'website-content', title, query: {} } : null, draft: null })
       refreshSeconds = Math.min(refreshSeconds, Math.ceil((state.expiresAt.getTime() - now.getTime()) / 1000))
+    }
+    for (const row of supportingResults[2]!.results as GuestReviewFeedbackRow[]) {
+      const left = new Date(row.guest_review_expires_at).getTime() - now.getTime()
+      const title = platformText(locale, 'cms.guest_review_feedback')
+      const path = `${tasksPath(viewer.slug)}/${encodeURIComponent(row.task_id)}/guest-review-feedback?${new URLSearchParams({ back })}`
+      add({ id: `guest-review-feedback:${row.task_id}`, noun: 'follow_up', order: [1, row.guest_review_expires_at],
+        bookings: [], day: today(row.timezone), when: guestReviewDaysLeft(locale, Math.ceil(left / 86_400_000)), image_url: null, guest: null,
+        icon: 'i-lucide-house', headline: row.home_name, line: null, action: { title, detail: '', icon: 'i-lucide-pencil' },
+        to: frozenAndroid ? webEditor(path) : path, destination: releasedIOS ? { native: 'website-content', title, query: {} } : null, draft: null })
+      refreshSeconds = Math.min(refreshSeconds, Math.ceil(left / 1000))
     }
   }
   // The operator's name for each home, whichever read supplied it.
@@ -664,7 +674,7 @@ async function presentToday(
     } else if (category === 'payment' && administration) {
       fullScreen('cms.payments_to_collect', `/dashboard/${encodeURIComponent(viewer.slug)}/payments/unpaid`)
     } else if (category === 'follow_up' && shownCards.length === 1 && shownCards[0]?.to) {
-      fullScreen('cms.review', shownCards[0].to)
+      fullScreen(shownCards[0].id.startsWith('guest-review-feedback:') ? 'cms.guest_review_feedback' : 'cms.review', shownCards[0].to)
     } else if (category === 'listing_issue' && administration) {
       if (shownCards.length > 1 && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['read'] } })) {
         fullScreen('cms.homes', catalogFilterLink(viewer.slug, 'stay').to)

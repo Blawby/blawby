@@ -2,7 +2,7 @@ import type { McpToolDefinition } from './shared'
 import { pageInfoObject, paginationInputSchema, reviewObject, organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { listOrganizationReviews } from '~/server/utils/organization-reviews'
-import { guestReviewInput, submitGuestReview } from '~/server/utils/review-management'
+import { guestReviewInput, guestReviewOutput, submitGuestReview } from '~/server/utils/review-management'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { paginateMcpCollection } from '~/server/utils/mcp-pagination'
 import { NOT_HANDLED, requiredString } from './execution'
@@ -17,7 +17,7 @@ export const REVIEWS_TOOLS: McpToolDefinition[] = [
     minimumRole: 'member',
     inputSchema: { booking_id: { type: 'string' }, guest_review: guestReviewInput },
     required: ['booking_id', 'guest_review'],
-    outputSchema: { type: 'object', properties: { booking_id: { type: 'string' }, guest_review: guestReviewInput }, required: ['booking_id', 'guest_review'] },
+    outputSchema: { type: 'object', properties: { booking_id: { type: 'string' }, guest_review: guestReviewOutput }, required: ['booking_id', 'guest_review'] },
   }),
   organizationTool({
     name: 'list_reviews',

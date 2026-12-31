@@ -730,6 +730,47 @@ test('adding the stay guest-review fields preserves existing booking and guest r
   } finally { db.close() }
 })
 
+test('the Airbnb feedback migration keeps open reviews scoped to their booked home and preserves sent history', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const at = journal.entries.findIndex(({ tag }) => tag.endsWith('_airbnb_guest_review_feedback'))
+    assert(at > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, at).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Homes', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('booked', 'org', 'stay', 'Booked', 'booked', 'fixture', 'fixture'),
+        ('moved', 'org', 'stay', 'Moved', 'moved', 'fixture', 'fixture');
+      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES
+        ('org', 'booked', 'location', 'fixture', 'fixture');
+      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES
+        ('booked', 'org', 'location', 'fixture', 'fixture');
+      INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES
+        ('org', 'booked', 'channex', 'booked-property', 'booked-room', 'booked-rate', 'complete', 1);
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES
+        ('night', 'org', 'moved', 'Night', 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, booked_product_id, starts_at, ends_at, timezone, party_size,
+        policy_json, total_minor, currency, owner, provider, channel, external_booking_id, channex_review_id, guest_review_expires_at, guest_review_submitted_at)
+      VALUES
+        ('open', 'org', 'moved', 'night', 'booked', '2026-12-30', '2026-12-31', 'UTC', 1,
+          '{}', 1000, 'USD', 'channel', 'channex', 'airbnb', 'open-booking', 'open-review', '2027-01-14T00:00:00.000Z', NULL),
+        ('sent', 'org', 'moved', 'night', NULL, '2026-12-30', '2026-12-31', 'UTC', 1,
+          '{}', 1000, 'USD', 'channel', 'channex', 'airbnb', 'sent-booking', 'sent-review', NULL, '2026-12-31T00:00:00.000Z');
+    `)
+    apply(journal.entries[at]!)
+    assert.deepEqual(db.prepare(`SELECT id, channex_review_property_id, guest_review_expires_at, guest_review_submitted_at
+      FROM bookings ORDER BY id`).all(), [
+      { id: 'open', channex_review_property_id: 'booked-property', guest_review_expires_at: '2027-01-14T00:00:00.000Z', guest_review_submitted_at: null },
+      { id: 'sent', channex_review_property_id: null, guest_review_expires_at: null, guest_review_submitted_at: '2026-12-31T00:00:00.000Z' },
+    ])
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally { db.close() }
+})
+
 test('the Airbnb category migration preserves every existing review category row', () => {
   const db = new Database(':memory:')
   db.pragma('foreign_keys = ON')

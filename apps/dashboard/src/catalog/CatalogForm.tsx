@@ -530,6 +530,12 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     setLists(current => keepDraft(initialLists(doc), current, focused))
   }, [doc, focused])
   useEffect(() => { if (!touched.current.size) resetDateFields(doc) }, [doc])
+  const choiceAllowed = (choice: NonNullable<CatalogField['choices']>[number] | undefined, values = draft, choices = lists) => {
+    const rule = choice?.visible_when
+    return !rule || (choices[rule.field] ?? [values[rule.field] ?? '']).some(value => rule.values.includes(value))
+  }
+  const selectedList = (field: CatalogField, values = draft, choices = lists) =>
+    (choices[field.key] ?? []).filter(value => choiceAllowed(field.choices?.find(choice => choice.value === value), values, choices))
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
   // A line of a joined box also shows while it is filled, as an address's third line, or a neighbourhood a search found: what is saved is what is on screen.
   const shown = (field: CatalogField, values = draft, choices = lists) => Boolean(field.joined && values[field.key]?.trim()) || (field.visible_when?.every(rule => 'min_count' in rule ? (choices[rule.field] ?? []).length >= rule.min_count
@@ -568,7 +574,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     const text = field.slug_preview ? slugifyTitle(draftValues[field.key] ?? '') : draftValues[field.key] ?? ''
     if (field.accepted_value !== undefined) return field.disabled || text === field.accepted_value
     if (field.kind === 'tags' || field.kind === 'photos') {
-      const values = listValues[field.key] ?? []
+      const values = selectedList(field, draftValues, listValues)
       return field.disabled || (field.optional || values.length >= (field.min_items ?? 1)) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
     }
     if (field.kind === 'palette') { try { const value = JSON.parse(text) as Record<string, Record<string, string>>; return field.palette!.modes.every(mode => field.palette!.roles.every(entry => HEX.test(value[mode]?.[entry.role] ?? ''))) } catch { return false } }
@@ -592,7 +598,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   }
   const hasContent = (keys: string[] | undefined) => !keys || keys.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
   const valid = hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(field => fieldValid(field))
-  const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key] ?? ''
+  const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(selectedList(field)) : field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key] ?? ''
   const submission = () => JSON.stringify(doc.fields.filter(field => shown(field)).map(field => [field.key, current(field)]))
   const remedies = remediable?.sent === submission() ? remediable : null
   const override = commit && overridable && overridable.sent === submission() ? overridable : null
@@ -707,7 +713,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     if (fieldValid(field)) return undefined
     const rule = unmet(field)
     if (rule) return rule
-    const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
+    const empty = field.kind === 'tags' || field.kind === 'photos' ? !selectedList(field).length : !(draft[field.key] ?? '').trim()
     if (!checked.has(field.key) && (empty || field.accepted_value !== undefined || doc.creates_record || step?.controls)) return undefined
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     if (field.excluded_numbers?.values.includes(Number(draft[field.key]))) return field.excluded_numbers.label
@@ -846,7 +852,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       const visibleFields = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field, draft, lists))
       const sent = visibleFields.filter(field => !field.article_blocks || commit.kind !== 'submit_request' || commit.method !== 'PATCH'
         || changedFrom(field, draft[field.key] ?? initialValue(field))).map(field => {
-        if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, lists[field.key] ?? [])
+        if (field.kind === 'tags' || field.kind === 'photos') return catalogListField(field, selectedList(field, draft, lists))
         const text = draft[field.key] ?? ''
         if (field.kind === 'article_blocks') return { key: field.key, section: field.section, value: articleBlocksRequest(parseArticleBlocks(text)) as unknown }
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
@@ -1267,7 +1273,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
           setDraft(current => ({ ...current, ...values }))
         }} opened={!field.place.fields || addressOpen(field)} open={() => setOpened(current => [...current, field.key])} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'tags' && field.choices ? <ChoicePicker field={{ ...field, choices: field.choices.filter(choice => choiceAllowed(choice)) }} values={selectedList(field)} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => changeList(field, next)} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>

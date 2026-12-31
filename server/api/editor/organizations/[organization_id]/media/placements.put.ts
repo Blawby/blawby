@@ -4,6 +4,7 @@ import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { parseMediaPlacementKey, setMediaPlacements } from '~/server/utils/media-placement'
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
 
 // A slot's whole ordered list of pictures: one for a logo or cover, several for a gallery, none to clear it.
 export default defineHandler(async (event) => {
@@ -22,6 +23,7 @@ export default defineHandler(async (event) => {
       principal: memberAccessPrincipal(organization.membership, { env, event }),
       placement: parseMediaPlacementKey(body.placement),
       assetIds: body.asset_ids.map(id => String(id).trim()),
+      locale: applicationLocale(event),
     })
     return jsonResponse(result)
   } catch (error) {

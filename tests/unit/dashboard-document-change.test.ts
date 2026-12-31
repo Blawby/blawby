@@ -28,36 +28,17 @@ test('the destination consumes the read started by navigation even if it already
   assert.deepEqual(await store.read(path), { read: 4 })
 })
 
-test('a row opened beside its screen takes the read ahead of this address, and checks one from an earlier address again', async () => {
+test('opening reservation details reads once at navigation even if the held detail changed without an event', async () => {
   let requests = 0
-  const store = createDocuments(() => async () => ({ request: ++requests }), () => () => {})
-  store.finishNavigation('/thread')
-  await store.prefetch('/reservation')
-  store.openBeside('/reservation')
-  store.open('/reservation', true)
+  let status = 'confirmed'
+  const store = createDocuments(() => async () => { requests++; return { status } }, unexpectedReport)
+  assert.deepEqual(await store.read('/reservation'), { status: 'confirmed' })
+  status = 'cancelled'
+  store.open('/reservation', true, undefined, true)
+  await new Promise<void>(resolve => setImmediate(resolve))
   store.finishNavigation('/reservation')
-  assert.deepEqual(await store.arriving('/reservation'), { request: 1 })
-  assert.equal(requests, 1)
-
-  store.finishNavigation('/thread')
-  store.openBeside('/reservation')
-  assert.equal(store.arriving('/reservation'), undefined)
-  assert.deepEqual(await store.read('/reservation'), { request: 2 })
-
-  // The visible screen can start a live refresh while the reservation opens.
-  store.openBeside('/reservation')
-  const refresh = store.read('/reservation', new AbortController().signal)
-  store.finishNavigation('/reservation')
-  const revealed = store.arriving('/reservation')
-  assert.deepEqual(await revealed, await refresh)
-  assert.equal(requests, 3)
-
-  // A read-ahead answered after the address changed is still the earlier address's.
-  const late = store.prefetch('/late')
-  store.finishNavigation('/thread')
-  await late
-  store.openBeside('/late')
-  assert.equal(store.arriving('/late'), undefined)
+  assert.deepEqual(await store.arriving('/reservation'), { status: 'cancelled' })
+  assert.equal(requests, 2)
 })
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {

@@ -63,9 +63,10 @@ Plan before drafting, and keep the plan with the campaign:
    Keep these distinct, and choose one focused angle rather than a feature list.
 2. **Beats.** Three or four beats, each establishing one thing: the friction,
    the capability, the result in practice, the next step.
-3. **Facts and boundaries.** Plan requirements in Stripe's terms (Basic free,
-   Growth $49/month, Business $149/month), country and currency limits, and
-   source links. Separate verified production behavior from staging, Sandbox or
+3. **Facts and boundaries.** Plan requirements by plan name (Basic, Growth,
+   Business), country and currency limits, and source links. Never state a
+   price, fee or percentage; link to [pricing](/pricing) instead (see
+   **Prices** below). Separate verified production behavior from staging, Sandbox or
    upcoming capabilities.
 4. **SEO plan:**
    - **Intent and keywords:** primary keyword, secondary queries, long-tail
@@ -223,21 +224,29 @@ Check existing material first: the live platform blog already contains
 as brand new again. Check Calendar and Payments behavior in the product and the
 published help articles.
 
-Plan entitlement: New customers need **Business ($149/month)** for online payments
+Plan entitlement: New customers need **Business** for online payments
 and direct paid stay bookings, plus a ready Stripe connected account. Basic (free)
-and Growth ($49/month) retain supported bookings without online payments; a manually
-recorded stay is not a guest payment. Legacy Commerce ($89/month) remains an active
+and Growth retain supported bookings without online payments; a manually
+recorded stay is not a guest payment. Legacy Commerce remains an active
 grandfathered contract.
 
-Growth and Business bill every live listing (home) at $4 per home per month,
-billed at period end; after the 10 beta spots, new subscribers pay $12 per home
-(`shared/billing-model.ts`: `HOME_PRICE`, `NEXT_HOME_PRICE`, `BETA_SPOTS`).
-Locations are not billed on any plan. Basic includes 1 live
+Growth and Business bill every live listing (home) per home per month, billed at
+period end (`shared/billing-model.ts`: `HOME_PRICE`, `NEXT_HOME_PRICE`,
+`BETA_SPOTS`). Locations are not billed on any plan. Basic includes 1 live
 listing and refuses a second. Live means active at an
 active location and published on the site or syncing through an enabled Channex
 mapping. Draft listings are free and unlimited; existing subscriptions without the
-homes price keep their contracted prices. Read the target environment's catalog
-before publishing pricing.
+homes price keep their contracted prices.
+
+**Prices.** Prices appear only on `/pricing`, which renders them from the billing
+catalog. Never write a plan price, per-home price, payment fee percentage,
+managed ads rate or service price in a blog post, doc, marketing page, FAQ,
+caption, alt text or translation, because a copy drifts when the catalog
+changes. Name the plan and link to [pricing](/pricing) instead, for example
+"Online payments need Business; see [pricing](/pricing) for the current fee."
+Saying a plan is free, or that there is no per-booking fee, is fine. Example
+amounts in a walkthrough (a nightly rate, a deposit) are the customer's own
+prices, not Blawby's, and are fine.
 
 Multi-vertical reality and geographic boundaries:
 - **Experiences (Pottery House, Kikuzuki):** Experience operators can collect pre-payments

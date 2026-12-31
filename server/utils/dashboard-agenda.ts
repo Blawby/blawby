@@ -1,5 +1,5 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, addLocalDays } from '~/utils/timezone'
+import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, localDateTimeToInstant, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
 import { executeBatch, mergeStatements, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
 import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
@@ -480,7 +480,7 @@ export function prepareAgenda(
 }
 
 /** The reader's Today and Upcoming, scoped to the visits their account (a guest's included) owns; `document`, as the agenda screen. */
-export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date()): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
+export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date(), released = false): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
   const resolved_at = now.toISOString()
   const from = addLocalDays(resolved_at.slice(0, 10), -1)
   const query: AgendaQuery = range === 'today'
@@ -493,7 +493,10 @@ export function accountTodayPane(locale: string, range: 'today' | 'upcoming', do
         const agenda = await plan.read(rows, false)
         const items = range === 'today' ? agendaForToday(agenda, now).items : agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone))
         const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
-        return document ? { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items) } : feed
+        if (!document) return feed
+        const zones = new Set(['UTC', ...agenda.items.map(item => item.timezone)])
+        const nextDay = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(localDateAt(now, zone), 1), '00:00', zone, 'compatible').getTime()))
+        return { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items, new Date(nextDay).toISOString(), released) }
       } }
     } }
 }

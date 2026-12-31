@@ -20,7 +20,7 @@ import { cimd } from '@better-auth/cimd'
 import { expo } from '@better-auth/expo'
 import { fetchCimdMetadataResource } from '~/server/utils/cimd-metadata-fetch'
 import type { GenericEndpointContext } from '@better-auth/core'
-import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, runWithAdapter } from '@better-auth/core/context'
+import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, queueAfterTransactionHook, runWithAdapter } from '@better-auth/core/context'
 import { setCookieCache } from 'better-auth/cookies'
 import { HTTPError, type H3Event } from 'nitro';
 import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -45,8 +45,8 @@ import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECON
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
 import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { reconcileResponsibilities, takesBookingsOfSql } from '~/server/utils/member-access'
-import { publishEvent } from '~/server/events'
+import { bookingPersonEligibleSql, bookingSuccessorSql, canHandOverBookingsSql, departedResponsibilityQueries, reconcileResponsibilities, upcomingPersonalBookingSql } from '~/server/utils/member-access'
+import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
 
 // Modules only some paths use, loaded by the path that needs one.
 const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
@@ -356,6 +356,13 @@ async function requireDisconnectedGoogleAds(db: ReturnType<typeof createDb>, acc
   }
 }
 
+function invalidBookingHandover(chosen?: string, leaving = false) {
+  return new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: chosen
+    ? 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.'
+    : leaving ? 'Reassign your upcoming bookings before leaving this workspace.'
+      : 'Choose an eligible team member to take the upcoming bookings before removing this member.' })
+}
+
 /**
  * What has to hold, and what has to be undone elsewhere, before an account is
  * deleted. Each step fails the deletion: the
@@ -380,6 +387,10 @@ async function prepareAccountDeletion(env: CloudflareEnv, db: ReturnType<typeof 
       code: 'SOLE_ORGANIZATION_OWNER',
       message: `Transfer ownership of, or delete, ${soleOwned.map(organization => organization.name).join(', ')} before deleting your account.`,
     })
+  }
+
+  if (await queryFirst(db, `SELECT 1 FROM member m WHERE m.userId = ? AND NOT ${canHandOverBookingsSql('m', 'NULL')}`, [userId])) {
+    throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Reassign your upcoming bookings before deleting your account.' })
   }
 
   // Better Auth deletes sessions before its account deleteMany hooks. Preflight
@@ -476,36 +487,97 @@ export function createAuth(env: CloudflareEnv) {
 function buildAuth(env: CloudflareEnv) {
   const d1 = unwrapInstrumentedD1(env.DB)
   const db = createDb(d1)
-  // Members are indexed for the dashboard's search; a change to one is a change
-  // to every site of the organization. Better Auth has already committed the
-  // member row by the time its after-hook runs, and D1 has no transaction a
-  // hook could join, so the change record and the audit row commit together
-  // with each other, and a failure of either reaches the caller.
-  const recordMemberChange = async (organizationId: string, audit: BatchQuery[] = [], handover?: { from: string; to: string }) => {
-    await reconcileResponsibilities(env, db, { organizationId, handover })
-    // A person who left keeps no seat or read position in the organization's conversations.
-    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), (await loadConversations()).departedParticipantsQuery(organizationId), ...audit])
+  const recordMemberChange = async (organizationId: string, audit: BatchQuery[] = []) => {
+    await reconcileResponsibilities(env, db, { organizationId })
+    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), ...audit])
     await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
     await publishAccessInvalidation(env, { organizationId })
   }
-  // Removed by an owner, leaving, or deleting the account: one departure, one
-  // record, after Better Auth has deleted the member.
-  const recordMemberDeparture = (member: { id: string; organizationId: string; userId: string }, actorId: string | null, operation: 'removed' | 'left' | 'account_deleted', handoverTo?: string) => recordMemberChange(member.organizationId, [organizationEventQuery({
-    organizationId: member.organizationId,
-    actorId,
-    eventType: 'member.removed',
-    entityType: 'member',
-    entityId: member.id,
-    metadata: { userId: member.userId, operation },
-  })], handoverTo ? { from: member.id, to: handoverTo } : undefined)
-  // Removing a member may name who takes their upcoming bookings (`assigned_member_id` beside Better Auth's own fields);
-  // without one, each goes to its offering's person or the owner.
-  // Better Auth's body schema drops the field, so the request's before hook keeps it for the removal's hooks.
-  const removalHandoverState = defineRequestState<{ to: string | undefined }>(() => ({ to: undefined }))
-  const removalHandover = async () => (await removalHandoverState.get()).to
-  // Deletion removes memberships and clears guest ownership before the after hook runs.
+  // The provider's endpoint schema strips additional fields. Capture the picker choice before parsing.
+  const removalHandover = defineRequestState<{ to?: string }>(() => ({}))
   type AccountDeparture = { kind: 'member' | 'calendar'; id: string; organizationId: string; userId: string }
-  const accountDepartures = new Map<string, AccountDeparture[]>()
+  const accountDeparture = defineRequestState<{ userId: string; records: AccountDeparture[] } | null>(() => null)
+  const baseAdapter = drizzleAdapter(drizzle(d1, { schema }), { provider: 'sqlite', schema })
+  const database: typeof baseAdapter = (options) => {
+    const adapter = baseAdapter(options)
+    const withDeparture: typeof adapter = { ...adapter, transaction: callback => adapter.transaction(() => callback(withDeparture)), delete: async (input) => {
+      const { model, where } = input
+      if (model !== 'member' && model !== 'user') return adapter.delete(input)
+      const key = where[0]
+      if (where.length !== 1 || key?.field !== 'id' || (key.operator && key.operator !== 'eq') || typeof key.value !== 'string') {
+        throw new Error(`Unexpected Better Auth ${model} delete predicate`)
+      }
+      const id = key.value
+      const snapshot = model === 'user' ? await accountDeparture.get() : null
+      const account = snapshot?.userId === id ? snapshot.records : null
+      const membership = model === 'member' ? await queryFirst<AccountDeparture>(db,
+        "SELECT 'member' AS kind, id, organizationId, userId FROM member WHERE id = ?", [id]) : undefined
+      if (model === 'member' && !membership) throw new APIError('CONFLICT', { message: 'This member has already left the workspace.' })
+      if (model === 'user' && !account) throw new Error('The account’s memberships were not read before deletion')
+
+      const now = new Date().toISOString()
+      const context = getCurrentAuthEndpointContext()
+      const leaving = context.path === '/organization/leave'
+      const chosen = model === 'member' && !leaving ? (await removalHandover.get()).to : undefined
+      const memberships = membership ? [membership] : account!.filter(row => row.kind === 'member')
+      // Better Auth authorizes the operation and owns the membership and account lifecycle. Its
+      // delete statement and the application writes share one D1 transaction at the adapter boundary.
+      const removal: BatchQuery = model === 'member'
+        ? { query: `WITH choice(recipient, at) AS (VALUES (?, ?))
+            DELETE FROM member WHERE id = ? AND ${canHandOverBookingsSql('member', '(SELECT recipient FROM choice)', '(SELECT at FROM choice)')}`,
+          params: [chosen ?? null, now, id] }
+        : memberships.length ? { query: 'DELETE FROM user WHERE id = ? AND changes() = 1', params: [id] }
+          : { query: 'DELETE FROM user WHERE id = ? AND NOT EXISTS (SELECT 1 FROM member WHERE userId = ?)', params: [id, id] }
+      const { departedParticipantsQuery } = await loadConversations()
+      const auditIds = memberships.map(() => crypto.randomUUID())
+      const audits = memberships.map((member, index) => organizationEventQuery({
+        id: auditIds[index], organizationId: member.organizationId,
+        actorId: account ? null : context.context.session?.user.id ?? (leaving ? member.userId : null),
+        eventType: 'member.removed', entityType: 'member', entityId: member.id,
+        // The first account audit checks every membership before the audit chain can run.
+        ...account && index === 0 ? { guard: {
+          query: `EXISTS (SELECT 1 FROM user u WHERE u.id = ?
+            AND (SELECT COUNT(*) FROM member m WHERE m.userId = u.id) = ?
+            AND NOT EXISTS (SELECT 1 FROM member m WHERE m.userId = u.id
+              AND m.id NOT IN (SELECT value FROM json_each(?))))
+            AND NOT EXISTS (SELECT 1 FROM account_handovers h WHERE NOT ${bookingPersonEligibleSql('h', 'h.recipient')})`,
+          params: [id, memberships.length, JSON.stringify(memberships.map(member => member.id))],
+        } } : { onlyIfPreviousChangedOneRow: true },
+        metadata: { userId: member.userId, operation: account ? 'account_deleted' : leaving ? 'left' : 'removed' },
+      }))
+      if (account && audits[0]) {
+        // Materialize recipients so D1 does not inline eligibility and successor subqueries under the account guard.
+        audits[0].query = `WITH account_handovers AS MATERIALIZED (
+          SELECT b.organization_id, b.product_id, ${bookingSuccessorSql('b')} AS recipient FROM bookings b
+          JOIN member departing ON departing.organizationId = b.organization_id AND departing.id = b.assigned_member_id
+          WHERE departing.userId = ? AND ${upcomingPersonalBookingSql('b', '?')})
+          ${audits[0].query}`
+        audits[0].params = [id, now, ...(audits[0].params ?? [])]
+      }
+      const writes = memberships.map((member, index) => {
+        const guard = { query: 'EXISTS (SELECT 1 FROM activity_entries WHERE id = ?)', params: [auditIds[index]] }
+        return [
+          ...departedResponsibilityQueries(member.organizationId, now, { from: member.id, to: chosen, guard }),
+          departedParticipantsQuery(member.organizationId, guard),
+          publicResourceCacheInvalidationQuery(member.organizationId, 'member-change', guard),
+        ]
+      })
+      const batch = await executeBatch(db, [...account ? [...audits, removal] : [removal, ...audits], ...writes.flat()], { operation: 'Remove member and transfer upcoming bookings' })
+      if (!batch[account ? audits.length : 0]?.meta.changes) throw invalidBookingHandover(chosen, leaving || Boolean(account))
+      const results = batch.slice(1 + audits.length)
+      await queueAfterTransactionHook(async () => {
+        let at = 0
+        for (const [index, member] of memberships.entries()) {
+          const next = at + writes[index]!.length
+          await publishChangedJobs(env, member.organizationId, changedTaskIds(results.slice(at, next)))
+          at = next
+          await publishEvent(env, { type: 'calendar.changed', organization_id: member.organizationId, booking_id: null })
+          await publishAccessInvalidation(env, { organizationId: member.organizationId })
+        }
+      })
+    } }
+    return withDeparture
+  }
   // Better Auth hands update.before the patch and update.after the row, with
   // the same endpoint context object; a context is marked when its patch
   // changed what Product News eligibility reads.
@@ -568,21 +640,11 @@ function buildAuth(env: CloudflareEnv) {
           })
         }
       },
-      // The member chosen to take the upcoming bookings is checked before Better Auth deletes the membership.
       beforeRemoveMember: async ({ member }: { member: { id: string; organizationId: string } }) => {
-        const chosen = await removalHandover()
-        if (chosen && !await queryFirst(db, `SELECT 1 FROM member m JOIN user u ON u.id = m.userId
-          LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-          WHERE m.id = ? AND m.organizationId = ? AND ${takesBookingsOfSql('?')}`, [chosen, member.organizationId, member.id, member.id])) {
-          throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.' })
-        }
-      },
-      afterRemoveMember: async ({ member }: { member: { id: string; organizationId: string; userId: string } }) => {
-        // The hook's user is the affected member. The endpoint context holds
-        // the person Better Auth actually authorized to remove them.
-        const { session } = getCurrentAuthEndpointContext().context
-        if (!session) throw new Error('Member removal has no authenticated actor')
-        await recordMemberDeparture(member, session.user.id, 'removed', await removalHandover())
+        const { to } = await removalHandover.get()
+        if (!await queryFirst(db, `WITH choice(recipient) AS (VALUES (?))
+          SELECT 1 FROM member m WHERE m.id = ? AND m.organizationId = ? AND ${canHandOverBookingsSql('m', '(SELECT recipient FROM choice)')}`,
+        [to ?? null, member.id, member.organizationId])) throw invalidBookingHandover(to)
       },
       afterUpdateMemberRole: async ({ member, previousRole }: { member: { id: string; organizationId: string; userId: string; role: string }; previousRole: string }) => {
         if (previousRole === member.role) return
@@ -653,8 +715,8 @@ function buildAuth(env: CloudflareEnv) {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/organization/remove-member') {
           const chosen = (ctx.body as Record<string, unknown> | undefined)?.assigned_member_id
-          if (chosen !== undefined && chosen !== null && (typeof chosen !== 'string' || !chosen.trim())) throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member to take these bookings' })
-          await removalHandoverState.set({ to: typeof chosen === 'string' ? chosen : undefined })
+          if (chosen !== undefined && (typeof chosen !== 'string' || !chosen.trim())) throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member to take these bookings' })
+          await removalHandover.set({ to: typeof chosen === 'string' ? chosen : undefined })
         }
         if (ctx.path === '/email-otp/send-verification-otp' || ctx.path === '/sign-in/email-otp') {
           ctx.setHeader('cache-control', 'no-store')
@@ -732,17 +794,6 @@ function buildAuth(env: CloudflareEnv) {
           await setCookieCache(ctx, ctx.context.session, true)
           return
         }
-        // Better Auth's leave runs no organization hook; it returns the member
-        // it deleted. The session its middleware resolved is not on this context.
-        if (ctx.path === '/organization/leave') {
-          const left = ctx.context.returned
-          if (left instanceof Error) return
-          // This provider operation only removes the signed-in person, so
-          // its returned user ID is the authenticated leaver, not a guess.
-          const membership = left as { id: string; organizationId: string; userId: string }
-          await recordMemberDeparture(membership, membership.userId, 'left')
-          return
-        }
         if (ctx.path !== '/callback/:id') return
         const state = await getOAuthState()
         const location = ctx.context.responseHeaders?.get('location')
@@ -800,11 +851,7 @@ function buildAuth(env: CloudflareEnv) {
           : currentRule,
       },
     },
-    // Better Auth joins through Drizzle's relational queries, which read the schema.
-    database: drizzleAdapter(drizzle(d1, { schema }), {
-      provider: 'sqlite',
-      schema,
-    }),
+    database,
     databaseHooks: {
       session: {
         create: {
@@ -844,26 +891,20 @@ function buildAuth(env: CloudflareEnv) {
             await (await loadProductNewsContacts()).removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
             await (await loadBillingCustomer()).deleteBuyerCustomers(db, env, user.id)
-            accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
+            const records = await queryAll<AccountDeparture>(db, `
               SELECT 'member' AS kind, id, "organizationId", "userId" FROM member WHERE "userId"=?
               UNION ALL
               SELECT 'calendar', b.id, b.organization_id, b.user_id FROM bookings b
               WHERE b.user_id=? AND b.status IN ('pending', 'confirmed') AND EXISTS (
                 SELECT 1 FROM google_calendar_event_links l WHERE l.organization_id=b.organization_id AND l.booking_id=b.id AND l.state<>'deleted'
-              )`, [user.id, user.id]))
+              )`, [user.id, user.id])
+            await accountDeparture.set({ userId: user.id, records })
           },
-          // Current business responsibility ends with membership, once the
-          // deletion has removed it. The actual individual recorded on
-          // historical bookings remains unchanged.
           after: async (user) => {
-            const departures = accountDepartures.get(user.id)
-            if (!departures) throw new Error('The deleted account\'s references were not read before deletion')
-            accountDepartures.delete(user.id)
-            // The user no longer exists, so the audit cannot reference them
-            // through its user foreign key. Preserve the provider operation.
-            for (const departure of departures) {
-              if (departure.kind === 'member') await recordMemberDeparture(departure, null, 'account_deleted')
-              else await publishEvent(env, { type: 'calendar.changed', organization_id: departure.organizationId, booking_id: departure.id })
+            const snapshot = await accountDeparture.get()
+            if (snapshot?.userId !== user.id) throw new Error('The deleted account\'s references were not read before deletion')
+            for (const departure of snapshot.records) {
+              if (departure.kind === 'calendar') await publishEvent(env, { type: 'calendar.changed', organization_id: departure.organizationId, booking_id: departure.id })
             }
           },
         },

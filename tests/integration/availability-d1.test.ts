@@ -748,7 +748,16 @@ test('new legal consultations require an eligible named attorney while experienc
     const bookedBeforeDeparture = await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first()
     const sessionBeforeDeparture = await db.prepare("SELECT * FROM product_sessions WHERE id='consultation-morgan'").first()
     await db.prepare("INSERT INTO session (id,expiresAt,token,userId) VALUES ('owner-session',unixepoch()+3600,'owner-session-token',?)").bind(ACTOR).run()
-    const removed = await createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: ORG, memberIdOrEmail: 'morgan' } })
+    const removeMorgan = () => createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: ORG, memberIdOrEmail: 'morgan' } })
+    await assert.rejects(removeMorgan, { status: 'BAD_REQUEST', body: { code: 'INVALID_RESPONSIBILITY', message: 'Choose an eligible team member to take the upcoming bookings before removing this member.' } })
+    assert.equal(await db.prepare("SELECT id FROM member WHERE id = 'morgan'").first('id'), 'morgan')
+    assert.deepEqual(await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first(), bookedBeforeDeparture)
+    // The workspace owner can take consultations once their verified account has an approved profile.
+    await db.batch([
+      db.prepare('UPDATE user SET emailVerified=1 WHERE id=?').bind(ACTOR),
+      db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-actor',?,'Attorney Operator',1,?,?)").bind(ORG, NOW, ACTOR),
+    ])
+    const removed = await removeMorgan()
     assert.equal(removed.member.id, 'morgan')
     assert.deepEqual((await getProduct(db, ORG, consultation)).booking, { ...onlineOffering.booking, assigned_member_id: null }, 'departure clears current responsibility while preserving the online offering and its authored booking facts')
     // The upcoming consultation goes to the owner, as its practice area now has nobody; every other booked fact stays.

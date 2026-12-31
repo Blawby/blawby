@@ -397,10 +397,17 @@ test('consultations, classes and table bookings are sent their automatic message
     })
 
     await t.test('a removed attorney\'s upcoming consultation goes to the practice area\'s attorney, whom a quick reply names', async () => {
-      const removed = await createAuth(env).api.removeMember({
+      const removeAttorney = (assigned_member_id?: string) => createAuth(env).api.removeMember({
         headers: new Headers({ authorization: `Bearer ${token}` }),
-        body: { organizationId: law.organizationId, memberIdOrEmail: attorney },
+        body: { organizationId: law.organizationId, memberIdOrEmail: attorney, assigned_member_id },
       })
+      await assert.rejects(removeAttorney(`${law.organizationId}-owner`), { status: 'BAD_REQUEST', body: {
+        code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member who can take these bookings. An attorney needs a verified account and an approved public profile.',
+      } })
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: attorney })
+      await db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES (?,?,'Attorney Owner',1,?,?)")
+        .bind(`${law.organizationId}-owner`, law.organizationId, NOW, OWNER).run()
+      const removed = await removeAttorney()
       assert.equal(removed.member.id, attorney)
       assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM bookings WHERE id = ?').bind(ana.bookingId).first(), { assigned_member_id: `${law.organizationId}-owner` })
       const template = await createQuickReply('Assigned attorney', 'You will speak with {{attorney_name}}.')

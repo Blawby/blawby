@@ -69,6 +69,9 @@ export interface OrganizationEvent {
    * so a second guarded event after it is skipped too.
    */
   onlyIfPreviousChangedOneRow?: boolean
+  guard?: BatchQuery
+  /** Record the same change for every row of a set-based write, in the same transaction. */
+  rows?: { source: BatchQuery; entityId: string; beforeState: string; afterState: string }
   /**
    * The row's unique key, when the event is also the record that a request
    * already happened: a creation with an idempotency key writes
@@ -94,15 +97,18 @@ export function organizationEventQuery(event: OrganizationEvent): BatchQuery {
   const before = event.beforeStateQuery ? `json_set(?, '$.beforeState', json((${event.beforeStateQuery.query})))` : '?'
   const after = event.afterStateQuery ? `json_set(${before}, '$.afterState', json((${event.afterStateQuery.query})))` : before
   const payload = event.metadataQuery ? `json_set(${after}, '$.metadata', json((${event.metadataQuery.query})))` : after
+  const rows = event.rows
+  const rowPayload = rows ? `json_set(${payload}, '$.entityId', ${rows.entityId}, '$.beforeState', json(${rows.beforeState}), '$.afterState', json(${rows.afterState}))` : payload
   return {
     query: `
       INSERT INTO activity_entries
         (id, organization_id, location_id, actor_kind, actor_user_id,
          event_name, body, payload_json, occurred_at, created_at, dedupe_key)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ${payload}, ?, ?, ?
-      ${event.onlyIfPreviousChangedOneRow ? 'WHERE changes() = 1' : ''}
+      SELECT ${rows ? 'lower(hex(randomblob(16)))' : '?'}, ?, ?, ?, ?, ?, ?, ${rowPayload}, ?, ?, ${rows ? `? || ':' || ${rows.entityId}` : '?'}
+      ${rows ? `FROM (${rows.source.query})` : ''}
+      ${event.guard ? `WHERE ${event.guard.query}` : event.onlyIfPreviousChangedOneRow ? 'WHERE changes() = 1' : ''}
     `,
-    params: [id, organizationId, locationId ?? null,
+    params: [...rows ? [] : [id], organizationId, locationId ?? null,
       actorKind, actorId ?? null, eventType, message ?? null,
       JSON.stringify({ entityType: entityType ?? null, entityId: entityId ?? null, actorType: actorType ?? actorKind,
         beforeState: beforeState ?? null, afterState: afterState ?? null, metadata: metadata ?? null,
@@ -110,7 +116,7 @@ export function organizationEventQuery(event: OrganizationEvent): BatchQuery {
       ...(event.beforeStateQuery?.params ?? []),
       ...(event.afterStateQuery?.params ?? []),
       ...(event.metadataQuery?.params ?? []),
-      now, now, event.dedupeKey ?? 'audit:' + id],
+      now, now, event.dedupeKey ?? 'audit:' + id, ...(rows?.source.params ?? []), ...(event.guard?.params ?? [])],
   }
 }
 

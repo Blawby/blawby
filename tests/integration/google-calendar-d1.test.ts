@@ -7,14 +7,20 @@ import { executeBatch, withCte } from '../../server/db/index.ts'
 import { prepareStaffBookingDetails, bookedResourcePhotosQuery } from '../../server/utils/dashboard-booking-details.ts'
 import { nameConversationBooking, setBookingStatus } from './support/booking-state.ts'
 import { CalendarSelectionConflict, calendarSubjects, runCalendarCleanupJobs, disconnectCalendar, readCalendarIntegration, storeCalendarSelection, syncCalendarOrganization } from '../../server/utils/google-calendar.ts'
-import { requireIntegrationAccount, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { createAuth, requireIntegrationAccount, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { cleanupOrganizationBeforeDelete } from '../../server/utils/tenant-deletion.ts'
 import { organizationAdapter } from '../../server/utils/member-access.ts'
 import { INTEGRATION_SCOPES } from '../../shared/organization-settings.ts'
 import { applySchema } from './support/schema.ts'
+import { captureEvents } from './support/events.ts'
 
 test('committed consultation projection is tenant scoped, private, idempotent and removed on cancellation and cleanup', { timeout: 120_000 }, async (t) => {
-  const mf = new Miniflare({ workers: [{ config: { name: 'calendar-proof', compatibilityDate: '2024-11-01', manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } }, env: { DB: { type: 'd1' } } } }] })
+  const mf = new Miniflare({ workers: [{ config: {
+    name: 'calendar-proof', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
+    env: { DB: { type: 'd1' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'calendar-proof', exportName: 'Hub' } },
+  } }] })
   try {
     const db = await mf.getD1Database('DB')
     await applySchema(db)
@@ -28,7 +34,8 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,held_online,scheduling_mode,assigned_member_id,confirmation_mode,created_by,updated_by) VALUES('p','org','slot',30,1,'provider','host-org','review','actor','actor'),('class','org','slot',30,1,'provider','host-org','instant','actor','actor')").run()
     await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,timezone,starts_at,ends_at,capacity,created_by,updated_by) VALUES('s','org','p','America/New_York','2099-11-01T14:00:00.000Z','2099-11-01T14:30:00.000Z',1,'actor','actor')").run()
     await db.prepare(`INSERT INTO conversations(id,kind,organization_id,payload_json,last_message_at) VALUES('thread','booking','org','{"guest":{"name":"Jane Doe","email":"private@example.test","phone":null},"notes":"PRIVATE MATTER"}','2099-01-01T00:00:00.000Z')`).run()
-    const env = { DB: db, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
+    const queue = captureEvents()
+    const env = { ...await mf.getBindings<CloudflareEnv>(), DB: db, EVENTS: queue.binding, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
     const { bookingId } = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: 'org', productId: 'p', sessionId: 's', productVariantId: 'v', partySize: 1 })
     await nameConversationBooking(db, 'thread', bookingId)
     const source = { query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.location_id, c.id AS conversation_id,
@@ -112,6 +119,9 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     await disconnectCalendar(db, 'org')
     // Cancelled subject was already deleted; create another real committed claim.
     const second = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: 'org', productId: 'p', sessionId: 's', productVariantId: 'v', partySize: 1 })
+    await db.prepare(`INSERT INTO conversations (id, kind, organization_id, payload_json, last_message_at)
+      SELECT 'second-thread', kind, organization_id, payload_json, last_message_at FROM conversations WHERE id = 'thread'`).run()
+    await nameConversationBooking(db, 'second-thread', second.bookingId)
     await syncCalendarOrganization(env, 'org', 25, provider)
     assert.equal((await readCalendarIntegration(db, 'org'))?.status, 'disabled')
     assert.equal((await db.prepare("SELECT measurement_id FROM organization_integrations WHERE organization_id='org' AND provider='google_analytics'").first())?.measurement_id, 'G-123')
@@ -132,6 +142,21 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     await storeCalendarSelection(db, 'org', { account_id: 'linked-account', calendar_id: 'chosen', calendar_name: 'Calendar' })
     await syncCalendarOrganization(env, 'org', 25, provider)
     assert.equal(events.size, 1)
+    const [eventId] = events.keys()
+    assert.deepEqual(events.get(eventId!)?.attendees, event.attendees)
+    await db.batch([
+      db.prepare("INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, updated_at, updated_by) VALUES ('member-owner','org','Owner attorney',1,'2099-01-01T00:00:00.000Z','owner')"),
+      db.prepare("INSERT INTO session (id,expiresAt,token,userId) VALUES ('owner-session',unixepoch()+3600,'owner-session-token','owner')"),
+    ])
+    await createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: 'org', memberIdOrEmail: 'host-org' } })
+    assert.deepEqual(queue.take('calendar.changed')?.body, { type: 'calendar.changed', organization_id: 'org', booking_id: null })
+    assert.equal((await syncCalendarOrganization(env, 'org', 25, provider)).failed, 0)
+    assert.equal(events.size, 1)
+    assert.equal(events.get(eventId!)?.description, 'Status: pending\nAttorney: Owner attorney')
+    assert.deepEqual(events.get(eventId!)?.attendees, [
+      { email: 'private@example.test', responseStatus: 'needsAction' },
+      { email: 'owner@example.test', responseStatus: 'needsAction' },
+    ])
     await cleanupOrganizationBeforeDelete(env, 'org', 'owner')
     await cleanupOrganizationBeforeDelete(env, 'org', 'owner')
     assert.equal((await runCalendarCleanupJobs(env, 25, provider)).checked, 0, 'staging cannot authorize orphan deletion while tenant still exists')

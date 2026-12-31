@@ -761,11 +761,11 @@ export async function listUnreadIds(db: DbClient, conversationIds: string[], use
  * while what they wrote stays. A guest's own place in their conversation is
  * not a membership and stays.
  */
-export function departedParticipantsQuery(organizationId: string): BatchQuery {
+export function departedParticipantsQuery(organizationId: string, guard?: BatchQuery): BatchQuery {
   return {
     query: `DELETE FROM conversation_participants WHERE organization_id = ?
       AND NOT EXISTS (SELECT 1 FROM member m WHERE m.organizationId = conversation_participants.organization_id AND m.userId = conversation_participants.user_id)
-      AND role = 'member'`,
-    params: [organizationId],
+      AND role = 'member'${guard ? ` AND (${guard.query})` : ''}`,
+    params: [organizationId, ...(guard?.params ?? [])],
   }
 }

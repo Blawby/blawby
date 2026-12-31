@@ -92,7 +92,7 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   const organization = organizationFrom(memberResult?.results[0])
   const { principal, access, booking } = await bookingAccessFrom(event, env, organization, bookingResult, action, readPatch && !changesStay)
   if (patch && 'error' in patch) throw patch.error
-  const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0], nights: nightResults } : undefined
+  const stayEdit = changesStay ? { current: stayResult?.results[0], homes: homeResult?.results ?? [], nights: nightResults } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 

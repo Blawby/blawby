@@ -1,6 +1,6 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
-import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows, bookingPersonEligibleSql } from '~/server/utils/member-access'
 import { jobAssigneeSql } from '~/server/domain/tasks'
 import { publishAccessInvalidation, publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { completeChannelPush, pendingConnectedChannelCalendarQuery, requireChannelPush } from '~/server/integrations/channex/ari'
@@ -40,6 +40,7 @@ import { sessionConversationQueries } from '~/server/domain/conversation-partici
 import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { badRequest, notFound } from '~/server/utils/api-response'
 import { PAYMENT_BASES, type PaymentBasis } from '~/shared/booking-payment'
+import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
 
 /**
  * The booking capability.
@@ -898,6 +899,7 @@ type ScheduledOpening = { session: SessionFacts; rule?: ProductAvailabilityRule;
 type SlotProvider = ProviderHours & { updated_at: string; profile_published: number; busy_json: string }
 type SlotSchedule = {
   kind: string
+  hasBookablePerson: boolean
   config: ProductBookingConfigRecord
   locations: Map<string, SessionLocation>
   rules: ProductAvailabilityRule[]
@@ -1081,7 +1083,7 @@ export type SlotWindow = Pick<SlotRead, 'locationId' | 'fromInstant' | 'toInstan
 
 type SessionClaims = { booked: number; bookings: number; has_history: number }
 type ProviderCommitment = { member_id: string; session_id: string; starts_at: string; ends_at: string }
-type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number; scheduled_member_id: string | null }
+type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number; scheduled_member_id: string | null; has_bookable_person: number }
 type Placement = { product_id: string; location_id: string; active: number; published: number }
 
 /** The slot read's statements, in the order `slotReadQueries` sends them and `slotCalendars` reads them back. */
@@ -1126,6 +1128,7 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   const bookedMember = bookingAssignedMemberSql('b', 'config.assigned_member_id')
   const statements: Record<SlotStatement, BatchQuery> = { configs: {
     query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind, ${scheduledMember} AS scheduled_member_id,
+        ${bookingPersonEligibleSql('c', scheduledMember)} AS has_bookable_person,
         p.active AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS product_on_sale
       FROM product_booking_configs c
       JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
@@ -1219,15 +1222,15 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
   const allLocations = new Map(locationRows.map(location => [location.id, location]))
   const providerById = new Map(providers.map(provider => [provider.member_id, provider]))
   const stored = configs.filter(row => include(row.product_id, row.product_kind)).map(row => {
-    const { product_kind: kind, product_on_sale: onSale, scheduled_member_id: assignedMemberId, ...config } = row
-    return { kind, onSale: onSale === 1, assignedMemberId, config: bookingConfigRecord(config) }
+    const { product_kind: kind, product_on_sale: onSale, scheduled_member_id: assignedMemberId, has_bookable_person, ...config } = row
+    return { kind, onSale: onSale === 1, assignedMemberId, hasBookablePerson: has_bookable_person === 1, config: bookingConfigRecord(config) }
   })
   const entries = read.prepared
     ? [{ kind: read.prepared.kind ?? stored.find(entry => entry.config.product_id === read.prepared!.productId)?.kind, onSale: false,
-      assignedMemberId: read.prepared.config.assigned_member_id, config: read.prepared.config }]
+      assignedMemberId: read.prepared.config.assigned_member_id, hasBookablePerson: Boolean(read.prepared.config.assigned_member_id), config: read.prepared.config }]
     : stored
   const calendars = new Map<string, SlotCalendar>()
-  for (const { kind, onSale, config, assignedMemberId } of entries) {
+  for (const { kind, onSale, config, assignedMemberId, hasBookablePerson } of entries) {
     if (kind === undefined) throw new Error('A prepared slot read names a product kind')
     requireConsultationAttorney(kind, { scheduling_mode: config.scheduling_mode, assigned_member_id: assignedMemberId })
     if (config.unit !== 'slot') badRequest('Choose an offering booked by time')
@@ -1244,7 +1247,7 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
       }
     }
     const schedule: SlotSchedule = {
-      kind, config, locations,
+      kind, config, locations, hasBookablePerson,
       rules: config.seating_interval_minutes !== null || read.locationId === null ? []
         : read.prepared?.rules ?? rules.filter(rule => rule.product_id === productId && (!explicit || rule.location_id === read.locationId)),
       provider: config.scheduling_mode === 'provider' && assignedMemberId ? providerById.get(assignedMemberId) ?? null : null,
@@ -1279,6 +1282,7 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
   const overlaps = (interval: { start: string; end: string }, session: SessionFacts) => interval.start < session.ends_at && interval.end > session.starts_at
   // The provider rule `providerUnavailableSql` guards a write with, applied to the rows this read holds.
   const providerBlocks = (session: SessionFacts): boolean => {
+    if (keepsBookedMember(kind) && !schedule.hasBookablePerson) return true
     if (config.scheduling_mode !== 'provider') return kind === 'service'
     if (!provider || (kind === 'service' && !provider.profile_published)) return true
     if (!windows.some(window => window.start <= session.starts_at && window.end >= session.ends_at)) return true
@@ -1741,6 +1745,8 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
           AND s.status = 'scheduled'
           AND EXISTS (SELECT 1 FROM product_booking_configs c JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
             WHERE c.product_id=s.product_id AND c.organization_id=s.organization_id AND c.duration_minutes>0
+              AND (p.kind NOT IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')}) OR
+                ${bookingPersonEligibleSql('s', moving ? 'CASE WHEN moving.id IS NOT NULL THEN moving.assigned_member_id ELSE c.assigned_member_id END' : 'c.assigned_member_id')})
               ${input.requireActive === false ? '' : 'AND p.active=1'} AND (s.location_id IS NOT NULL OR c.held_online=1)
               AND julianday(s.starts_at) > julianday('now') + COALESCE(c.advance_notice_minutes, 0) / 1440.0)
           AND (${location.query})

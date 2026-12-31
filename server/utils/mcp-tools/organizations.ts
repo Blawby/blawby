@@ -26,7 +26,7 @@ const PALETTE_COLORS_SCHEMA = {
   additionalProperties: false,
 } as const
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
-import { NOT_HANDLED, assertDomainSuccess, mutationContextPayload, optionalString, requiredString, workspaceContextPayload } from './execution'
+import { NOT_HANDLED, assertDomainSuccess, mutationContextPayload, requiredString, workspaceContextPayload } from './execution'
 
 const ORGANIZATION_MEDIA_ITEM_SCHEMA = {
   type: 'object',
@@ -414,7 +414,7 @@ export async function handleOrganizationsTools(ctx: McpExecutorContext): Promise
     case 'remove_organization_member': {
       const { api, headers } = await requireMcpOrganizationApi(ctx.event, organization)
       // Better Auth's removal carries who takes the upcoming bookings; its beforeRemoveMember hook checks them.
-      const body = { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id'), assigned_member_id: optionalString(args, 'assigned_member_id') ?? undefined }
+      const body = { organizationId: organization.organizationId, memberIdOrEmail: requiredString(args, 'member_id'), assigned_member_id: args.assigned_member_id === undefined ? undefined : requiredString(args, 'assigned_member_id') }
       const result = await api.removeMember({ headers, body })
       return { member: result.member }
     }

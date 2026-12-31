@@ -201,10 +201,11 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     const media = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
     return { title: t('photo'), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
       fields: [{ key: 'asset_id', label: t('photo'), kind: 'upload', value: editor.cover?.asset_id ?? '', display_url: editor.cover?.public_url ?? null,
-        optional: true, empty_as_null: true, upload: { ...upload(organization.id, locale), replace_label: t('change_photo') } }],
+        optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' },
+        upload: { ...upload(organization.id, locale), replace_label: t('change_photo') } }],
       save_label: t('save'), allow_unchanged: false,
       commit: { kind: 'submit_request', path: `${media}/placements`, method: 'PUT',
-        base: { placement: { owner_type: 'content_document', owner_id: page.id, slot: 'cover' } }, return_to: pageRoute } }
+        base: { placement: { owner_type: 'content_document', owner_id: page.id, slot: 'cover' }, asset_ids: [] }, return_to: pageRoute } }
   }
   if (field) return {
     title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],

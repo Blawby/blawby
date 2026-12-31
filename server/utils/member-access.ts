@@ -5,14 +5,14 @@ import { BOOKABLE_PERSON_SQL } from '~/shared/member-scheduling'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
-import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publishAccessInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { changedTaskIds, publishChangedJobs, type EventsEnv } from '~/server/events'
-import { AIRBNB_SUPPORT_CONVERSATION_SQL, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, departedParticipantsQuery, guestConversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import type { CloudflareEnv, organizationOptions } from '~/server/utils/auth'
 import type { OrganizationPermissions } from '~/utils/organization-access'
@@ -120,19 +120,30 @@ export const organizationOwnerSql = (organizationSql: string, except?: string) =
   `(SELECT owner.id FROM member owner WHERE owner.organizationId = ${organizationSql} AND ${roleMatchesSql('owner.role', ['owner'])}${except ? ` AND owner.id IS NOT ${except}` : ''} ORDER BY owner.createdAt, owner.id LIMIT 1)`
 
 /** A consultation or experience still to happen or under way. One that is over keeps the person who actually did it. */
-export const upcomingPersonalBookingSql = (booking: string) => `(${booking}.product_session_id IS NOT NULL AND ${booking}.status IN ('pending', 'confirmed')
-  AND ${booking}.ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+export const upcomingPersonalBookingSql = (booking: string, at = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')") => `(${booking}.product_session_id IS NOT NULL AND ${booking}.status IN ('pending', 'confirmed')
+  AND ${booking}.ends_at > ${at}
   AND EXISTS (SELECT 1 FROM products p WHERE p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id AND p.kind IN (${PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')})))`
 
-/** Member `m` (joined to user `u` and member_scheduling `ms`) can hold every upcoming booking of the member `leaving`, as BOOKABLE_PERSON_SQL decides for each. */
-export const takesBookingsOfSql = (leaving: string) => `(m.id IS NOT ${leaving} AND NOT EXISTS (SELECT 1 FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
-  WHERE b.organization_id = m.organizationId AND b.assigned_member_id = ${leaving} AND ${upcomingPersonalBookingSql('b')} AND NOT ${BOOKABLE_PERSON_SQL('p.kind')}))`
+export const bookingPersonEligibleSql = (booking: string, recipient: string) => `EXISTS (
+  SELECT 1 FROM member m JOIN user u ON u.id = m.userId
+  JOIN products p ON p.id = ${booking}.product_id AND p.organization_id = ${booking}.organization_id
+  LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+  WHERE m.id = ${recipient} AND m.organizationId = ${booking}.organization_id AND ${BOOKABLE_PERSON_SQL('p.kind')})`
 
 /** Who an upcoming booking goes to when its person leaves: the offering's current person, or the workspace owner when that is the person leaving. */
 export const bookingSuccessorSql = (booking: string) => `COALESCE((SELECT c.assigned_member_id FROM product_booking_configs c
     JOIN member m ON m.id = c.assigned_member_id AND m.organizationId = c.organization_id
     WHERE c.organization_id = ${booking}.organization_id AND c.product_id = ${booking}.product_id AND m.id IS NOT ${booking}.assigned_member_id),
   ${organizationOwnerSql(`${booking}.organization_id`, `${booking}.assigned_member_id`)})`
+
+/** Validate the same transfer before deleting a member, and again in the delete statement. */
+export function canHandOverBookingsSql(member: string, chosen: string, at?: string) {
+  return `((${chosen} IS NULL OR EXISTS (SELECT 1 FROM member recipient
+    WHERE recipient.id = ${chosen} AND recipient.organizationId = ${member}.organizationId AND recipient.id <> ${member}.id))
+    AND NOT EXISTS (SELECT 1 FROM bookings b
+      WHERE b.organization_id = ${member}.organizationId AND b.assigned_member_id = ${member}.id AND ${upcomingPersonalBookingSql('b', at)}
+        AND NOT ${bookingPersonEligibleSql('b', `COALESCE(${chosen}, ${bookingSuccessorSql('b')})`)}))`
+}
 
 export { isOrganizationWideRole } from '~/utils/organization-access'
 
@@ -466,59 +477,49 @@ export async function assertResponsibleMember(db: DbClient, organizationId: stri
   return memberId as string | null
 }
 
-/**
- * Release a departed member's current responsibilities, in one batch: their upcoming bookings go to the member the removal chose
- * (`handover`), or else to bookingSuccessorSql; their offerings to nobody; their open jobs to the owner. Bookings that are over,
- * and closed tasks, keep who did them.
- */
-export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, input: { organizationId: string; handover?: { from: string; to: string } }): Promise<void> {
-  const now = new Date().toISOString()
-  let changed = false
-  // A repair also leaves someone whose role no longer does maintenance.
+/** Move upcoming bookings before releasing the departed member's offerings and open work. */
+export function departedResponsibilityQueries(organizationId: string, now: string, departure?: { from: string; to?: string; guard: BatchQuery }): BatchQuery[] {
   const repairer = roleMatchesSql('m.role', [...workspaceManagementRoles, 'maintenance'])
   const targets = [
-    // The successor is read before the offering is released, in the same batch.
-    { table: 'bookings', key: 'id', scope: ` AND ${upcomingPersonalBookingSql('bookings')}`, stamp: ', version = version + 1',
-      released: `CASE WHEN bookings.assigned_member_id IS ? AND EXISTS (SELECT 1 FROM member m WHERE m.id = ? AND m.organizationId = bookings.organization_id) THEN ? ELSE ${bookingSuccessorSql('bookings')} END`,
-      releasedParams: [input.handover?.from ?? null, input.handover?.to ?? null, input.handover?.to ?? null] },
-    { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', releasedParams: [], stamp: ", updated_by = 'system'" },
-    // A job always has someone: it goes to the owner; a task someone added is left with nobody.
-    { table: 'tasks', key: 'id', scope: " AND status = 'open'", released: `CASE WHEN kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('tasks.organization_id')} END`, releasedParams: [], stamp: ', version = version + 1' },
+    { table: 'bookings', key: 'id', scope: `AND ${upcomingPersonalBookingSql('r', '(SELECT at FROM input)')}`,
+      released: `COALESCE((SELECT recipient FROM input), ${bookingSuccessorSql('r')})`, stamp: ', version = version + 1' },
+    { table: 'product_booking_configs', key: 'product_id', scope: '', released: 'NULL', stamp: ", updated_by = 'system'" },
+    { table: 'tasks', key: 'id', scope: "AND r.status = 'open'", stamp: ', version = version + 1',
+      released: `COALESCE((SELECT b.assigned_member_id FROM bookings b
+        WHERE r.subject_type = 'booking' AND b.id = r.subject_id AND b.organization_id = r.organization_id AND ${upcomingPersonalBookingSql('b', '(SELECT at FROM input)')}),
+        CASE WHEN r.kind IN ('turnover', 'maintenance') THEN ${organizationOwnerSql('r.organization_id')} END)` },
   ] as const
-  const writes: BatchQuery[] = []
-  for (const { table, key, scope, released, releasedParams, stamp } of targets) {
-    const memberMissing = `${table}.assigned_member_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM member m WHERE m.id = ${table}.assigned_member_id AND m.organizationId = ${table}.organization_id${table === 'tasks' ? ` AND (${table}.kind <> 'maintenance' OR ${repairer})` : ''})`
-    const rows = await queryAll<{ resource_id: string; assigned_member_id: string }>(db,
-      `SELECT ${key} AS resource_id, assigned_member_id FROM ${table} WHERE organization_id = ?${scope} AND ${memberMissing}`,
-      [input.organizationId])
-    writes.push(...rows.flatMap(row => [{
-      query: `UPDATE ${table} SET assigned_member_id = ${released}, updated_at = ?${stamp}
-        WHERE organization_id = ? AND ${key} = ? AND assigned_member_id = ?${scope} AND ${memberMissing}
+  return targets.flatMap(({ table, key, scope, released, stamp }) => {
+    const affected = {
+      query: `WITH input(org, departing, recipient, at) AS (VALUES (?, ?, ?, ?))
+        SELECT r.${key} AS resource_id, r.assigned_member_id AS prior, ${released} AS successor FROM ${table} r, input
+        WHERE r.organization_id = input.org AND r.assigned_member_id IS NOT NULL ${scope}
+          AND (input.departing IS NULL OR r.assigned_member_id = input.departing)
+          ${departure ? `AND (${departure.guard.query})` : ''}
+          AND NOT EXISTS (SELECT 1 FROM member m WHERE m.id = r.assigned_member_id AND m.organizationId = r.organization_id
+            ${table === 'tasks' && !departure ? `AND (r.kind <> 'maintenance' OR ${repairer})` : ''})
+          ${table === 'bookings' ? `AND ${bookingPersonEligibleSql('r', released)}` : ''}`,
+      params: [organizationId, departure?.from ?? null, departure?.to ?? null, now, ...(departure?.guard.params ?? [])],
+    }
+    return [organizationEventQuery({ organizationId, eventType: 'member.access_scope_revoked', entityType: table,
+      rows: { source: affected, entityId: 'resource_id', beforeState: "json_object('assigned_member_id', prior)", afterState: "json_object('assigned_member_id', successor)" },
+    }), {
+      query: `WITH affected AS MATERIALIZED (${affected.query})
+        UPDATE ${table} AS r SET assigned_member_id = a.successor, updated_at = ?${stamp}
+        FROM affected a WHERE r.organization_id = ? AND r.${key} = a.resource_id
         ${table === 'tasks' ? 'RETURNING id AS changed_task_id' : ''}`,
-      params: [...releasedParams, now, input.organizationId, row.resource_id, row.assigned_member_id],
-    }, organizationEventQuery({ organizationId: input.organizationId, actorType: 'system', eventType: 'member.access_scope_revoked', entityType: table, entityId: row.resource_id,
-      beforeState: { assigned_member_id: row.assigned_member_id },
-      afterStateQuery: {
-        query: `SELECT json_object('assigned_member_id', assigned_member_id) FROM ${table} WHERE organization_id = ? AND ${key} = ?`,
-        params: [input.organizationId, row.resource_id],
-      },
-      onlyIfPreviousChangedOneRow: true,
-    })]))
-  }
-  const results = writes.length ? await executeBatch(db, writes, { operation: 'Reconcile departed responsibility targets' }) : []
-  if (results.some((result, index) => index % 2 === 0 && result.meta.changes === 1)) changed = true
-  const taskIds = changedTaskIds(results)
-  // Someone who left the organization leaves its conversations: their seats in
-  // the team's, and their read positions in the guests'. A guest keeps their own.
-  const [left] = await executeBatch(db, [{
-    query: `DELETE FROM conversation_participants WHERE organization_id = ?
-      AND NOT EXISTS (SELECT 1 FROM member m WHERE m.organizationId = conversation_participants.organization_id AND m.userId = conversation_participants.user_id)
-      AND role = 'member'`,
-    params: [input.organizationId],
-  }], { operation: 'Remove departed members from conversations' })
-  if (Number(left?.meta.changes ?? 0) > 0) changed = true
-  await publishChangedJobs(env, input.organizationId, taskIds)
-  if (changed) await publishAccessInvalidation(env, { organizationId: input.organizationId })
+      params: [...affected.params, now, organizationId],
+    }]
+  })
+}
+
+export async function reconcileResponsibilities(env: GuestInboxPublicationEnv & EventsEnv, db: DbClient, { organizationId }: { organizationId: string }): Promise<void> {
+  const results = await executeBatch(db, [
+    ...departedResponsibilityQueries(organizationId, new Date().toISOString()),
+    departedParticipantsQuery(organizationId),
+  ], { operation: 'Reconcile departed responsibility targets' })
+  await publishChangedJobs(env, organizationId, changedTaskIds(results))
+  if (results.some(result => result.meta.changes > 0)) await publishAccessInvalidation(env, { organizationId })
 }
 
 /**

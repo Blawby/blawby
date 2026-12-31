@@ -54,9 +54,14 @@ function providerConflictSql(s: string, replacingBooking: string, member: string
       AND EXISTS (SELECT 1 FROM json_each(?, ${entry} || '.windows') w WHERE json_extract(w.value,'$.start')<=${s}.starts_at AND json_extract(w.value,'$.end')>=${s}.ends_at)
       AND NOT EXISTS (SELECT 1 FROM json_each(ms.time_off_json) t WHERE json_extract(t.value,'$.start')<${s}.ends_at AND json_extract(t.value,'$.end')>${s}.starts_at)
       AND NOT EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=ms.member_id AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at))
-    OR EXISTS (SELECT 1 FROM bookings b
+    OR ${providerBookingOverlapSql(s, replacingBooking, member)}
+  ))`
+}
+
+/** Bookings in the same session share capacity. Different sessions cannot overlap for a provider. */
+export function providerBookingOverlapSql(s: string, replacingBooking: string, member: string): string {
+  return `EXISTS (SELECT 1 FROM bookings b
       LEFT JOIN product_booking_configs busy_config ON busy_config.product_id=b.product_id AND busy_config.organization_id=b.organization_id AND busy_config.scheduling_mode='provider'
       WHERE b.organization_id=${s}.organization_id AND ${bookingAssignedMemberSql('b', 'busy_config.assigned_member_id')}=${member} AND b.status IN ('pending','confirmed')
-      AND b.id IS NOT ${replacingBooking} AND b.product_session_id<>${s}.id AND b.starts_at<${s}.ends_at AND b.ends_at>${s}.starts_at)
-  ))`
+      AND b.id IS NOT ${replacingBooking} AND b.product_session_id<>${s}.id AND b.starts_at<${s}.ends_at AND b.ends_at>${s}.starts_at)`
 }

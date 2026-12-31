@@ -41,7 +41,8 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
   try {
     const db = await runtime.getD1Database('DB')
     const cache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
-    const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: captureEvents().binding, MEDIA_BASE_URL: 'https://media.example.test', BETTER_AUTH_SECRET: 'departure-proof-secret-long-enough', BETTER_AUTH_URL: BASE,
+    const events = captureEvents()
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), EVENTS: events.binding, MEDIA_BASE_URL: 'https://media.example.test', BETTER_AUTH_SECRET: 'departure-proof-secret-long-enough', BETTER_AUTH_URL: BASE,
       NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, STRIPE_SECRET_KEY: 'sk_test_departure_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } as CloudflareEnv
     await applySchema(db)
     await db.prepare(`INSERT INTO organization (id, name, slug, subdomain, settings_json, theme_id, default_currency, status, onboarding_status, url_structure, vertical, updated_at, timezone)
@@ -133,6 +134,15 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     assert.equal(refused.status, 400, await refused.clone().text())
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM member WHERE id = 'm-removed'").first('n'), 1)
     assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
+    // A failed booking write rolls back the membership and its removal audit.
+    await db.prepare(`CREATE TRIGGER reject_handover BEFORE UPDATE OF assigned_member_id ON bookings
+      WHEN OLD.id = 'upcoming-removed' BEGIN SELECT RAISE(ABORT, 'handover write failed'); END;`).run()
+    const failed = await departures[0]![1]()
+    assert.equal(failed.status, 500)
+    assert.equal(await db.prepare("SELECT id FROM member WHERE id = 'm-removed'").first('id'), 'm-removed')
+    assert.equal(await bookedWith('upcoming-removed'), 'm-removed')
+    assert.equal(await removals('removed'), 0)
+    await db.prepare('DROP TRIGGER reject_handover').run()
     // Where each upcoming tour is after each departure.
     const expected: Record<string, Record<string, string>> = {
       removed: { 'upcoming-removed': 'm-leaver', 'upcoming-removed-for-deleter': 'm-leaver' },
@@ -142,6 +152,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
     }
     for (const [person, depart] of departures) {
       const before = await accessChanges()
+      const firstEvent = events.pending.length
       const response = await depart()
       assert.equal(response.status, 200, `${person}: ${await response.clone().text()}`)
       assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM member WHERE organizationId = ? AND userId = ?').bind(ORG, person).first('n'), 0)
@@ -160,6 +171,7 @@ test('every way a member leaves clears their homes, experiences and cleaning ord
         userId: person, operation: person === 'removed' ? 'removed' : person === 'leaver' ? 'left' : 'account_deleted',
       })
       assert.ok(await accessChanges() > before, `${person}'s departure publishes access.changed`)
+      assert.ok(events.pending.slice(firstEvent).some(({ body }) => body.type === 'calendar.changed' && body.organization_id === ORG && body.booking_id === null))
       for (const [booking, member] of Object.entries(expected[person]!)) assert.equal(await bookedWith(booking), member, `${booking} after ${person} leaves`)
       // The tour that is over keeps who hosted it.
       assert.equal(await bookedWith(`past-${person}`), `m-${person}`, `${person}'s past tour keeps its host`)

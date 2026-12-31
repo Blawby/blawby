@@ -39,7 +39,7 @@ async function guestUnread(db: Parameters<typeof readGuestInbox>[0], userId: str
 }
 
 
-test('a guest-thread email is sent once per event: replays send nothing, a failed send goes again, and a late reply never moves the thread', async () => {
+test('a guest-thread email sends once, a failed reply requires an explicit resend, and a late reply never moves the thread', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'guest-delivery-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -222,8 +222,8 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     await appendMessage(db, { id: 'entry-proof', conversationId: 'contact-proof', authorKind: 'guest', authorUserId: 'guest-proof', channel: 'email', dedupeKey: 'proof', body: 'Thanks', occurredAt: '2026-09-05T00:00:00.000Z' })
 
 
-    const reply = (body: string, idempotencyKey: string) => sendGuestThreadReply(db, {
-      threadId: 'contact-proof', organizationId: 'org-proof', actorUserId: 'user-proof', body, idempotencyKey, env })
+    const reply = (body: string, idempotencyKey: string, retryMessageId?: string) => sendGuestThreadReply(db, {
+      threadId: 'contact-proof', organizationId: 'org-proof', actorUserId: 'user-proof', body, idempotencyKey, retryMessageId, env })
     const deliveryRow = (id: string) => db.prepare('SELECT status, provider_message_id, email_json, email_message_id FROM guest_thread_deliveries WHERE id = ?').bind(id).first<{ status: string; provider_message_id: string | null; email_json: string | null; email_message_id: string | null }>()
 
     // A reply is sent, and its receipt carries the provider's message id.
@@ -280,7 +280,7 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     const [inboxRow] = await listConversations(db, 'org-proof', { userId: 'user-proof', unreadOnly: true, conversationIds: ['contact-proof'] })
     assert.equal(inboxRow?.preview, 'A newer guest reply')
 
-    // A failed send shows on the thread, and replaying the reply sends it again.
+    // A failed reply keeps the recorded refusal until a person asks to send it again.
     const failedOperationKey = 'failed-reply-proof'
     const failedEntry = await appendMessage(db, {
       conversationId: 'contact-proof',
@@ -300,7 +300,8 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     })
     await recordDeliveryOutcome(db, { deliveryId: failedReceipt.id, status: 'failed', error: 'provider rejected request' })
     assert.deepEqual(await db.prepare('SELECT status, error FROM guest_thread_deliveries WHERE id = ?').bind(failedReceipt.id).first(), { status: 'failed', error: 'provider rejected request' })
-    assert.equal((await reply('A failed reply', failedOperationKey)).ok, true)
+    assert.partialDeepStrictEqual(await reply('A failed reply', failedOperationKey), { ok: false, code: 'DELIVERY_FAILED', message: 'provider rejected request' })
+    assert.equal((await reply('A failed reply', failedOperationKey, failedEntry.id)).ok, true)
     const resent = await getDeliveryById(db, failedReceipt.id)
     assert.deepEqual({ status: resent?.status, error: resent?.error }, { status: 'sent', error: null })
 

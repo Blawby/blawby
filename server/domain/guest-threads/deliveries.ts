@@ -482,6 +482,7 @@ export async function deliverGuestThreadEmail(
     email: { subject: string; html: string; text: string }
     conversationId: string
     guard?: ConversationGuard
+    /** Reply operations supply whether a person requested a resend. Event deliveries omit this. */
     resend?: boolean
   },
 ): Promise<GuestThreadDeliveryRow> {
@@ -489,7 +490,7 @@ export async function deliverGuestThreadEmail(
   if (!input.delivery.message_id) throw new Error('A guest email is about a message')
   if (isDeliverySent(input.delivery) && !input.delivery.error) return input.delivery
   const delivery = await emailReplyAttempt(db, input.delivery, input.to, input.resend === true)
-  if (!input.resend && delivery.status === 'failed') return delivery
+  if (input.resend === false && delivery.status === 'failed') return delivery
   return deliverReceiptEmail(db, {
     delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
     email: {

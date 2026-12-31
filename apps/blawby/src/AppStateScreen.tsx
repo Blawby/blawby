@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { useRouter } from 'expo-router/build/hooks/useRouter'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
+import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, retryScreen, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl, teamThreadAccountSwitchUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
@@ -108,7 +108,7 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
     reported.current = error
     void reportExpoError(error, 'Expo Router error boundary', pathname)
   }, [error, pathname])
-  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} back={words.back} />
+  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retryScreen(error, retry)} back={words.back} />
 }
 
 /** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */

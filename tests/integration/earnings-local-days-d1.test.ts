@@ -14,7 +14,7 @@ const PASSWORD = 'earnings-local-days-proof-password'
 
 // A business in Bangkok (UTC+7). Its Performance months, its Transactions screen, the screen's pages and totals and its CSV export all file
 // each payment on the business's own day, and list the payments the host recorded beside the ones Blawby took.
-test('transactions are the money of the business\'s own days, as its months count it, page by page and in the export', async context => {
+test('transactions are the money of the business\'s own days, as its months count it, page by page and in the export', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'earnings-local-days', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } },
@@ -61,8 +61,6 @@ test('transactions are the money of the business\'s own days, as its months coun
     app.get('/api/dashboard/payments', paymentsRoute)
     const signIn = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password: PASSWORD }, asResponse: true })
     assert.equal(signIn.status, 200)
-    // The screen adds the year to a day outside the business's current one, which is the payments' own year here. The session keeps the real clock D1 checks it by.
-    context.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-06-15T05:00:00.000Z') })
     const headers = { authorization: `Bearer ${signIn.headers.get('set-auth-token')}`, accept: 'application/json', 'accept-language': 'en' }
     const get = async (path: string) => {
       const response = await app.request(Object.assign(new Request(BASE + path, { headers }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

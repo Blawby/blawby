@@ -10,6 +10,7 @@ import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shar
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
+import type { LayoutDocument } from '../../../../shared/dashboard-layout'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
@@ -174,6 +175,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const reads = useRef(0)
   const lastHead = useRef<Head>(undefined)
   const initial = useRef(seed)
   initial.current = seed
@@ -184,9 +188,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ||
     Platform.OS === 'web' && foreground && !addressed && level.id === CONVERSATION_LEVEL_ID ? level.documentPath : undefined)
+  // An inbox opens a conversation as the reader arrives, never as they change its filter: a control of its own that opens the same list.
+  const filtered = useRef(false)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
-    openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },
+    openRoute: action => { filtered.current = level.screen === 'layout' && action.to.split('?')[0] === level.path; openingFrom(level, action.to); return host.openRoute(action) },
     formCommit: setFormCommit,
     formExit: setFormExit,
     request: (path, method, body, signal) => {
@@ -195,7 +201,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         if (path !== documentPath) return host.request(path, method, body, signal)
         const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
+        const asked = ++reads.current
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
+        // A document held from an earlier visit, or whose read a newer one follows, says what was unread then: only the latest read is reported.
+        if (mounted.current && asked === reads.current && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
         const head = lastHead.current
         if (head?.stale && head.documentPath === path && value === initial.current.document) {
           lastHead.current = { ...head, stale: false, generation: store.generation(path) }
@@ -236,7 +245,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, back_to: document.screen.back_to, fit_sheet: document.screen.fit_sheet, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
       titled(key, lastHead.current)
       store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
-      host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
     closed: () => {
@@ -246,14 +254,16 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer }, returnTo)
     },
     subscribeRefresh: listener => {
+      const inbox = level.tab === 'messages' && level.screen === 'layout'
       const stop = host.subscribeRefresh(reason => {
         store.refreshed(documentPath)
+        if (inbox) store.messaged(documentPath)
         listener(reason)
-      }, level.tab === 'messages')
+      }, inbox)
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
-  }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
+  }), [host, key, documentPath, titled, level.tab, level.screen, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // The width is read as the row opens.
@@ -264,7 +274,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   if (!addressed) been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
   const openTarget = (opens: string) => {
-    if (query.has('editMode') || level.autoOpenOnce && been.current) return
+    if (query.has('editMode') || filtered.current || level.autoOpenOnce && been.current) return
     const target = create ? opens : besideAt(opens)
     if (!target || target.split('?')[0] === level.path) return
     openingFrom(level, target)

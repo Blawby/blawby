@@ -51,6 +51,20 @@ function answered() {
   }, 0)
 }
 
+// Usage events wait for the reads the reader is waiting for: beside one, both queue at the database.
+let reading = 0
+const afterReading = new Set<() => void>()
+export function afterReads(run: () => void) { if (reading) afterReading.add(run); else run() }
+async function read(path: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low') {
+  reading++
+  try { return await answer(path, 'GET', body, json, signal, priority) } finally {
+    if (!--reading) {
+      for (const run of afterReading) run()
+      afterReading.clear()
+    }
+  }
+}
+
 // The server stopped supporting this version of the app: every request is refused until it is updated.
 let updateRequired = false
 const versions = new Set<() => void>()
@@ -66,7 +80,7 @@ export async function send(path: string, method: string, body: BodyInit | undefi
         signal?.throwIfAborted()
         const readSignal = signal ? AbortSignal.any([signal, pageSignal]) : pageSignal
         try {
-          const value = await answer(path, method, body, json, readSignal, priority)
+          const value = await read(path, body, json, readSignal, priority)
           if (!pageSignal.aborted) return value
         } catch (cause) {
           if (!pageSignal.aborted) throw cause
@@ -75,7 +89,7 @@ export async function send(path: string, method: string, body: BodyInit | undefi
       // The departing page has no answer for these reads. Only a refused session end reopens them.
       await reads.resumed
     }
-    return answer(path, method, body, json, signal, priority)
+    return read(path, body, json, signal, priority)
   }
   writing++
   try { return await answer(path, method, body, json, signal) } finally { answered() }

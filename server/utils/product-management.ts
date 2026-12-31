@@ -809,8 +809,11 @@ export function preparePublicExperiences(scope: string | { sql: string }) {
   }
 }
 
-/** Catalog cards need offering facts, prices and one image. The editor reads the complete product. */
-export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string]; search?: string } }) {
+/**
+ * Catalog cards need offering facts, prices and one image. The editor reads the complete product. Its terms may read the `viewer` row's
+ * columns; the selected offerings' parts read that row beside the set.
+ */
+export function prepareCatalogOfferings(input: { organizationId: { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string]; search?: string } }) {
   const { organizationId } = input
   const { selection: base, params: baseParams } = organizationProductSelection(input)
   const page = input.page
@@ -824,19 +827,19 @@ export function prepareCatalogOfferings(input: { organizationId: string | { sql:
     ${page ? `ORDER BY ${name}, p.id LIMIT ?` : ''}`
   const params = [...baseParams, ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size + 1] : []]
   // The page's offerings are selected once; the cards, their relationships and their pictures read that set in one statement.
-  const ids = { query: `SELECT p.id ${selection}`, params }
+  const ids = { query: `SELECT p.id ${selection}`, params, context: 'viewer' }
   const inSet = { query: `SELECT id FROM ${MERGED_SET}` }
-  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const listing = prepareListingStatuses(organizationId, inSet)
+  const organization = { sql: 'merged_set.organization_id' }
+  const listing = prepareListingStatuses(organization, inSet)
   const merged = mergeStatements(ids, [
     { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM products p
       LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
         AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
-      WHERE p.organization_id = ${org} AND p.id IN (${inSet.query})
-      ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params: typeof organizationId === 'string' ? [organizationId] : [] },
+      WHERE p.organization_id = ${organization.sql} AND p.id IN (${inSet.query})
+      ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id` },
     // Grid membership and menu counts come from prepareCatalogMenu. Menu and editor reads still use each offering's collections.
-    ...productHydrationQueries(organizationId, inSet).slice(0, page ? 5 : 6),
-    mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
+    ...productHydrationQueries(organization, inSet).slice(0, page ? 5 : 6),
+    mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', slot: 'image', owners: { sql: inSet.query, params: [] } }),
     ...listing.queries,
   ])
   return {
@@ -3368,7 +3371,7 @@ export function prepareCatalogMenu(scope: { organizationId: string | { sql: stri
   } }
 }
 
-export function prepareEditorCatalog(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string }) {
+export function prepareEditorCatalog(input: { organizationId: { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string }) {
   const { organizationId } = input
   const cards = prepareCatalogOfferings({ ...input, includeDishes: true })
   const collections = prepareCollectionList({ ...input, locationId: undefined })
@@ -3379,8 +3382,8 @@ export function prepareEditorCatalog(input: { organizationId: string | { sql: st
     {
       query: `SELECT cp.collection_id, count(*) AS product_count, sum(p.kind = 'dish') AS dish_count
         FROM (SELECT p.id, p.kind ${all.selection}) p
-        JOIN collection_products cp ON cp.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND cp.product_id = p.id GROUP BY cp.collection_id`,
-      params: [...all.params, ...(typeof organizationId === 'string' ? [organizationId] : [])],
+        JOIN collection_products cp ON cp.organization_id = ${organizationId.sql} AND cp.product_id = p.id GROUP BY cp.collection_id`,
+      params: all.params,
     },
   ]
   return { queries, read(rows: D1Result[]) {

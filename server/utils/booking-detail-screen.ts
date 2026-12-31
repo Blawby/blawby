@@ -25,7 +25,7 @@ import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
 import { stayCheckInMethods } from '~/shared/stay-listing'
-import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
+import type { pendingStayChangesFromRows } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
@@ -45,7 +45,7 @@ import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shar
 import { bookingScreenEndpoint, purchaseScreenEndpoint } from '~/shared/catalog-routes'
 
 type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
-type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
+type StayChange = ReturnType<typeof pendingStayChangesFromRows>[number]
 type DashboardBooking =
   | { booking: NightBooking<StaffStayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
   | { booking: NightBooking<StayTurnover> & Pick<StayDetail, 'readiness'>; manage: false; home: TurnoverBookingHome }

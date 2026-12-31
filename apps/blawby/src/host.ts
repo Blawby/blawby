@@ -1,6 +1,7 @@
 import { Linking, Platform as System } from 'react-native'
 import { uuid } from 'expo'
 import { Blob as ExpoBlob } from 'expo-blob'
+import type { UnreadMailboxes } from '../../../shared/unread-mailboxes'
 import type { Href, ImperativeRouter, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { resolveHref } from 'expo-router/build/link/href'
@@ -29,6 +30,8 @@ export interface ShellState {
   /** The workspace's business, null in the reader's own. */
   organizationId: string | null
   workspaceReady: boolean
+  /** Which mailboxes the read that opened the shell found something unread in. */
+  mailboxes: UnreadMailboxes | undefined
   userId: string | undefined
   sessionId: string | undefined
   /** The apps have pushed another screen over this one; the browser has one screen. */
@@ -70,7 +73,7 @@ export interface Platform {
   /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
   /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
   entered(slug: string, target: { plan?: string; redirect?: string }, router: ImperativeRouter): Promise<void>
-  useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { loaded: NonNullable<DashboardHost['loaded']> }
+  useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { answered: NonNullable<DashboardHost['answered']> }
 }
 
 const form = (fields: Record<string, string>) => {

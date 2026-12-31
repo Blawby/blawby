@@ -62,13 +62,13 @@ function product(overrides: Partial<Product> & { id: string; name: string }): Pr
 }
 
 test('a dish with no description of its own is described by its price and location', () => {
-  const description = composeProductSeoDescription({
+  const description = composeProductSeoDescription({ locale: 'en',
     product: product({ id: 'p-1', name: 'Sprite' }),
     locationTitle: 'Kikuzuki Ao Nang',
     priceSelection: SELECTION,
   }, translate)
   assert.equal(readable(description), 'Sprite. THB 320.00 at Kikuzuki Ao Nang.')
-  const akagai = composeProductSeoDescription({
+  const akagai = composeProductSeoDescription({ locale: 'en',
     locationTitle: 'Kikuzuki Ao Nang',
     priceSelection: SELECTION,
     product: product({ id: 'p-2', name: 'Akagai Sashimi', description: 'Ark shell clam.' }),
@@ -78,7 +78,7 @@ test('a dish with no description of its own is described by its price and locati
 })
 
 test('the price and location survive a description far longer than the tag', () => {
-  const description = composeProductSeoDescription({
+  const description = composeProductSeoDescription({ locale: 'en',
     product: product({ id: 'p-3', name: 'Omakase', description: 'Chef selection '.repeat(40) }),
     locationTitle: 'Kikuzuki Ao Nang',
     priceSelection: SELECTION,
@@ -93,7 +93,7 @@ test('a Product with no applicable price is not offered and is described without
   const unpriced = product({ id: 'p-4', name: 'Market Fish', priced: false })
   assert.equal(isOfferedProduct(unpriced, SELECTION), false)
   assert.equal(
-    readable(composeProductSeoDescription({ product: unpriced, locationTitle: 'Kikuzuki Ao Nang', priceSelection: SELECTION }, translate)),
+    readable(composeProductSeoDescription({ locale: 'en', product: unpriced, locationTitle: 'Kikuzuki Ao Nang', priceSelection: SELECTION }, translate)),
     'Market Fish. Available at Kikuzuki Ao Nang.',
   )
 })

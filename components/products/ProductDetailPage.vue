@@ -704,16 +704,16 @@ const offer = computed<Price | null>(() => {
   const offers = (chosen ? [chosen] : sellableVariants.value).flatMap(variant => selectPrice(variant.prices, selection) ?? [])
   return offers.reduce<Price | null>((lowest, candidate) => (!lowest || candidate.unit_amount < lowest.unit_amount ? candidate : lowest), null)
 })
-/**
- * The amount, or the merchant's own words when the product is priced in words
- * instead. Neither one means this page shows no price — never a zero, a
- * "Free", or a "Market price" nobody wrote.
- */
 const free = computed(() => offer.value?.unit_amount === 0)
 /** What an experience's price is charged for, as its booking stores it. A free one charges nothing. */
 const priceUnit = computed(() => props.product.kind === 'experience' && props.booking && offer.value && !free.value
   ? t(props.booking.payment_basis === 'per_booking' ? 'site.experience_detail.per_booking' : 'site.experience_detail.per_person')
   : null)
+/**
+ * The amount (a stored zero reads as free), or the merchant's own words when the
+ * product is priced in words instead. Neither one means this page shows no price,
+ * never a "Market price" nobody wrote.
+ */
 const priceLabel = computed(() => {
   const amount = formatProductMoney(offer.value, locale.value)
   if (amount) return amount

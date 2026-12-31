@@ -223,7 +223,7 @@ export interface GuestStayInput {
   guests: string
   total: string
   cancellation_policy?: StayBookedPolicy | null
-  /** The refundable deposit the host asks for apart from what was paid; null for none. */
+  /** The refundable deposit the guest still pays the host apart from what was paid; null when none is asked for or some was received. */
   deposit: string | null
   checkInInstructions: string | null
   contactPhone: string | null

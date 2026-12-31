@@ -677,7 +677,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       // The browser goes on drawing this writing beside or under its own screens; the apps draw it again from the saved record.
       return Platform.OS === 'web' && path === own && !new URLSearchParams(query).get('editMode') || save(false, false, false, false)
     }
-    const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: doc.save_label!, cancelLabel: status.discard, closeLabel })
+    const kept = await confirm({ title: status.leave_title, description: status.leave_detail, confirmLabel: status.leave_save ?? doc.save_label!, cancelLabel: status.discard, closeLabel })
     if (kept === undefined) return false
     if (kept) return resave.current(false, false, false, false)
     // A pushed visit can leave this editor mounted underneath it.
@@ -1032,21 +1032,22 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         setRemedies({ message: say(cause), sent: submission(), links: refused.data.links.flatMap(entry => isRecord(entry) && typeof entry.label === 'string' && typeof entry.to === 'string' ? [{ label: entry.label, to: entry.to }] : []) })
         return false
       }
-      if (doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
+      const article = doc.fields.find(field => field.article_blocks)
+      // Only an article is carried onto the record as reread: a page section names its fields by where it stands, so its refusal is said and the draft stays.
+      if (article && doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
         // The record is read again and the save goes on from it: past someone else's change to anything not written here, and by the writer's word over one that is.
         await saved()
         if (again) setFailure(doc.save_status.changed)
         else changedElsewhere.current = true
         return false
       }
-      const article = doc.fields.find(field => field.article_blocks)
       const refusedAt = article && typeof refused?.data.block_index === 'number' ? articleOf(articleBlocks(article, draft))[refused.data.block_index] : undefined
       if (refused && article && refusedAt) {
         refuseBlock(article, refusedAt, refused.code === 'CONTENT_BLOCK_LINK_INVALID' ? 'invalid_link' : 'refused_section')
         return false
       }
       const catalogMessage = doc.error_messages?.[cause instanceof Error && 'code' in cause ? String(cause.code) : '']
-        ?? ([400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
+        ?? (article && [400, 409, 422].includes(responseStatus(cause) ?? 0) ? doc.save_status?.refused : undefined)
       const key = refusedField(cause)
       const field = key ? doc.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) refusedLast.current = field.key
@@ -1350,8 +1351,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const form = render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
     ...(focusedFigure ? { justifyContent: 'center', paddingBottom: main.length < fields.length ? 16 : 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
-    {doc.save_status ? <View style={{ gap: 8 }}>
-      {failure && !conflict ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
+    {doc.save_status && (busy || conflict || failure || dirty || !doc.creates_record) ? <View style={{ gap: 8 }}>
+      {failure && !conflict && !footerSaveLabel ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
       <Text role="status" style={{ color: conflict || failure ? ink.accent : ink.secondary, fontSize: 12, lineHeight: 16, textAlign: at('lg', 'left', 'center') }}>
         {busy ? doc.save_status.saving : conflict ? doc.save_status.conflict : failure ? doc.save_status.failed : dirty ? doc.save_status.unsaved : doc.save_status.saved}</Text>
     </View> : null}
@@ -1420,7 +1421,7 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(done => { if (done) { setUnfinishedRefresh(''); return saved() } }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-  </View>, stepBackLabel || footerSaveLabel ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={doc.save_status ? undefined : failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={!stepBackLabel && doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+  </View>, stepBackLabel || footerSaveLabel ? <SheetFooter ink={ink} blocked={doc.save_blocked} refused={failure} note={doc.sharing_note} count={fields.map(field => textCount(field, draft[field.key] ?? '')).find(count => count?.near)} fullWidth={!stepBackLabel && doc.save_full_width} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
     text={introduction?.progress?.label ?? step.progress} step={introduction?.progress?.position ?? doc.setup_step?.position ?? stepIndex + 1} total={introduction?.progress?.total ?? doc.setup_step?.total ?? steps!.length} segmented={introduction?.progress?.segmented} ink={ink} /> : undefined}
     save={footerSaveLabel ? <Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={settling || !introduction && saveDisabled} busy={busy} onPress={() => introduction && step ? setIntroduced(current => [...current, step.id]) : void save()}
       label={footerSaveLabel} /> : null}>

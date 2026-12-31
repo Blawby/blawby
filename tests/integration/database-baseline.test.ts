@@ -24,6 +24,51 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('the automatic message constraint migrations preserve templates and their sent messages', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const first = journal.entries.findIndex(entry => entry.tag.endsWith('_automatic_message_days'))
+    assert(first > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, first).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('office', 'org', 'office', 'Cabins', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Cabin', 'cabin', 'fixture', 'fixture');
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
+        VALUES ('stay', 'org', 'home', 'night', 'office', '2099-01-06', '2099-01-08', 'UTC', 1, '{}', 1000, 'USD');
+      INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at, payload_json)
+        VALUES ('thread', 'org', 'booking', 'stay', '2099-01-05T10:00:00.000Z', '{"guest":{"name":"Guest","email":"guest@example.test","phone":null}}');
+      INSERT INTO messages (id, organization_id, conversation_id, sequence, author_kind, channel, event_name, body, dedupe_key, occurred_at)
+        VALUES ('message', 'org', 'thread', 1, 'blawby', 'email', 'thread.scheduled_message', 'Welcome', 'welcome', '2099-01-05T10:00:00.000Z');
+      INSERT INTO message_templates (id, organization_id, title, body, schedule_json, schedule_enabled_at, version, created_at, updated_at)
+        VALUES ('template', 'org', 'Welcome', 'Welcome', '{"trigger":"check_in","offset_days":-1,"local_time":"10:00","product_ids":["home"]}',
+          '2099-01-01T00:00:00.000Z', 1, '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
+      INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_id, template_title, template_version, body, timezone,
+        status, due_at, message_id, sent_at, created_at, updated_at)
+        VALUES ('outbox', 'org', 'stay', 'home', 'template', 'Welcome', 1, 'Welcome', 'UTC', 'sent', '2099-01-05T10:00:00.000Z',
+          'message', '2099-01-05T10:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-05T10:00:00.000Z');
+    `)
+    const templates = () => db.prepare('SELECT * FROM message_templates').all()
+    const messages = () => db.prepare('SELECT * FROM scheduled_guest_messages').all()
+    const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
+    const before = [templates(), messages()]
+    apply(journal.entries[first]!)
+    assert.deepEqual([templates(), messages()], before)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    const indexesBefore = indexes()
+    for (const entry of journal.entries.slice(first + 1, first + 3)) {
+      apply(entry)
+      assert.deepEqual([templates(), messages()], before, entry.tag)
+      assert.deepEqual(indexes(), indexesBefore, entry.tag)
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    }
+  } finally { db.close() }
+})
+
 test('appointment migration preserves existing responsibility and captures new assignments with the previous Worker insert', () => {
   const database = new Database(':memory:')
   database.pragma('foreign_keys = ON')

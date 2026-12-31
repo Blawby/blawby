@@ -1,3 +1,4 @@
+import { sendFailureSentence } from '~/server/domain/guest-threads/inbox'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
 import { conversationDestination, conversationReservationPath } from '~/shared/messages-contract'
@@ -152,8 +153,7 @@ const styles: DashboardLayout['styles'] = {
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
     preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 2 },
     preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: p.body_size, font_weight: 400, line_height: 21, max_lines: 2 },
-    // The home's name gives way to its dates, which are always whole.
-    about: { grow: true, align: 'start', gap: 3 }, row_home: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, shrink: true, max_lines: 1 },
+    about: { grow: true, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19 },
     row_time: { grow: false, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 1 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
@@ -167,6 +167,8 @@ const styles: DashboardLayout['styles'] = {
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
+    not_delivered: { width: 22, height: 22, radius: 11, background: 'error', align: 'center', justify: 'center', border_width: 2, border_color: 'background', overlay: 'top_end' },
+    not_delivered_mark: { foreground: 'background', font_family: 'Poppins', font_weight: 700, font_size: 14, line_height: 18, text_align: 'center' },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap },
@@ -295,10 +297,11 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const said = thread.owed ?? [from, thread.preview].filter(Boolean).join(': ')
     const preview = said ? [label('inbox-preview:' + id, said, thread.unread ? 'preview_unread' : 'preview')] : []
     const home = thread.home === thread.title ? null : thread.home
-    const about = [...home ? [label('inbox-home:' + id, home, 'row_home')] : [], ...thread.when ? [label('inbox-when:' + id, home ? '· ' + thread.when : thread.when, 'row_time')] : []]
+    // One run of text that wraps at any width, so neither the home's name nor where its booking stands is ever squeezed out.
+    const about = [home, thread.when].filter(Boolean).join(' · ')
     const name = label('inbox-name:' + id, thread.title, 'title')
     const sentAt: Node = { kind: 'text', id: 'inbox-time:' + id, style: 'row_time', local_timestamp: { at: thread.sent_at!, locale, words: messageDayWords(locale) } }
-    const summary: Node[] = about.length ? [group('row', 'inbox-dates:' + id, 'statusLine', [group('row', 'inbox-about:' + id, 'about', about), sentAt]), name, ...preview]
+    const summary: Node[] = about ? [group('row', 'inbox-dates:' + id, 'statusLine', [label('inbox-about:' + id, about, 'about'), sentAt]), name, ...preview]
       : [group('row', 'inbox-dates:' + id, 'statusLine', [{ ...name, style: 'titleLine' }, sentAt]), ...preview]
     const initial = group('column', 'inbox-initial:' + id, 'avatar', [
       label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
@@ -313,14 +316,17 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
     const marked = !airbnbSupport && thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
     if (thread.kind !== 'team' && !airbnbSupport && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
+    // A message that was not delivered marks the row with "!" on its picture's corner, as iOS Messages marks the conversation.
+    const notDelivered = platformText(locale, 'cms_metadata.messages.not_delivered')
     const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
+      ...thread.not_delivered ? [{ ...group('column', 'inbox-not-delivered:' + id, 'not_delivered', [label('inbox-not-delivered-mark:' + id, '!', 'not_delivered_mark')]), accessibility_label: notDelivered }] : [],
       ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: stayChannelBadge(thread.channel as 'airbnb' | 'direct'), style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? STAY_CHANNEL_LABELS.airbnb : t('insights_direct') }] : []])
     // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
       avatar,
       group('column', 'inbox-summary:' + id, 'grow', summary),
-    ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
+    ]), accessibility_label: [thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, thread.not_delivered ? notDelivered : null].filter(Boolean).join(', '), action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
     const archived = current && !values.q && !thread.can_restore
@@ -328,6 +334,8 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       // A conversation with nothing from someone else for this reader (a job addressed to its cleaner) has nothing to mark.
       ...(thread.unread || thread.markable ? [{ label: t(thread.unread ? 'mark_as_read' : 'mark_as_unread'), icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
         action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } }] : []),
+      ...(thread.not_delivered ? [{ label: t('dismiss'), icon: 'i-lucide-circle-x', symbol: 'xmark.circle',
+        action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + '/dismiss-not-delivered', body: {}, expect: { not_delivered: false }, failure } }] : []),
       ...(archived || thread.can_restore ? [{
         label: t(archived ? 'archive' : 'move_to_messages'), icon: archived ? 'i-lucide-archive' : 'i-lucide-folder-input',
         symbol: archived ? 'archivebox' : 'tray.and.arrow.up',
@@ -515,7 +523,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
       lines.push(label('scheduled-reason:' + id, t(scheduledCancellationReason(code, message.booking_cancelled)), 'detail'))
     }
-    if (failing) lines.push(label('scheduled-reason:' + id, t('scheduled_failure_delivery'), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, sendFailureSentence(locale, code), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) {
       const path = base + '/' + encodeURIComponent(message.conversation_id)

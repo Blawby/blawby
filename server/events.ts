@@ -63,6 +63,8 @@ export type DomainEvent =
   /** A paid order was shipped or collected: the buyer is told. */
   | { type: 'order.fulfilled'; organization_id: string; order_id: string }
   | { type: 'order.cancelled'; organization_id: string; order_id: string }
+  /** An automatic message failed while it was planned, so no send will report it. */
+  | { type: 'message.not_delivered'; organization_id: string; scheduled_message_id: string }
 
 type EventDeliveryOptions = { delaySeconds: number }
 /** A request's env carries its `waitUntil`; a queue consumer or cron run has none and awaits each send. */
@@ -221,6 +223,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'order.fulfilled') {
     const { notifyOrderFulfilled } = await import('~/server/utils/notifications')
     await notifyOrderFulfilled(env, env.DB, event.organization_id, event.order_id)
+    return
+  }
+  if (event.type === 'message.not_delivered') {
+    const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+    await notifyMessageNotDelivered(env, env.DB, event.organization_id, { scheduledMessageId: event.scheduled_message_id })
     return
   }
   if (event.type === 'order.cancelled') {

@@ -14,7 +14,7 @@ import { groupConversationEntries, messageTimes } from '../../../../shared/messa
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, tones, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack, SurfacePath } from '../SaveBar'
@@ -358,14 +358,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const retry = async (messageId: string) => {
+    setResending(messageId)
     try {
       await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
       await refresh(true)
-    } catch (cause) { setFailure(say(cause)) }
+    } catch (cause) { setFailure(say(cause)) } finally { setResending(null) }
   }
 
   // Resend: the scheduled message sent now; the transcript read again shows it sent, or failed with its new reason.
   const [resending, setResending] = useState<string | null>(null)
+  // The Not delivered mark whose Try again is offered: tapping the mark offers it, as iOS Messages does.
+  const [offered, setOffered] = useState<string | null>(null)
   const resend = async (id: string) => {
     if (!data.org_slug) return
     setResending(id)
@@ -429,6 +432,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <Glyph size={19} color={disabled ? ink.disabled : primary ? ink.background : ink.text} /></Pressable>
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
+
+  // A message that was not delivered says so under it with a red "!", as iOS Messages does; tapping it offers Try again when it can be sent again.
+  const notDelivered = (key: string, text: string, again: (() => void) | null, marked = true) => <View testID="conversation-not-delivered" style={{ alignItems: 'flex-end', gap: 6 }}>
+    <Pressable accessibilityRole={again ? 'button' : 'text'} accessibilityLabel={again ? `${text}. ${L('cms.try_again')}` : text} disabled={!again} hitSlop={8}
+      onPress={() => setOffered(offered === key ? null : key)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Text style={{ fontSize: 12, color: marked ? tones(ink).error : ink.secondary }}>{text}</Text>
+      {marked ? <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View> : null}
+    </Pressable>
+    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null, 'conversation-try-again') : null}
+  </View>
 
   const renderNotificationFailures = (entry: ConversationMessage, mine: boolean) => {
     if (conversation.kind !== 'team') return null
@@ -504,8 +518,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         </View>
             {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
               {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
-        {entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: deliveryFailed ? ink.accent : ink.secondary }}>
-          {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
+        {(entry.not_delivered || entry.retryable) && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null, entry.not_delivered === true)
+          : entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: ink.secondary }}>{entry.receipt}</Text> : null}
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
         {!team && entry.automatic && !data.personal && (!deliveryFailed || scheduledTo) ? <Text testID={deliveryFailed ? undefined : 'conversation-sent-automatically'} style={{ fontSize: 12, color: ink.secondary }}>
           {deliveryFailed ? null : L('cms_metadata.messages.sent_automatically')}
@@ -554,9 +568,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           {row.send.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View> : null}
-          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
-          {button(L('cms.refresh_status'), () => void refresh(true), false, 'conversation-refresh-send')}
-          {button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')}
+          {row.send.reason === L('cms_metadata.messages.not_delivered') ? null : <Text style={{ fontSize: 12, color: ink.secondary, textAlign: 'right' }}>{row.send.reason}</Text>}
+          {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id), row.send.not_delivered === true)}
         </View>
         : renderRun(row))}
       {/* The work the member owes here, at the conversation's foot and seen by them alone, as Airbnb's suggestion card. */}

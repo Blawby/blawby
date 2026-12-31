@@ -3,7 +3,7 @@ import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, parseMessagePayload, type ConversationWindow, type MessageRow } from './conversations'
 import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
+import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, HISTORY_DELIVERY_STATE, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
 import type { ConversationMessage, InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './guest-threads/types'
 import { hostHoldsCleanSql, type TaskStatus } from './tasks'
@@ -70,7 +70,7 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
   reference_assets?: string | null
 }
 
-const receiptFields = HISTORY_DELIVERY_FIELDS.map(field => `'${field}', d.${field}`).join(', ')
+const receiptFields = [...HISTORY_DELIVERY_FIELDS, ...HISTORY_DELIVERY_STATE].map(field => `'${field}', d.${field}`).join(', ')
 
 /**
  * The display window uses the conversation sequence index and fetches one extra row for the cursor. With `conversation`, the alias of the

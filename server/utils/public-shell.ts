@@ -108,7 +108,7 @@ export async function loadPublicShellSource(
     locale && locale !== sourceLocale ? resolvedLanguage.then(async () => {
       const stored = preloadedPublicLocalizations(event, organization.id, locale)
       if (stored) return stored.filter(row => row.resource_type === 'organization' || row.resource_type === 'business_location')
-      const { query, params } = publicLocalizationsQuery(organization.id, locale, true)
+      const { query, params } = publicLocalizationsQuery(organization.id, locale, ['organization', 'business_location'])
       return queryAll<StoredPublicLocalizationRow>(db, query, params)
     }) : [],
   ])

@@ -13,7 +13,7 @@ import { applyChannelBooking, moveStay, type ChannelBooking } from '../../server
 import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread } from '../../server/domain/guest-threads/channel-messages.ts'
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
-import { listConversations } from '../../server/domain/guest-threads/repository.ts'
+import { dismissNotDelivered, listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, resolveConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
@@ -732,16 +732,24 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     assert.deepEqual(await sendGuestThreadReply(db, { ...cohostRetry, retryMessageId: 'missing-message' }),
       { ok: false, status: 404, reason: 'thread_not_found' })
     const explicitRetry = { ...cohostRetry, retryMessageId: refusedEntry.id }
+    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id, guard: { sql: '1', params: [] } })
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
+    provider.refuseMessage = true
+    assert.partialDeepStrictEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, code: 'CHANNEL_REPLY_FAILED' })
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
+    provider.refuseMessage = false
     const sendsBefore = provider.sends
-    const recordedFailure = await sendGuestThreadReply(db, explicitRetry)
-    assert.equal(recordedFailure.ok, false)
-    assert.equal(provider.sends, sendsBefore)
+    // Try again sends the refused reply to Channex once more, still its author's, and its receipt reads accepted.
+    assert.equal((await sendGuestThreadReply(db, explicitRetry)).ok, true)
+    assert.equal(provider.sends, sendsBefore + 1)
+    assert.deepEqual(await db.prepare('SELECT status, error FROM guest_thread_deliveries WHERE message_id = ?').bind(refusedEntry.id).first(), { status: 'accepted', error: null })
     assert.equal(await db.prepare('SELECT author_user_id FROM messages WHERE id = ?').bind(refusedEntry.id).first('author_user_id'), OWNER)
     await setListingAccess(db, env, owner, { ...grant, access: null })
     assert.deepEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, status: 404, reason: 'thread_not_found' })
-    assert.equal(provider.sends, sendsBefore)
+    assert.equal(provider.sends, sendsBefore + 1)
 
     // Only the request that creates a new message can send it to Channex.
+    const sendsBeforeFresh = provider.sends
     const fresh = { ...input, body: 'A new reply', idempotencyKey: 'new-concurrent-reply' }
     const started = new Promise<void>(resolve => { provider.onSend = resolve })
     provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
@@ -753,9 +761,59 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     releaseRetry!()
     const accepted = (await Promise.all(concurrent)).find(outcome => outcome.ok)
     assert.ok(accepted)
-    assert.equal(provider.sends - sendsBefore, 1)
+    assert.equal(provider.sends - sendsBeforeFresh, 1)
     assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(accepted.message.id).first(),
       { status: 'accepted', provider_message_id: `accepted-${provider.sends}`, error: null })
+
+    const automatic = { threadId: result.conversation_id, organizationId: ORG, body: 'These are your check-in instructions.', idempotencyKey: 'automatic-refused', env }
+    provider.refuseMessage = true
+    const refusedAutomatic = await sendScheduledGuestReply(db, automatic)
+    assert.equal(refusedAutomatic.outcome.ok, false)
+    assert.ok(refusedAutomatic.messageId)
+    const failedAutomatic = (await hostMessages(db, env, result.conversation_id)).find(entry => entry.id === refusedAutomatic.messageId)
+    assert.deepEqual([failedAutomatic?.automatic, failedAutomatic?.receipt, failedAutomatic?.retryable], [true, 'Not delivered', true])
+    provider.refuseMessage = false
+    const sendsBeforeAutomaticRetry = provider.sends
+    const acceptedAutomatic = await sendScheduledGuestReply(db, { ...automatic, retryMessageId: refusedAutomatic.messageId })
+    assert.deepEqual([acceptedAutomatic.outcome.ok, acceptedAutomatic.messageId, provider.sends], [true, refusedAutomatic.messageId, sendsBeforeAutomaticRetry + 1])
+    const readBack = (await hostMessages(db, env, result.conversation_id)).filter(entry => entry.body === automatic.body)
+    assert.deepEqual(readBack.map(entry => [entry.id, entry.automatic, entry.receipt, entry.retryable]), [[refusedAutomatic.messageId, true, 'Sent', false]])
+
+    await dismissNotDelivered(db, { organizationId: ORG, conversationId: result.conversation_id, guard: { sql: '1', params: [] } })
+    const photo = { threadId: result.conversation_id, organizationId: ORG, body: '', idempotencyKey: 'photo-refused', actorUserId: OWNER, env }
+    provider.refuseAttachment = true
+    assert.equal((await sendGuestThreadReply(db, { ...photo, photos: [{ filename: 'entry.avif', bytes: GUEST_PHOTO }] })).ok, false)
+    const failedPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
+    assert.deepEqual([failedPhoto.photos.length, failedPhoto.receipt, failedPhoto.retryable], [1, 'Not delivered', true])
+    provider.refuseAttachment = false
+    const photoStarted = new Promise<void>(resolve => { provider.onSend = resolve })
+    provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
+    const photoRetry = sendGuestThreadReply(db, { ...photo, retryMessageId: failedPhoto.id, retryPhotoCount: failedPhoto.photos.length })
+    await Promise.race([photoStarted, photoRetry.then(outcome => {
+      throw new Error(outcome.ok ? 'Photo retry completed without the provider wait' : `Photo retry stopped before dispatch: ${outcome.reason}`)
+    })])
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
+    releaseRetry!()
+    const acceptedPhoto = await photoRetry
+    assert.ok(acceptedPhoto.ok)
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, false)
+    assert.equal(acceptedPhoto.message.id, failedPhoto.id)
+    const sentPhoto = (await hostMessages(db, env, result.conversation_id)).at(-1)!
+    assert.deepEqual([sentPhoto.id, sentPhoto.photos.map(item => item.id), sentPhoto.receipt], [failedPhoto.id, failedPhoto.photos.map(item => item.id), 'Sent'])
+    assert.equal(provider.uploads.at(-1)?.file, Buffer.from(GUEST_PHOTO).toString('base64'))
+
+    // The host answering on Airbnb itself answers the failure: no delivery row, only the mirrored message.
+    provider.refuseMessage = true
+    assert.equal((await sendGuestThreadReply(db, { ...input, body: 'Refused, then answered on Airbnb', idempotencyKey: 'answered-elsewhere' })).ok, false)
+    assert.equal((await hostConversation(db, env, result.conversation_id)).not_delivered, true)
+    // One that failed before it was posted is answered by the same reply.
+    const failedAt = new Date().toISOString()
+    await db.prepare(`INSERT INTO scheduled_guest_messages (id, organization_id, conversation_id, author_user_id, body, due_at, status, reason, error_code, error_field, started_at, created_at, updated_at)
+      VALUES ('never-posted', ?, ?, ?, 'Sent later', ?, 'failed', 'The provider failed.', 'DELIVERY_FAILED', 'delivery', ?, ?, ?)`).bind(ORG, result.conversation_id, OWNER, failedAt, failedAt, failedAt, failedAt).run()
+    provider.messages.push(provider.message('host-answers', 'property', 'Answered on Airbnb', [], new Date(Date.now() + 60_000).toISOString().slice(0, -1)))
+    await mirrorChannexThread(db, env, 'thread', 'property')
+    const answered = await hostConversation(db, env, result.conversation_id)
+    assert.deepEqual([answered.not_delivered, answered.failed_sends?.map(send => [send.id, send.not_delivered])], [false, [['never-posted', undefined]]])
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

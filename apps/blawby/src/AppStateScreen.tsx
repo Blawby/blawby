@@ -103,12 +103,14 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   const words = appWords()
   const pathname = usePathname()
   const reported = useRef<Error>(undefined)
+  // Read as the screen is first drawn: when a route's code fails to load, the router then moves the address bar to `/`.
+  const [address] = useState(() => Platform.OS === 'web' ? window.location.href : undefined)
   useEffect(() => {
     if (reported.current === error) return
     reported.current = error
     void reportExpoError(error, 'Expo Router error boundary', pathname)
   }, [error, pathname])
-  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retryScreen(error, retry)} back={words.back} />
+  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retryScreen(error, retry, address)} back={words.back} />
 }
 
 /** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */

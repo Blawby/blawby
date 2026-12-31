@@ -49,11 +49,12 @@ function ScreenBoundary({ address, children, failed, fallback, refused }: { addr
 
 /**
  * Try again, for what a screen threw. Code that failed to download (Expo's AsyncRequireError, web only) stays failed in React's lazy, so drawing
- * again throws the same error: only a new page asks for the code again.
+ * again throws the same error: only a new page asks for the code again. `address` is the page the failure was drawn on.
  */
-export function retryScreen(error: Error, redraw: () => Promise<void>): Promise<void> {
+export function retryScreen(error: Error, redraw: () => Promise<void>, address?: string): Promise<void> {
   if (error.name !== 'AsyncRequireError') return redraw()
-  window.location.reload()
+  if (address) window.location.assign(address)
+  else window.location.reload()
   return Promise.resolve()
 }
 

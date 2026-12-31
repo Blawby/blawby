@@ -140,7 +140,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       const code = failures.get(channel.channel) ?? (publication?.state === 'failed' && publication.code && Object.hasOwn(publicationInstructions, publication.code) ? publication.code as PublicationCode : undefined)
       const reason = code ? publicationInstruction(locale, code, name) : undefined
       if (blocked && !publication) {
-        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: reason || channel.problems.map(problem => publicationInstruction(locale, problem.code, name)).join(' '),
+        destinations.push({ id: channel.channel, group: 'publish', label: name, summary: reason || channel.problems.map(problem => publicationInstruction(locale, problem.code, name)).join(' · '),
           ...(code ? { status: 'error' as const } : {}),
           ...(!channel.connected || channel.problems.some(problem => problem.code === 'account_unlinked' || problem.code === 'connection_incomplete') ? { external_url: channel.connect_url } : {}) })
         continue

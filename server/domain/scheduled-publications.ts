@@ -94,11 +94,20 @@ export function publicationInProgress(): never {
   throw new HTTPError({ statusCode: 409, message: 'This scheduled publication has already started' })
 }
 
-export async function schedulePostPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, publishedAt: string, targets: PublishTarget[], actorId: string | null) {
-  requireFuturePublication(publishedAt)
+function publicationHub(env: CloudflareEnv, organizationId: string) {
   const hubs = env.GUEST_INBOX_HUBS as DurableObjectNamespace<GuestInboxHubObject> | undefined
   if (!hubs) throw new Error('GUEST_INBOX_HUBS is not bound for the business deadline')
-  const row = await hubs.get(hubs.idFromName(organizationId)).savePostSchedule(organizationId, {
+  return hubs.get(hubs.idFromName(organizationId))
+}
+
+/** A receipt left `preparing` is only ever checked by the alarm, so its hub arms the alarm before writing the row. */
+export async function saveInstagramPreparation(env: CloudflareEnv, organizationId: string, write: BatchQuery) {
+  return await publicationHub(env, organizationId).savePublicationPreparation(organizationId, write)
+}
+
+export async function schedulePostPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, publishedAt: string, targets: PublishTarget[], actorId: string | null) {
+  requireFuturePublication(publishedAt)
+  const row = await publicationHub(env, organizationId).savePostSchedule(organizationId, {
     id, updated_at: updatedAt, published_at: publishedAt, targets, actor_user_id: actorId,
   })
   if (!row) throw new HTTPError({ statusCode: 409, message: 'The post changed or has already started publishing' })
@@ -121,29 +130,31 @@ export async function savePostPublicationSchedule(db: DbClient, organizationId: 
     params: [JSON.stringify({ status: 'scheduled', published_at, targets, actor_user_id }), actor_user_id,
       organizationId, id, updated_at, published_at],
     // Scheduling Instagram replaces a publication of it still processing; the schedule publishes it at its own time.
-  }, ...(targets.some(target => target.channel === 'instagram') ? [discardInstagramPreparation(organizationId, id, true)] : [])])
+  }, ...(targets.some(target => target.channel === 'instagram') ? [{
+    query: `DELETE FROM post_publications WHERE organization_id = ? AND post_id = ? AND channel = 'instagram' AND state = 'preparing' AND changes() = 1`,
+    params: [organizationId, id],
+  }] : [])])
   return saved!.results[0] as { updated_at: string } | undefined
 }
 
-/** An edit of the post's content replaces what Instagram was given: the containers it is processing are not published. */
-export function discardInstagramPreparation(organizationId: string, id: string, afterWrite = false): BatchQuery {
-  return { query: `DELETE FROM post_publications WHERE organization_id = ? AND post_id = ? AND channel = 'instagram' AND state = 'preparing'${afterWrite ? ' AND changes() = 1' : ''}`,
-    params: [organizationId, id] }
-}
-
-/** Cancels the schedule, or with `publishNow` takes those channels out of it to publish them now; the rest stay scheduled. */
-export async function cancelScheduledPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, kind?: Document['kind'], publishNow?: string[]) {
+/**
+ * Cancels the schedule, or with `publishNow` takes those channels out of it to publish them now; the rest stay scheduled.
+ * `outcomes` records, on the schedule that stays, the results of channels that could not be published now.
+ */
+export async function cancelScheduledPublication(env: CloudflareEnv, organizationId: string, id: string, updatedAt: string, kind?: Document['kind'], publishNow?: string[], outcomes: PublishOutcome[] = []) {
   const remaining = `FROM json_each(metadata_json, '${schedulePath}.targets') t WHERE json_extract(t.value, '$.channel') NOT IN (SELECT value FROM json_each(?2))`
+  const kept = `CASE WHEN ?1 IS NULL THEN json_set(metadata_json, '${schedulePath}.status', 'cancelled', '${schedulePath}.published_at', ${instantSql})
+      WHEN EXISTS (SELECT 1 ${remaining}) THEN json_set(metadata_json, '${schedulePath}.targets', (SELECT json_group_array(json(t.value)) ${remaining}))
+      ELSE json_remove(metadata_json, '${schedulePath}') END`
   const saved = await queryFirst<{ id: string; updated_at: string }>(env.DB, `
     UPDATE content_documents
-    SET metadata_json = CASE WHEN ?1 IS NULL THEN json_set(metadata_json, '${schedulePath}.status', 'cancelled', '${schedulePath}.published_at', ${instantSql})
-      WHEN EXISTS (SELECT 1 ${remaining}) THEN json_set(metadata_json, '${schedulePath}.targets', (SELECT json_group_array(json(t.value)) ${remaining}))
-      ELSE json_remove(metadata_json, '${schedulePath}') END,
+    SET metadata_json = CASE WHEN ?7 IS NULL THEN ${kept} ELSE json_set(${kept}, '${schedulePath}.outcomes', json(?7)) END,
       published_at = CASE kind WHEN 'article' THEN NULL ELSE published_at END,
       updated_at = MAX(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'))
     WHERE organization_id = ?3 AND id = ?4 AND (?5 IS NULL OR kind = ?5) AND ${scheduledPublicationSql} AND updated_at = ?6
       AND ${instantSql} > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    RETURNING id, updated_at`, [publishNow ? 1 : null, JSON.stringify(publishNow ?? []), organizationId, id, kind ?? null, updatedAt])
+    RETURNING id, updated_at`, [publishNow ? 1 : null, JSON.stringify(publishNow ?? []), organizationId, id, kind ?? null, updatedAt,
+      outcomes.length ? JSON.stringify(outcomes) : null])
   if (!saved) throw new HTTPError({ statusCode: 409, message: 'The publication changed or has already started' })
   if (!publishNow) await publishBusinessInvalidation(env, organizationId)
   return { ...saved, status: 'cancelled' as const }
@@ -236,17 +247,23 @@ export async function runScheduledPublications(env: CloudflareEnv, organizationI
 /** One check of an Instagram destination published now: publish it once Instagram finished, or record why it will not be. */
 async function continueInstagram(env: CloudflareEnv, organizationId: string, destination: Processing): Promise<boolean> {
   const { publishPost } = await import('~/server/utils/social-publication')
+  const post = { id: destination.post_id, title: destination.title }
+  // A failure written on the receipt takes the host's task with it, in the same batch.
+  let recorded = false
   const result = await publishPost(env, organizationId, destination.post_id, {
-    expectedUpdatedAt: destination.updated_at, alarm: true,
+    expectedUpdatedAt: destination.updated_at,
+    alarm: failure => {
+      recorded = true
+      return failureTask(post, organizationId, new Date().toISOString(), [failure])
+    },
     targets: [{ channel: 'instagram', target_id: destination.target_id, connection_revision: destination.connection_revision }],
   }, destination.actor_user_id)
   const [outcome] = result.outcomes
   if (outcome?.status === 'preparing') return false
   const failure = outcome?.status === 'failed' || outcome?.status === 'skipped' ? outcome : undefined
-  if (failure) {
+  if (failure && !recorded) {
     const now = new Date().toISOString()
-    const post = { id: destination.post_id, title: destination.title }
-    // A failure from Instagram's own step is already on the receipt; any other fails the preparation this check read, if it is still that one.
+    // Any other failure fails the preparation this check read, if it is still that one.
     await executeBatch(env.DB, failure.publication_id === destination.id ? [failureTask(post, organizationId, now, [failure], false)]
       : [...failPreparation(organizationId, now, failure, { id: destination.id, updated_at: destination.publication_updated_at }), failureTask(post, organizationId, now, [failure])])
   }

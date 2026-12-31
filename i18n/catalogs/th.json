@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "เมื่อความคิดเห็นมีคำว่า {value_1}",
   "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก",
   "cms.instagram_is_processing_the_video": "Instagram กำลังประมวลผลวิดีโอ",
-  "cms.instagram_is_processing_the_photos": "Instagram กำลังประมวลผลรูปภาพ"
+  "cms.instagram_is_processing_the_photos": "Instagram กำลังประมวลผลรูปภาพ",
+  "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว"
 }

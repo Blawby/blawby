@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "Wenn ein Kommentar {value_1} enthält",
   "cms.first_message_reply_schedule": "Wenn dir jemand zum ersten Mal schreibt",
   "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video",
-  "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos"
+  "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos",
+  "cms.post_publishing_to_instagram_edit_later": "Dieser Beitrag wird gerade auf Instagram veröffentlicht. Du kannst ihn bearbeiten, sobald das abgeschlossen ist."
 }

@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "Quand un commentaire dit {value_1}",
   "cms.first_message_reply_schedule": "Quand quelqu’un vous écrit pour la première fois",
   "cms.instagram_is_processing_the_video": "Instagram traite la vidéo",
-  "cms.instagram_is_processing_the_photos": "Instagram traite les photos"
+  "cms.instagram_is_processing_the_photos": "Instagram traite les photos",
+  "cms.post_publishing_to_instagram_edit_later": "Cette publication est en cours de publication sur Instagram. Vous pourrez la modifier une fois terminé."
 }

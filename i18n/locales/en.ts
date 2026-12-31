@@ -5189,6 +5189,7 @@ export default {
     "not_confirmed_yet": "Not confirmed yet",
     "instagram_is_processing_the_video": "Instagram is processing the video",
     "instagram_is_processing_the_photos": "Instagram is processing the photos",
+    "post_publishing_to_instagram_edit_later": "This post is being published to Instagram. You can edit it when that finishes.",
     "actions_for_value_1_s_message": "Actions for {value_1}'s message",
     "open_photo_value_1_of_value_2_from_value_3": "Open photo {value_1} of {value_2} from {value_3}",
     "sent_a_file_that_can_t_be_shown_here": "Sent a file that can’t be shown here",

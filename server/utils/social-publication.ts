@@ -1,4 +1,4 @@
-import { cancelScheduledPublication, refreshPublicationWake, schedulePostPublication, type PublicationSchedule } from '~/server/domain/scheduled-publications'
+import { cancelScheduledPublication, saveInstagramPreparation, schedulePostPublication, type PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
@@ -482,7 +482,10 @@ async function publishToInstagram(context: PublishingContext, target: InstagramT
   })
 }
 
-type InstagramStep = { outcome: PublishOutcome } | { record: PublicationRecord; containerId: string }
+type InstagramStep = { outcome: PublishOutcome } | { record: PublicationRecord; containerId: string; instagram: InstagramTarget }
+
+/** How a publication is being run: by a schedule, by the business alarm (with the host task a failure opens), or asked for now. */
+type PublishRun = { scheduled: boolean; alarm?: (failure: PublishOutcome) => BatchQuery }
 
 /**
  * One step of Meta's content publishing procedure for this destination, with
@@ -491,19 +494,19 @@ type InstagramStep = { outcome: PublishOutcome } | { record: PublicationRecord; 
  * published; one still IN_PROGRESS leaves the receipt `preparing` for the
  * business alarm's next check, until Meta's five minutes have passed.
  */
-async function advanceInstagram(db: DbClient, context: ChannelContext, instagram: InstagramTarget, target: Extract<PublishTarget, { channel: SocialChannel }>,
-  existing: PublicationRecord | null, receipt: { appId: string; subjectId: string; payloadHash: string; actorId: string | null }): Promise<InstagramStep> {
+async function advanceInstagram(db: DbClient, context: ChannelContext, connect: () => Promise<InstagramTarget>, target: Extract<PublishTarget, { channel: SocialChannel }>,
+  existing: PublicationRecord | null, receipt: { appId: string; subjectId: string; payloadHash: string; actorId: string | null }, run: PublishRun): Promise<InstagramStep> {
   const { post } = context
   const base = { channel: 'instagram' as const, target_id: target.target_id }
   let record = existing
   // Containers are continued only from a receipt that says when they were made; any other is prepared again.
-  const kept = existing?.state === 'preparing' && existing.payload_hash === receipt.payloadHash ? JSON.parse(existing.provider_handles_json) as Partial<InstagramHandles> : null
+  const kept = existing?.state === 'preparing' ? JSON.parse(existing.provider_handles_json) as Partial<InstagramHandles> : null
   let handles = kept?.checks_from ? kept as InstagramHandles : null
   const save = async (state: 'preparing' | 'failed', fields: { containers?: Pick<InstagramHandles, 'children' | 'container_id'>; code?: PublicationCode; message?: string }) => {
     const next: InstagramHandles | Record<string, never> = fields.containers
       ? { ...fields.containers, checks_from: nowIso(), connection_revision: target.connection_revision, actor_user_id: receipt.actorId } : {}
     const at = new Date(Math.max(Date.now(), record ? Date.parse(record.updated_at) + 1 : 0)).toISOString()
-    const saved = await queryFirst<PublicationRecord>(db, `
+    const write = { query: `
       INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id,
         state, payload_hash, provider_handles_json, error_code, error_message, created_at, updated_at)
       SELECT ?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
@@ -513,14 +516,21 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, instagram
         error_message = excluded.error_message, updated_at = excluded.updated_at
         WHERE post_publications.state IN ('preparing', 'failed') AND post_publications.updated_at = ? AND post_publications.provider_target_id = excluded.provider_target_id
       RETURNING *`,
-    [record?.id ?? crypto.randomUUID(), post.organization_id, post.id, receipt.appId, receipt.subjectId, target.target_id, state, receipt.payloadHash,
-      JSON.stringify(next), fields.code ?? null, fields.message?.slice(0, 1000) ?? null, at, at, post.id, post.organization_id, post.updated_at, record?.updated_at ?? null])
+    params: [record?.id ?? crypto.randomUUID(), post.organization_id, post.id, receipt.appId, receipt.subjectId, target.target_id, state, receipt.payloadHash,
+      JSON.stringify(next), fields.code ?? null, fields.message?.slice(0, 1000) ?? null, at, at, post.id, post.organization_id, post.updated_at, record?.updated_at ?? null] }
+    // A run inside the alarm is already armed; a publication asked for now is armed by the write itself.
+    const saved = state === 'preparing' && !run.scheduled && !run.alarm
+      ? await saveInstagramPreparation(context.env, post.organization_id, write) as PublicationRecord | null
+      : state === 'failed' && run.alarm
+        ? (await executeBatch(db, [write, run.alarm({ ...base, status: 'failed', code: fields.code, message: fields.message })], { operation: 'Record the failed destination and its task' }))[0]!.results[0] as PublicationRecord | undefined
+        : await queryFirst<PublicationRecord>(db, write.query, write.params)
     if (!saved) throw new Error('The Instagram destination changed while it was being prepared')
     record = saved
     handles = fields.containers ? next as InstagramHandles : null
     return saved
   }
   try {
+    const instagram = await connect()
     if (!handles) {
       await save('preparing', { containers: post.media.length > 1
         ? { children: await prepareInstagramChildren(context, instagram) }
@@ -539,7 +549,7 @@ async function advanceInstagram(db: DbClient, context: ChannelContext, instagram
         }
         return { outcome: { ...base, status: 'preparing', publication_id: record!.id } }
       }
-      if (current.container_id) return { record: record!, containerId: current.container_id }
+      if (current.container_id) return { record: record!, containerId: current.container_id, instagram }
       await save('preparing', { containers: { container_id: await createMediaContainer(instagram, { kind: 'carousel', children: current.children!, caption: context.caption }) } })
     }
   } catch (error) {
@@ -591,7 +601,7 @@ function providerAppId(env: CloudflareEnv, channel: SocialChannel): string {
 async function publishExternal(
   db: DbClient, env: CloudflareEnv, organizationId: string, post: Post, assets: AssetFacts[],
   target: Extract<PublishTarget, { channel: SocialChannel }>, existing: PublicationRecord | null,
-  actorId: string | null,
+  actorId: string | null, run: PublishRun,
 ): Promise<PublishOutcome> {
   const connection = await readConnection(env, organizationId, target.channel)
   if (!connection.connected || connection.targetId !== target.target_id || connection.revision !== target.connection_revision) return { channel: target.channel, target_id: target.target_id, status: 'failed', code: 'connection_changed', message: 'The channel connection changed; read get_social_connections again.' }
@@ -604,11 +614,10 @@ async function publishExternal(
     send(deliver) { sendStarted = true; return deliver() } }
   let instagram: { target: InstagramTarget; containerId: string } | null = null
   if (target.channel === 'instagram') {
-    const instagramTarget = await instagramTargetFor(env, connection)
-    const step = await advanceInstagram(db, context, instagramTarget, target, existing, { appId, subjectId: account.accountId, payloadHash, actorId })
+    const step = await advanceInstagram(db, context, () => instagramTargetFor(env, connection), target, existing, { appId, subjectId: account.accountId, payloadHash, actorId }, run)
     if ('outcome' in step) return step.outcome
     existing = step.record
-    instagram = { target: instagramTarget, containerId: step.containerId }
+    instagram = { target: step.instagram, containerId: step.containerId }
   }
   const id = existing?.id ?? crypto.randomUUID()
   const activityId = crypto.randomUUID()
@@ -652,7 +661,8 @@ async function publishExternal(
       WHERE id = ? AND state = 'publishing' AND initiating_activity_id = ?`,
     params: [published ? 'published' : 'failed', published?.providerPostId ?? null, permalink, failure?.code ?? null,
       failure ? failure.message.slice(0, 1000) : null, '{}', published?.publishedAt ?? null, at, id, activityId],
-  }, ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', {
+  }, ...(failure && run.alarm ? [run.alarm({ channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: id, ...failure })] : []),
+  ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', {
     query: `changes() = 1 AND EXISTS (SELECT 1 FROM content_documents
       WHERE organization_id = ? AND id = ? AND kind = 'social_post' AND row_role = 'root' AND status = 'published')`,
     params: [organizationId, post.id],
@@ -692,8 +702,8 @@ export async function publishPost(
   env: CloudflareEnv,
   organizationId: string,
   postId: string,
-  // `alarm`: the business alarm continuing a destination it already armed; `schedule_created_at`: the schedule it is running.
-  input: { expectedUpdatedAt: string; targets: PublishTarget[]; published_at?: string; schedule_created_at?: string; alarm?: true },
+  // `alarm`: the business alarm continuing a destination, given the host task a failure opens; `schedule_created_at`: the schedule it is running.
+  input: { expectedUpdatedAt: string; targets: PublishTarget[]; published_at?: string; schedule_created_at?: string; alarm?: PublishRun['alarm'] },
   actorId: string | null,
 ): Promise<PublishResult> {
   const db = env.DB as DbClient
@@ -710,15 +720,10 @@ export async function publishPost(
   const chosen = input.targets.map(target => target.channel)
   const replacingSchedule = !input.schedule_created_at && post.publication_schedule?.status === 'scheduled' && post.updated_at === expected
     && Boolean(post.publication_schedule.targets?.some(target => chosen.includes(target.channel)))
-  if (replacingSchedule) {
-    const cancelled = await cancelScheduledPublication(env, organizationId, postId, expected, 'social_post', chosen)
-    expected = cancelled.updated_at
-    post = await getPost(db, env, organizationId, postId)
-    if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
-  }
-  const stale = post.updated_at !== expected
+  const readAt = post.updated_at
+  const stale = readAt !== expected
   const staleOutcome = (channel: PublishOutcome['channel'], targetId: string): PublishOutcome => ({ channel, target_id: targetId, status: 'failed', code: 'stale_revision',
-    message: `The post changed since it was read (now ${post.updated_at}); read it again and publish with the current updated_at` })
+    message: `The post changed since it was read (now ${readAt}); read it again and publish with the current updated_at` })
   const assets = await assetFacts(db, env, organizationId, post.media)
   const caption = providerCaption(post.body, post.call_to_action)
   const entitled = await hasOrganizationEntitlement(env, organizationId, 'managed_service')
@@ -770,6 +775,19 @@ export async function publishPost(
     }
   }
 
+  if (replacingSchedule) {
+    // Only the channels that can be published now leave the schedule; one that cannot stays on it, with why.
+    const schedule = post.publication_schedule!
+    const refused = outcomes.filter(outcome => (outcome.status === 'failed' || outcome.status === 'skipped')
+      && schedule.targets!.some(target => target.channel === outcome.channel))
+    const cancelled = await cancelScheduledPublication(env, organizationId, postId, expected, 'social_post',
+      chosen.filter(channel => !refused.some(outcome => outcome.channel === channel)),
+      [...(schedule.outcomes ?? []).filter(outcome => !chosen.includes(outcome.channel)), ...refused])
+    expected = cancelled.updated_at
+    post = await getPost(db, env, organizationId, postId)
+    if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
+  }
+
   let publishRevision = post.updated_at
   if (publishWebsite) {
     const now = new Date(Math.max(Date.now(), Date.parse(post.updated_at) + 1)).toISOString()
@@ -796,11 +814,12 @@ export async function publishPost(
   let announced = false
   for (const { target, record } of external) {
     try {
-      const outcome = await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId)
+      const outcome = await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId,
+        { scheduled: Boolean(input.schedule_created_at), alarm: input.alarm })
       outcomes.push(outcome)
-      // A destination Instagram is still processing is checked by the business alarm, armed before anything else can fail.
+      // Announced before a later destination can fail.
       if (outcome.status === 'preparing' && !input.schedule_created_at && !input.alarm && !announced) {
-        await refreshPublicationWake(env, organizationId)
+        await publishBusinessInvalidation(env, organizationId)
         announced = true
       }
     } catch (error) {

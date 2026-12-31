@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "留言包含 {value_1} 時",
   "cms.first_message_reply_schedule": "有人首次傳訊息給你時",
   "cms.instagram_is_processing_the_video": "Instagram 正在處理影片",
-  "cms.instagram_is_processing_the_photos": "Instagram 正在處理相片"
+  "cms.instagram_is_processing_the_photos": "Instagram 正在處理相片",
+  "cms.post_publishing_to_instagram_edit_later": "這則貼文正在發佈到 Instagram。發佈完成後即可編輯。"
 }

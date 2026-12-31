@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "コメントに「{value_1}」が含まれるとき",
   "cms.first_message_reply_schedule": "初めてメッセージが届いたとき",
   "cms.instagram_is_processing_the_video": "Instagramが動画を処理しています",
-  "cms.instagram_is_processing_the_photos": "Instagramが写真を処理しています"
+  "cms.instagram_is_processing_the_photos": "Instagramが写真を処理しています",
+  "cms.post_publishing_to_instagram_edit_later": "この投稿はInstagramに公開中です。完了すると編集できます。"
 }

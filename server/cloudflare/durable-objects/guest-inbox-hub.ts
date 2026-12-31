@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { HTTPError } from 'nitro'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
-import { queryAll, queryFirst } from '~/server/db'
+import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import type { ResolvedMembership } from '~/server/utils/member-access'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -141,15 +141,23 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
 
   async savePostSchedule(organizationId: string, input: import('~/server/domain/scheduled-publications').PostScheduleInput) {
     const { savePostPublicationSchedule } = await import('~/server/domain/scheduled-publications')
-    // The alarm must be armed before the write and must see the committed schedule when it runs. A callback that throws resets the
+    return await this.writeArmed(organizationId, () => savePostPublicationSchedule(this.env.DB, organizationId, input))
+  }
+
+  async savePublicationPreparation(organizationId: string, write: BatchQuery) {
+    return await this.writeArmed(organizationId, () => queryFirst<Record<string, string | null>>(this.env.DB, write.query, write.params))
+  }
+
+  private async writeArmed<T>(organizationId: string, write: () => Promise<T>): Promise<T> {
+    // The alarm must be armed before the write and must see the committed row when it runs. A callback that throws resets the
     // object (https://developers.cloudflare.com/durable-objects/api/state/#blockconcurrencywhile), so the D1 write's failure is
     // carried out and thrown to the caller here.
-    const [saved] = await this.ctx.blockConcurrencyWhile(async () => {
+    const [written] = await this.ctx.blockConcurrencyWhile(async () => {
       await this.scheduleWake(organizationId, 'publications', Date.now())
-      return Promise.allSettled([savePostPublicationSchedule(this.env.DB, organizationId, input)])
+      return Promise.allSettled([write()])
     })
-    if (saved.status === 'rejected') throw saved.reason
-    return saved.value
+    if (written.status === 'rejected') throw written.reason
+    return written.value
   }
 
   private async handleRequest(request: Request): Promise<Response> {

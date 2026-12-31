@@ -6334,5 +6334,6 @@
   "cms.comment_reply_schedule": "Khi bình luận có {value_1}",
   "cms.first_message_reply_schedule": "Khi có người nhắn tin cho bạn lần đầu",
   "cms.instagram_is_processing_the_video": "Instagram đang xử lý video",
-  "cms.instagram_is_processing_the_photos": "Instagram đang xử lý ảnh"
+  "cms.instagram_is_processing_the_photos": "Instagram đang xử lý ảnh",
+  "cms.post_publishing_to_instagram_edit_later": "Bài viết này đang được đăng lên Instagram. Bạn có thể chỉnh sửa khi quá trình hoàn tất."
 }

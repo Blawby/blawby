@@ -25,6 +25,8 @@ import deletionStatus from '../../server/api/integrations/meta/data-deletion.get
 import { PostValidationError, POST_TITLE_MAX } from '../../shared/posts.ts'
 import { resolveMembership } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
+import { bundleBusinessHub } from './support/business-hub.ts'
+import { queryFirst, type BatchQuery } from '../../server/db/index.ts'
 
 /**
  * Publication, channel management and erasure against real local D1, with Meta and
@@ -199,12 +201,13 @@ class FakeMeta {
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
 
-async function setUp() {
+/** `hub` is the Worker module serving the business hub; without one, a stand-in writes straight to D1. */
+async function setUp(hub?: string) {
   const runtime = new Miniflare({ workers: [{ config: {
-    name: 'social-publication-proof', compatibilityDate: '2024-11-01',
-    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    name: 'social-publication-proof', compatibilityDate: '2024-11-01', compatibilityFlags: ['nodejs_compat_v2'],
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: hub ?? 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'social-publication-proof', exportName: 'Hub' } },
+    env: { ...hub ? { BETTER_AUTH_SECRET: { type: 'text' as const, value: 'local-proof-secret-long-enough-for-auth' } } : {}, DB: { type: 'd1' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'social-publication-proof', exportName: 'Hub' } },
   } }] })
   const db = await runtime.getD1Database('DB')
   await applySchema(db)
@@ -218,11 +221,12 @@ async function setUp() {
     MEDIA_BASE_URL: 'https://media.example.test',
   } as unknown as CloudflareEnv
   const hubs = env.GUEST_INBOX_HUBS!
-  env.GUEST_INBOX_HUBS = {
+  if (!hub) env.GUEST_INBOX_HUBS = {
     idFromName: (name: string) => hubs.idFromName(name),
     get(id: DurableObjectId) {
       const hub = hubs.get(id)
-      return { fetch: hub.fetch.bind(hub), savePostSchedule: (organizationId: string, input: PostScheduleInput) => savePostPublicationSchedule(db, organizationId, input) }
+      return { fetch: hub.fetch.bind(hub), savePostSchedule: (organizationId: string, input: PostScheduleInput) => savePostPublicationSchedule(db, organizationId, input),
+        savePublicationPreparation: (_organizationId: string, write: BatchQuery) => queryFirst(db, write.query, write.params) }
     },
   } as DurableObjectNamespace
   const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
@@ -558,6 +562,26 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.match(await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${slow.post.id}`).first<string>('notes') ?? '', /instagram: Instagram is still processing this video/)
     meta.reelProcessingReads = 0
 
+    // A token that cannot be renewed while Instagram processes is Instagram's recorded failure, with the host's task.
+    meta.reelProcessingReads = 1
+    const lapsing = await create('key-lapsing', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const lapsingStart = await publishPost(env, 'org-a', lapsing.post.id, { expectedUpdatedAt: lapsing.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(lapsingStart.outcomes[0]!.status, 'preparing')
+    const expiry = await db.prepare("SELECT accessTokenExpiresAt AS at FROM account WHERE id = 'ig-account'").first<number>('at')
+    await run(`UPDATE account SET accessTokenExpiresAt = ${Math.floor(Date.now() / 1000) + 60} WHERE id = 'ig-account'`)
+    meta.fault('reject', request => request.path === '/refresh_access_token', 2)
+    assert.equal(await runScheduledPublications(env, 'org-a', Date.now() + 60_000), null)
+    const lapsed = (await getPost(db, env, 'org-a', lapsing.post.id))!.publications[0]!
+    assert.deepEqual([lapsed.state, lapsed.message], ['failed', 'Invalid parameter (Meta code 100, fbtrace_id trace-reject)'])
+    assert.match(await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${lapsing.post.id}`).first<string>('notes') ?? '', /instagram: Invalid parameter \(Meta code 100/)
+    // The other chosen channel still publishes and keeps its result.
+    const mixed = await create('key-lapsing-mixed', { media: [{ asset_id: 'a1', slot: 'cover' }] })
+    const mixedResult = await publishPost(env, 'org-a', mixed.post.id, { expectedUpdatedAt: mixed.post.updated_at, targets: [targets.instagram(), targets.facebook()] }, 'owner')
+    assert.deepEqual(mixedResult.outcomes.map(outcome => [outcome.channel, outcome.status]), [['instagram', 'failed'], ['facebook', 'published']])
+    assert.equal(await publicationState(mixedResult.outcomes[0]!.publication_id), 'failed')
+    await run(`UPDATE account SET accessTokenExpiresAt = ${expiry} WHERE id = 'ig-account'`)
+    meta.reelProcessingReads = 0
+
     // Instagram refusing media_publish is a failed publication with Meta's reason; the next call prepares new containers and publishes.
     const refusedContainer = await create('key-refused-publish', { media: [{ asset_id: 'a1', slot: 'cover' }] })
     meta.fault('reject', request => request.path.endsWith('media_publish'))
@@ -613,9 +637,12 @@ test('publication: one external post per target, and a lost provider reply needs
     assert.ok(prepared.canonical_url)
     assert.equal(prepared.publications[0]?.state, 'preparing')
     assert.deepEqual([prepared.publication_schedule?.status, prepared.publication_schedule?.outcomes?.map(outcome => outcome.channel)], ['scheduled', ['organization']])
-    // An edit replaces what Instagram was given; the next check prepares the post as it is now.
-    await updatePost(db, cardless, 'org-a', carousel.post.id, { changes: { body: 'Updated carousel' }, expectedUpdatedAt: prepared.updated_at }, 'owner')
-    assert.deepEqual((await getPost(db, env, 'org-a', carousel.post.id))!.publications, [])
+    // While Instagram processes the post, its words and media are not edited.
+    const refusal = { statusCode: 409, message: 'This post is being published to Instagram. You can edit it when that finishes.' }
+    await assert.rejects(updatePost(db, cardless, 'org-a', carousel.post.id, { changes: { body: 'Updated carousel' }, expectedUpdatedAt: prepared.updated_at }, 'owner'), refusal)
+    await assert.rejects(setMediaPlacements(db, { organizationId: 'org-a', env: cardless, placement: { owner_type: 'content_document', owner_id: carousel.post.id, slot: 'gallery' }, assetIds: [] }), refusal)
+    const unchanged = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.deepEqual([unchanged.body, unchanged.media.length, unchanged.publications[0]?.state], ['Carousel at a set time', 2, 'preparing'])
     meta.reelProcessingReads = 0
     assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
     assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
@@ -627,9 +654,42 @@ test('publication: one external post per target, and a lost provider reply needs
     const publishedId = delivered.publications.find(publication => publication.channel === 'instagram')?.provider_post_id
     const publishedContainer = publishedId && meta.igMedia.get(publishedId)?.container
     assert.ok(publishedContainer)
-    assert.equal(meta.igContainers.get(publishedContainer)?.caption, 'Updated carousel')
+    assert.equal(meta.igContainers.get(publishedContainer)?.caption, 'Carousel at a set time')
     await publishedOnMeta(carousel.post.id, 'instagram')
     assert.equal(await db.prepare('PRAGMA foreign_key_check').all().then(result => result.results.length), 0)
+  } finally {
+    restore()
+    await runtime.dispose()
+  }
+})
+
+test('the business hub arms its alarm with each schedule and preparation it writes', async () => {
+  const { runtime, db, env, cardless, meta, asset, restore } = await setUp(await bundleBusinessHub())
+  try {
+    const hubs = env.GUEST_INBOX_HUBS as DurableObjectNamespace & { get(_id: DurableObjectId): { armedAt(): Promise<number | null> } }
+    const hub = hubs.get(hubs.idFromName('org-a'))
+    // The alarm runs once the write is released. It leaves its next time only if it saw the committed row.
+    const armedAt = async (expected: number) => {
+      let at = await hub.armedAt()
+      for (let attempt = 0; at !== expected && attempt < 250; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 20))
+        at = await hub.armedAt()
+      }
+      return at
+    }
+    await asset('v1', 'video/mp4', 'video')
+    const create = (key: string, post: Record<string, unknown>) => createPost(db, cardless, 'org-a', { post, idempotencyKey: key }, 'owner')
+    meta.reelProcessingReads = 1
+    const video = await create('hub-video', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const started = await publishPost(env, 'org-a', video.post.id, { expectedUpdatedAt: video.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(started.outcomes[0]!.status, 'preparing')
+    const checksFrom = await db.prepare("SELECT json_extract(provider_handles_json, '$.checks_from') AS at FROM post_publications WHERE post_id = ?").bind(video.post.id).first<string>('at')
+    assert.equal(await armedAt(Date.parse(checksFrom!) + 60_000), Date.parse(checksFrom!) + 60_000)
+
+    const later = await create('hub-scheduled', { body: 'Next week' })
+    const publishedAt = new Date(Date.now() + 30_000).toISOString()
+    await publishPost(env, 'org-a', later.post.id, { expectedUpdatedAt: later.post.updated_at, targets: [targets.website], published_at: publishedAt }, 'owner')
+    assert.equal(await armedAt(Date.parse(publishedAt)), Date.parse(publishedAt))
   } finally {
     restore()
     await runtime.dispose()

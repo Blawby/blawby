@@ -69,7 +69,7 @@ function rulesOf(listing: Source, gap: number | null | undefined, home: StayHome
     booking_lead_time: typeof lead === 'number' && (STAY_BOOKING_LEAD_TIMES as readonly number[]).includes(lead) ? lead : home?.calendar_rules?.booking_lead_time ?? null }
 }
 /** A minimum Hostaway shows on a day between two bookings may be its own gap adjustment, so only days outside such a gap are the host's. */
-function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
+function hostMinimums(days: HostawayCalendarDay[], listed: (date: string) => number | null) {
   const sorted = withinWindow(days)
   const inGap = new Set<string>()
   for (let start = 0; start < sorted.length;) {
@@ -79,7 +79,7 @@ function hostMinimums(days: HostawayCalendarDay[], minNights: number) {
     if (start > 0 && end < sorted.length && end - start <= STAY_GAP_NIGHTS.max) for (let at = start; at < end; at++) inGap.add(sorted[at]!.date)
     start = end
   }
-  return ranges(sorted.filter(day => day.status === 'available' && day.minimumStay && day.minimumStay !== minNights && !inGap.has(day.date))
+  return ranges(sorted.filter(day => day.status === 'available' && day.minimumStay && day.minimumStay !== listed(day.date) && !inGap.has(day.date))
     .map(day => ({ date: day.date, value: day.minimumStay! }))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value }))
 }
 /** The calendar less the blocked run that reaches its end: Hostaway's booking window, which is not a closure. */
@@ -251,8 +251,8 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
       const own = season?.day_of_week_min_nights?.[(stayWeekday(date) + 6) % 7] ?? -1
       return own === -1 ? season?.min_nights ?? null : own
     }
-    const dated = hostMinimums(days, rules.min_nights)
-    const own = new Set(dated.flatMap(range => nights(range.from, range.to).filter(date => seasonOf.has(date) && range.min_stay_arrival !== seasonMinimum(date))))
+    const minimums = hostMinimums(days, date => seasonMinimum(date) ?? rules.min_nights)
+    const own = new Set(minimums.flatMap(range => nights(range.from, range.to)))
     const stays: MigrationStay[] = held.filter(stay => HELD.includes(stay.status)).map(stay => {
       const channel = channelOf(stay.channelName)
       const code = channelCode(stay, channel)
@@ -287,7 +287,7 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
     })
     const blocks = home ? ranges(blockDates.filter(date => !nightAt.get(`${home.product_id} ${date}`)?.closed && !nightAt.get(`${home.product_id} ${date}`)?.booked).map(date => ({ date, value: true }))).map(({ from, to }) => ({ from, to })) : []
     // A date whose minimum is already set in Blawby, by an earlier move or the host, keeps it.
-    const missingMinimums = home ? ranges(dated.flatMap(range => nights(range.from, range.to).filter(date => (!seasonOf.has(date) || own.has(date)) && nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival == null)
+    const missingMinimums = home ? ranges(minimums.flatMap(range => nights(range.from, range.to).filter(date => nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival == null)
       .map(date => ({ date, value: range.min_stay_arrival })))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value })) : []
     const missingSeasons = home ? ranges([...seasonOf].filter(([date]) => {
       const night = nightAt.get(`${home.product_id} ${date}`)

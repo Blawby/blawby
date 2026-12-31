@@ -136,11 +136,11 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
   const nouns = t('nights')
   const count = (value: number) => `${value} ${t(value === 1 ? 'night' : 'nights')}`
   // One value the free nights share, or undefined where they differ.
-  const same = <T>(pick: (night: (typeof free)[number]['night'], home: (typeof free)[number]['home']) => T): T | undefined => {
-    const first = free[0]
+  const same = <T>(pick: (night: (typeof free)[number]['night'], home: (typeof free)[number]['home']) => T, among = free): T | undefined => {
+    const first = among[0]
     if (!first) return undefined
     const value = pick(first.night, first.home)
-    return free.every(({ night, home }, index) => index === 0 || pick(night, home) === value) ? value : undefined
+    return among.every(({ night, home }, index) => index === 0 || pick(night, home) === value) ? value : undefined
   }
   const price = same(night => night.price_minor)
   const digits = currencyFractionDigits(currency)
@@ -274,7 +274,7 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
       : finishCatalogDocument(event, { ...page, title, intro, rows: [], fields, back_to: summary })
   }
 
-  const season = same(night => night.seasonal_rule_id ?? null)
+  const season = same(night => night.seasonal_rule_id ?? null, chosen)
   // Every chosen night takes the season, booked ones too: one a guest cancels goes back on sale at the season's price.
   if (concern === 'seasonal') {
     const { booked: _booked, ...every } = base

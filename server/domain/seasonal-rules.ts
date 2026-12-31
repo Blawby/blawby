@@ -23,7 +23,7 @@ export function seasonalRulesQueries(organization: BatchQuery): BatchQuery[] {
       JOIN product_stay_configs home ON home.product_id = night.product_id
       JOIN products p ON p.id = night.product_id AND p.removed_at IS NULL
       GROUP BY night.seasonal_rule_id, night.product_id, night.run ORDER BY 4, home.internal_name`,
-    params: [yesterday(), ...organization.params],
+    params: [yesterday(), ...organization.params ?? []],
   }]
 }
 

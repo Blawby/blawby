@@ -2333,8 +2333,8 @@ async function planProductUpdate(db: DbClient, input: {
     if (!location) throw new Error(`Home ${productId} has no booking location`)
     // A seasonal rule's price is a percent of the listing's, so its coming nights move with it.
     const [variant] = planned.variants
-    const currency = variant!.prices[0]?.currency
-    const base = currency ? selectPrice(variant!.prices, { currency, location_id: planned.stay.location_id }) : null
+    const currency = input.organization?.currency ?? await organizationDefaultCurrency(db, organizationId)
+    const base = selectPrice(variant!.prices, { currency, location_id: planned.stay.location_id })
     const from = homeToday(location.timezone)
     writes.push(base ? seasonalNightPricesQuery({ product_id: productId, variant_id: variant!.id, currency: base.currency, base_price_minor: base.unit_amount, min_nights: planned.stay.min_nights, calendar_rules: planned.stay.calendar_rules },
       { organizationId, actorId: input.actor.actorId, now, dates: { sql: 'n.date >= ?', params: [from] } }) : {

@@ -13,8 +13,9 @@ import type { MenuPrice } from '~/server/types/products'
 export function formatProductMoney<T extends Pick<Price, 'unit_amount' | 'currency'> & Partial<Pick<Price, 'type' | 'recurring_interval' | 'recurring_interval_count'>>>(price: T | null, locale?: string, currencyDisplay?: 'narrowSymbol'): string | null {
   if (!price) return null
   // A price of zero is an explicit free offer.
-  if (price.unit_amount === 0) return platformText(locale ?? 'en', 'booking.free')
-  const amount = formatMinorAmount(price.unit_amount, price.currency, locale, currencyDisplay ? 'omit_whole_fraction' : undefined)
+  const amount = price.unit_amount === 0
+    ? platformText(locale ?? 'en', 'booking.free')
+    : formatMinorAmount(price.unit_amount, price.currency, locale, currencyDisplay ? 'omit_whole_fraction' : undefined)
   // A membership's price is charged again each period, and says so wherever it is shown.
   return price.type === 'recurring' ? formatBillingTerms(amount, { recurring_interval: price.recurring_interval ?? null, recurring_interval_count: price.recurring_interval_count ?? null }) : amount
 }

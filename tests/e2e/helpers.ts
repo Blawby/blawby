@@ -118,6 +118,13 @@ export async function embeddedDashboardDocument(page: Page, html: string | undef
   return embedded
 }
 
+/** The schema.org types in a document's JSON-LD, read from the HTML the server sent, before any script runs. */
+export function serverSchemaTypes(html: string): string[] {
+  return [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+    .flatMap(([, json]) => (JSON.parse(json!) as { '@graph'?: Array<{ '@type': string | string[] }> })['@graph'] ?? [])
+    .flatMap(node => [node['@type']].flat())
+}
+
 export async function waitForNuxtHydration(page: Page | Frame) {
   await page.waitForFunction(() => {
     const root = document.querySelector('#__nuxt') as (Element & {

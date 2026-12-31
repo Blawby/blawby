@@ -70,8 +70,6 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       return url.pathname === '/api/dashboard/guest-inbox/socket' && url.searchParams.get('org') === slug
     }
     const page = await browser.newPage(readerPageOptions)
-    const read = new Set<string>()
-    page.on('requestfinished', request => { const url = new URL(request.url()); read.add(url.pathname + url.search) })
     const offlineReader = await browser.newPage(readerPageOptions)
     try {
       await page.bringToFront()
@@ -146,10 +144,6 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const nav = page.getByTestId('dashboard-nav')
       const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
       const messages = nav.getByRole('link', { name: 'Messages', exact: true })
-      // Tabbing onto a tab reads its document ahead, unless the idle read of the other tabs already has.
-      const calendarDocument = resolveDashboardRoute((await calendar.getAttribute('href'))!)!.documentPath
-      await calendar.focus()
-      await expect.poll(() => read.has(calendarDocument)).toBe(true)
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen'
         && url.searchParams.get('org') === slug && !url.searchParams.has('conversation_id')
       await calendar.click()
@@ -165,6 +159,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(listRow).toHaveCount(0)
 
       await offlineReader.bringToFront()
+      // Keep browser idle work from warming Calendar before testing keyboard focus.
+      await offlineReader.addInitScript(() => { window.requestIdleCallback = () => 0 })
       const offlineSocketReady = offlineReader.waitForEvent('websocket', workspaceSocket)
       await offlineReader.goto(threadPath)
       const offlineSocket = await offlineSocketReady
@@ -172,6 +168,14 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(offlineRow).toContainText(missedMessage)
       // The thread can render before the socket opens. Disconnect a live reader before revoking access.
       await offlineSocket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
+      const calendarTab = offlineReader.getByTestId('dashboard-nav').getByRole('link', { name: 'Calendar', exact: true })
+      const calendarDocument = resolveDashboardRoute((await calendarTab.getAttribute('href'))!)!.documentPath
+      const [calendarRead] = await Promise.all([
+        offlineReader.waitForResponse(response => response.request().method() === 'GET' && response.url() === origin + calendarDocument),
+        calendarTab.focus(),
+      ])
+      expect(calendarRead.status()).toBe(200)
+      await expect(offlineReader).toHaveURL(threadPath)
       const offlineSocketClosed = offlineSocket.waitForEvent('close')
       await offlineReader.context().setOffline(true)
       await offlineSocketClosed

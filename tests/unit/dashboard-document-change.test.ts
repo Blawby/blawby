@@ -225,6 +225,27 @@ test('a read ahead every caller left is cancelled, kept nowhere and not reported
   assert.equal(reads.length, 2)
 })
 
+test('the shell stays busy until both its document and its direct host request settle', async () => {
+  const document = Promise.withResolvers<string>()
+  const window = Promise.withResolvers<string>()
+  const store = createDocuments(() => () => document.promise, unexpectedReport)
+  let quiet = 0
+  const unquiet = store.whenQuiet(() => { quiet++ })
+  const direct = store.foregroundRequest(() => window.promise)
+  const pane = store.read('/calendar')
+  document.resolve('Calendar')
+  await pane
+  assert.equal(store.busy(), true)
+  assert.equal(quiet, 0)
+
+  const failure = new Error('Calendar window refused')
+  window.reject(failure)
+  await assert.rejects(direct, cause => cause === failure)
+  assert.equal(store.busy(), false)
+  assert.equal(quiet, 1)
+  unquiet()
+})
+
 test('read-ahead and refresh never make an opened document more recent', async () => {
   let reads = 0
   const store = createDocuments(() => async () => ++reads, unexpectedReport)

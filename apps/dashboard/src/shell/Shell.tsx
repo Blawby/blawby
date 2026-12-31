@@ -131,7 +131,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     await host.openRoute(cancelRead ? { ...action, onCancelled() { cancelRead(); action.onCancelled?.() } } : action)
   }, [host, store, web])
-  const paneHost = useMemo<DashboardHost>(() => ({ ...host, async openRoute(action) {
+  const paneHost = useMemo<DashboardHost>(() => ({ ...host, request: (...args) => store.foregroundRequest(() => host.request(...args)), async openRoute(action) {
     const level = web && action.presentation === 'page' ? resolveDashboardRoute(action.to) : undefined
     if (level && (level.id === 'stay-nights' || level.id === 'stay-night-setting') && store.held(level.documentPath) === undefined) {
       const path = level.documentPath
@@ -193,19 +193,16 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     return () => controller.abort()
   }, [store, url, seeded])
   // Download the screen code alongside its document before a visit.
+  const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
   const readAhead = async (level: DashboardLevel, followRows: boolean, signal: AbortSignal) => {
     const mark = store.generation(level.documentPath)
-    const [value] = await Promise.all([
-      store.prefetch(level.documentPath, signal).then(async value => {
-        if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
-        return value
-      }),
-      preloadScreen(level.screen, undefined, level.id),
-    ])
+    const request = store.prefetch(level.documentPath, signal)
+    void preloadScreen(level.screen, undefined, level.id).catch(readAheadError)
+    const value = await request
+    if (level.screen === 'business_calendar' && value !== undefined) void preloadScreen(level.screen, value).catch(readAheadError)
     if (!followRows || signal.aborted || store.generation(level.documentPath) !== mark) return
     if (!openingCalendar()) await follow(level, value, level.path, signal)
   }
-  const readAheadError = (error: unknown) => host.reportError(error, 'Dashboard background refresh')
   const prefer = useRef<(level: DashboardLevel) => void>(undefined)
   // The reader is about to choose a tab (pointing at, focusing or pressing it): its read goes first.
   const intent = (to: string) => {
@@ -213,8 +210,8 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (!openingCalendar() && level && level.tab !== activeTab.current) prefer.current?.(level)
   }
   // Every read ahead of the reader goes through one queue, one request at a time: the tab the reader is about to choose, then once the page is idle
-  // and no screen waits for a read, the destinations the shown documents name, then the other tabs in their order. A press stops the idle reads
-  // until the page is idle again; leaving the address cancels them all.
+  // and no screen waits for a request, the destinations the shown documents name, then the other tabs in their order. Input delays new idle reads;
+  // leaving the address cancels unrelated read-ahead.
   useEffect(() => {
     if (!destinationDocument || !foregroundDocument || covered || offline || failure) return
     const visit = new AbortController()
@@ -259,25 +256,19 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       const reading = { level, intended: Boolean(intended), controller }
       running = reading
       const tab = tabLevels.has(level)
-      const release = () => {
-        if (running !== reading) return
-        running = undefined
-        if (!visit.signal.aborted && ready) whenIdle(0)
-        pump()
-      }
-      const result = readAhead(level, tab && !web, controller.signal)
-      // The store releases the cancelled flight first. The queue need not wait for its screen code.
-      controller.signal.addEventListener('abort', () => {
-        if (!visit.signal.aborted && !reading.intended) (tab ? tabsLeft : hinted).unshift(level)
-        release()
-      }, { once: true })
-      void result.then(() => {
+      void readAhead(level, tab && !web, controller.signal).then(() => {
         if (!controller.signal.aborted) done.add(level.documentPath)
       }, error => {
         if (controller.signal.aborted) return
         done.add(level.documentPath)
         readAheadError(error)
-      }).finally(release)
+      }).finally(() => {
+        running = undefined
+        if (visit.signal.aborted) return
+        if (controller.signal.aborted && !reading.intended) (tab ? tabsLeft : hinted).unshift(level)
+        if (ready) whenIdle(0)
+        pump()
+      })
     }
     // Wait for the page to draw and the main thread to be free; after a press, for input to settle as well.
     let settled = 0
@@ -298,18 +289,18 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     }
     pauseReadAhead.current = destination => {
       whenIdle(1000)
-      if (destination !== undefined) preferred.length = 0
-      if (running && (destination === undefined ? !running.intended : running.level.documentPath !== destination)) running.controller.abort()
+      if (destination === undefined) return
+      preferred.length = 0
+      if (running && running.level.documentPath !== destination) running.controller.abort()
     }
-    const pressed = () => pauseReadAhead.current?.()
+    const interacted = () => pauseReadAhead.current?.()
     prefer.current = level => {
       if (running?.level.documentPath === level.documentPath) {
         running.intended = true
         return
       }
       if (!preferred.some(item => item.documentPath === level.documentPath)) preferred.push(level)
-      if (running && !running.intended) running.controller.abort()
-      else pump()
+      pump()
     }
     const schedule = (path: string, value: unknown) => {
       if (!sources.has(path)) return
@@ -347,8 +338,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
     if (web) {
       window.addEventListener('focusin', focus)
       // Bubbling, so a tab's own press marks its read as intended first.
-      window.addEventListener('pointerdown', pressed)
-      window.addEventListener('keydown', pressed)
+      window.addEventListener('pointerdown', interacted)
+      window.addEventListener('keydown', interacted)
+      window.addEventListener('wheel', interacted, { passive: true })
     }
     if (openingCalendar()) window.addEventListener(dashboardFrameCommit, committed, { once: true })
     else whenIdle(0)
@@ -362,8 +354,9 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       pauseReadAhead.current = undefined
       if (web) {
         window.removeEventListener('focusin', focus)
-        window.removeEventListener('pointerdown', pressed)
-        window.removeEventListener('keydown', pressed)
+        window.removeEventListener('pointerdown', interacted)
+        window.removeEventListener('keydown', interacted)
+        window.removeEventListener('wheel', interacted)
         window.removeEventListener(dashboardFrameCommit, committed)
       }
     }
@@ -371,7 +364,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const go = (to: string) => { open({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
-  const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
+  const searchHost = useMemo<DashboardHost>(() => ({ ...paneHost, closed: () => setSearchOpen(false) }), [paneHost])
   const openSearch = useCallback(() => setSearchOpen(true), [])
   const blocked = Boolean(failure)
   useEffect(() => {

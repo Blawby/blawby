@@ -49,6 +49,9 @@ export function createDocuments(request: () => DashboardHost['request'], report:
   // Foreground flights can outlast their pane. Read-ahead waits for the requests to finish.
   let foreground = 0
   const quiet = new Set<() => void>()
+  function finishForeground() {
+    if (!--foreground) for (const listener of quiet) listener()
+  }
   const generation = (path: string) => generations.get(path) ?? 0
   function forget(path: string) {
     held.delete(path)
@@ -96,7 +99,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       }).finally(() => {
         if (reading.get(path) === flight) reading.delete(path)
         trimGeneration(path)
-        if (!flight.speculative && !--foreground) for (const listener of quiet) listener()
+        if (!flight.speculative) finishForeground()
       }),
     }
     reading.set(path, flight)
@@ -277,9 +280,14 @@ export function createDocuments(request: () => DashboardHost['request'], report:
       listeners.add(subscription)
       return () => { listeners.delete(subscription); trimGeneration(path) }
     },
-    /** Whether a foreground document request is in flight. */
+    /** Track a host request that does not go through a document flight. */
+    async foregroundRequest(request: () => Promise<unknown>) {
+      foreground++
+      try { return await request() } finally { finishForeground() }
+    },
+    /** Whether a foreground request is in flight. */
     busy: () => foreground > 0,
-    /** `listener` hears when the last foreground document request finishes. */
+    /** `listener` hears when the last foreground request finishes. */
     whenQuiet(listener: () => void) {
       quiet.add(listener)
       return () => { quiet.delete(listener) }

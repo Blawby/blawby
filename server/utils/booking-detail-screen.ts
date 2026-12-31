@@ -480,6 +480,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     read_ahead: [...new Set(rows.flatMap(row => row.to && (row.to === dates || row.id === 'manage') ? [row.to] : []))],
+    ...(guestReview?.expiresAt && guestReview.days_left !== null ? { stale_at: new Date(guestReview.expiresAt.getTime() - (guestReview.days_left - 1) * 86_400_000).toISOString() } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(!managed && photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),

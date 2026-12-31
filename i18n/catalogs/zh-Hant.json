@@ -6163,6 +6163,13 @@
   "cms.quick_reply_not_scheduled": "未排定傳送",
   "cms.review_template": "檢查範本",
   "cms.delete_template": "刪除範本",
+  "cms.publication_date": "發佈日期",
+  "cms.schedule_publication": "排程發佈",
+  "cms.publish_now": "立即發佈",
+  "cms.post_destination_id": "貼文或訊息 ID",
+  "cms.post_find_on_destination": "在 {value_1} 上找到對應的貼文，並輸入其 ID 以確認已發佈。",
+  "cms.cancel_publication_schedule": "取消發佈排程",
+  "cms.no_scheduled_publications": "沒有排程發佈的內容",
   "cms.scheduled_for": "排定傳送時間",
   "cms.schedule_message": "排程訊息",
   "cms.all_channels": "所有管道",
@@ -6352,5 +6359,8 @@
   "cms.comment_reply_words": "留言中的字詞",
   "cms.comment_public_reply": "公開回覆",
   "cms.comment_reply_schedule": "留言包含 {value_1} 時",
-  "cms.first_message_reply_schedule": "有人首次傳訊息給你時"
+  "cms.first_message_reply_schedule": "有人首次傳訊息給你時",
+  "cms.instagram_is_processing_the_video": "Instagram 正在處理影片",
+  "cms.instagram_is_processing_the_photos": "Instagram 正在處理相片",
+  "cms.post_publishing_to_instagram_edit_later": "這則貼文正在發佈到 Instagram。發佈完成後即可編輯。"
 }

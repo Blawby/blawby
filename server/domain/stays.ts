@@ -3681,7 +3681,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const stay = stayDetailFrom(access, results.at(-1)?.results[0])
   try {
     if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
-      await scheduleBusinessWake(env, access.organizationId, 'outbox', Date.parse(now))
+      await scheduleBusinessWake(env, access.organizationId, 'rent', Date.parse(now))
     }
     await publishStayChange(env, access.organizationId, stay, ranges, nightsChanged, changedTaskIds(results), false, undefined, undefined, access.actorId)
   } catch (publicationError) {

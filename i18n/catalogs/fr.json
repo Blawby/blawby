@@ -3321,6 +3321,7 @@
   "cms.search_tasks": "Rechercher des tâches",
   "cms.invalid_task_return": "Choisissez où revenir depuis cette tâche.",
   "cms.task_conversation_unavailable": "La conversation liée à cette intervention n’est pas disponible.",
+  "cms.job_conversation_pending": "La conversation est en cours de création",
   "cms.view_all": "Tout afficher",
   "cms.search_by_guest_or_confirmation_code": "Rechercher par voyageur ou code de confirmation",
   "cms.service_fee": "Frais de service",

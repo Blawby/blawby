@@ -3356,6 +3356,7 @@
   "cms.search_tasks": "ค้นหางาน",
   "cms.invalid_task_return": "เลือกหน้าที่จะกลับไปหลังจากออกจากงานนี้",
   "cms.task_conversation_unavailable": "ไม่สามารถเปิดการสนทนาของงานนี้ได้",
+  "cms.job_conversation_pending": "กำลังตั้งค่าการสนทนา",
   "cms.view_all": "ดูทั้งหมด",
   "cms.search_by_guest_or_confirmation_code": "ค้นหาตามผู้เข้าพักหรือรหัสยืนยัน",
   "cms.service_fee": "ค่าบริการ",

@@ -3356,6 +3356,7 @@
   "cms.search_tasks": "Tìm công việc",
   "cms.invalid_task_return": "Chọn trang để quay lại khi rời công việc này.",
   "cms.task_conversation_unavailable": "Không thể mở hội thoại của công việc này.",
+  "cms.job_conversation_pending": "Đang thiết lập cuộc trò chuyện",
   "cms.view_all": "Xem tất cả",
   "cms.search_by_guest_or_confirmation_code": "Tìm theo khách hoặc mã xác nhận",
   "cms.service_fee": "Phí dịch vụ",

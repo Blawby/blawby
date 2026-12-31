@@ -553,9 +553,9 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const repairTo = `/dashboard/${ORG}/tasks/${ac.id}`
     const repairDetail = resolveDashboardRoute(repairTo)
     assert.ok(repairDetail?.id === 'organization-task')
-    const unavailableLabel = platformText('en', 'cms.task_conversation_unavailable')
+    const pendingLabel = platformText('en', 'cms.job_conversation_pending')
     const writtenRepair = await readTaskDetail(repairDetail.documentPath)
-    assert.equal(writtenRepair.some(row => row.id === 'job-conversation-unavailable' || row.label === unavailableLabel), false)
+    assert.equal(writtenRepair.some(row => row.id === 'job-conversation-pending' || row.label === pendingLabel), false)
     assert.equal(writtenRepair.some(row => row.id === 'conversation'), true)
 
     await runOrganizationJobs(queue, env, db, ORG, at(day(5), '09:00'))
@@ -565,7 +565,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const [repairThread, ...otherRepairThreads] = await teamThreads(fixer)
     assert.deepEqual([otherRepairThreads.length, repairThread!.booking_id, repairThread!.participants.map(person => person.id).sort()], [0, null, ['admin', 'fixer', 'owner']])
     const postedRepair = await readTaskDetail(repairDetail.documentPath)
-    assert.equal(postedRepair.some(row => row.id === 'job-conversation-unavailable' || row.label === unavailableLabel), false)
+    assert.equal(postedRepair.some(row => row.id === 'job-conversation-pending' || row.label === pendingLabel), false)
     const conversationTo = `/dashboard/${ORG}/messages/${repairThread!.id}`
     const repairConversation = `${conversationTo}?${new URLSearchParams({ back: repairTo })}`
     assert.deepEqual(postedRepair.find(row => row.to === repairConversation),
@@ -1076,7 +1076,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const offerDetail = await readTaskDetail(detailRoute.documentPath)
     assert.equal(offerDetail.find(row => row.id === 'summary')?.summary?.split('\n').at(-1),
       platformText('en', 'cms.task_offered_to_the_home_s_cleaners'))
-    assert.equal(offerDetail.some(row => row.id === 'job-conversation-unavailable' || row.label === unavailableLabel), false)
+    assert.equal(offerDetail.some(row => row.id === 'job-conversation-pending' || row.label === pendingLabel), false)
 
     // View all from the searched Cleans count keeps the job for the same cleaner and day.
     const headline = 'Clean up after Gus'

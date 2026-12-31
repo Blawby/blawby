@@ -27,6 +27,7 @@ import { monthsChart } from '../../server/utils/earnings-chart.ts'
 import { earningsParts } from '../../shared/earnings-display.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
+import { recordDepositEntry } from '../../server/domain/deposits.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
 import { cancelBookingRequest, getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, readGuestConversation, resolveConversationAccess } from '../../server/domain/conversations.ts'
@@ -340,7 +341,7 @@ test('a table deposit is the table price once, only for parties at its threshold
   const soon = new Date(Date.now() + 26 * 3_600_000)
   soon.setUTCMinutes(0, 0, 0)
   await db.batch([
-   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6 WHERE product_id='tables'"),
+   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6,deposit_minor=5000 WHERE product_id='tables'"),
    db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'tables',1,'host','host')").bind(ORG),
    db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('soon',?,'tables','dining','UTC',?,?,20,'scheduled','host','host')").bind(ORG, soon.toISOString(), new Date(soon.getTime() + 7_200_000).toISOString()),
   ])
@@ -437,8 +438,11 @@ test('a table deposit is the table price once, only for parties at its threshold
   app.get('/api/public/booking-requests/:conversation_id', bookingReceiptRoute)
   const read = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/booking-requests/${String(five.body.conversation_id)}`, { headers: { authorization: `Bearer ${String(five.body.cancellation_token)}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
   assert.equal(read.status, 200, await read.clone().text())
-  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null } }).booking
+  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null; deposit: { status: string; terms: string } | null } }).booking
   assert.deepEqual([receipt.guests, receipt.policy_summary, receipt.advance_notice_minutes], ['5', booked, null])
+  // The refundable deposit is the booking's own, apart from the deposit toward the price.
+  assert.match(receipt.deposit!.status, /\$50\.00 not received yet/u)
+  assert.match(receipt.deposit!.terms, /directly to the business/u)
   // And they can still cancel it online tomorrow's seating, as the terms they booked allow.
   const cancelled = await cancelBookingRequest(db, { id: String(five.body.conversation_id), organizationId: ORG, kind: 'booking', now: new Date().toISOString(), env, tokenHash: await hashReservationCancelToken(String(five.body.cancellation_token)) })
   assert.equal(cancelled?.changed, true)
@@ -838,13 +842,15 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   assert.equal(await buyerPaymentActivityPath(db,'verified','visit-payment'),`/dashboard/account/activity/booking/${opening.id}`)
   assert.deepEqual(await paymentTransactionDestination(db, ORG, 'payments', 'visit-payment'), { to: `/dashboard/payments/bookings/${booking.bookingId}` })
   await assert.rejects(() => paymentTransactionDestination(db, 'platform', 'platform', 'visit-payment'), { statusCode: 404 })
-  // The team's private note on the booking is never the buyer's to read.
+  // The team's private note on the booking, and its reference and note on a deposit, are never the buyer's to read.
+  await recordDepositEntry(db, env, { organizationId: ORG, actorId: 'other' }, booking.bookingId, { kind: 'received', amount_minor: 5000, method: 'cash', paid_on: '2026-10-01', reference: 'Team-only reference', note: 'Team-only note', idempotency_key: 'visit-deposit' })
   await db.prepare("UPDATE bookings SET private_notes='Team-only note' WHERE id=?").bind(booking.bookingId).run()
   const detail=await loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',opening.id)
   assert.deepEqual(detail.payments!.map(item=>item.payment.id),['visit-payment'])
   assert.equal(detail.conversation_id,opening.id)
   assert.equal(detail.private_notes,null)
-  assert.doesNotMatch(JSON.stringify(detail),/Team-only note/u)
+  assert.doesNotMatch(JSON.stringify(detail),/Team-only/u)
+  assert.deepEqual(detail.deposit!.entries.map(entry=>[entry.amount_minor,entry.reference,entry.note]),[[5000,null,null]])
   assert.equal(detail.assigned_member_name,null)
   // The buyer's own trip offers a confirmed visit's itinerary to print; no host record does.
   await db.prepare("UPDATE bookings SET status='confirmed' WHERE id=?").bind(booking.bookingId).run()
@@ -1020,7 +1026,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     await db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','cabin',?,'Cabin','cabin','host','host')").bind(ORG).run()
     await db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,created_by,updated_by) VALUES(?,'cabin','cabin-site','host','host')").bind(ORG).run()
     await db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('cabin',?,'Cabin','cabin-site','host','host')").bind(ORG).run()
-    await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,online_payment_required,check_in_time,check_out_time,default_capacity,min_nights,created_by,updated_by) VALUES('cabin',?,'nights','business',1,'15:00','11:00',4,1,'host','host')").bind(ORG).run()
+    await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,online_payment_required,check_in_time,check_out_time,default_capacity,min_nights,deposit_minor,created_by,updated_by) VALUES('cabin',?,'nights','business',1,'15:00','11:00',4,1,30000,'host','host')").bind(ORG).run()
     // A home's one variant is its nightly offer, which every booking of it names.
     await db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('cabin-night',?,'cabin','Night','host','host')").bind(ORG).run()
     const claims = new Map<string, string>()
@@ -1089,7 +1095,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },
-      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, order: null, product_slug: 'cabin', location_slug: 'cabin-site', free_cancellation_until: null,
+      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
       payment_method_configuration: 'pmc_child', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })

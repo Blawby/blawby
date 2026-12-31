@@ -20,6 +20,9 @@ import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { resolveNotificationPreference } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
 import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
+import { readBookingDeposit } from '~/server/domain/deposits'
+import type { BookingDeposit } from '~/shared/deposits'
+import { paymentMoney } from '~/shared/payment-display'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
 import type { FcmEnv } from '~/server/utils/fcm'
 import type { WebPushEnv } from '~/server/utils/web-push'
@@ -1336,6 +1339,11 @@ async function bookingFrame(db: DbClient, opts: BookingNotificationInput) {
   }
 }
 
+/** The deposit a confirmation tells the guest to pay: nothing once some was received. */
+function guestDepositDue(deposit: BookingDeposit | null, kind: ProductKind, locale: string) {
+  return deposit?.required_minor && !deposit.entries.length ? { kind, amount: paymentMoney(deposit.required_minor, deposit.currency, locale) } : null
+}
+
 export async function notifyBookingCreated(
   env: NotificationEnv,
   db: DbClient,
@@ -1370,9 +1378,10 @@ export async function notifyBookingCreated(
     deep_link: inboxUrl ?? '',
   }
 
-  const [{ presentation, hero, locationName, partySize: formattedPartySize, wording }, logoUrl] = await Promise.all([
+  const [{ presentation, hero, locationName, partySize: formattedPartySize, wording }, logoUrl, deposit] = await Promise.all([
     bookingFrame(db, opts),
     organizationLogo(db, opts.organizationId),
+    readBookingDeposit(db, opts.organizationId, opts.bookingRecordId),
   ])
   const ownerMessage = bookingCreatedMessage({
     guestName: opts.guestName, guestEmail: opts.email, guestPhone: opts.guestPhone ?? null,
@@ -1397,6 +1406,7 @@ export async function notifyBookingCreated(
     notes: opts.notes, contactPhone: opts.contactPhone ?? null, contactEmail: opts.contactEmail ?? null,
     receiptUrl: opts.receiptUrl ?? null, heroImageUrl: hero?.imageUrl ?? null,
     paid: opts.paid ? formatMinorAmount(opts.paid.amount, opts.paid.currency, guest.locale) : null,
+    deposit: guestDepositDue(deposit, opts.productKind, guest.locale),
   })
   const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain })
 
@@ -1564,7 +1574,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   const home = stay.home
   const studio = organizationName({ organizationId, organizationName: organization.name })
   const threadContext = await getOpeningThreadContext(db, stay.conversation_id)
-  const [inboxUrl, hero, logoUrl, guest, contact, audience, notes] = await Promise.all([
+  const [inboxUrl, hero, logoUrl, guest, contact, audience, notes, deposit] = await Promise.all([
     buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: home.location_id, threadId: stay.conversation_id }),
     messageHero(db, organizationId, { type: 'product', id: home.product_id }),
     organizationLogo(db, organizationId),
@@ -1572,6 +1582,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     resolveLocationContact(db, organizationId, home.location_id),
     stayTurnoverAudience(env, db, organizationId, stay, home.check_in_time),
     guestNote(db, stay.conversation_id),
+    readBookingDeposit(db, organizationId, stay.id),
   ])
   const nights = stayNights(stay)
   const when = (date: string, time: string | null, locale: string) => [formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), time ? formatTime(time, locale) : null].filter(Boolean).join(' · ')
@@ -1593,6 +1604,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     dates: formatCalendarRange(stay.check_in_date, stay.check_out_date, guest.locale),
     checkIn: when(stay.check_in_date, home.check_in_time, guest.locale), checkOut: when(stay.check_out_date, home.check_out_time, guest.locale),
     nights: String(nights), guests: String(stay.adults + stay.children), total: formatMinorAmount(paid.amount, paid.currency, guest.locale), cancellation_policy: stay.cancellation_policy,
+    deposit: guestDepositDue(deposit, 'stay', guest.locale),
     checkInInstructions: home.check_in_instructions, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
     heroImageUrl: hero?.imageUrl ?? null,
     receiptUrl: organization.public_url ? `${organization.public_url.replace(/\/$/, '')}${formatTenantLocalePath('/bookings/stay', guest.locale, sourceLocale.locale)}?id=${encodeURIComponent(stay.conversation_id)}#${(await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, stay.conversation_id)).token}` : null,

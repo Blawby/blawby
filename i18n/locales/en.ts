@@ -1,6 +1,17 @@
 import { enDashboardApp } from './en-dashboard-app.ts'
 
 export default {
+  "error_page": {
+    "status": "Error {status}",
+    "not_found_title": "Page not found",
+    "gone_title": "Site no longer available",
+    "locked_title": "Access unavailable",
+    "failed_title": "Something went wrong",
+    "not_found_body": "The page you're looking for doesn't exist or may have moved.",
+    "gone_body": "This site's address has been retired.",
+    "failed_body": "We hit an unexpected error. Please try again.",
+    "home": "Go back home"
+  },
   "email": {
     "reason": {
       "reservation": "You received this email because you made a reservation with {organization}.",
@@ -5941,6 +5952,9 @@ export default {
     "appears_in_the_blog_search_feeds_and_the_sitemap": "Appears in the blog, search, feeds and the sitemap.",
     "article_changed_by_someone_else": "Someone else changed this article. Save again to keep your changes.",
     "article_could_not_be_saved": "This article couldn’t be saved. Check it and try again.",
+    "page_someone_else_changed": "Someone else changed this page",
+    "page_has_unsaved_changes": "This page has changes that aren’t saved.",
+    "save_and_publish": "Save and publish",
     "article_section_needs_a_photo": "Add a photo to this section or remove the section.",
     "article_section_needs_a_transcript": "Paste the transcript or remove this section.",
     "article_section_needs_a_heading": "Write the heading or remove this section.",

@@ -27,6 +27,7 @@ import { monthsChart } from '../../server/utils/earnings-chart.ts'
 import { earningsParts } from '../../shared/earnings-display.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
+import { recordDepositEntry } from '../../server/domain/deposits.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
 import { cancelBookingRequest, getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, readGuestConversation, resolveConversationAccess } from '../../server/domain/conversations.ts'
@@ -841,13 +842,15 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   assert.equal(await buyerPaymentActivityPath(db,'verified','visit-payment'),`/dashboard/account/activity/booking/${opening.id}`)
   assert.deepEqual(await paymentTransactionDestination(db, ORG, 'payments', 'visit-payment'), { to: `/dashboard/payments/bookings/${booking.bookingId}` })
   await assert.rejects(() => paymentTransactionDestination(db, 'platform', 'platform', 'visit-payment'), { statusCode: 404 })
-  // The team's private note on the booking is never the buyer's to read.
+  // The team's private note on the booking, and its reference and note on a deposit, are never the buyer's to read.
+  await recordDepositEntry(db, env, { organizationId: ORG, actorId: 'other' }, booking.bookingId, { kind: 'received', amount_minor: 5000, method: 'cash', paid_on: '2026-10-01', reference: 'Team-only reference', note: 'Team-only note', idempotency_key: 'visit-deposit' })
   await db.prepare("UPDATE bookings SET private_notes='Team-only note' WHERE id=?").bind(booking.bookingId).run()
   const detail=await loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',opening.id)
   assert.deepEqual(detail.payments!.map(item=>item.payment.id),['visit-payment'])
   assert.equal(detail.conversation_id,opening.id)
   assert.equal(detail.private_notes,null)
-  assert.doesNotMatch(JSON.stringify(detail),/Team-only note/u)
+  assert.doesNotMatch(JSON.stringify(detail),/Team-only/u)
+  assert.deepEqual(detail.deposit!.entries.map(entry=>[entry.amount_minor,entry.reference,entry.note]),[[5000,null,null]])
   assert.equal(detail.assigned_member_name,null)
   // The buyer's own trip offers a confirmed visit's itinerary to print; no host record does.
   await db.prepare("UPDATE bookings SET status='confirmed' WHERE id=?").bind(booking.bookingId).run()

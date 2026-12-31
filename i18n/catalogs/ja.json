@@ -6296,6 +6296,9 @@
   "cms.appears_in_the_blog_search_feeds_and_the_sitemap": "ブログ、検索、フィード、サイトマップに掲載されます。",
   "cms.article_changed_by_someone_else": "ほかのユーザーがこの記事を変更しました。変更を残すには、もう一度保存してください。",
   "cms.article_could_not_be_saved": "この記事を保存できませんでした。内容を確認して、もう一度お試しください。",
+  "cms.page_someone_else_changed": "他のユーザーがこのページを変更しました",
+  "cms.page_has_unsaved_changes": "このページには保存されていない変更があります。",
+  "cms.save_and_publish": "保存して公開",
   "cms.article_section_needs_a_photo": "このセクションに写真を追加するか、セクションを削除してください。",
   "cms.article_section_needs_a_transcript": "文字起こしを貼り付けるか、このセクションを削除してください。",
   "cms.article_section_needs_a_heading": "見出しを入力するか、このセクションを削除してください。",
@@ -6415,5 +6418,14 @@
   "cms.first_message_reply_schedule": "初めてメッセージが届いたとき",
   "cms.instagram_is_processing_the_video": "Instagramが動画を処理しています",
   "cms.instagram_is_processing_the_photos": "Instagramが写真を処理しています",
-  "cms.post_publishing_to_instagram_edit_later": "この投稿はInstagramに公開中です。完了すると編集できます。"
+  "cms.post_publishing_to_instagram_edit_later": "この投稿はInstagramに公開中です。完了すると編集できます。",
+  "error_page.status": "エラー {status}",
+  "error_page.not_found_title": "ページが見つかりません",
+  "error_page.gone_title": "このサイトはご利用いただけなくなりました",
+  "error_page.locked_title": "アクセスできません",
+  "error_page.failed_title": "問題が発生しました",
+  "error_page.not_found_body": "お探しのページは存在しないか、移動した可能性があります。",
+  "error_page.gone_body": "このサイトのアドレスは廃止されました。",
+  "error_page.failed_body": "予期しないエラーが発生しました。もう一度お試しください。",
+  "error_page.home": "ホームに戻る"
 }

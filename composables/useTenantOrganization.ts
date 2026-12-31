@@ -21,6 +21,10 @@ export interface TenantOrganizationInfo {
   vertical: string
   has_payment_account?: boolean
   source_locale: string
+  /** Translated languages the site publishes. */
+  published_locales: string[]
+  /** Languages Blawby's privacy policy is published in, besides its own. */
+  platform_privacy_locales: string[]
   site: PublicSiteDefinition
   fontPreset: OrganizationFontPreset
   palette: SitePalette | null

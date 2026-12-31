@@ -6296,6 +6296,9 @@
   "cms.appears_in_the_blog_search_feeds_and_the_sitemap": "แสดงในบล็อก การค้นหา ฟีด และแผนผังเว็บไซต์",
   "cms.article_changed_by_someone_else": "มีคนอื่นแก้ไขบทความนี้ บันทึกอีกครั้งเพื่อเก็บการแก้ไขของคุณ",
   "cms.article_could_not_be_saved": "บันทึกบทความนี้ไม่ได้ ตรวจสอบแล้วลองอีกครั้ง",
+  "cms.page_someone_else_changed": "มีคนอื่นเปลี่ยนหน้านี้",
+  "cms.page_has_unsaved_changes": "หน้านี้มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึก",
+  "cms.save_and_publish": "บันทึกและเผยแพร่",
   "cms.article_section_needs_a_photo": "เพิ่มรูปภาพในส่วนนี้หรือลบส่วนนี้ออก",
   "cms.article_section_needs_a_transcript": "วางบทถอดเสียงหรือลบส่วนนี้ออก",
   "cms.article_section_needs_a_heading": "เขียนหัวข้อหรือลบส่วนนี้ออก",
@@ -6415,5 +6418,14 @@
   "cms.first_message_reply_schedule": "เมื่อมีคนส่งข้อความถึงคุณครั้งแรก",
   "cms.instagram_is_processing_the_video": "Instagram กำลังประมวลผลวิดีโอ",
   "cms.instagram_is_processing_the_photos": "Instagram กำลังประมวลผลรูปภาพ",
-  "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว"
+  "cms.post_publishing_to_instagram_edit_later": "กำลังเผยแพร่โพสต์นี้ไปยัง Instagram คุณสามารถแก้ไขได้เมื่อเสร็จแล้ว",
+  "error_page.status": "ข้อผิดพลาด {status}",
+  "error_page.not_found_title": "ไม่พบหน้านี้",
+  "error_page.gone_title": "เว็บไซต์นี้ไม่เปิดให้บริการแล้ว",
+  "error_page.locked_title": "ไม่สามารถเข้าถึงได้",
+  "error_page.failed_title": "เกิดข้อผิดพลาด",
+  "error_page.not_found_body": "หน้าที่คุณกำลังหาไม่มีอยู่หรืออาจถูกย้ายไปแล้ว",
+  "error_page.gone_body": "ที่อยู่ของเว็บไซต์นี้ถูกยกเลิกแล้ว",
+  "error_page.failed_body": "เกิดข้อผิดพลาดที่ไม่คาดคิด โปรดลองอีกครั้ง",
+  "error_page.home": "กลับหน้าแรก"
 }

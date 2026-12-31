@@ -6296,6 +6296,9 @@
   "cms.appears_in_the_blog_search_feeds_and_the_sitemap": "Apparaît dans le blog, les recherches, les flux et le sitemap.",
   "cms.article_changed_by_someone_else": "Quelqu’un d’autre a modifié cet article. Enregistrez de nouveau pour conserver vos modifications.",
   "cms.article_could_not_be_saved": "Cet article n’a pas pu être enregistré. Vérifiez-le et réessayez.",
+  "cms.page_someone_else_changed": "Quelqu’un d’autre a modifié cette page",
+  "cms.page_has_unsaved_changes": "Cette page contient des modifications non enregistrées.",
+  "cms.save_and_publish": "Enregistrer et publier",
   "cms.article_section_needs_a_photo": "Ajoutez une photo à cette section ou supprimez la section.",
   "cms.article_section_needs_a_transcript": "Collez la transcription ou supprimez cette section.",
   "cms.article_section_needs_a_heading": "Écrivez le titre ou supprimez cette section.",
@@ -6415,5 +6418,14 @@
   "cms.first_message_reply_schedule": "Quand quelqu’un vous écrit pour la première fois",
   "cms.instagram_is_processing_the_video": "Instagram traite la vidéo",
   "cms.instagram_is_processing_the_photos": "Instagram traite les photos",
-  "cms.post_publishing_to_instagram_edit_later": "Cette publication est en cours de publication sur Instagram. Vous pourrez la modifier une fois terminé."
+  "cms.post_publishing_to_instagram_edit_later": "Cette publication est en cours de publication sur Instagram. Vous pourrez la modifier une fois terminé.",
+  "error_page.status": "Erreur {status}",
+  "error_page.not_found_title": "Page introuvable",
+  "error_page.gone_title": "Ce site n’est plus disponible",
+  "error_page.locked_title": "Accès impossible",
+  "error_page.failed_title": "Une erreur s’est produite",
+  "error_page.not_found_body": "La page que vous recherchez n’existe pas ou a été déplacée.",
+  "error_page.gone_body": "L’adresse de ce site a été retirée.",
+  "error_page.failed_body": "Une erreur inattendue s’est produite. Veuillez réessayer.",
+  "error_page.home": "Retour à l’accueil"
 }

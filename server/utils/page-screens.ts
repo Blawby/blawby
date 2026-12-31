@@ -174,6 +174,15 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
   return url.toString()
 }
 
+/** Words typed into a page are saved or given up before the reader is taken from them, as an article's are: a preview draws only what is saved. */
+function saveStatus(t: (key: string) => string, editor: Editor): NonNullable<CatalogScreenDocument['save_status']> {
+  return { saving: t('saving'), failed: t('save_failed'), conflict: t('page_someone_else_changed'), unsaved: t('unsaved_changes'), saved: t('saved'),
+    changed: t('save_failed'), refused: t('save_failed'), conflict_detail: t('article_keep_or_load'), keep: t('keep_my_version'), load: t('load_the_latest'),
+    leave_title: t('article_save_before_leaving'), leave_detail: t('page_has_unsaved_changes'), discard: t('discard'),
+    // While the site is published a saved page is what visitors see.
+    ...editor.organization.status === 'active' ? { leave_save: t('save_and_publish') } : {} }
+}
+
 /** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
 function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary' | 'photo'): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -211,7 +220,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
     fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {}, max_length: field === 'title' ? 200 : undefined },
       ...field === 'title' && page.id === page.page_id && page.path !== '/' && page.page_type !== 'system' ? [{ ...pathField, value: page.path }] : []],
-    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
   }
   const registry = tenantPageBlockRegistry(locale)
@@ -340,7 +349,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
       ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: base,
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
         requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
-    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true,
+    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
       ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
@@ -383,6 +392,6 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],
-    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true,
+    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: pageBody(page, blocks.map((block, position) => position === index ? sent : block)), return_to: section } }
 }

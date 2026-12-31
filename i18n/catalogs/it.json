@@ -6296,6 +6296,9 @@
   "cms.appears_in_the_blog_search_feeds_and_the_sitemap": "Compare nel blog, nella ricerca, nei feed e nella sitemap.",
   "cms.article_changed_by_someone_else": "Qualcun altro ha modificato questo articolo. Salva di nuovo per conservare le tue modifiche.",
   "cms.article_could_not_be_saved": "Impossibile salvare questo articolo. Controllalo e riprova.",
+  "cms.page_someone_else_changed": "Qualcun altro ha modificato questa pagina",
+  "cms.page_has_unsaved_changes": "Questa pagina ha modifiche non salvate.",
+  "cms.save_and_publish": "Salva e pubblica",
   "cms.article_section_needs_a_photo": "Aggiungi una foto a questa sezione o rimuovi la sezione.",
   "cms.article_section_needs_a_transcript": "Incolla la trascrizione o rimuovi questa sezione.",
   "cms.article_section_needs_a_heading": "Scrivi il titolo o rimuovi questa sezione.",
@@ -6415,5 +6418,14 @@
   "cms.first_message_reply_schedule": "Quando qualcuno ti scrive per la prima volta",
   "cms.instagram_is_processing_the_video": "Instagram sta elaborando il video",
   "cms.instagram_is_processing_the_photos": "Instagram sta elaborando le foto",
-  "cms.post_publishing_to_instagram_edit_later": "Questo post è in fase di pubblicazione su Instagram. Potrai modificarlo al termine."
+  "cms.post_publishing_to_instagram_edit_later": "Questo post è in fase di pubblicazione su Instagram. Potrai modificarlo al termine.",
+  "error_page.status": "Errore {status}",
+  "error_page.not_found_title": "Pagina non trovata",
+  "error_page.gone_title": "Sito non più disponibile",
+  "error_page.locked_title": "Accesso non disponibile",
+  "error_page.failed_title": "Qualcosa è andato storto",
+  "error_page.not_found_body": "La pagina che cerchi non esiste o è stata spostata.",
+  "error_page.gone_body": "L’indirizzo di questo sito è stato ritirato.",
+  "error_page.failed_body": "Si è verificato un errore imprevisto. Riprova.",
+  "error_page.home": "Torna alla home"
 }

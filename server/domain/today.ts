@@ -37,6 +37,7 @@ import { bookingGuestReviewQuery, guestReviewDaysLeft, guestReviewTitle } from '
 import { guestReviewFeedbackQuery, guestReviewState, type GuestReviewFeedbackRow, type GuestReviewRow } from '~/server/utils/review-management'
 import { offersPayments } from '~/shared/offers'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { taskCountControls, taskCountPath, taskCountScope, tasksPath } from '~/server/utils/tasks-screen'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
@@ -384,7 +385,7 @@ async function presentToday(
     const record = (recordResult!.results as BookedRecordInRange[]).find(row => row.id === held.card.bookings[0])!
     // A class is named by itself; its line is where and how many people are booked.
     held.card.headline = record.product_name
-    held.card.line = [record.location_id === null ? platformText(locale, 'cms.online') : record.location_title, platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: held.party, value: held.party })].filter(Boolean).join(' · ')
+    held.card.line = [record.location_id === null ? platformText(locale, 'cms.online') : record.location_title, resolveBookingPresentation(record.product_kind, viewer.vertical, locale).formatCount(held.party)].filter(Boolean).join(' · ')
   }
 
   const cleaningAssignments = new Map<string, { label: string; homes: Array<{ id: string; label: string }> }>()

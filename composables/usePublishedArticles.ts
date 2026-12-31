@@ -84,20 +84,13 @@ export async function usePublishedArticles(collection: MaybeRefOrGetter<ArticleC
     async () => {
       if (import.meta.server) {
         if (!requestEvent) throw createError({ statusCode: 500, statusMessage: 'Request context unavailable' })
-        const [{ cloudflareEnv }, { getArticleCollectionIndex, listArticleCollectionRepresentations, listPublishedArticles }, { listPublicArticleCategories }] = await Promise.all([
+        const [{ cloudflareEnv }, { readPublicArticleCollection }] = await Promise.all([
           import('~/server/utils/api-response'),
           import('~/server/utils/content/publishing'),
-          import('~/server/utils/content/article-categories'),
         ])
         const env = cloudflareEnv(requestEvent)
         if (!env.db) throw createError({ statusCode: 503, statusMessage: 'Articles are temporarily unavailable' })
-        const [posts, index, categories, locale_representations] = await Promise.all([
-          listPublishedArticles(env.db, env, organizationId, toValue(collection), locale.value),
-          getArticleCollectionIndex(env.db, organizationId, toValue(collection), locale.value),
-          listPublicArticleCategories(env, env.db, organizationId, toValue(collection), locale.value),
-          listArticleCollectionRepresentations(env, env.db, organizationId, toValue(collection)),
-        ])
-        return { posts, index, categories, locale_representations } as unknown as PublishedArticlesResponse
+        return await readPublicArticleCollection(env.db, env, organizationId, toValue(collection), locale.value) as unknown as PublishedArticlesResponse
       }
       return await publicApiRequest<PublishedArticlesResponse>('/api/public/blog', {
         query: { collection: toValue(collection), locale: locale.value },

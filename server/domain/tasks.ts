@@ -141,7 +141,7 @@ export function turnoverTitleForms(locale: string) {
 export const turnoverTitleFormSql = (name: string, party: string) => `(2 * (NULLIF(${name}, '') IS NOT NULL) + (${party} > 1))`
 
 /** The active team conversation. A reader must sit in it with the current assignee. */
-function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
+export function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
   return `SELECT ${reader.existsOnly ? '1' : 'c.id'} FROM conversations c
     JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
     WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team'

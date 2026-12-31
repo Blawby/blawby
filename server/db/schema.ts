@@ -371,6 +371,8 @@ export const tasks = sqliteTable('tasks', {
   // The member who accepted this job (#2091 section 8): confirmed while it is the assignee.
   // A reassignment leaves it naming someone else, which reads as not confirmed; a decline clears it.
   accepted_member_id: text(),
+  // The accepted cleaner's observations and the member who wrote them.
+  guest_review_feedback: text(),
   accepted_at: text(),
   starts_at: text(),
   due_at: text(),
@@ -1266,6 +1268,7 @@ export const bookings = sqliteTable("bookings", {
 	external_booking_id: text(),
 	channel_booking_id: text(),
 	channex_review_id: text(),
+	channex_review_property_id: text(),
 	guest_review: text(),
 	guest_review_submitted_at: text(),
 	// The provider's expiry or the instant it confirmed the window closed.

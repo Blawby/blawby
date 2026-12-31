@@ -6176,7 +6176,7 @@ test('a failed automatic check-in message can be dismissed in Messages and sent 
     await expect(page.getByTestId(`inbox-open:${conversationId}`)).toBeVisible()
     await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
     await page.goto(`/dashboard/${tenant.slug}/bookings/${bookingId}/guest`)
-    await page.getByLabel(/^Email/).fill('clara.weiss@playwright.example')
+    await page.getByRole('textbox', { name: /^Email/i }).fill('clara.weiss@playwright.example')
     await page.getByTestId('catalog-save').click()
     await expect(page.getByTestId('catalog-save')).toHaveCount(0)
     await page.goto(conversationPath)

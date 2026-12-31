@@ -355,6 +355,7 @@ export function prepareDashboardLocations(
   assignedUserId?: OfferingReadScope,
   includeInactive = false,
   includeLogo = false,
+  includePictures = true,
 ) {
   const assignment = assignedUserId ? assignedOfferingCondition(assignedUserId) : null
   const params = [...(typeof organizationId === 'string' ? [organizationId] : []), ...assignment?.params ?? []]
@@ -370,17 +371,17 @@ export function prepareDashboardLocations(
     { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude,
       ${publicLocationProtectedSql('l')} AS is_stay_location ${visible} ORDER BY l.title ASC`, params },
     // The set is a CTE: written inside this statement's own conditions, its depth adds to theirs and passes the 100 D1 allows.
-    withCte('visible_locations', { query: `SELECT l.id ${visible}`, params }, mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
-      owners: { sql: 'SELECT id FROM visible_locations' }, includeOrganizationFallback: true }), true),
+    ...(includePictures ? [withCte('visible_locations', { query: `SELECT l.id ${visible}`, params }, mediaPlacementsQuery({ organizationId, ownerType: 'business_location',
+      slot: ['hero', 'social_card', 'social_share'], owners: { sql: 'SELECT id FROM visible_locations' }, includeOrganizationFallback: true }), true)] : []),
     ...(includeLogo ? [mediaPlacementsQuery({ organizationId, ownerType: 'organization',
       owners: typeof organizationId === 'string' ? [organizationId] : { sql: `SELECT ${organizationId.sql}` }, slot: 'logo' })] : []),
   ]
   return { queries, read }
 
-  function read([locations, media, logo]: Awaited<ReturnType<typeof executeBatch>>, resolvedId?: string) {
+  function read([locations, ...pictures]: Awaited<ReturnType<typeof executeBatch>>, resolvedId?: string) {
     const id = resolvedId ?? (typeof organizationId === 'string' ? organizationId : null)
     if (!id) throw new Error('Location read requires the resolved organization')
-    const placements = groupMediaPlacements(media!.results)
+    const placements = groupMediaPlacements(includePictures ? pictures[0]!.results : [])
     const organizationMedia = (placements.get(id) ?? []).filter(item => item.owner_type === 'organization')
     const rows = (locations!.results as Location[]).map(({ is_stay_location, ...location }) => {
       const ownMedia = (placements.get(location.id) ?? []).filter(item => item.owner_type === 'business_location')
@@ -398,7 +399,7 @@ export function prepareDashboardLocations(
         social_image: locationMedia.social_image,
       }
     })
-    const organizationLogo = groupMediaPlacements(includeLogo ? logo!.results : []).get(id) ?? []
+    const organizationLogo = groupMediaPlacements(includeLogo ? pictures.at(-1)!.results : []).get(id) ?? []
     const organizationMediaForDashboard = organizationLogo.map(({ asset_id, slot, public_url, thumbnail_url, kind, presentation }) => ({
       asset_id, slot, public_url, thumbnail_url, kind, presentation,
     }))

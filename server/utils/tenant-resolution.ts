@@ -33,7 +33,6 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
@@ -440,14 +439,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     slug, membership, now: requestNow(event), locale: applicationLocale(event), range: todayRange(panes.today),
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
-  const catalogRead = { products: ['read'] } as const
-  const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
   const catalogQuery = panes.menu ?? panes.list
-  const catalog = catalogQuery
-    ? prepareDashboardCatalog({
-      organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
-      assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
-    }, catalogQuery, applicationLocale(event)) : null
+  const catalog = catalogQuery ? prepareDashboardCatalog(catalogQuery, applicationLocale(event)) : null
   const statements = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),

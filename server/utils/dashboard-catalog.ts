@@ -33,11 +33,11 @@ import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { prepareStayHomeDraftTargets, stayHomeNeeds } from '~/server/domain/stays'
-import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
+import { mergeStatements, presentProductSql } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
+import { BATCH_VIEWER, JOINED_VIEWER, assignedOfferingCondition, type ViewerTerms, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogMenu, prepareCatalogOfferings, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
@@ -227,8 +227,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const { organization } = await readDashboardMemberResources(event, { slug })
     return presentDashboardCatalog(event, slug, query, organization, preloaded)
   }
-  const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
-    assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query, applicationLocale(event))
+  const plan = prepareDashboardCatalog(query, applicationLocale(event))
   const { organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   return presentDashboardCatalog(event, slug, query, organization, plan.read(rows, organization.id))
 }
@@ -698,70 +697,77 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   return { screen, document, filters, kind, can_create, has_stays: offers('stay'), settings, layout, listing_context }
 }
 
-export function prepareDashboardCatalog(scope: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope }, query: Record<string, unknown>, locale: string) {
+/** Every role that reads the catalog: all of it, or the offerings the member is assigned. */
+const CATALOG_ROLES = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
+
+/** The catalog's statements, for a batch that puts the `viewer` row in front of each. */
+export function prepareDashboardCatalog(query: Record<string, unknown>, locale: string) {
   const kind = query.kind === undefined || query.kind === 'all' ? 'all' : kinds.find(item => item.value === query.kind)?.value
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
   const page = catalogPage(query, isMenu)
-  const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
-  const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
-  const orgParams = typeof scope.organizationId === 'string' ? [scope.organizationId] : []
-  const productsInScope = `p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
-  const scopeParams = [...orgParams, ...assignment?.params ?? []]
-  const otherKinds = PRODUCT_KINDS.filter(value => value !== 'stay').map(value => `'${value}'`).join(', ')
+  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
+  const document = query.document === 'true' && !isMenu
+  const scope = (viewer: ViewerTerms) => ({
+    organizationId: { sql: `CASE WHEN ${roleMatchesSql(viewer.role!, CATALOG_ROLES)} THEN ${viewer.organization} END` },
+    assignedUserId: { user: viewer.user, unrestricted: roleMatchesSql(viewer.role!, rolesAllowing({ products: ['read'] })) },
+  })
+  const viewer = scope(JOINED_VIEWER)
   // The lodging document replaces the standard offering cards with listing cards.
-  const offeringGate = query.document === 'true' && !isMenu && (kind === 'all' || kind === 'stay') ? {
-    query: `SELECT ${org} AS organization_id WHERE (SELECT vertical FROM organization WHERE id = ${org}) IS NOT 'lodging'
-      ${kind === 'all' ? `OR EXISTS (SELECT 1 FROM products p WHERE ${productsInScope} AND p.kind IN (${otherKinds}))` : ''}`,
-    params: [...orgParams, ...orgParams, ...kind === 'all' ? scopeParams : []],
-  } : null
+  const assignment = assignedOfferingCondition(viewer.assignedUserId)
+  const cardsOrganization = document && (kind === 'all' || kind === 'stay') ? `CASE WHEN viewer.vertical IS NOT 'lodging'${kind === 'all'
+    ? ` OR EXISTS (SELECT 1 FROM products p WHERE p.organization_id = viewer.organization_id AND ${presentProductSql('p')} AND (${assignment.unrestricted} OR (${assignment.sql}))
+      AND p.kind IN (${PRODUCT_KINDS.filter(value => value !== 'stay').map(value => `'${value}'`).join(', ')}))` : ''} THEN ${viewer.organizationId.sql} END` : viewer.organizationId.sql
   const offeringRead = isMenu || kind !== 'menu' ? prepareCatalogOfferings({
-    ...scope, organizationId: offeringGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId,
+    organizationId: { sql: cardsOrganization }, assignedUserId: viewer.assignedUserId,
     kind: isMenu || kind === 'all' ? undefined : kind as Product['kind'], includeDishes: isMenu,
-    locationId: !isMenu && typeof query.location_id === 'string' ? query.location_id : undefined,
+    locationId: isMenu ? undefined : selected,
     page,
   }) : null
-  const offeringQueries = offeringRead?.queries.map(statement => offeringGate
-    ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
-  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
-  const menuRead = prepareCatalogMenu(scope, selected ?? null, isMenu)
-  const locationGate = query.location_id === undefined ? offeringGate : null
-  const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
-  const locationQueries = locationRead.queries.map(statement => locationGate
-    ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
-  const homeOrganization = query.document === 'true' && !isMenu ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected), homeOrganization)
-  const firstPage = page && query.cursor === undefined
-  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected, homeOrganization) : null
-  const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
+  const menuRead = prepareCatalogMenu(scope(BATCH_VIEWER), selected ?? null, isMenu)
+  // The small reads beside the catalog are one statement: its parts read what the viewer may see from one row, `reader`, planned once.
+  const reader = { query: `reader AS MATERIALIZED (SELECT viewer.organization_id, viewer.user_id, viewer.member_id, viewer.role,
+    ${viewer.assignedUserId.unrestricted} AS reads_all,
+    ${query.location_id === undefined ? cardsOrganization : viewer.organizationId.sql} AS location_organization_id,
+    ${document ? "CASE WHEN viewer.vertical = 'lodging' THEN viewer.organization_id END" : 'viewer.organization_id'} AS home_organization_id,
+    CASE WHEN ${roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ menu: ['read'] }))} THEN viewer.organization_id END AS kitchen_organization_id FROM viewer)` }
+  // Only a menu's tile shows its location's picture.
+  const locationRead = prepareDashboardLocations({ sql: 'reader.location_organization_id' }, { user: 'reader.user_id', unrestricted: 'reader.reads_all' }, true, false,
+    !isMenu && !page?.after && (kind === 'all' || kind === 'menu'))
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected),
+    page ? "CASE WHEN viewer.vertical = 'lodging' THEN viewer.organization_id END" : document ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization,
+    { organization: 'reader.home_organization_id', member: 'reader.member_id' })
+  const drafts = page && query.cursor === undefined && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected, 'reader.home_organization_id', 'reader.role') : null
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
-    WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`
-  const queries: BatchQuery[] = [
-    { query: kitchenPlaces, params: [] },
+    WHERE pl.organization_id = reader.kitchen_organization_id AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', 'reader.member_id', 'task')}`
+  const [locationRows, ...locationPictures] = locationRead.queries
+  const beside = mergeStatements(null, [
+    { query: kitchenPlaces },
     { query: `SELECT p.id, p.name, p.description FROM products p JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
-      WHERE p.organization_id = ${kitchenOrganization} AND p.kind = 'dish' AND ${PUBLIC_PRODUCT_SQL}
+      WHERE p.organization_id = reader.kitchen_organization_id AND p.kind = 'dish' AND ${PUBLIC_PRODUCT_SQL}
         AND EXISTS (SELECT 1 FROM (${kitchenPlaces}) place WHERE (? IS NULL OR place.location_id = ?)
           AND (NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id)
-            OR EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = place.location_id)))
-      ORDER BY p.name, p.id`, params: [selected ?? null, selected ?? null] },
-    ...menuRead.queries,
-    ...locationQueries,
-    ...offeringQueries,
-    ...homes.queries,
-    ...(drafts ? [drafts] : []),
-  ]
-  return { queries, read }
+            OR EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = place.location_id)))`,
+    params: [selected ?? null, selected ?? null], order: 'name, id' },
+    { ...locationRows!, order: 'title' },
+    ...locationPictures.map(pictures => ({ ...pictures, order: 'owner_id, slot, sort_order' })),
+    ...homes.setupQueries,
+    ...(drafts ? [{ ...drafts, order: 'label, product_id' }] : []),
+  ], [reader], ['reader'])
+  return { queries: [beside.query, ...menuRead.queries, ...offeringRead?.queries ?? [], ...homes.homeQueries], read }
 
-  function read([kitchenLocationRows, kitchenDishRows, ...catalogRows]: D1Result[], organizationId: string) {
-    const catalog = menuRead.read(catalogRows.slice(0, menuRead.queries.length))
-    const offeringStart = menuRead.queries.length + locationRead.queries.length
-    const { locations } = locationRead.read(catalogRows.slice(menuRead.queries.length, offeringStart), organizationId)
-    const { offerings, listing } = offeringRead?.read(catalogRows.slice(offeringStart, offeringStart + offeringRead.queries.length)) ?? { offerings: [], listing: undefined }
-    const homeStart = offeringStart + (offeringRead?.queries.length ?? 0)
-    const draftRows = drafts ? catalogRows[homeStart + homes.queries.length]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
+  function read([besideRow, ...rows]: D1Result[], organizationId: string) {
+    const [kitchenLocationRows, kitchenDishRows, ...besideRows] = beside.read(besideRow!)
+    const setupStart = locationRead.queries.length
+    const setupEnd = setupStart + homes.setupQueries.length
+    const catalog = menuRead.read(rows.slice(0, menuRead.queries.length))
+    const { locations } = locationRead.read(besideRows.slice(0, setupStart), organizationId)
+    const homeStart = menuRead.queries.length + (offeringRead?.queries.length ?? 0)
+    const { offerings, listing } = offeringRead?.read(rows.slice(menuRead.queries.length, homeStart)) ?? { offerings: [], listing: undefined }
+    const draftRows = drafts ? besideRows[setupEnd]!.results as Array<{ product_id: string; label: string; airbnb_listing_ids: string }> : []
     return { catalog, locations, offerings, listing,
       drafts: draftRows.map(draft => ({ ...draft, airbnb_listing_ids: JSON.parse(draft.airbnb_listing_ids) as string[] })),
-      listingContext: (organization: DashboardOrganizationRow) => homes.read(catalogRows.slice(homeStart, homeStart + homes.queries.length), organization),
+      listingContext: (organization: DashboardOrganizationRow) => homes.read([...rows.slice(homeStart, homeStart + homes.homeQueries.length), ...besideRows.slice(setupStart, setupEnd)], organization),
       kitchenLocations: kitchenLocationRows!.results as Array<{ location_id: string }>,
       kitchenDishes: kitchenDishRows!.results as Array<{ id: string; name: string; description: string }> }
   }

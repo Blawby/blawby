@@ -762,6 +762,7 @@
   "cms.minimum_value_1_nights": "최소 숙박 일수: {value_1}",
   "cms.maximum_value_1_nights": "최대 숙박 일수: {value_1}",
   "cms.hostaway_season_not_moved": "이 시즌의 Hostaway 요금과 요일별 최대 숙박 일수는 이전되지 않습니다. 이전 후 캘린더 설정에서 설정하세요.",
+  "cms.nights_leave_season_value_1": "저장하면 선택한 숙박일이 {value_1} 시즌에서 제외됩니다. 시즌이 설정한 나머지 값은 숙소의 자체 설정으로 돌아갑니다.",
   "cms.restricted_checkin_help": "이 요일에 숙박이 시작되는 경우 게스트는 숙소를 예약할 수 없습니다.",
   "cms.restricted_checkout": "체크아웃 제한",
   "cms.restricted_checkout_help": "이 요일에 숙박이 끝나는 경우 게스트는 숙소를 예약할 수 없습니다.",

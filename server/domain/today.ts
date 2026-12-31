@@ -12,7 +12,7 @@ import { bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery,
 import { bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { mediaPlacementPictures, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, OWNER_PICTURE_SLOT, resolveOwnerPicture } from '~/shared/media-placement-contract'
-import { releasedApp } from '~/server/utils/app-version'
+import { bearerOnly, frozenAndroidApp, releasedApp } from '~/server/utils/app-version'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
@@ -200,9 +200,8 @@ async function presentToday(
 
   const event = input.presentation?.event ?? native?.event
   const releasedIOS = event !== undefined && releasedApp(event)
-  const bearerOnly = event !== undefined && !event.req.headers.has('cookie') && /^Bearer\s/i.test(event.req.headers.get('authorization') ?? '')
-  // The frozen Android host sends no app-platform header and rebuilds Today URLs with only the range.
-  const frozenAndroid = !releasedIOS && bearerOnly && !event?.req.headers.has('x-blawby-app-platform')
+  // The frozen Android host rebuilds Today URLs with only the range.
+  const frozenAndroid = event !== undefined && frozenAndroidApp(event)
   const released = releasedIOS || frozenAndroid
   const query = todayQuery(input)
   const categories = query?.getAll('category') ?? []
@@ -233,7 +232,7 @@ async function presentToday(
     return platformText(locale, `cms_metadata.today.${day < today(timezone) ? 'overdue_since_date' : 'due_date'}`, { date: formatCalendarDate(day, locale, { weekday: 'short', month: 'short', day: 'numeric' }) })
   }
   // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
-  const legacy = native || released || bearerOnly
+  const legacy = native || released || (event !== undefined && bearerOnly(event))
   const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => {
     if (!seated || !conversationId) return readable ? bookingEditorPath(viewer.slug, bookingId) : null
     if (legacy || !readable) return conversation(conversationId)

@@ -17,6 +17,7 @@ import { changeNightPrice, formatMinorAmount, minorAmountToMajor } from '~/share
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
+import { opensSeasonalRules } from '~/server/utils/app-version'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { resolveDashboardRoute } from '~/shared/dashboard-route'
 import { platformText } from '~/shared/platform-locales'
@@ -97,13 +98,12 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
   const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: chosen.ids.length === 1, stays: false })
-  const seasons = chosen.concern === 'custom' || chosen.concern === 'seasonal' ? [seasonalRulesQuery({ query: BATCH_VIEWER.organization, params: [] })] : []
-  return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids), ...seasons], read: ({ env, organization, rows }) =>
-    stayNightsDocument(event, locale, chosen, plan.read, { env, organization, rows: rows.slice(0, plan.queries.length) }, rows[plan.queries.length]!.results, rows[plan.queries.length + 1]) }
+  return { slug, statements: [...plan.queries, connectedAssistants(chosen.ids), seasonalRulesQuery({ query: BATCH_VIEWER.organization, params: [] })], read: ({ env, organization, rows }) =>
+    stayNightsDocument(event, locale, chosen, plan.read, { env, organization, rows: rows.slice(0, plan.queries.length) }, rows[plan.queries.length]!.results, seasonalRulesFrom(rows[plan.queries.length + 1])) }
 }
 
 async function stayNightsDocument(event: H3Event, locale: string, chosenNights: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar<false>>['read'],
-  { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>, assistants: unknown[], seasonRows: { results: unknown[] } | undefined): Promise<CatalogScreenDocument> {
+  { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>, assistants: unknown[], rules: ReturnType<typeof seasonalRulesFrom>): Promise<CatalogScreenDocument> {
   const { slug, ids, ranges, from, to, weekdays, calendar: route, concern, mode } = chosenNights
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -170,11 +170,14 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
   ]
   const airbnb_notice = airbnbNotice(locale, JSON.stringify(ids), organization.id, assistants)
   const page = { airbnb_notice: airbnb_notice && { ...airbnb_notice, date_cancellation_policy_label: t('selected_dates_cancellation_policy'), date_cancellation_policy_prompt: t('finish_date_policy_on_airbnb_prompt') }, presentation: dashboardPresentation, lead: dates, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
+  // A price or stay rule set on the nights themselves takes them out of the season they are in.
+  const left = rules.filter(rule => free.some(({ night }) => night.seasonal_rule_id === rule.id)).map(rule => rule.name)
+  const leaving = left.length ? [{ id: 'leaves-season', label: t('seasonal_rule'), icon: 'i-lucide-snowflake', symbol: 'snowflake', summary: t('nights_leave_season_value_1', { value_1: new Intl.ListFormat(locale).format(left) }) }] : []
   // A setting's screen saves the selection's nights and returns to its summary.
   const form = (title: string, fields: CatalogField[], rows: CatalogScreenDocument['rows'] = [], extra: Partial<CatalogScreenDocument> = {}) => finishCatalogDocument(event, {
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
       choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) }],
-    rows, back_to: summary, ...extra, commit: { kind: 'submit_request', path: write, method: 'POST', return_to: summary, base },
+    rows, back_to: summary, ...extra, ...(leaving.length ? { intro: { rows: [...leaving, ...extra.intro?.rows ?? []] } } : {}), commit: { kind: 'submit_request', path: write, method: 'POST', return_to: summary, base },
   } satisfies CatalogScreenDocument)
 
   // The dates of the selection as separate ranges, each a start and an end night; saving opens the selection those ranges name.
@@ -278,10 +281,9 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
   // Every chosen night takes the season, booked ones too: one a guest cancels goes back on sale at the season's price.
   if (concern === 'seasonal') {
     const { booked: _booked, ...every } = base
-    const rules = seasonalRulesFrom(seasonRows)
     const add = { id: 'add', label: t('add_seasonal_rule'), icon: 'i-lucide-plus', ...calendarSettingsLink(slug, {}, '/seasonal-rules/new') }
     return finishCatalogDocument(event, {
-      ...page, title: t('seasonal_rule'), lead: t(rules.length ? 'seasonal_rule_replaces' : 'seasonal_rules_lead'), back_to: screen('custom'), rows: [add], require_valid_save: true, allow_unchanged: false,
+      ...page, title: t('seasonal_rule'), lead: t(rules.length ? 'seasonal_rule_replaces' : 'seasonal_rules_lead'), back_to: screen('custom'), rows: opensSeasonalRules(event) ? [add] : [], require_valid_save: true, allow_unchanged: false,
       fields: rules.length ? [{ key: 'seasonal_rule_id', label: t('seasonal_rule'), hide_label: true, kind: 'radio', choice_layout: 'cards', value: season === undefined ? '' : season ?? 'none',
         choices: [...rules.map(rule => ({ value: rule.id, label: rule.name, description: seasonalRuleSummary(rule, locale), body: { seasonal_rule_id: rule.id } })),
           { value: 'none', label: t('no_seasonal_rule'), body: { seasonal_rule_id: null } }] }] : [],
@@ -294,7 +296,7 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
     const policy = selectedPolicy()
     const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, 'host', locale).label
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), lead: undefined, fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
-      ...(prices ? [{ id: 'seasonal', label: t('seasonal_rule'), value: season === undefined ? t('mixed') : seasonalRulesFrom(seasonRows).find(rule => rule.id === season)?.name ?? t('not_set'), to: screen('seasonal') }] : []),
+      ...(prices && (rules.length || opensSeasonalRules(event)) ? [{ id: 'seasonal', label: t('seasonal_rule'), value: season === undefined ? t('mixed') : rules.find(rule => rule.id === season)?.name ?? t('not_set'), to: screen('seasonal') }] : []),
       ...(free.length ? [{ id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') }] : []),
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },

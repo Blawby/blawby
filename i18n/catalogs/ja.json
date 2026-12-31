@@ -224,6 +224,7 @@
   "cms.minimum_value_1_nights": "最低宿泊数: {value_1}",
   "cms.maximum_value_1_nights": "最大宿泊数: {value_1}",
   "cms.hostaway_season_not_moved": "このシーズンのHostawayの料金と曜日別の最大宿泊数は移行されません。移行後にカレンダー設定で設定してください。",
+  "cms.nights_leave_season_value_1": "保存すると、選択した泊は「{value_1}」シーズンから外れます。シーズンで設定されていたほかの内容は、宿の設定に戻ります。",
   "cms.restricted_checkin_help": "滞在開始日がこれらの曜日にあたる場合、ゲストは宿泊先を予約できません。",
   "cms.restricted_checkout": "チェックアウトの制限",
   "cms.restricted_checkout_help": "滞在終了日がこれらの曜日にあたる場合、ゲストは宿泊先を予約できません。",

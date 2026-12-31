@@ -2,7 +2,7 @@ import { stayHostClosedSql } from './stays'
 import { HTTPError } from 'nitro'
 import { executeBatch, type DbClient } from '~/server/db'
 import { saveSeasonalRule } from '~/server/domain/seasonal-rules'
-import { createStay, listStayHomes, refusedStayField, requireManager, setStayNightsAtHomes, updateStayHome, seasonalRulesFrom, seasonalRulesQuery, verifyStayCalendarsOccupancy, type SeasonalRule, type StayAccess, type StayHome } from '~/server/domain/stays'
+import { createStay, listStayHomes, refusedStayField, requireManager, setStayNightsAtHomes, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess, type StayHome } from '~/server/domain/stays'
 import { hostawayAccount, hostawaySeasonalRule, hostawayExportReservations, readHostawayCredentials, readHostawayExport, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation, type HostawaySeason, type HostawaySeasonalRule } from '~/server/integrations/hostaway'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
@@ -157,7 +157,7 @@ interface HomeNight { product_id: string; date: string; closed: number; min_stay
 interface Plan {
   homes: StayHome[]
   source: { providerListings: HostawayListing[]; reservations: Reservation[]; calendars: ReadonlyArray<readonly [string, HostawayCalendarDay[]]>; seasonalRules: HostawaySeasonalRule[]; seasons: ReadonlyArray<readonly [string, HostawaySeason[]]> }
-  seasonalRules: Array<ReturnType<typeof hostawaySeasonalRule> & { saved: SeasonalRule | undefined }>
+  seasonalRules: Array<ReturnType<typeof hostawaySeasonalRule> & { saved_id: string | undefined }>
   listings: Array<MigrationListing & { reservations: Reservation[]; closed: string[]; rules_pending: boolean }>
 }
 type ExportDraft = { homes: StayHome[]; reservations: ExportReservation[] }
@@ -206,11 +206,12 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
       params: [access.organizationId, JSON.stringify(heldReservations.map(stay => keyFor(String(stay.id)))), JSON.stringify(heldReservations.flatMap(stay => [stay.confirmationCode, stay.channelReservationId].filter(Boolean)))] },
     { query: `SELECT home.product_id, n.date, CASE WHEN ${stayHostClosedSql('home', 'n.date')} THEN 1 ELSE 0 END AS closed, CASE WHEN home.product_id = n.product_id THEN n.min_stay_arrival END AS min_stay_arrival, CASE WHEN home.product_id = n.product_id THEN n.seasonal_rule_id END AS seasonal_rule_id, 0 AS booked FROM product_nights n JOIN product_stay_configs source ON source.organization_id = n.organization_id AND source.product_id = n.product_id JOIN product_stay_configs home ON home.organization_id = n.organization_id AND (home.product_id = source.product_id OR (home.unit_id IS NOT NULL AND home.unit_id = source.unit_id)) WHERE n.organization_id = ? AND n.date >= ? AND n.date < ?
       UNION ALL SELECT product_id, date, 0, NULL, NULL, 1 FROM occupied_stay_nights WHERE organization_id = ? AND date >= ? AND date < ?`, params: [access.organizationId, from, to, access.organizationId, firstNight, lastNight] },
-    seasonalRulesQuery({ query: '?', params: [access.organizationId] }),
+    { query: 'SELECT id, idempotency_key FROM seasonal_rules WHERE organization_id = ? AND idempotency_key IN (SELECT value FROM json_each(?))',
+      params: [access.organizationId, JSON.stringify(hostawayRules.map(rule => keyFor(String(rule.id))))] },
   ], { operation: 'read Hostaway migration inventory' })
-  const saved = seasonalRulesFrom(ruleResult)
+  const savedRules = new Map((ruleResult!.results as Array<{ id: string; idempotency_key: string }>).map(row => [row.idempotency_key, row.id]))
   // A season with nothing Blawby can take from it but its price has no rule to move.
-  const seasonalRules = hostawayRules.map(hostawaySeasonalRule).map(rule => ({ ...rule, saved: saved.find(own => own.name === rule.input.name) }))
+  const seasonalRules = hostawayRules.map(hostawaySeasonalRule).map(rule => ({ ...rule, saved_id: savedRules.get(keyFor(String(rule.id))) }))
   const airbnb = airbnbResult!.results as { product_id: string; listing_id: string }[]
   const existing = existingResult!.results as ExistingStay[]
   const homeNights = nightResult!.results as HomeNight[]
@@ -244,10 +245,10 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
     // A date in a season takes the season's minimum, unless the host gave that date another.
     const seasonOf = new Map((seasonsById.get(id) ?? []).flatMap(season => {
       const rule = seasonalRules.find(rule => rule.id === season.seasonalRule.id)
-      return rule?.holds ? nights(season.from, addLocalDays(season.to, 1)).filter(date => date >= from && date < to).map(date => [date, rule.input] as const) : []
+      return rule?.holds ? nights(season.from, addLocalDays(season.to, 1)).filter(date => date >= from && date < to).map(date => [date, rule] as const) : []
     }))
     const seasonMinimum = (date: string) => {
-      const season = seasonOf.get(date)
+      const season = seasonOf.get(date)?.input
       const own = season?.day_of_week_min_nights?.[(stayWeekday(date) + 6) % 7] ?? -1
       return own === -1 ? season?.min_nights ?? null : own
     }
@@ -286,13 +287,13 @@ async function plan(db: DbClient, env: MigrationEnv, access: StayAccess, body: u
       return row
     })
     const blocks = home ? ranges(blockDates.filter(date => !nightAt.get(`${home.product_id} ${date}`)?.closed && !nightAt.get(`${home.product_id} ${date}`)?.booked).map(date => ({ date, value: true }))).map(({ from, to }) => ({ from, to })) : []
-    // A date whose minimum is already set in Blawby, by an earlier move or the host, keeps it.
-    const missingMinimums = home ? ranges(minimums.flatMap(range => nights(range.from, range.to).filter(date => nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival == null)
+    // A date whose minimum is already set in Blawby, by an earlier move or the host, keeps it, and so does one in a season.
+    const missingMinimums = home ? ranges(minimums.flatMap(range => nights(range.from, range.to).filter(date => nightAt.get(`${home.product_id} ${date}`)?.min_stay_arrival == null && nightAt.get(`${home.product_id} ${date}`)?.seasonal_rule_id == null)
       .map(date => ({ date, value: range.min_stay_arrival })))).map(({ value, ...range }) => ({ ...range, min_stay_arrival: value })) : []
     const missingSeasons = home ? ranges([...seasonOf].filter(([date]) => {
       const night = nightAt.get(`${home.product_id} ${date}`)
       return !own.has(date) && night?.seasonal_rule_id == null && night?.min_stay_arrival == null
-    }).map(([date, season]) => ({ date, value: season.name }))).map(({ value, ...range }) => ({ ...range, name: value })) : []
+    }).map(([date, season]) => ({ date, value: season }))).map(({ value, ...range }) => ({ ...range, source_id: String(value.id), name: value.input.name })) : []
     const current = home ? currentRules(home) : null
     const rulesPending = Boolean(home) && kept[id] !== true && (home!.min_nights !== rules.min_nights || !sameRules(calendarRules(home!, rules), home!.calendar_rules))
     return { listing_id: id, name: source.internalListingName || source.name, product_id: home?.product_id ?? null, matched_by_airbnb: Boolean(automatic) && home?.product_id === automatic,
@@ -336,12 +337,12 @@ function requireOwnHomes(planned: Plan) {
 }
 
 /** The rules an import still has to name: none until a listing has its home. */
-const unsavedSeasons = ({ seasonalRules, listings }: Pick<Plan, 'seasonalRules' | 'listings'>) => listings.some(listing => listing.product_id) ? seasonalRules.filter(rule => rule.holds && !rule.saved) : []
+const unsavedSeasons = ({ seasonalRules, listings }: Pick<Plan, 'seasonalRules' | 'listings'>) => listings.some(listing => listing.product_id) ? seasonalRules.filter(rule => rule.holds && !rule.saved_id) : []
 function preview({ homes, listings, seasonalRules }: Plan): MigrationPreview {
   return {
     homes: homes.map(home => ({ product_id: home.product_id, name: home.internal_name, channel_connected: home.channel?.status === 'connected' })),
     listings: listings.map(({ reservations: _reservations, closed: _closed, rules_pending: _pending, ...listing }) => listing),
-    seasonal_rules: seasonalRules.map(rule => ({ name: rule.input.name, saved: Boolean(rule.saved), partial: rule.partial })),
+    seasonal_rules: seasonalRules.map(rule => ({ source_id: String(rule.id), name: rule.input.name, saved: Boolean(rule.saved_id), partial: rule.partial })),
     remaining: unsavedSeasons({ seasonalRules, listings }).length + listings.reduce((sum, listing) => sum + listing.remaining, 0),
   }
 }
@@ -358,9 +359,9 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
     return fail(409, 'MIGRATION_NEEDS_ATTENTION', 'Resolve migration issues before importing')
   }
   let writes = 0
-  const seasonIds = new Map(planned.seasonalRules.flatMap(rule => rule.saved ? [[rule.input.name, rule.saved.id]] : []))
-  for (const { input } of unsavedSeasons(planned).slice(0, WRITES_PER_CALL)) {
-    seasonIds.set(input.name, (await saveSeasonalRule(db, env, access, input)).seasonal_rule.id)
+  const seasonIds = new Map(planned.seasonalRules.flatMap(rule => rule.saved_id ? [[String(rule.id), rule.saved_id]] : []))
+  for (const { id, input } of unsavedSeasons(planned).slice(0, WRITES_PER_CALL)) {
+    seasonIds.set(String(id), (await saveSeasonalRule(db, env, access, input, null, keyFor(String(id)))).seasonal_rule.id)
     writes++
   }
   for (const listing of planned.listings) {
@@ -372,7 +373,7 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
     }
     const nightWrites = [
       ...listing.blocks.map(range => ({ product_id: home.product_id, ...range, closed: true })),
-      ...listing.seasons.flatMap(({ name, ...range }) => seasonIds.has(name) ? [{ product_id: home.product_id, ...range, seasonal_rule_id: seasonIds.get(name) }] : []),
+      ...listing.seasons.flatMap(({ source_id, name: _name, ...range }) => seasonIds.has(source_id) ? [{ product_id: home.product_id, ...range, seasonal_rule_id: seasonIds.get(source_id) }] : []),
       ...listing.minimums.map(({ min_stay_arrival, ...range }) => ({ product_id: home.product_id, ...range, min_stay_arrival })),
     ].slice(0, Math.max(0, WRITES_PER_CALL - writes))
     if (nightWrites.length) { await setStayNightsAtHomes(db, env, access, nightWrites); writes += nightWrites.length }

@@ -42,8 +42,8 @@ export interface MigrationListing {
   rules: MigrationRules
   current: MigrationRules | null
   minimums: Array<MigrationRange & { min_stay_arrival: number }>
-  /** Dates a Hostaway seasonal rule is on, by the rule's name. */
-  seasons: Array<MigrationRange & { name: string }>
+  /** Dates a Hostaway seasonal rule is on; `source_id` is Hostaway's own for the rule. */
+  seasons: Array<MigrationRange & { source_id: string; name: string }>
   blocks: MigrationRange[]
   stays: MigrationStay[]
   /** Writes still to make for this home; 0 once it holds everything above. */
@@ -54,7 +54,7 @@ export interface MigrationPreview {
   homes: MigrationHome[]
   listings: MigrationListing[]
   /** The account's seasonal rules; `partial` ones hold a price or maximums by day that do not move. */
-  seasonal_rules: Array<{ name: string; saved: boolean; partial: boolean }>
+  seasonal_rules: Array<{ source_id: string; name: string; saved: boolean; partial: boolean }>
   remaining: number
 }
 

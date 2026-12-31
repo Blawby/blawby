@@ -1,6 +1,7 @@
 CREATE TABLE `seasonal_rules` (
 	`id` text PRIMARY KEY NOT NULL,
 	`organization_id` text NOT NULL,
+	`idempotency_key` text,
 	`name` text NOT NULL,
 	`price_change_percent` integer,
 	`min_nights` integer,
@@ -21,6 +22,6 @@ CREATE TABLE `seasonal_rules` (
 	CONSTRAINT "seasonal_rules_instants_check" CHECK(strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `seasonal_rules_org_name_unique` ON `seasonal_rules` (`organization_id`,`name`);--> statement-breakpoint
+CREATE UNIQUE INDEX `seasonal_rules_idempotency_unique` ON `seasonal_rules` (`organization_id`,`idempotency_key`);--> statement-breakpoint
 ALTER TABLE `product_nights` ADD `seasonal_rule_id` text REFERENCES seasonal_rules(id);--> statement-breakpoint
 CREATE INDEX `product_nights_seasonal_rule_idx` ON `product_nights` (`seasonal_rule_id`,`product_id`,`date`) WHERE seasonal_rule_id IS NOT NULL;

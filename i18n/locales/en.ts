@@ -2522,6 +2522,7 @@ export default {
     "minimum_value_1_nights": "Minimum nights: {value_1}",
     "maximum_value_1_nights": "Maximum nights: {value_1}",
     "hostaway_season_not_moved": "This season’s Hostaway price and its maximum nights by day don’t move. Set them in Calendar settings after the move.",
+    "nights_leave_season_value_1": "Saving takes the selected nights out of {value_1}. Everything else that season set on them goes back to the listing’s own settings.",
     "restricted_checkin_help": "Guests won’t be able to book your home if their stay starts on these days.",
     "restricted_checkout_help": "Guests won’t be able to book your home if their stay ends on these days.",
     "booked_on_home": "Booked on {home}",

@@ -224,6 +224,7 @@
   "cms.minimum_value_1_nights": "Số đêm tối thiểu: {value_1}",
   "cms.maximum_value_1_nights": "Số đêm tối đa: {value_1}",
   "cms.hostaway_season_not_moved": "Giá Hostaway của mùa này và số đêm tối đa theo ngày không được chuyển. Hãy đặt trong cài đặt lịch sau khi chuyển.",
+  "cms.nights_leave_season_value_1": "Khi lưu, các đêm đã chọn sẽ rời khỏi mùa {value_1}. Mọi thiết lập khác mà mùa đó đặt cho các đêm này sẽ trở lại thiết lập của chỗ ở.",
   "cms.restricted_checkin_help": "Khách sẽ không thể đặt chỗ ở của bạn nếu kỳ lưu trú bắt đầu vào những ngày này.",
   "cms.restricted_checkout": "Hạn chế ngày trả phòng",
   "cms.restricted_checkout_help": "Khách sẽ không thể đặt chỗ ở của bạn nếu kỳ lưu trú kết thúc vào những ngày này.",

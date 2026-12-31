@@ -98,13 +98,14 @@ async function writeRule(db: DbClient, env: SeasonalEnv, access: StayAccess, nig
   return []
 }
 
-/** Name a season's price and stay rules, or change them: every coming night it is on takes the change in the same write. */
-export async function saveSeasonalRule(db: DbClient, env: SeasonalEnv, access: StayAccess, input: Record<string, unknown>, id: string | null = null) {
+/**
+ * Name a season's price and stay rules, or change them: every coming night it is on takes the change in the same write.
+ * `idempotencyKey` names the record of another system a new rule was brought from.
+ */
+export async function saveSeasonalRule(db: DbClient, env: SeasonalEnv, access: StayAccess, input: Record<string, unknown>, id: string | null = null, idempotencyKey: string | null = null) {
   requireSeasonalRules(access)
-  const rules = await listSeasonalRules(db, access)
-  const current = id === null ? null : rules.find(rule => rule.id === id) ?? fail(404, 'SEASONAL_RULE_NOT_FOUND', 'That seasonal rule was not found', 'seasonal_rule_id')
+  const current = id === null ? null : (await listSeasonalRules(db, access)).find(rule => rule.id === id) ?? fail(404, 'SEASONAL_RULE_NOT_FOUND', 'That seasonal rule was not found', 'seasonal_rule_id')
   const rule = ruleFrom(input, current, id ?? crypto.randomUUID())
-  if (rules.some(other => other.id !== rule.id && other.name === rule.name)) fail(409, 'SEASONAL_RULE_EXISTS', `There is already a seasonal rule named ${rule.name}`, 'name')
   const now = new Date().toISOString()
   const values = [rule.name, rule.price_change_percent, rule.min_nights, rule.day_of_week_min_nights && JSON.stringify(rule.day_of_week_min_nights), rule.max_nights,
     JSON.stringify(rule.restricted_checkin_weekdays), JSON.stringify(rule.restricted_checkout_weekdays), now, access.actorId]
@@ -112,8 +113,8 @@ export async function saveSeasonalRule(db: DbClient, env: SeasonalEnv, access: S
     query: `UPDATE seasonal_rules SET ${FIELDS.map(field => `${field} = ?`).join(', ')}, updated_at = ?, updated_by = ? WHERE organization_id = ? AND id = ?`,
     params: [...values, access.organizationId, rule.id],
   } : {
-    query: `INSERT INTO seasonal_rules (${FIELDS.join(', ')}, updated_at, updated_by, created_at, created_by, organization_id, id) VALUES (${FIELDS.map(() => '?').join(', ')}, ?, ?, ?, ?, ?, ?)`,
-    params: [...values, now, access.actorId, access.organizationId, rule.id],
+    query: `INSERT INTO seasonal_rules (${FIELDS.join(', ')}, updated_at, updated_by, created_at, created_by, organization_id, id, idempotency_key) VALUES (${FIELDS.map(() => '?').join(', ')}, ?, ?, ?, ?, ?, ?, ?)`,
+    params: [...values, now, access.actorId, access.organizationId, rule.id, idempotencyKey],
   }])
   return { seasonal_rule: rule, homes: homes.map(({ product_id, channel_push }) => ({ product_id, channel_push })) }
 }

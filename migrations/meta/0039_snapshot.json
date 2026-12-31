@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e6433211-3d35-4274-b60b-baef657d9585",
+  "id": "3a48449c-6510-4d59-a67c-864bf2412197",
   "prevId": "8a8e86a4-3949-42ae-9508-7980c633b2a4",
   "tables": {
     "account": {
@@ -15886,6 +15886,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -15967,11 +15974,11 @@
         }
       },
       "indexes": {
-        "seasonal_rules_org_name_unique": {
-          "name": "seasonal_rules_org_name_unique",
+        "seasonal_rules_idempotency_unique": {
+          "name": "seasonal_rules_idempotency_unique",
           "columns": [
             "organization_id",
-            "name"
+            "idempotency_key"
           ],
           "isUnique": true
         }

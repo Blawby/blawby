@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:2720f24d2e7b4ce21aa72aceb169ef43e0eaffe8dadd0e24397cff3b520231c6",
-  "documentationFingerprint": "sha256:6e70d0c596adda5575b547632d009d954d2dddb20a866be306b3a1fa89694106",
+  "fingerprint": "sha256:057edad1900e2f6cc97c4dfd67fedecf300a6c4255467edc923b611e74d432e9",
+  "documentationFingerprint": "sha256:fb2501a68c4a62fb0175ba116fdf4c6246e82c2c3f3c82eaebd031e121a410fe",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -92540,7 +92540,7 @@
             "type": "boolean"
           },
           "seasonal_rule_id": {
-            "description": "Puts a seasonal rule on the nights, replacing their stay rules; null takes it off. Not with other settings.",
+            "description": "Puts a seasonal rule on the nights, replacing their stay rules; null takes it off, and so does a price or stay rule set on a night. Not with other settings.",
             "type": [
               "string",
               "null"

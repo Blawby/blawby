@@ -762,6 +762,7 @@
   "cms.minimum_value_1_nights": "最少晚數：{value_1}",
   "cms.maximum_value_1_nights": "最多晚數：{value_1}",
   "cms.hostaway_season_not_moved": "此季節的 Hostaway 價格及依星期設定的最多晚數不會遷移。請在遷移後到行事曆設定中設定。",
+  "cms.nights_leave_season_value_1": "儲存後，所選晚數將退出「{value_1}」季節規則。該規則設定的其他內容會恢復為房源自己的設定。",
   "cms.restricted_checkin_help": "如果住宿在這些日子開始，房客將無法預訂你的房源。",
   "cms.restricted_checkout": "退房限制",
   "cms.restricted_checkout_help": "如果住宿在這些日子結束，房客將無法預訂你的房源。",

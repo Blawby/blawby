@@ -762,6 +762,7 @@
   "cms.minimum_value_1_nights": "Mindestanzahl Nächte: {value_1}",
   "cms.maximum_value_1_nights": "Höchstanzahl Nächte: {value_1}",
   "cms.hostaway_season_not_moved": "Der Hostaway-Preis dieser Saison und ihre Höchstanzahl Nächte je Tag werden nicht übernommen. Lege sie nach dem Umzug in den Kalendereinstellungen fest.",
+  "cms.nights_leave_season_value_1": "Beim Speichern verlassen die ausgewählten Nächte die Saison {value_1}. Alles andere, was die Saison dort festgelegt hat, kehrt zu den Einstellungen der Unterkunft zurück.",
   "cms.restricted_checkin_help": "Gäste können deine Unterkunft nicht buchen, wenn ihr Aufenthalt an diesen Tagen beginnt.",
   "cms.restricted_checkout": "Eingeschränkter Check-out",
   "cms.restricted_checkout_help": "Gäste können deine Unterkunft nicht buchen, wenn ihr Aufenthalt an diesen Tagen endet.",

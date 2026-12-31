@@ -1578,6 +1578,7 @@ export const message_templates = sqliteTable("message_templates", {
 export const seasonal_rules = sqliteTable("seasonal_rules", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
+	idempotency_key: text(),
 	name: text().notNull(),
 	price_change_percent: integer(),
 	min_nights: integer(),
@@ -1590,7 +1591,7 @@ export const seasonal_rules = sqliteTable("seasonal_rules", {
 	created_by: text().notNull(),
 	updated_by: text().notNull(),
 }, (table) => [
-	unique("seasonal_rules_org_name_unique").on(table.organization_id, table.name),
+	unique("seasonal_rules_idempotency_unique").on(table.organization_id, table.idempotency_key),
 	check("seasonal_rules_name_check", sql`length(trim(name)) BETWEEN 1 AND 100`),
 	check("seasonal_rules_price_check", sql`price_change_percent IS NULL OR price_change_percent > -100`),
 	check("seasonal_rules_nights_check", sql`(min_nights IS NULL OR min_nights >= 1) AND (max_nights IS NULL OR max_nights >= 1)`),

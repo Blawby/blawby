@@ -301,7 +301,7 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'], minimum: 0 },
       price_change_percent: { type: 'integer', minimum: -50, maximum: 50, not: { const: 0 }, description: 'Changes each night’s own price. Not with price_minor or reset.' },
       min_stay_arrival: { type: ['integer', 'null'], minimum: 1 }, max_stay: { type: ['integer', 'null'], minimum: 1 },
-      seasonal_rule_id: { type: ['string', 'null'], description: 'Puts a seasonal rule on the nights, replacing their stay rules; null takes it off. Not with other settings.' },
+      seasonal_rule_id: { type: ['string', 'null'], description: 'Puts a seasonal rule on the nights, replacing their stay rules; null takes it off, and so does a price or stay rule set on a night. Not with other settings.' },
       cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'Removes all nightly settings in the range; not with others.' },
       allOf: [{ not: { required: ['price_minor', 'price_change_percent'] } }, { not: { required: ['reset', 'price_change_percent'], properties: { reset: { const: true } } } }] },
     required: ['product_id', 'from', 'to'], outputSchema: calendar }),

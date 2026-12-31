@@ -58,7 +58,7 @@ export function conversationReplyDeliveries<T extends Pick<HistoryDelivery, 'pur
 export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status' | 'superseded' | 'channel' | 'error'>[], guestName: string, locale: string = 'en'): string | null {
   const replies = conversationReplyDeliveries(deliveries)
   if (!replies.length) return null
-  if (conversationDeliveryFailed(replies)) return platformText(locale, replies.some(delivery => delivery.status === 'failed' && delivery.channel === 'email' && /^Resend (bounced|suppressed)/.test(delivery.error ?? ''))
+  if (conversationDeliveryFailed(replies) || replies.some(delivery => delivery.status === 'pending' && delivery.error)) return platformText(locale, replies.some(delivery => delivery.status === 'failed' && delivery.channel === 'email' && /^Resend (bounced|suppressed)/.test(delivery.error ?? ''))
     ? 'cms_metadata.messages.not_delivered_email_bounced' : 'cms_metadata.messages.not_delivered')
   const best = replies.reduce((top, delivery) => RECEIPT_RANK.indexOf(delivery.status as typeof RECEIPT_RANK[number]) > RECEIPT_RANK.indexOf(top.status as typeof RECEIPT_RANK[number]) ? delivery : top)
   // An email that was only logged reached nobody, so nothing is said of its delivery.

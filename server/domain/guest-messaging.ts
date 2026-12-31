@@ -568,7 +568,14 @@ export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typ
   const privateReply = recorded!.results[0] as (MessageRow & { delivery_status: GuestThreadDeliveryStatus | null }) | undefined
   if (privateReply) {
     if (privateReply.delivery_status === null) throw new Error('The automatic reply has no matching delivery receipt')
-    if (!isDeliverySent({ status: privateReply.delivery_status })) return
+    if (!isDeliverySent({ status: privateReply.delivery_status })) {
+      // A redelivery completes a failure alert the first delivery did not record.
+      if (privateReply.delivery_status === 'failed') {
+        const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+        await notifyMessageNotDelivered(env, db, organizationId, { messageId: privateReply.id })
+      }
+      return
+    }
   }
   let saved: MessageRow | undefined = privateReply
   if (!saved) {

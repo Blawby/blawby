@@ -72,6 +72,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     let replies = 0
     let photoLink = 503
     let refusePrivate = true
+    let heldPrivate: Promise<void> | null = null
     const unsubscribed: string[] = [], subscribed: string[] = []
     let unsubscribeRefused = true, subscribeRefused = false
     // Which Pages Meta sends to Blawby, and a write that lands while Meta answers a subscribe.
@@ -135,6 +136,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       if (path === 'comment-hidden/replies') return Response.json({ error: { message: 'Cannot reply to a hidden comment', type: 'OAuthException', code: 10 } }, { status: 400 })
       if (path.endsWith('/replies')) return Response.json({ id: `reply-${replies}` })
       if (path === `${IG}/messages`) {
+        if (heldPrivate) await heldPrivate
         if (body.recipient?.comment_id === 'comment-private-refused' && refusePrivate) return Response.json({ error: { message: 'This person cannot receive this message', code: 551 } }, { status: 400 })
         if (body.message?.text === 'Provider response missing') throw new TypeError('Meta connection ended without a response')
         return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
@@ -450,9 +452,21 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     // Try again sends the private reply and then the public comment reply the original send would have sent.
     refusePrivate = false
     const failedReply = (await read(movedThread!.conversation_id)).at(-1)!
-    const retried = await request(`/api/dashboard/organizations/org-b/guest-threads/${movedThread!.conversation_id}/operations/retry`, {
+    const tryAgain = () => request(`/api/dashboard/organizations/org-b/guest-threads/${movedThread!.conversation_id}/operations/retry`, {
       method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify({ message_id: failedReply.id, idempotency_key: 'retry-refused-private' }),
     })
+    // A second Try again while Meta is still answering the first sends nothing, and the reply stays marked until then.
+    let answer!: () => void
+    heldPrivate = new Promise<void>(resolve => { answer = resolve })
+    const callsBefore = sent.length
+    const first = tryAgain()
+    while (sent.length === callsBefore) await new Promise(resolve => setImmediate(resolve))
+    const second = await tryAgain()
+    assert.equal(second.status, 409, await second.clone().text())
+    assert.equal((await read(movedThread!.conversation_id)).at(-1)!.receipt, 'Not delivered')
+    answer()
+    const retried = await first
+    heldPrivate = null
     assert.equal(retried.status, 200, await retried.clone().text())
     assert.deepEqual(sent.slice(beforeRefusal).map(call => call.path), [`${IG}/messages`, `${IG}/messages`, 'comment-private-refused/replies'])
 

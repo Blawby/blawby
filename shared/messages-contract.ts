@@ -209,7 +209,9 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   /** For a member: the newest scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go. Each can be sent again. */
   failed_sends?: Array<{ id: string; title: string; reason: string; sent_at: string
     /** The message as its guest would have received it; absent when its booking cannot fill it. */
-    body?: string }>
+    body?: string
+    /** Absent once someone dismissed the failure. */
+    not_delivered?: true }>
   /** When more failed than failed_sends shows: the line that opens the outbox, which lists them all. */
   failed_sends_outbox?: { label: string; to: string }
 }

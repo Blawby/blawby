@@ -61,7 +61,7 @@ const messagePage = { type: 'object', properties: {
   capabilities,
   not_delivered: notDelivered,
   failed_sends: { type: 'array', description: 'Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.',
-    items: { type: 'object', properties: { id: text, title: text, reason: text, sent_at: text, body: text }, required: ['id', 'title', 'reason', 'sent_at'] } },
+    items: { type: 'object', properties: { id: text, title: text, reason: text, sent_at: text, body: text, not_delivered: { type: 'boolean' } }, required: ['id', 'title', 'reason', 'sent_at'] } },
 }, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities', 'not_delivered'] }
 const earlierPage = { type: 'object', properties: { conversation_id: text, entries: messageEntries, page: messageWindow }, required: ['conversation_id', 'entries', 'page'] }
 const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted', 'dismiss_not_delivered']

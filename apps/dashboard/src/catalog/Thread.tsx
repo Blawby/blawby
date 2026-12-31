@@ -440,12 +440,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
   // A message that was not delivered says so under it with a red "!", as iOS Messages does; tapping it offers Try again when it can be sent again.
-  const notDelivered = (key: string, text: string, again: (() => void) | null) => <View testID="conversation-not-delivered" style={{ alignItems: 'flex-end', gap: 6 }}>
+  const notDelivered = (key: string, text: string, again: (() => void) | null, marked = true) => <View testID="conversation-not-delivered" style={{ alignItems: 'flex-end', gap: 6 }}>
     <Pressable accessibilityRole={again ? 'button' : 'text'} accessibilityLabel={again ? `${text}. ${L('cms.try_again')}` : text} disabled={!again} hitSlop={8}
       onPress={() => setOffered(offered === key ? null : key)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <Text style={{ fontSize: 12, color: tones(ink).error }}>{text}</Text>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View>
+      <Text style={{ fontSize: 12, color: marked ? tones(ink).error : ink.secondary }}>{text}</Text>
+      {marked ? <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View> : null}
     </Pressable>
     {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null, 'conversation-try-again') : null}
   </View>
@@ -572,7 +572,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           {row.send.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View> : null}
           {row.send.reason === L('cms_metadata.messages.not_delivered') ? null : <Text style={{ fontSize: 12, color: ink.secondary, textAlign: 'right' }}>{row.send.reason}</Text>}
-          {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id))}
+          {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id), row.send.not_delivered === true)}
         </View>
         : renderRun(row))}
       {/* The work the member owes here, at the conversation's foot and seen by them alone, as Airbnb's suggestion card. */}

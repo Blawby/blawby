@@ -586,6 +586,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   const { deliveryId } = input
   // A refused reply is sent again only by a person's Try again; a replay of its request reads its recorded outcome.
   const resend = input.resend && input.receipt?.status === 'failed'
+  if (input.resend && input.receipt?.status === 'pending' && input.receipt.error) throw new DeliveryAlreadyResentError()
   if (input.receipt && !resend) return recordedProviderReply(await input.commit(), input.receipt)
   // Whether the home may still be written to is the caller's (guestReplyDestination);
   // proven accepted replays above remain safe even after it is disconnected.

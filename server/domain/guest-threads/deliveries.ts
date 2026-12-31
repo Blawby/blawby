@@ -349,17 +349,17 @@ export class DeliveryAlreadyResentError extends HTTPError {
 
 /**
  * A person's Send again on a reply a provider refused: of the requests that read
- * the same failed receipt, one makes the send. The receipt stays failed until
- * that send's outcome is written, so an interrupted retry is still a failed one.
+ * the same failed receipt, one makes the send. The receipt is pending with the
+ * failure it retries until that send's outcome is written, which keeps its mark.
  */
 export async function claimFailedDelivery(db: DbClient, receipt: Pick<GuestThreadDeliveryRow, 'id' | 'updated_at'>): Promise<boolean> {
-  const claimed = await execute(db, `UPDATE guest_thread_deliveries SET updated_at = ?
+  const claimed = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', updated_at = ?
     WHERE id = ? AND status = 'failed' AND provider_message_id IS NULL AND updated_at = ?`, [new Date().toISOString(), receipt.id, receipt.updated_at])
   return claimed.meta.changes === 1
 }
 
 /** A recipient's attempts share their receipt's ID: each email sent again adds `:again:` and its own. */
-const recipientSql = (id: string) => `substr(${id}, 1, instr(${id} || ':again:', ':again:') - 1)`
+const recipientSql = (id: string) => `CASE WHEN substr(${id}, -43, 7) = ':again:' THEN substr(${id}, 1, length(${id}) - 43) ELSE ${id} END`
 export const supersededDeliverySql = (d: string) => `EXISTS (SELECT 1 FROM guest_thread_deliveries again WHERE again.message_id = ${d}.message_id
   AND again.rowid > ${d}.rowid AND ${recipientSql('again.id')} = ${recipientSql(`${d}.id`)})`
 
@@ -430,7 +430,10 @@ export async function applyResendEmailEvent(
     error = CASE WHEN status IN ('accepted','sent','delivered','read') THEN NULL ELSE error END
     WHERE id = ? AND (email_message_id IS NULL OR email_message_id = ?)`, [event.data.message_id, delivery.id, event.data.message_id])
   if (!identity.meta.changes) throw new Error('Email delivery RFC identity changed during webhook processing')
-  if (!await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)) return 'unchanged'
+  const advanced = await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)
+  // A redelivered failure still owes its alert: the first delivery may have thrown after the status was written.
+  if (!advanced && !(status === 'failed' && delivery.status === 'failed' && !await queryFirst(db,
+    `SELECT 1 FROM guest_thread_deliveries d WHERE d.id = ? AND ${supersededDeliverySql('d')}`, [delivery.id]))) return 'unchanged'
   if (delivery.message_id) {
     const message = await queryFirst<{ conversation_id: string; organization_id: string; sequence: number; author_user_id: string | null }>(
       db, 'SELECT conversation_id, organization_id, sequence, author_user_id FROM messages WHERE id = ?', [delivery.message_id])
@@ -446,7 +449,7 @@ export async function applyResendEmailEvent(
       await publication
     }
   }
-  return 'advanced'
+  return advanced ? 'advanced' : 'unchanged'
 }
 
 /**

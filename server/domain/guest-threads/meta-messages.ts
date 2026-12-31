@@ -452,6 +452,7 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   const { address, deliveryId } = input
   // A refused reply is sent again only by a person's Try again; a replay of its request reads its recorded outcome.
   const resend = input.resend && input.receipt?.status === 'failed'
+  if (input.resend && input.receipt?.status === 'pending' && input.receipt.error) throw new DeliveryAlreadyResentError()
   if (input.receipt && !resend) return recordedProviderReply(await input.commit(), input.receipt)
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
   if (connected?.organization_id !== address.organization_id) throw new HTTPError({ statusCode: 409, message: `This ${address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is no longer connected`, data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })

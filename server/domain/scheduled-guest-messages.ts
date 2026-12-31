@@ -154,12 +154,18 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     values = { due_at: due, status: reason ? 'skipped' : 'pending', reason, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError)) throw error
+    reportUnlistedFailure(failureCode(error), error)
     values = { due_at: null, ...didNotSend(error.message, failureCode(error)) }
   }
   // An unchanged plan is not rewritten.
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
     && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return null
   return await save(values)
+}
+
+/** A kind nobody has a sentence for is a defect to report, not only to record. */
+function reportUnlistedFailure(code: string | undefined, cause: unknown) {
+  if (code !== undefined && !isKnownSendFailure(code)) useNitroApp().captureError?.(new Error(`A send failed for a reason with no sentence: ${code}`, { cause }), { tags: ['scheduled-message'] })
 }
 
 const EMPTY_SESSION_REASON = 'empty_session'
@@ -214,6 +220,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
       : { due_at: due, status: 'pending', reason: null, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError)) throw error
+    reportUnlistedFailure(failureCode(error), error)
     values = { due_at: null, ...didNotSend(error.message, failureCode(error)) }
   }
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
@@ -517,8 +524,7 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
     const code = failureCode(error)
     await finishSend(db, env, sending, { ...didNotSend(error instanceof Error ? error.message : String(error), code), message_id: entry?.id ?? null, sent_at: null }, shouldNotify)
     if (!(error instanceof HTTPError || error instanceof ChannexError)) throw error
-    // A kind nobody has a sentence for is a defect to report, not only to record.
-    if (code !== undefined && !isKnownSendFailure(code)) useNitroApp().captureError?.(new Error(`A send failed for a reason with no sentence: ${code}`, { cause: error }), { tags: ['scheduled-message'] })
+    reportUnlistedFailure(code, error)
     return 'failed'
   }
   if (sent.outcome.ok) {

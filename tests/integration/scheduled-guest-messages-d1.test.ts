@@ -473,12 +473,21 @@ test('the business outbox sends due messages, leaves future ones pending and rec
           env: { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example', RESEND_API_KEY: 're_proof' } }
         const posted: string[] = []
         const realFetch = globalThis.fetch
+        let refusals = 1
         globalThis.fetch = async (input, init) => {
           assert.equal(String(input instanceof Request ? input.url : input), 'https://api.resend.com/emails')
-          posted.push(String((JSON.parse(String(init!.body)) as { to: string | string[] }).to))
+          const to = String((JSON.parse(String(init!.body)) as { to: string | string[] }).to)
+          posted.push(to)
+          if (to === 'flaky@pottery-proof.org' && refusals-- > 0) return Response.json({ statusCode: 422, name: 'validation_error', message: 'Refused once' }, { status: 422 })
           return Response.json({ id: `class-email-${posted.length}` })
         }
         try {
+          const flaky = await createProductBooking(event, {
+            organizationId: ORG, slug: studio.slug, financialWritesAllowed: false,
+            operator: { userId: OWNER, idempotencyKey: 'pottery-flaky', source: 'operator', externalReference: null, guestAcknowledgement: false },
+            body: { guest_name: 'Flaky Guest', guest_email: 'flaky@pottery-proof.org', product_session_id: 'pottery', party_size: 1 },
+          })
+          assert.equal(flaky.status, 201, JSON.stringify(flaky.body))
           assert.equal((await deliverSessionReply(db, reply, appendChatMessage)).ok, false)
           const messageId = await db.prepare('SELECT id FROM messages WHERE conversation_id = ? AND body = ?').bind(conversation.id, reply.body).first<string>('id')
           const page = await conversationPageFor(db, env, OWNER, conversation.id) as ConversationPage
@@ -486,9 +495,11 @@ test('the business outbox sends due messages, leaves future ones pending and rec
           assert.ok(entry?.type === 'message')
           assert.deepEqual([page.not_delivered, entry.not_delivered, entry.retryable], [true, true, true])
           assert.equal((await deliverSessionReply(db, { ...reply, retryMessageId: messageId! }, appendChatMessage)).ok, false)
-          assert.deepEqual(posted, ['late@pottery-proof.org'])
+          assert.deepEqual(posted.filter(to => to === 'late@pottery-proof.org').length, 1)
+          assert.deepEqual(posted.filter(to => to === 'flaky@pottery-proof.org').length, 2)
+          assert.deepEqual(posted.length, 3)
           assert.deepEqual((await db.prepare("SELECT json_extract(email_json, '$.message.to') AS recipient, status FROM guest_thread_deliveries WHERE message_id = ? ORDER BY recipient")
-            .bind(messageId).all()).results, [{ recipient: 'class@example.test', status: 'failed' }, { recipient: 'late@pottery-proof.org', status: 'sent' }])
+            .bind(messageId).all()).results, [{ recipient: 'class@example.test', status: 'failed' }, { recipient: 'flaky@pottery-proof.org', status: 'sent' }, { recipient: 'late@pottery-proof.org', status: 'sent' }])
         } finally {
           globalThis.fetch = realFetch
         }

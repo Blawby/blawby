@@ -1,4 +1,3 @@
-import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
@@ -8,7 +7,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { tasks } from '~/server/db/schema'
 import { guestFirstNameSql, searchFieldsMatchSql } from '~/server/domain/search'
 import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
@@ -22,9 +21,9 @@ import { bookingEditorPath, guestConversationPath } from '~/server/utils/dashboa
 import { applicationLocale } from '~/server/utils/localization'
 import { buildMediaPlacementInsertQuery, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { viewerClock } from '~/server/utils/request-scope'
-import { addLocalDays, endOfLocalDay, formatCalendarDate, formatCalendarRange, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
+import { addLocalDays, endOfLocalDay, formatCalendarDate, formatTimestamp, formatTimestampWithZone, isValidCalendarDate, isValidInstant, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BOOKING_RECORDS_SQL, bookingDay, bookingReadWindow, type BookedRecord } from '~/server/domain/requests'
+import { BOOKING_RECORDS_SQL, bookingDay, bookingReadWindow } from '~/server/domain/requests'
 import { guestGroup, type TodayItem } from '~/shared/dashboard-today'
 import { checkedSubmission, checklistColumnsSql, checklistOf, lapsedTurnoverSql, resolveTaskChecklist, submissionBody, WITHOUT_CHECKLIST, type ChecklistColumns } from '~/server/domain/turnover-checklists'
 import type { ChecklistSubmission, HomeTurnoverChecklist, TaskChecklist } from '~/shared/turnover-checklist'
@@ -36,14 +35,14 @@ import type { ChecklistSubmission, HomeTurnoverChecklist, TaskChecklist } from '
   complete, skip and reopen them here, from the dashboard, MCP and the app alike.
 */
 
-export const TASK_KINDS = ['turnover', 'message_delivery', 'booking_review', 'booking_change', 'custom', 'maintenance', 'order_fulfillment'] as const
+export const TASK_KINDS = ['turnover', 'booking_review', 'booking_change', 'custom', 'maintenance', 'order_fulfillment'] as const
 export const SUPPORTED_TASK_KINDS = d1JsonStringSet(TASK_KINDS)
 export type TaskKind = typeof TASK_KINDS[number]
 export type TaskStatus = 'open' | 'done' | 'skipped' | 'cancelled'
 
 export interface TaskRow {
   id: string; organization_id: string; kind: TaskKind
-  subject_type: 'scheduled_guest_message' | 'booking' | 'message' | 'order' | null; subject_id: string | null
+  subject_type: 'booking' | 'message' | 'order' | null; subject_id: string | null
   product_id: string | null; location_id: string | null
   title: string | null; notes: string | null
   assigned_member_id: string | null
@@ -453,99 +452,6 @@ export function moveOutTurnoverQueries(input: { organizationId: string; stayId: 
   }]
 }
 
-/**
- * An automatic message that failed is someone's work while the visit is actionable.
- * A member's own send-later reply that failed is shown to its author in its conversation instead.
- */
-export function messageDeliveryTaskQueries(messageId: string, now: string, stay?: Pick<BookedRecord, 'organization_id' | 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): BatchQuery[] {
-  const deadline = stay ? stayDeliveryDeadline(stay) : null
-  return [{
-    // The place is the booked record's (none for an online consultation).
-    query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, timezone, status, dedupe_key, version, created_at, updated_at)
-      SELECT ?, m.organization_id, 'message_delivery', 'scheduled_guest_message', m.id, m.product_id,
-          (SELECT b.location_id FROM bookings b WHERE b.organization_id = m.organization_id AND b.id = m.booking_id),
-          m.timezone, 'open', 'message_delivery:' || m.id, 1, ?, ?
-        FROM scheduled_guest_messages m
-       WHERE m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL AND (? IS NULL OR ? > ?)
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, version = tasks.version + 1, updated_at = excluded.updated_at
-        WHERE ? IS NOT NULL AND tasks.status IN ('open', 'cancelled')`,
-    params: [crypto.randomUUID(), now, now, messageId, deadline, deadline, now, deadline],
-    ...(stay && deadline && deadline > now ? { event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'outbox', due_at: Date.parse(deadline) } } : {}),
-  }, {
-    query: `UPDATE tasks SET status = CASE WHEN (SELECT status FROM scheduled_guest_messages WHERE id = tasks.subject_id) = 'sent' THEN 'done' ELSE 'cancelled' END,
-        closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
-      WHERE dedupe_key = 'message_delivery:' || ? AND status = 'open'
-        AND ((SELECT status FROM scheduled_guest_messages WHERE id = ?) IN ('sent', 'cancelled', 'skipped') OR ? <= ?)`,
-    params: [now, now, messageId, messageId, deadline, now],
-  }]
-}
-
-/** The key of the task that asks for a stay's guest's email, for as long as nothing can reach them. */
-export const guestContactKey = (bookingId: string) => `guest_contact:${bookingId}`
-
-/**
- * A stay whose guest cannot be reached is the business's work while it has something to send them: `message` names the first of it.
- * It is done once they can be reached, and withdrawn when nothing is left to send. One a person dismissed stays dismissed.
- */
-export function guestContactTaskQueries(stay: BookedRecord, input: { message: string | null; reachable: boolean; now: string }): BatchQuery[] {
-  const { message, reachable, now } = input
-  const deadline = stayDeliveryDeadline(stay)
-  if (reachable || message === null || deadline <= now) return [{
-    query: `UPDATE tasks SET status = ?, closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
-      WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,
-    params: [reachable ? 'done' : 'cancelled', now, now, stay.organization_id, guestContactKey(stay.id)],
-  }]
-  return [{
-    query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, location_id, title, timezone, status, dedupe_key, version, created_at, updated_at)
-      VALUES (?, ?, 'message_delivery', 'booking', ?, ?, ?, ?, ?, 'open', ?, 1, ?, ?)
-      ON CONFLICT (dedupe_key) DO UPDATE SET status = 'open', closed_at = NULL, closed_by_user_id = NULL, title = excluded.title,
-        product_id = excluded.product_id, location_id = excluded.location_id, version = tasks.version + 1, updated_at = excluded.updated_at
-        WHERE tasks.status IN ('done', 'cancelled') OR (tasks.status = 'open' AND (tasks.title IS NOT excluded.title OR tasks.product_id IS NOT excluded.product_id))`,
-    params: [crypto.randomUUID(), stay.organization_id, stay.id, stay.product_id, stay.location_id, message, stay.timezone, guestContactKey(stay.id), now, now],
-    event: { type: 'business.wake', organization_id: stay.organization_id, kind: 'outbox', due_at: Date.parse(deadline) },
-  }]
-}
-
-/** Open delivery tasks for a stay have the lifetime of that reservation. */
-const stayDeliveryTasksSql = `FROM tasks t
-  LEFT JOIN scheduled_guest_messages m ON t.subject_type = 'scheduled_guest_message' AND m.organization_id = t.organization_id AND m.id = t.subject_id
-  JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(m.booking_id, t.subject_id)
-  WHERE t.kind = 'message_delivery' AND t.status = 'open' AND b.product_session_id IS NULL`
-
-export function stayDeliveryDeadline(stay: Pick<BookedRecord, 'timezone' | 'ends_at' | 'actual_check_out_date' | 'status'>): string {
-  // Releasing nights records that the guest has already left.
-  if (stay.status === 'cancelled' || stay.actual_check_out_date) return '0000-01-01'
-  return stay.ends_at.length === 10
-    ? localDateTimeToInstant(addLocalDays(stay.ends_at, 1), '00:00', stay.timezone, 'compatible').toISOString()
-    : stay.ends_at
-}
-
-export async function expireStayDeliveryTasks(db: DbClient, organizationId: string, now: string): Promise<string | null> {
-  const rows = await queryAllPages<{
-    id: string; version: number; booking_id: string; booking_version: number; timezone: string; ends_at: string
-    actual_check_out_date: string | null; status: BookedRecord['status']
-  }>(db, `SELECT t.id, t.version, b.id AS booking_id, b.version AS booking_version, b.timezone, b.ends_at,
-      b.actual_check_out_date, b.status ${stayDeliveryTasksSql} AND t.organization_id = ? ORDER BY t.id`, [organizationId])
-  const expired = []
-  let next: string | null = null
-  for (const row of rows) {
-    const end = stayDeliveryDeadline(row)
-    if (row.status === 'cancelled' || end <= now) expired.push(row)
-    else if (next === null || end < next) next = end
-  }
-  if (expired.length) await execute(db, `WITH expired AS (
-      SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.version') AS version,
-        json_extract(value, '$.booking_id') AS booking_id, json_extract(value, '$.booking_version') AS booking_version
-      FROM json_each(?)
-    )
-    UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
-    WHERE organization_id = ? AND status = 'open' AND id IN (
-      SELECT expired.id FROM expired JOIN bookings b ON b.id = expired.booking_id AND b.version = expired.booking_version
-      JOIN tasks t ON t.id = expired.id AND t.version = expired.version
-    )`, [JSON.stringify(expired), now, now, organizationId])
-  return next
-}
-
 // ---------------------------------------------------------------------------
 // Who may see and act on a task.
 // ---------------------------------------------------------------------------
@@ -589,7 +495,7 @@ const viewerCanClaimSql = (task: string, user: string) => `EXISTS (SELECT 1 FROM
 function taskMemberScopeSql(alias: string, assign: string, maintenance: string, assignedOperations: string, claimAudience: string, operationsRole: string): string {
   return `(${assign} = 1
       OR (${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
-        AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
+        AND ${alias}.kind NOT IN ('booking_change', 'booking_review')
         AND (${alias}.kind <> 'maintenance' OR ${maintenance}))
       OR ((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
         AND ${claimAudience})
@@ -645,14 +551,13 @@ type TaskNextStepFacts = { manage: boolean; assignee: { name: string | null; you
   | { kind: 'maintenance'; notes: string | null }
   | { kind: 'booking_review' }
   | { kind: 'booking_change'; proposal: 'waiting' | 'expired' | null }
-  | { kind: 'message_delivery'; conversation: boolean; /** The message a guest with no email will not get. */ unreached: string | null }
   | { kind: 'order_fulfillment' })
 
 /** The glyph a card about each kind of work ends in, where its action is not a message, an edit or the work's own Done. */
 export const TASK_GLYPHS: Record<TaskKind, TaskNextStep['icon']> = { turnover: 'i-lucide-brush-cleaning', maintenance: 'i-lucide-wrench', custom: 'i-lucide-list-checks', order_fulfillment: 'i-lucide-package',
-  booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check', message_delivery: 'i-lucide-messages-square' }
+  booking_review: 'i-lucide-calendar-check', booking_change: 'i-lucide-calendar-check' }
 
-/** `detail` is a second line only for a fact the card does not show: what the person who gave the work wrote, or the message a guest is missing. */
+/** `detail` is a second line only for a fact the card does not show: what the person who gave the work wrote. */
 export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextStep {
   const tx = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.today.${key}`, values)
   const ct = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
@@ -676,32 +581,22 @@ export function taskNextStep(task: TaskNextStepFacts, locale: string): TaskNextS
     case 'booking_review': return step(tx('review_the_request'))
     // The business has nothing to answer in a change it proposed itself.
     case 'booking_change': return step(task.proposal ? changeStatus(task.proposal, task.service, locale) : tx('review_the_change'))
-    case 'message_delivery': return task.unreached ? step(tx('add_email'), task.unreached, 'i-lucide-pencil')
-      : task.conversation ? step(ct('open_conversation')) : step(tx(task.service ? 'open_the_consultation' : 'open_booking'), null, 'i-lucide-calendar-check')
     case 'order_fulfillment': return step(tx('open_order'))
   }
 }
 
 /** The work a guest's conversation can owe its business: an open one puts the conversation in Priority and shows its card there, as Airbnb's host inbox. */
-export const PRIORITY_TASK_KINDS = ['booking_review', 'booking_change', 'message_delivery', 'order_fulfillment'] as const satisfies readonly TaskKind[]
+export const PRIORITY_TASK_KINDS = ['booking_review', 'booking_change', 'order_fulfillment'] as const satisfies readonly TaskKind[]
 export type PriorityTaskKind = (typeof PRIORITY_TASK_KINDS)[number]
 /** `owedTaskSql`'s task: its kind and start. */
 export type OwedTask = [kind: PriorityTaskKind, startsAt: string | null]
 
-/** What is owed, said as Today's card says it: "Review the request", "Add Diana’s email", "Open order". */
-export function owedWork([kind, startsAt]: OwedTask, guest: string | null, service: boolean, locale: string, now: Date): string {
+/** What is owed, said as Today's card says it: "Review the request", "Open order". */
+export function owedWork([kind, startsAt]: OwedTask, service: boolean, locale: string, now: Date): string {
   const facts = { manage: true, assignee: null, service }
-  if (kind === 'message_delivery') return addEmailTitle(guest, service, locale)
   if (kind === 'booking_change') return taskNextStep({ ...facts, kind, proposal: changeProposal(startsAt, now) }, locale).title
   return taskNextStep({ ...facts, kind }, locale).title
 }
-
-/** "Add Diana’s email": what a stay needs before its guest can be sent anything. */
-export const addEmailTitle = (guest: string | null, service: boolean, locale: string) => guest ? platformText(locale, 'cms_metadata.today.add_guest_s_email', { guest })
-  : platformText(locale, service ? 'cms_metadata.today.add_the_client_s_email' : 'cms_metadata.today.add_the_guest_s_email')
-
-/** A planned message by its title: the home's own check-in instructions are named in the reader's language, a template as its owner titled it. */
-export const plannedMessageName = (title: string, locale: string) => title === CHECK_IN_MESSAGE_TITLE ? platformText(locale, 'cms.check_in_instructions') : title
 
 /** A change task that has a start is the business's own proposal, which lapses then; one the guest asked for has none. */
 export const changeProposal = (startsAt: string | null, now: Date) => startsAt === null ? null : startsAt > now.toISOString() ? 'waiting' as const : 'expired' as const
@@ -786,7 +681,6 @@ function stayFacts(row: StayRow): StayFacts {
   return { ...row, ...stayWindowOf(row) }
 }
 type BookedRow = { id: string; conversation_id: string | null; starts_at: string; ends_at: string; timezone: string; product_kind: ProductKind; unit: 'slot' | 'nights'; party_size: number }
-type DeliveryTaskMessage = { id: string; template_title: string; conversation_id: string | null; booking_id: string }
 
 interface Context {
   slug: string
@@ -799,7 +693,6 @@ interface Context {
   stay: (id: string) => StayFacts | null
   arrival: (stay: StayFacts) => StayFacts | null
   requests: Map<string, { guest_name: string | null; participant: string | null }>
-  messages: Map<string, DeliveryTaskMessage>
   /** A booking's conversation, when it is and what was booked. */
   records: Map<string, BookedRow>
   outcomes: Map<string, { note: string | null; photos: TaskPhoto[] }>
@@ -845,10 +738,8 @@ const listedTasksOf = (row: string) => `(SELECT t.* FROM json_each(${row}.tasks)
  */
 function contextIdSets(row: string) {
   const listed = listedTasksOf(row)
-  // The bookings the cards show: a booking task's own and a failed message's.
-  const bookings = `SELECT subject_id AS id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
-    UNION SELECT m.booking_id FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
-      WHERE task.subject_type = 'scheduled_guest_message'`
+  // The bookings the cards show: a booking task's own.
+  const bookings = `SELECT subject_id AS id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'`
   const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = outgoing.product_id
     AND ${alias}.product_session_id IS NULL AND ${alias}.status = 'confirmed' AND ${alias}.id <> outgoing.id`
   // A start two UTC days past checkout qualifies in every supported timezone.
@@ -890,10 +781,6 @@ function taskContextParts(): BatchQuery[] {
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT l.id, l.title FROM (SELECT DISTINCT location_id FROM ${listed} WHERE kind <> 'turnover') place
       CROSS JOIN business_locations l ON l.id = place.location_id AND l.organization_id = ${org}`),
-    query(`SELECT m.id, m.booking_id, m.template_title,
-      (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id
-      FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
-      WHERE task.subject_type = 'scheduled_guest_message'`),
     query(`SELECT br.id, br.starts_at, br.ends_at, br.timezone, br.product_kind, br.unit, br.conversation_id, br.party_size FROM ${BOOKING_RECORDS_SQL} br
       WHERE br.organization_id = ${org} AND br.id IN ${bookingIds}`),
     query(`SELECT ${STAY_FACTS} FROM json_each(context.stays) selected
@@ -936,11 +823,11 @@ function taskContextParts(): BatchQuery[] {
 }
 
 async function taskContext(env: MediaLinkEnv, organizationId: string, rows: TaskRow[], results: Array<{ results: unknown[] }>): Promise<Context> {
-  const [organizations, locations, messages, booked, stayRows, requests, products, pictures, orderRows,
+  const [organizations, locations, booked, stayRows, requests, products, pictures, orderRows,
     members, reportRows, closureRows, declineRows, claimableRows, hostHeldRows]
     = results.map(result => result.results) as [
       Array<{ slug: string; vertical: string }>, Array<{ id: string; title: string }>,
-      DeliveryTaskMessage[], BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
+      BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
       Array<{ id: string; name: string | null; kind: ProductKind } & { [K in keyof ChecklistColumns]?: ChecklistColumns[K] | null }>, unknown[],
       Array<{ id: string; number: number; conversation_id: string | null; guest_name: string | null; delivery_method: string; items: string; first_product_id: string | null; country: string | null }>,
       Array<{ id: string; userId: string; name: string }>,
@@ -987,7 +874,6 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
       return next ? stayFacts(next) : null
     },
     requests: new Map(requests.map(request => [request.id, request])),
-    messages: new Map(messages.map(message => [message.id, message])),
     records: new Map(records.map(record => [record.id, record])),
     outcomes: new Map(closureRows.map(row => [row.task_id, { note: row.body, photos: (photos.get(row.message_id) ?? [])
       .map(photo => ({ id: photo.id, url: photo.url, thumbnail_url: photo.thumbnailUrl, ...(photo.previewUrl ? { preview_url: photo.previewUrl } : {}) })) }])),
@@ -1028,7 +914,7 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   const day = (instant: string) => formatTimestamp(instant, locale, zone, { weekday: 'short', month: 'short', day: 'numeric' })
   const calendarDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   // Work about a booking names the home the booking is at now, as Today does; a clean is of the home it was made for.
-  const about = row.subject_type === 'scheduled_guest_message' ? context.messages.get(row.subject_id!)?.booking_id : row.kind === 'message_delivery' || row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
+  const about = row.kind === 'booking_review' || row.kind === 'booking_change' ? row.subject_id : null
   const product_id = (about && context.stay(about)?.product_id) || row.product_id
   const product = product_id ? context.product(product_id) : null
   const place = product?.name ?? (row.location_id ? context.locations.get(row.location_id) ?? null : null)
@@ -1051,8 +937,6 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
   let avatar: TaskView['avatar'] = null
   let checklist: TaskChecklist | null = null
   let workDay: string | null = null
-  // What only some kinds' next step depends on.
-  let unreached: string | null = null
   switch (row.kind) {
     case 'turnover': {
       const stay = context.stay(row.subject_id!)
@@ -1076,59 +960,6 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
       detail = turnoverDetail(window, product.name, who(stay.guest_name), locale)
       path = viewer.manage ? bookingPath(stay.id) : null
       sheet = { heading: ct('task_turnover'), title: product.name, date: window.date }
-      break
-    }
-    case 'message_delivery': {
-      if (row.subject_type === 'booking') {
-        const stay = context.stay(row.subject_id!)
-        if (!stay || !row.title) throw new Error(`Guest contact task ${row.id} has no stay or message`)
-        conversation_id = stay.conversation_id
-        const guest = stay.guest_name ? firstName(stay.guest_name) : null
-        title = addEmailTitle(guest, service, locale)
-        status_line = formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)
-        unreached = detail = plannedMessageName(row.title, locale)
-        path = `${bookingPath(stay.id)}/guest`
-        action = { type: 'open', label: 'Add email', path }
-        sheet = { heading: ct('guest'), title: who(stay.guest_name), date: null }
-        face = 'compact'
-        avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
-        break
-      }
-      const message = context.messages.get(row.subject_id!)
-      if (!message) throw new Error(`Delivery task ${row.id} has no scheduled message`)
-      conversation_id = message.conversation_id
-      booking_id = message.booking_id
-      // Only what our own record knows: the message, and that it did not send.
-      error = ct('task_message_didn_t_send', { message: message.template_title })
-      detail = ct('task_send_it_yourself_from_the_conversation')
-      const stay = context.stay(message.booking_id)
-      // Who it was for, by first name: the sheet's short name for the subject.
-      let subject = who(null)
-      if (stay) {
-        subject = who(stay.guest_name)
-        const arrival = stay.check_in_date > today
-          ? ct('arriving_value_1', { value_1: stay.check_in_date === addLocalDays(today, 1) ? tx('tomorrow') : calendarDay(stay.check_in_date) })
-          : stay.check_in_date === today ? ct('arriving_value_1', { value_1: tx('today') }) : stay.check_out_date > today ? ct('task_staying_now') : ct('task_checked_out_date', { date: calendarDay(stay.check_out_date) })
-        status_line = arrival
-        title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: stay.guest_name ? firstName(stay.guest_name) : tx('the_guest') })
-        avatar = stay.guest_name ? { initial: initialOf(stay.guest_name), tone: 'cool' } : null
-        path = conversation(message.conversation_id) ?? bookingPath(message.booking_id)
-        action = { type: 'open', label: message.conversation_id ? 'Open conversation' : 'Open stay', path }
-      } else {
-        // A consultation, class or table: its time and place, and its conversation when it has one.
-        const record = context.records.get(message.booking_id)
-        if (!record) throw new Error(`Delivery task ${row.id} has no booking`)
-        const request = record.conversation_id ? context.requests.get(record.conversation_id) : undefined
-        const guest = request?.guest_name ? firstName(request.guest_name) : request?.participant ?? null
-        subject = guest ?? subject
-        title = tx('message_to_guest_didn_t_send', { message: message.template_title, guest: guest ?? tx(service ? 'the_client' : 'the_guest') })
-        avatar = guest ? { initial: initialOf(guest), tone: 'cool' } : null
-        status_line = `${day(record.starts_at)}, ${time(record.starts_at)}`
-        path = conversation(message.conversation_id)
-        action = path ? { type: 'open', label: 'Open conversation', path } : { type: 'complete', label: 'Done' }
-      }
-      sheet = { heading: ct('message'), title: subject, date: null }
-      face = 'compact'
       break
     }
     case 'booking_review': {
@@ -1262,7 +1093,6 @@ function present(row: TaskPresentationRow, viewer: TaskViewer, context: Context,
       case 'maintenance': return taskNextStep({ ...facts, kind: row.kind, notes: row.notes }, locale)
       case 'booking_review': return taskNextStep({ ...facts, kind: row.kind }, locale)
       case 'booking_change': return taskNextStep({ ...facts, kind: row.kind, proposal: changeProposal(row.starts_at, now) }, locale)
-      case 'message_delivery': return taskNextStep({ ...facts, kind: row.kind, unreached, conversation: conversation_id !== null }, locale)
       case 'order_fulfillment': return taskNextStep({ ...facts, kind: row.kind }, locale)
     }
   }
@@ -1334,8 +1164,8 @@ const PERSON_WORK: ReadonlySet<TaskKind> = new Set(['turnover', 'custom', 'maint
 export function taskStatusLabelKey(task: Pick<TaskRow, 'kind' | 'status'>) {
   return task.status === 'skipped' && !PERSON_WORK.has(task.kind) ? 'dismissed' : task.status
 }
-/** Today's open work in the owner's order: overdue work, failed deliveries, turnovers, then everything else. */
-const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, custom: 3, order_fulfillment: 2 }
+/** Today's open work in the owner's order: overdue work, turnovers, then everything else. */
+const TODAY_ORDER: Record<TaskKind, number> = { turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, custom: 3, order_fulfillment: 2 }
 
 /** Notes shown on both Today and Full Tasks cards belong to the viewer's open work. */
 const taskCardNotesSql = (member: string) => `CASE WHEN t.status = 'open' AND t.kind IN ('custom', 'maintenance') AND t.assigned_member_id = ${member} THEN t.notes END`
@@ -1356,12 +1186,10 @@ function taskSearch(q: string, locale: string) {
   const fields = {
     title: `CASE WHEN t.kind = 'turnover' THEN ${turnoverTitle} ELSE t.title END`,
     notes: taskCardNotesSql('m.id'),
-    template_title: 'message.template_title',
     order_number: 'CAST(o.number AS TEXT)',
     place_name: "COALESCE(CASE WHEN p.kind = 'stay' THEN home.internal_name ELSE p.name END, place.title)",
     guest_name: guest,
     participant_name: `CASE WHEN ${name} IS NULL AND (t.kind IN ('booking_review', 'booking_change')
-      OR (t.kind = 'message_delivery' AND b.product_session_id IS NOT NULL)
       OR (t.kind = 'maintenance' AND t.status = 'open' AND report.body <> ''))
       THEN json_extract(r.payload_json, '$.participant.title') END`,
     assignee_name: 'assignee.name',
@@ -1370,15 +1198,14 @@ function taskSearch(q: string, locale: string) {
   if (!match) return null
   return { ...match, titleForms: JSON.stringify(turnoverTitleForms(locale).map(form => form.title)),
     columns: Object.entries(fields).map(([column, value]) => `${value} AS ${column}`).join(', '), joins: `
-    LEFT JOIN scheduled_guest_messages message ON t.subject_type = 'scheduled_guest_message' AND message.organization_id = t.organization_id AND message.id = t.subject_id
-    LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = COALESCE(${jobBookingIdSql('t')}, message.booking_id)
+    LEFT JOIN bookings b ON b.organization_id = t.organization_id AND b.id = ${jobBookingIdSql('t')}
     LEFT JOIN messages report ON t.subject_type = 'message' AND report.organization_id = t.organization_id AND report.id = t.subject_id
     LEFT JOIN orders o ON t.subject_type = 'order' AND o.organization_id = t.organization_id AND o.id = t.subject_id
     LEFT JOIN conversations r ON r.organization_id = t.organization_id AND r.id = COALESCE(report.conversation_id, o.conversation_id,
       (SELECT booking_thread.id FROM conversations booking_thread
         WHERE booking_thread.organization_id = t.organization_id AND booking_thread.booking_id = b.id AND booking_thread.kind = 'booking'))
     LEFT JOIN products p ON p.organization_id = t.organization_id AND p.id = COALESCE(
-      CASE WHEN t.kind IN ('booking_review', 'booking_change', 'message_delivery') AND b.product_session_id IS NULL AND r.id IS NOT NULL THEN b.product_id END, t.product_id)
+      CASE WHEN t.kind IN ('booking_review', 'booking_change') AND b.product_session_id IS NULL AND r.id IS NOT NULL THEN b.product_id END, t.product_id)
     LEFT JOIN product_stay_configs home ON home.organization_id = p.organization_id AND home.product_id = p.id
     LEFT JOIN business_locations place ON t.kind <> 'turnover' AND place.organization_id = t.organization_id AND place.id = t.location_id
     LEFT JOIN member assigned ON assigned.organizationId = t.organization_id AND assigned.id = t.assigned_member_id
@@ -1578,8 +1405,6 @@ export interface OpenWorkRow {
   guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
   /** The team conversation this job was posted in, when the viewer sits in it. */
   team_conversation_id: string | null
-  /** A failed message's template title. */
-  message_title: string | null
   /** An order waiting to be sent or collected: its number, conversation, how it goes and who bought it. */
   order_number: number | null; order_conversation_id: string | null; order_delivery_method: 'shipping' | 'pickup' | null; order_guest_name: string | null
 }
@@ -1623,7 +1448,7 @@ const openTaskSql = (viewer: WorkViewer) => `t.organization_id = ${viewer.organi
 const paymentWorkScopeSql = (viewer: WorkViewer) => `t.kind = '${PAYMENT_TASK_KIND}' AND ${roleMatchesSql(viewer.role, workspaceManagementRoles)}`
 
 /** The other kinds a viewer reads as work, for `now` bound twice. */
-const nonPaymentWorkScopeSql = (viewer: WorkViewer) => `t.kind IN ('turnover', 'message_delivery', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
+const nonPaymentWorkScopeSql = (viewer: WorkViewer) => `t.kind IN ('turnover', 'booking_change', 'booking_review', 'custom', 'maintenance', 'order_fulfillment')
           -- A turnover whose next guests have arrived is no longer open work (Not marked done).
           AND NOT ${lapsedTurnoverSql('t', '?')}
           AND ${answerableReviewSql('t', '?')}
@@ -1639,7 +1464,7 @@ const viewerDoesSql = (viewer: WorkViewer) => `CASE t.kind
   ELSE 1 END`
 
 /** When open work falls. An untimed clean still starts on its checkout day. */
-const WORK_AT_SQL = `CASE WHEN t.kind NOT IN ('message_delivery', 'booking_change', 'booking_review', 'order_fulfillment')
+const WORK_AT_SQL = `CASE WHEN t.kind NOT IN ('booking_change', 'booking_review', 'order_fulfillment')
   THEN COALESCE(t.starts_at, CASE WHEN t.kind <> 'turnover' THEN t.due_at END,
     (SELECT CASE WHEN t.kind = 'turnover' THEN COALESCE(b.actual_check_out_date, b.ends_at) ELSE b.ends_at END
       FROM bookings b WHERE b.organization_id = t.organization_id AND b.id = ${jobBookingIdSql('t')})) END`
@@ -1694,7 +1519,7 @@ export function paymentWorkQuery(viewer: WorkViewer, wideTo: string): BatchQuery
 }
 
 export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFrom?: string; wideTo: string }, now: string): BatchQuery {
-  const guestCard = `x.kind IN ('message_delivery', 'booking_change')`
+  const guestCard = `x.kind = 'booking_change'`
   return {
     query: `SELECT x.*, b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at, b.timezone AS booking_timezone,
         CASE WHEN b.id IS NULL THEN NULL WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS booking_unit, b.party_size,
@@ -1715,13 +1540,10 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
           (SELECT u.name FROM member am JOIN user u ON u.id = am.userId WHERE am.id = t.assigned_member_id AND am.organizationId = t.organization_id) AS assignee_name,
           t.assigned_member_id IS NOT NULL AND t.assigned_member_id = ${viewer.member} AS assigned_to_viewer, ${viewerDoesSql(viewer)} AS viewer_does,
           (SELECT u.name FROM user u WHERE u.id = t.created_by_user_id) AS creator_name, COALESCE(t.created_by_user_id = ${viewer.user}, 0) AS created_by_viewer,
-          CASE t.kind WHEN 'message_delivery' THEN CASE t.subject_type WHEN 'booking' THEN t.subject_id ELSE g.booking_id END
-            WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
-          g.template_title AS message_title,
+          CASE t.kind WHEN 'booking_change' THEN t.subject_id ELSE ${jobBookingIdSql('t')} END AS booking_id,
           o.number AS order_number, o.conversation_id AS order_conversation_id, o.delivery_method AS order_delivery_method,
           (SELECT json_extract(oc.payload_json, '$.guest.name') FROM conversations oc WHERE oc.organization_id = o.organization_id AND oc.id = o.conversation_id) AS order_guest_name
         FROM ${viewer.join ?? ''}tasks t
-        LEFT JOIN scheduled_guest_messages g ON t.kind = 'message_delivery' AND g.organization_id = t.organization_id AND g.id = t.subject_id
         LEFT JOIN orders o ON t.kind = 'order_fulfillment' AND o.organization_id = t.organization_id AND o.id = t.subject_id
         WHERE ${openTaskSql(viewer)} AND ${nonPaymentWorkScopeSql(viewer)}) x
       LEFT JOIN bookings b ON b.organization_id = x.organization_id AND b.id = x.booking_id

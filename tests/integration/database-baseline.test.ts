@@ -211,9 +211,9 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, due_at, timezone, status, reason, created_at, updated_at)
         VALUES ('message', 'org', 'stay', 'a', 'Welcome', 1, 'Hello', '2099-01-01T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
           ('follow-up', 'org', 'stay', 'a', 'Follow-up', 1, 'Thank you', '2099-01-02T00:00:00.000Z', 'UTC', 'cancelled', 'The stay was cancelled.', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
-      INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, status, dedupe_key, version, created_at, updated_at)
-        SELECT 'delivery-' || id, organization_id, 'message_delivery', 'scheduled_guest_message', id, product_id, timezone,
-          'open', 'message_delivery:' || id, 1, created_at, updated_at FROM scheduled_guest_messages;
+      INSERT INTO tasks (id, organization_id, kind, title, product_id, timezone, status, dedupe_key, version, created_at, updated_at)
+        SELECT 'task-' || id, organization_id, 'custom', template_title, product_id, timezone,
+          'open', 'custom:' || id, 1, created_at, updated_at FROM scheduled_guest_messages;
     `)
     apply(pictureSlots)
     // An old Worker can still save a hero while the deployment advances from the migration to the new Worker.
@@ -267,7 +267,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     assert.deepEqual(live.prepare('SELECT id, error_code, reason FROM scheduled_guest_messages ORDER BY id').all(), [
       { id: 'follow-up', error_code: 'stay_cancelled', reason: null }, { id: 'message', error_code: 'stay_cancelled', reason: null }])
     assert.deepEqual(live.prepare('SELECT id, status, version FROM tasks ORDER BY id').all(), [
-      { id: 'delivery-follow-up', status: 'cancelled', version: 2 }, { id: 'delivery-message', status: 'cancelled', version: 2 }])
+      { id: 'task-follow-up', status: 'open', version: 1 }, { id: 'task-message', status: 'open', version: 1 }])
     assert.equal(live.prepare("SELECT vertical FROM organization WHERE id = 'platform'").pluck().get(), 'agency')
     for (const token of live.prepare('SELECT calendar_export_token FROM product_stay_configs').pluck().all() as string[]) assert.match(token, /^[a-f0-9]{32}$/)
     source.exec(`DELETE FROM media_placements WHERE id = 'decoration';
@@ -317,7 +317,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
     source.exec(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
       VALUES ('late', 'org', 'b', 'night-b', 'location', '2099-02-05', '2099-02-06', 'UTC', 1, '{}', 1000, 'USD');
       UPDATE tasks SET status = 'cancelled', version = version + 1,
-        closed_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-01-02T00:00:00.000Z' WHERE id = 'delivery-follow-up';
+        closed_at = '2026-01-02T00:00:00.000Z', updated_at = '2026-01-02T00:00:00.000Z' WHERE id = 'task-follow-up';
       UPDATE analytics_summaries SET id = 'source-existing-day', payload_json = '{"page_views":13}' WHERE id = 'old-day';
       INSERT INTO analytics_summaries (id, kind, organization_id, date, key, payload_json)
         VALUES ('source-day', 'organization_day', 'org', '2026-01-03', '', '{"page_views":5}');
@@ -453,7 +453,7 @@ test('a transfer from production runs the data-changing migrations on its rows, 
       const task = reviews.find(row => row.table === 'tasks' && row.kind === 'changed')
       assert.ok(task)
       await batch(task.sql)
-      assert.deepEqual(await d1.prepare("SELECT status, updated_at FROM tasks WHERE id = 'delivery-follow-up'").first(),
+      assert.deepEqual(await d1.prepare("SELECT status, updated_at FROM tasks WHERE id = 'task-follow-up'").first(),
         { status: 'cancelled', updated_at: '2026-01-02T00:00:00.000Z' })
       assert.deepEqual((await d1.prepare("SELECT * FROM public_resource_cache_invalidations WHERE reason = 'block_picture_slots' ORDER BY id").all()).results,
         invalidations(source))
@@ -564,46 +564,6 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
     source.close()
     rmSync(directory, { recursive: true, force: true })
   }
-})
-
-test('the delivery-task migration closes ended and cancelled stays and leaves their message history intact', () => {
-  const database = new Database(':memory:')
-  try {
-    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
-    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_expire_stay_delivery_tasks'))
-    assert(migration > 0)
-    for (const { tag } of journal.entries.slice(0, migration)) database.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
-    database.exec(`
-      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'America/Denver');
-      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('office', 'org', 'office', 'Cabins', 'America/Denver');
-      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Home', 'home', 'fixture', 'fixture');
-      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
-    `)
-    const cases = [
-      ['ended', '2026-01-06T17:00:00.000Z', 'confirmed', null, 'cancelled'],
-      ['date-only', '2026-01-06', 'confirmed', null, 'cancelled'],
-      ['early-checkout', '2099-01-06T17:00:00.000Z', 'confirmed', '2026-01-06', 'cancelled'],
-      ['cancelled', '2099-01-06T17:00:00.000Z', 'cancelled', null, 'cancelled'],
-      ['upcoming', '2099-01-06T17:00:00.000Z', 'confirmed', null, 'open'],
-    ] as const
-    for (const [id, endsAt, status, actualCheckout] of cases) {
-      database.prepare(`INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency, status, actual_check_out_date, created_at)
-        VALUES (?, 'org', 'home', 'night', 'office', '2026-01-05', ?, 'America/Denver', 1, '{}', 1000, 'USD', ?, ?, '2026-01-01T00:00:00.000Z')`).run(id, endsAt, status, actualCheckout)
-      database.prepare(`INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_title, template_version, body, timezone, status, reason, error_code, error_field, created_at, updated_at)
-        VALUES (?, 'org', ?, 'home', 'Check-in instructions', 1, 'Arrival details', 'America/Denver', 'failed', 'Could not deliver', 'DELIVERY_FAILED', 'delivery', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(id, id)
-      database.prepare(`INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, product_id, timezone, status, dedupe_key, version, created_at, updated_at)
-        VALUES (?, 'org', 'message_delivery', 'scheduled_guest_message', ?, 'home', 'America/Denver', 'open', ?, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(id, id, 'message_delivery:' + id)
-    }
-    database.exec(readFileSync(`migrations/${journal.entries[migration]!.tag}.sql`, 'utf8'))
-    for (const [id, , , , expected] of cases) {
-      const task = database.prepare('SELECT status, version, closed_at, closed_by_user_id, updated_at FROM tasks WHERE id = ?').get(id) as { status: string; version: number; closed_at: string | null; closed_by_user_id: string | null; updated_at: string }
-      assert.equal(task.status, expected)
-      assert.equal(task.version, expected === 'cancelled' ? 2 : 1)
-      assert.equal(task.closed_at, expected === 'cancelled' ? task.updated_at : null)
-      assert.equal(task.closed_by_user_id, null)
-      assert.deepEqual(database.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id = ?').get(id), { status: 'failed', reason: 'Could not deliver' })
-    }
-  } finally { database.close() }
 })
 
 test('adding the stay guest-review fields preserves existing booking and guest review rows and schema', () => {

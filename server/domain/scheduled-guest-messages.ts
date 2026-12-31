@@ -1,7 +1,6 @@
 import { maintainOngoingRent, planRentReminders, rentReminderPrefix, rentReminderMessage } from '~/server/domain/rent-reminders'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
-import { expireStayDeliveryTasks, guestContactKey, guestContactTaskQueries, messageDeliveryTaskQueries, stayDeliveryDeadline } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
 import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, guestMessageDueAt, messageText, messagingError, type BookingMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
 import { bookingSchedule, scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
@@ -15,6 +14,7 @@ import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } 
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { StayAccess } from './stays'
 import { sendTaskSend } from './cleaner-jobs'
+import { notifyMessageNotDelivered } from '~/server/utils/notifications'
 import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
 type Plan = Pick<ScheduledGuestMessageRow, 'due_at' | 'status' | 'reason' | 'error_code' | 'error_field'>
@@ -50,29 +50,10 @@ function bookingReceivedAt(source: BookedRecord): string | null {
   return receivedAt
 }
 
-/** A message a guest would be sent, and when: what is waiting for their email. */
-interface Waiting { title: string; due_at: string }
-/**
- * `none`: a direct stay whose guest has no email. Nothing is stored for them, and the planners answer what is waiting.
- * `gained`: they can now be reached, so a message that fell due since the booking was made is still theirs.
- */
-type Reach = 'has' | 'gained' | 'none'
-
-async function guestReach(db: DbClient, source: BookedRecord): Promise<Reach> {
-  if (source.unit !== 'nights' || source.channel !== 'direct' || source.status === 'cancelled' || source.conversation_id === null) return 'has'
-  const guest = await getGuestRequest(db, source.conversation_id, source.organization_id)
-  if (!guest) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The booking’s conversation is missing; its messages could not be planned', 'source')
-  if ((await guestReplyDestination(db, guest)).channel === null) return 'none'
-  // A dismissed task stays dismissed, so it says so only until the first message is planned after it.
-  return await queryFirst(db, `SELECT 1 FROM tasks t WHERE t.organization_id = ? AND t.dedupe_key = ? AND (t.status = 'open' OR t.status = 'skipped' AND NOT EXISTS (
-    SELECT 1 FROM scheduled_guest_messages m WHERE m.organization_id = t.organization_id AND m.booking_id = t.subject_id AND m.created_at >= t.closed_at))`,
-  [source.organization_id, guestContactKey(source.id)]) ? 'gained' : 'has'
-}
-
 /** Only pending plans change. A completed or attempted send can never be recreated. */
-async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRecord, now: string, reach: Reach): Promise<Waiting | null> {
+async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRecord, now: string): Promise<void> {
   // A review-mode lodging request becomes a reservation when its payment confirms it.
-  if (source.status === 'pending' && source.respond_by !== null) return null
+  if (source.status === 'pending' && source.respond_by !== null) return
   // A class or experience date's start and end are one message to everyone booked into it, in its conversation.
   // A date this offering's bookings have all left (cancelled or moved) is sent nothing.
   await cancelEmptySessionPlans(db, source.organization_id, { templateId: template.id, productId: source.product_id }, now)
@@ -82,14 +63,10 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     && schedule.channels === undefined && !hasGuestMessageVariables(template.body) ? schedule : null
   const sessionPlan = source.session_conversation_id === null ? 'individual'
     : await planSessionMessage(db, template, source, source.session_conversation_id, now, shared)
-  if (sessionPlan === 'handled') return null
+  if (sessionPlan === 'handled') return
   const existing = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND booking_id = ?', [template.id, source.id])
-  if (existing && existing.status !== 'pending') return null
-  const save = async (values: Plan): Promise<Waiting | null> => {
-    if (reach === 'none') return values.status === 'pending' && values.due_at !== null ? { title: template.title, due_at: values.due_at } : null
-    await savePlan(db, template, source, existing, values, now)
-    return null
-  }
+  if (existing && existing.status !== 'pending') return
+  const save = (values: Plan) => savePlan(db, template, source, existing, values, now)
   const covered = schedule !== null && schedule.product_ids.includes(source.offering_id)
   const channelMatches = covered && (schedule.channels === undefined || schedule.channels.includes(source.channel))
   const guard = bookedRecordGuard(source)
@@ -99,7 +76,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
         AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) AND ${guard.query}`,
     [source.status === 'cancelled' ? (source.unit === 'nights' ? 'stay_cancelled' : 'booking_cancelled') : covered ? 'channel_removed' : 'offering_removed', now, existing.id, existing.updated_at,
       template.id, template.organization_id, template.version, ...guard.params])
-    return null
+    return
   }
   let values: Plan
   try {
@@ -120,10 +97,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     }
     validTimestamp(template.updated_at, 'template.updated_at')
     validTimestamp(source.updated_at, 'source.updatedAt')
-    // A guest who could not be reached is owed what the booking's creation would have planned, for as long as they are staying.
-    const owed = reach !== 'has' && stayDeliveryDeadline(source) > now
-    if (owed && template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
-    const changedAt = (owed ? [template.schedule_enabled_at!, source.created_at] : [template.updated_at, source.updated_at]).sort().at(-1)!
+    const changedAt = [template.updated_at, source.updated_at].sort().at(-1)!
     // A zero-delay rule can become due at the same instant the booking arrives.
     const sendsOnReceipt = schedule.trigger === 'booking_received' ? schedule.delay_minutes === 0 : sessionPlan === 'late' && due === source.created_at
     let past = (due < changedAt || (due === changedAt && !sendsOnReceipt)) && (!existing || existing.due_at !== due)
@@ -131,7 +105,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     const afterCheckout = (at: string) => checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
       ? localDateAt(new Date(at), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
       : Date.parse(at) >= Date.parse(checkout.instant))
-    let lateAfterCheckout = owed && !past && due <= now && afterCheckout(now)
+    let lateAfterCheckout = false
     if (past && checkout !== null && source.status === 'confirmed' && schedule.trigger === 'check_in' && schedule.send_if_booked_late) {
       if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
       const receivedAt = bookingReceivedAt(source)
@@ -152,8 +126,8 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   }
   // An unchanged plan is not rewritten.
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
-    && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return null
-  return await save(values)
+    && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return
+  await save(values)
 }
 
 const EMPTY_SESSION_REASON = 'empty_session'
@@ -224,7 +198,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
       ON CONFLICT DO NOTHING`,
     params: [id, source.organization_id, source.product_id, conversationId, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...templateGuard.params],
-  }, ...messageDeliveryTaskQueries(id, now)], { operation: 'Plan a session’s scheduled message' })
+  }], { operation: 'Plan a session’s scheduled message' })
   return 'handled'
 }
 
@@ -234,7 +208,6 @@ async function savePlan(db: DbClient, template: MessageTemplateRow, source: Book
   const guard = bookedRecordGuard(source)
   const scope = `EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) AND ${guard.query}`
   const guards = [template.id, template.organization_id, template.version, ...guard.params]
-  // A plan that fails is someone's work: its task is written with it.
   const id = existing?.id ?? crypto.randomUUID()
   await executeBatch(db, [existing ? {
     query: `UPDATE scheduled_guest_messages SET product_id = ?, template_title = ?, template_version = ?, body = ?, due_at = ?, timezone = ?, status = ?, reason = ?, error_code = ?, error_field = ?, updated_at = ?
@@ -247,7 +220,7 @@ async function savePlan(db: DbClient, template: MessageTemplateRow, source: Book
       ON CONFLICT(template_id, booking_id) DO NOTHING`,
     params: [id, source.organization_id, source.product_id, source.id, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...guards],
-  }, ...messageDeliveryTaskQueries(id, now, source.unit === 'nights' ? source : undefined)], { operation: 'Plan scheduled guest message' })
+  }], { operation: 'Plan scheduled guest message' })
 }
 
 // The reasons the planner itself cancels a check-in message. Only these come
@@ -274,11 +247,11 @@ const CHECK_IN_STAYS_SQL = `SELECT br.*, c.check_in_instructions FROM ${BOOKING_
  * refreshed from the home until it is sent; a home without instructions, or a
  * stay with no guest conversation, sends nothing.
  */
-async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string, reach: Reach): Promise<Waiting | null> {
+async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string): Promise<void> {
   const existing = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id IS NULL AND template_title = ?',
     [stay.id, CHECK_IN_MESSAGE_TITLE])
   const plannerCancelled = existing?.status === 'cancelled' && [CHECK_IN_NOT_CONFIRMED, CHECK_IN_NO_INSTRUCTIONS, CHECK_IN_NO_CONVERSATION].includes(existing.error_code ?? '')
-  if (existing && existing.status !== 'pending' && !plannerCancelled) return null
+  if (existing && existing.status !== 'pending' && !plannerCancelled) return
   const instructions = stay.check_in_instructions?.trim() ? stay.check_in_instructions : null
   const guard = bookedRecordGuard(stay)
   const scope = `${guard.query} AND EXISTS (SELECT 1 FROM product_stay_configs c WHERE c.organization_id = ? AND c.product_id = ? AND c.check_in_instructions IS ?)`
@@ -292,13 +265,12 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string, 
       await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ?`,
         [code === null ? 'skipped' : 'cancelled', code === null ? 'Check-in had already passed.' : null, code, now, existing.id, existing.updated_at])
     }
-    return null
+    return
   }
   const planned = guestMessageDueAt({ trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: [] }, anchors(stay), stay.timezone)
   const due = planned > now ? planned : existing?.status === 'pending' && existing.due_at && existing.due_at <= now ? existing.due_at : now
-  if (reach === 'none') return { title: CHECK_IN_MESSAGE_TITLE, due_at: due }
   if (existing?.status === 'pending' && existing.body === instructions && existing.due_at === due
-    && existing.timezone === stay.timezone) return null
+    && existing.timezone === stay.timezone) return
   if (existing) {
     await execute(db, `UPDATE scheduled_guest_messages SET body = ?, due_at = ?, timezone = ?, status = 'pending', reason = NULL, error_code = NULL, updated_at = ?
       WHERE id = ? AND status = ? AND updated_at = ? AND ${scope}`,
@@ -311,47 +283,24 @@ async function planCheckInMessage(db: DbClient, stay: CheckInStay, now: string, 
     [crypto.randomUUID(), stay.organization_id, stay.product_id, stay.id, CHECK_IN_MESSAGE_TITLE,
       instructions, due, stay.timezone, now, now, ...guards])
   }
-  return null
 }
 
 /**
  * Plan every automatic message for one booking, after anything about it
  * changed: created, confirmed, cancelled, moved, or linked to its conversation.
- * A stay is also planned its home's check-in instructions. A direct stay
- * whose guest has no email has no message stored: it is a task for its host
- * while something is waiting for them, and this runs again when one is saved.
+ * A stay is also planned its home's check-in instructions.
  */
 export async function planSourceMessages(db: DbClient, organizationId: string, bookingId: string, now = new Date().toISOString()): Promise<void> {
   const row = await readBookedRecord(db, organizationId, bookingId)
   if (!row) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The booking or its offering is missing; its messages could not be planned', 'source')
-  const reach = await guestReach(db, row)
-  if (reach === 'none') await execute(db, "DELETE FROM scheduled_guest_messages WHERE organization_id = ? AND booking_id = ? AND status = 'pending' AND author_user_id IS NULL AND task_id IS NULL", [organizationId, row.id])
-  const waiting: Array<Waiting | null> = []
   if (row.unit === 'nights') {
     const stay = await queryFirst<CheckInStay>(db, `${CHECK_IN_STAYS_SQL} AND br.organization_id = ? AND br.id = ?`, [organizationId, row.id])
     if (!stay) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The stay’s home is missing; its messages could not be planned', 'source')
-    waiting.push(await planCheckInMessage(db, stay, now, reach))
+    await planCheckInMessage(db, stay, now)
     await planRentReminders(db, organizationId, bookingId, now)
   }
   const templates = await queryAllPages<MessageTemplateRow>(db, `SELECT * FROM message_templates WHERE organization_id = ? AND ${BOOKING_SCHEDULE_SQL} ORDER BY id`, [organizationId])
-  for (const template of templates) waiting.push(await plan(db, template, row, now, reach))
-  if (row.unit === 'nights' && row.channel === 'direct' && row.status !== 'pending') {
-    const first = waiting.filter(message => message !== null).sort((left, right) => left.due_at.localeCompare(right.due_at))[0]
-    await executeBatch(db, guestContactTaskQueries(row, { message: first?.title ?? null, reachable: row.status !== 'cancelled' && reach !== 'none', now }), { operation: 'Ask for the email of a guest nothing can reach' })
-  }
-}
-
-/** The stays waiting for their guest's email, planned again: a changed or deleted automatic message may be the one they were waiting for. */
-export async function planUnreachableStays(db: DbClient, organizationId: string, now = new Date().toISOString()): Promise<void> {
-  const stays = await queryAllPages<{ id: string }>(db, "SELECT subject_id AS id FROM tasks WHERE organization_id = ? AND kind = 'message_delivery' AND subject_type = 'booking' AND status = 'open' ORDER BY id", [organizationId])
-  for (const stay of stays) await planSourceMessages(db, organizationId, stay.id, now)
-}
-
-/** One message planned for a booking whose guest can be reached; anyone else's booking is planned whole. */
-async function planOne(db: DbClient, row: BookedRecord, now: string, message: (reach: Reach) => Promise<unknown>): Promise<void> {
-  const reach = await guestReach(db, row)
-  if (reach === 'has') await message(reach)
-  else await planSourceMessages(db, row.organization_id, row.id, now)
+  for (const template of templates) await plan(db, template, row, now)
 }
 
 /** Every record the template names that can still be due, and every one it has pending. */
@@ -365,7 +314,7 @@ export async function planTemplateMessages(db: DbClient, template: MessageTempla
       OR EXISTS (SELECT 1 FROM scheduled_guest_messages m WHERE m.template_id = ? AND m.status = 'pending' AND m.booking_id IS NULL AND m.conversation_id = br.session_conversation_id))
     ORDER BY br.id`,
   [template.organization_id, JSON.stringify(schedule.product_ids), now, `-${Math.max(0, offset) + 1} days`, template.id, template.id])
-  for (const row of rows) await planOne(db, row, now, reach => plan(db, template, row, now, reach))
+  for (const row of rows) await plan(db, template, row, now)
 }
 
 export async function planHomeMessages(db: DbClient, organizationId: string, locationId: string, now = new Date().toISOString()): Promise<void> {
@@ -378,7 +327,7 @@ export async function planHomeMessages(db: DbClient, organizationId: string, loc
 export async function planStayCheckInMessages(db: DbClient, organizationId: string, productId: string, now = new Date().toISOString()): Promise<void> {
   const stays = await queryAllPages<CheckInStay>(db, `${CHECK_IN_STAYS_SQL} AND br.organization_id = ? AND br.product_id = ?
     AND br.status = 'confirmed' AND br.ends_at >= date(?, '-1 day') ORDER BY br.id`, [organizationId, productId, now])
-  for (const stay of stays) await planOne(db, stay, now, reach => planCheckInMessage(db, stay, now, reach))
+  for (const stay of stays) await planCheckInMessage(db, stay, now)
 }
 
 /** A send time is a future instant, at most a year ahead. */
@@ -418,14 +367,10 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
 async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'skipped'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
-  const now = new Date().toISOString()
-  const source = row.booking_id && values.status === 'failed' ? await readBookedRecord(db, row.organization_id, row.booking_id) : null
-  const [result] = await executeBatch(db, [{
-    query: `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
+  const result = await execute(db, `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
       WHERE id = ? AND status = 'sending'`,
-    params: [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, now, row.id],
-  }, ...messageDeliveryTaskQueries(row.id, now, source?.unit === 'nights' ? source : undefined)], { operation: 'Record scheduled message outcome' })
-  if (result?.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
+  [values.status, values.reason, values.error_code, values.error_field, values.message_id, values.sent_at, new Date().toISOString(), row.id])
+  if (result.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_SENDING', 'The scheduled message outcome could not be recorded because it is no longer sending', 'status')
   if (row.conversation_id !== null) await publishScheduledGuestMessageChange(db, env, row, values.message_id === null ? 'MESSAGE_UPDATE' : 'MESSAGE_CREATE')
 }
 
@@ -496,7 +441,9 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
       sent = outcome.ok ? { outcome: { ok: true, status: 200, message: outcome.message }, messageId: outcome.message.id }
         : { outcome, messageId: (await findMessageByDedupeKey(db, operationDedupeKey({ threadId: conversationId, idempotencyKey })))?.id ?? null }
     } else {
+      // A Resend of a message its provider refused sends that recorded message again.
       sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body, idempotencyKey, ...(reminder ? { facts: { links: reminder.links } } : {}),
+        ...(resend && sending.message_id !== null ? { retryMessageId: sending.message_id } : {}),
         ...(sending.author_user_id === null ? {} : { actorUserId: sending.author_user_id }), env })
     }
   } catch (error) {
@@ -520,22 +467,22 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
 }
 
 /**
- * Resend: a message that failed before reaching its conversation, sent again now as it
- * was saved, by whoever could cancel it. The claim lets one Resend of a row run at a
- * time; nothing retries it.
+ * Resend: a message that failed, sent again now as it was saved, by whoever could cancel it:
+ * one that never reached its conversation, or one in it that its provider refused. The claim
+ * lets one Resend of a row run at a time; nothing retries it.
  */
 export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, access: StayAccess, messageId: string, now = new Date().toISOString()) {
   const found = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ? AND m.task_id IS NULL`, [access.organizationId, messageId])
   if (!found || (found.author_user_id !== null && found.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
   if (found.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
-  if (found.status !== 'failed' || found.message_id !== null || found.conversation_id === null) {
-    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed before reaching its conversation can be sent again', 'status')
+  if (found.status !== 'failed' || found.conversation_id === null) {
+    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed can be sent again', 'status')
   }
   const isReminder = found.booking_id !== null && found.id.startsWith(rentReminderPrefix(found.booking_id))
   const reminder = isReminder ? await rentReminderMessage(db, env, found.organization_id, found.booking_id!, found.id, now) : null
   if (isReminder && !reminder) messagingError(409, 'RENT_REMINDER_NOT_NEEDED', 'This rent reminder is no longer needed', 'status')
-  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?`,
-    [now, now, access.organizationId, messageId, found.updated_at])
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS ? AND updated_at = ?`,
+    [now, now, access.organizationId, messageId, found.message_id, found.updated_at])
   if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message changed; open it again', 'updated_at')
   await deliverClaimed(db, env, { ...found, conversation_id: found.conversation_id, status: 'sending', started_at: now, updated_at: now }, { reminder })
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
@@ -560,14 +507,15 @@ export async function sendDueOutbox(db: DbClient, env: SendEnv, organizationId: 
       if (row.task_id !== null) { await sendTaskSend(env, db, { ...row, task_id: row.task_id }, now); continue }
       const result = await sendScheduledGuestMessage(db, env, row, now)
       if (result !== 'not_due') counts[result] += 1
+      // Nobody is looking when an automatic message fails in the outbox: the people who answer its conversation are told, and it opens there.
+      if (result === 'failed' && row.author_user_id === null) await notifyMessageNotDelivered(env, db, organizationId, row.id)
     } catch (error) {
       failures.push(new Error(`Scheduled message ${row.id} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }))
     }
   }
-  const expiry = await expireStayDeliveryTasks(db, organizationId, now)
   if (failures.length) throw new AggregateError(failures, `${failures.length} scheduled message operations of ${organizationId} failed (sent ${counts.sent}, failed ${counts.failed}): ${failures.map(error => error.message).join('; ')}`)
   const nextRent = await maintainOngoingRent(db, env, organizationId, now)
   const next = await queryFirst<{ next: string | null }>(db, "SELECT MIN(due_at) AS next FROM scheduled_guest_messages WHERE organization_id = ? AND status = 'pending'", [organizationId])
-  const wakes = [expiry, next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
+  const wakes = [next?.next, nextRent].filter((value): value is string => typeof value === 'string').sort()
   return { ...counts, next: wakes[0] ?? null }
 }

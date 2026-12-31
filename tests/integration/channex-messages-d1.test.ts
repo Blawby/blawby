@@ -728,15 +728,17 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
       { ok: false, status: 404, reason: 'thread_not_found' })
     const explicitRetry = { ...cohostRetry, retryMessageId: refusedEntry.id }
     const sendsBefore = provider.sends
-    const recordedFailure = await sendGuestThreadReply(db, explicitRetry)
-    assert.equal(recordedFailure.ok, false)
-    assert.equal(provider.sends, sendsBefore)
+    // Try again sends the refused reply to Channex once more, still its author's, and its receipt reads accepted.
+    assert.equal((await sendGuestThreadReply(db, explicitRetry)).ok, true)
+    assert.equal(provider.sends, sendsBefore + 1)
+    assert.deepEqual(await db.prepare('SELECT status, error FROM guest_thread_deliveries WHERE message_id = ?').bind(refusedEntry.id).first(), { status: 'accepted', error: null })
     assert.equal(await db.prepare('SELECT author_user_id FROM messages WHERE id = ?').bind(refusedEntry.id).first('author_user_id'), OWNER)
     await setListingAccess(db, env, owner, { ...grant, access: null })
     assert.deepEqual(await sendGuestThreadReply(db, explicitRetry), { ok: false, status: 404, reason: 'thread_not_found' })
-    assert.equal(provider.sends, sendsBefore)
+    assert.equal(provider.sends, sendsBefore + 1)
 
     // Only the request that creates a new message can send it to Channex.
+    const sendsBeforeFresh = provider.sends
     const fresh = { ...input, body: 'A new reply', idempotencyKey: 'new-concurrent-reply' }
     const started = new Promise<void>(resolve => { provider.onSend = resolve })
     provider.holdReply = new Promise<void>(resolve => { releaseRetry = resolve })
@@ -748,7 +750,7 @@ test('a Channex reply sends once and repeated requests read its outcome', async 
     releaseRetry!()
     const accepted = (await Promise.all(concurrent)).find(outcome => outcome.ok)
     assert.ok(accepted)
-    assert.equal(provider.sends - sendsBefore, 1)
+    assert.equal(provider.sends - sendsBeforeFresh, 1)
     assert.deepEqual(await db.prepare('SELECT status, provider_message_id, error FROM guest_thread_deliveries WHERE message_id = ?').bind(accepted.message.id).first(),
       { status: 'accepted', provider_message_id: `accepted-${provider.sends}`, error: null })
   } finally { releaseRetry?.(); globalThis.fetch = realFetch; await runtime.dispose() }

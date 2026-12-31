@@ -7,6 +7,7 @@ import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questio
 import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { firstName } from '~/server/domain/guest-threads/presentation'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, isLogOnlyEmailProviderId, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
@@ -46,6 +47,7 @@ import { orderPlacedMessage, orderCancelledMessage,
   contactReceivedMessage,
   inquiryReceivedMessage,
   messageReceived,
+  messageNotDeliveredMessage,
   reviewReceivedMessage,
   stayBookedMessage,
   stayCancelledMessage,
@@ -2078,6 +2080,36 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
     source: { conversationId: thread.id, messageId: input.messageId }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
+  })
+}
+
+/**
+ * An automatic message the outbox could not deliver: the people who answer its conversation hear it on their
+ * Messages channels, and it opens that conversation, where the message waits with Send again.
+ */
+export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClient, organizationId: string, scheduledMessageId: string) {
+  const row = await queryFirst<{ id: string; template_title: string; message_id: string | null; updated_at: string; conversation_id: string; location_id: string | null; blocked_at: string | null; guest_name: string | null; organization_name: string | null }>(db, `
+    SELECT m.id, m.template_title, m.message_id, m.updated_at, c.id AS conversation_id, c.location_id, c.blocked_at,
+      json_extract(c.payload_json, '$.guest.name') AS guest_name, o.name AS organization_name
+    FROM scheduled_guest_messages m
+    JOIN conversations c ON c.organization_id = m.organization_id
+      AND (c.id = m.conversation_id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = m.booking_id))
+    JOIN organization o ON o.id = m.organization_id
+    WHERE m.organization_id = ? AND m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL`, [organizationId, scheduledMessageId])
+  if (!row) throw new Error(`Failed automatic message ${scheduledMessageId} of ${organizationId} has no conversation to open`)
+  if (row.blocked_at !== null) return
+  const conversationUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: row.location_id, threadId: row.conversation_id })
+  const message = messageNotDeliveredMessage({
+    messageTitle: row.template_title, guest: row.guest_name ? firstName(row.guest_name) : null,
+    organizationName: organizationName({ organizationId, organizationName: row.organization_name }), conversationUrl,
+  })
+  const event = `message_not_delivered:${row.id}:${row.updated_at}`
+  await notifyOwner(env, db, {
+    organizationId, organizationName: message.organizationName, locationId: row.location_id,
+    template: 'message_not_delivered', title: message.title, payload: { request_id: row.conversation_id, deep_link: conversationUrl }, message,
+    ...(row.message_id
+      ? { source: { conversationId: row.conversation_id, messageId: row.message_id }, deliveryEventKey: event }
+      : { idempotencyKey: event, entity: { type: 'scheduled_guest_message', id: row.id }, responsibleRequestId: row.conversation_id }),
   })
 }
 

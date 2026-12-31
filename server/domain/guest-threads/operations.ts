@@ -607,11 +607,11 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   let entry: MessageRow
   try {
     if (channel) {
-      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, deliveryId, messageId, photoCount, commit })
+      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, resend: retryMessageId !== undefined, deliveryId, messageId, photoCount, commit })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, resend: retryMessageId !== undefined, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {
@@ -808,7 +808,7 @@ export async function executeGuestThreadOperation(db: DbClient, input: ExecuteOp
  * A reply nobody is sending right now: an automatic message (no author), or a
  * member's send-later message, sent as that member's own reply.
  */
-export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; replyTo?: string; metaInbound?: MessageRow; metaPublicReply?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
+export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; retryMessageId?: string; replyTo?: string; metaInbound?: MessageRow; metaPublicReply?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
   const outcome = await sendGuestThreadReply(db, { ...input, actorUserId: input.actorUserId ?? null })
   if (outcome.ok) return { outcome, messageId: outcome.message.id }
   const entry = await findMessageByDedupeKey(db, operationDedupeKey(input))

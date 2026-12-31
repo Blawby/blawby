@@ -18,7 +18,7 @@ import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, commentHasKeyword, INSTAG
 import { operationDedupeKey, sendScheduledGuestReply } from './guest-threads/operations'
 import { isDeliverySent } from './guest-threads/deliveries'
 import type { GuestThreadDeliveryStatus } from './guest-threads/types'
-import { planTemplateMessages, planUnreachableStays, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
+import { planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
 export interface MessageTemplateRow {
@@ -283,7 +283,6 @@ export async function saveMessageTemplate(db: DbClient, env: CloudflareEnv & Gue
   }
   if (social && !held) return messageTemplate(saved)
   if (schedule !== null) await planTemplateMessages(db, saved, now)
-  await planUnreachableStays(db, access.organizationId, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
   try {
     for (const message of messages) await publishScheduledGuestMessageChange(db, env, message)
@@ -311,7 +310,6 @@ export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublica
     query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?`, params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
-  await planUnreachableStays(db, access.organizationId, now)
   const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)
   try {
     const messages = ids.length ? await queryAll<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id IN (SELECT value FROM json_each(?))`, [access.organizationId, d1JsonStringSet(ids)]) : []

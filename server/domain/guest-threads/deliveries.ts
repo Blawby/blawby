@@ -321,30 +321,32 @@ export function compareDeliveryStatus(current: string | null, incoming: GuestThr
   return incomingRank > currentRank
 }
 
-async function scheduledDeliveryRecovery(deliveryId: string, status: GuestThreadDeliveryStatus): Promise<BatchQuery[]> {
-  if (!isDeliverySent({ status })) return []
-  const { resolveScheduledDeliveryFailure } = await import('./repository')
-  return [resolveScheduledDeliveryFailure({ query: `SELECT d.message_id FROM guest_thread_deliveries d
-    WHERE d.id = ? AND d.purpose = 'member_reply' AND d.provider <> 'log_only'`, params: [deliveryId] }, new Date().toISOString())]
-}
-
 /** compareDeliveryStatus over the stored status, so the write itself decides: two webhooks racing on one delivery cannot regress it. */
 const STORED_STATUS_RANK = `CASE status ${Object.entries(DELIVERY_STATUS_RANK).map(([status, rank]) => `WHEN '${status}' THEN ${rank}`).join(' ')} ELSE 0 END`
 
-/** Applies a provider-reported status to one delivery, forward only. Returns whether the stored status changed, and whether its arrival closed a task. */
+/** Applies a provider-reported status to one delivery, forward only. Returns whether the stored status changed. */
 export async function advanceDeliveryStatus(
   db: DbClient,
   delivery: { id: string; status: string },
   incoming: GuestThreadDeliveryStatus,
   error: string | null,
-): Promise<{ changed: boolean; closedTask: boolean }> {
-  if (!compareDeliveryStatus(delivery.status, incoming)) return { changed: false, closedTask: false }
-  const [result, recovery] = await executeBatch(db, [{
-    query: `UPDATE guest_thread_deliveries SET status = ?, error = ?, updated_at = ? WHERE id = ? AND (status IS NULL OR (status <> 'failed'
+): Promise<boolean> {
+  if (!compareDeliveryStatus(delivery.status, incoming)) return false
+  const result = await execute(db, `UPDATE guest_thread_deliveries SET status = ?, error = ?, updated_at = ? WHERE id = ? AND (status IS NULL OR (status <> 'failed'
       AND CASE WHEN ? = 'failed' THEN status NOT IN ('delivered', 'read') ELSE ? > ${STORED_STATUS_RANK} END))`,
-    params: [incoming, error, new Date().toISOString(), delivery.id, incoming, DELIVERY_STATUS_RANK[incoming] ?? 0],
-  }, ...await scheduledDeliveryRecovery(delivery.id, incoming)], { operation: 'Advance delivery status' })
-  return { changed: result!.meta.changes > 0, closedTask: recovery !== undefined && recovery.meta.changes > 0 }
+    [incoming, error, new Date().toISOString(), delivery.id, incoming, DELIVERY_STATUS_RANK[incoming] ?? 0])
+  return result.meta.changes > 0
+}
+
+/**
+ * A person's Send again on a reply a provider refused: its failed receipt is
+ * the one send that is made again, once, as that person asked. A receipt that
+ * did not fail, or that another Send again already took, is not sent again.
+ */
+export async function reopenFailedDelivery(db: DbClient, deliveryId: string): Promise<boolean> {
+  const reopened = await execute(db, `UPDATE guest_thread_deliveries SET status = 'pending', error = NULL, dismissed_at = NULL, updated_at = ?
+    WHERE id = ? AND status = 'failed'`, [new Date().toISOString(), deliveryId])
+  return reopened.meta.changes === 1
 }
 
 /**
@@ -395,12 +397,11 @@ export async function applyResendEmailEvent(
     error = CASE WHEN status IN ('accepted','sent','delivered','read') THEN NULL ELSE error END
     WHERE id = ? AND (email_message_id IS NULL OR email_message_id = ?)`, [event.data.message_id, delivery.id, event.data.message_id])
   if (!identity.meta.changes) throw new Error('Email delivery RFC identity changed during webhook processing')
-  const { changed, closedTask } = await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)
-  if (!changed) return 'unchanged'
+  if (!await advanceDeliveryStatus(db, delivery, status, status === 'failed' ? resendFailureReason(event) : null)) return 'unchanged'
   if (delivery.message_id) {
     const message = await queryFirst<{ conversation_id: string; sequence: number }>(db, 'SELECT conversation_id, sequence FROM messages WHERE id = ?', [delivery.message_id])
     if (!message) throw new Error(`Message ${delivery.message_id} for delivery ${delivery.id} not found`)
-    await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: !closedTask || undefined, message: { id: delivery.message_id, sequence: message.sequence } })
+    await publishConversationEvent(env, db, { conversationId: message.conversation_id, type: 'MESSAGE_UPDATE', chat: true, message: { id: delivery.message_id, sequence: message.sequence } })
   }
   return 'advanced'
 }
@@ -426,7 +427,7 @@ export async function recordDeliveryOutcome(
       WHERE id = ? AND status NOT IN ('accepted', 'sent', 'delivered', 'read')
         ${input.status === 'skipped' ? "AND (purpose <> 'owner_alert' OR channel <> 'email' OR (status = 'pending' AND provider_message_id IS NULL))" : ''}`,
     params: [input.status, input.providerMessageId ?? null, input.error ?? null, new Date().toISOString(), input.deliveryId],
-  }, ...more, ...await scheduledDeliveryRecovery(input.deliveryId, input.status), {
+  }, ...more, {
     query: 'SELECT * FROM guest_thread_deliveries WHERE id = ?', params: [input.deliveryId],
   }], { operation: 'Record delivery outcome' })
   const updated = results.at(-1)?.results[0] as GuestThreadDeliveryRow | undefined

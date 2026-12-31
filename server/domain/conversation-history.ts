@@ -1,5 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
-import { bookingEditorPath, conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
+import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
@@ -43,7 +43,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null; manages_messages: number }
 
 type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
@@ -111,6 +111,8 @@ function sessionInThread(value: string | null, locale: string): ConversationHead
 function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
+  /** The viewer may send this message again: their workspace's reply, or an automatic one they manage. */
+  resendable: boolean
   unshownFiles?: number
 }, locale: string): ConversationMessage {
   const deliveries = input.viewerRole === 'member' ? context.deliveriesByMessage.get(message.id) : undefined
@@ -122,8 +124,8 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
-    projected.retryable = message.event_name === MEMBER_REPLY_EVENT
-      && conversationDeliveryFailed(projected.deliveries?.filter(delivery => delivery.channel === 'email'))
+    // A refused reply is sent again as it was written, on the channel it was written for; a photo goes again from the composer.
+    projected.retryable = input.resendable && conversationDeliveryFailed(projected.deliveries)
       && !projected.photos.length && Boolean(projected.body?.trim())
   }
   return projected
@@ -156,7 +158,7 @@ export async function projectSentConversationMessage(
     author: message.author_user_id === userId ? platformText(locale, 'cms.you_08b041') : senderName, viewerRole: role,
     guestName: conversation.kind === 'session' ? platformText(locale, 'cms_metadata.messages.guests') : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
     authorUserId: message.author_user_id, body: message.body, side: message.author_kind === 'guest' ? 'guest' : 'business',
-    sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team',
+    sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team', resendable: message.event_name === MEMBER_REPLY_EVENT,
   }, locale)
   if (conversation.kind === 'team' && message.author_user_id === userId) projected.receipt = teamReceipt(message.sequence, userId, [], locale)
   return projected
@@ -220,7 +222,8 @@ function presentEntries(
     if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
-      automatic, showAlerts: conversation.kind === 'team', unshownFiles }, locale)
+      automatic, showAlerts: conversation.kind === 'team', unshownFiles,
+      resendable: message.event_name === MEMBER_REPLY_EVENT || (scheduled && context.manages_messages === 1) }, locale)
     projected.job = isPlatformMessageAuthor(message.author_kind) && typeof payload.key === 'string' && payload.key.startsWith('job:')
     if (projected.job) {
       projected.job_status = message.job_status ?? null
@@ -276,6 +279,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     query: `WITH authorized AS MATERIALIZED (${access.query})
       SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
+        -- Who may send an automatic message again: whoever may change them.
+        CASE WHEN c.viewer_role = 'member' THEN ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))} ELSE 0 END AS manages_messages,
         -- The order a buyer's conversation is about, for the people who send it.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,
         CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
@@ -490,8 +495,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
       ...(owed && role === 'member' ? { owed: {
-        kind: owed[0], text: owedWork(owed, !unnamedClient && participantName ? firstName(participantName) : null, context.product_kind === 'service', locale, now),
-        ...(owed[0] === 'message_delivery' && conversation.booking_id ? { to: `${bookingEditorPath(context.organization_slug, conversation.booking_id)}/guest` } : {}),
+        kind: owed[0], text: owedWork(owed, context.product_kind === 'service', locale, now),
       } } : {}),
       ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),

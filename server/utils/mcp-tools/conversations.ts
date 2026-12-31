@@ -31,9 +31,13 @@ const listRow = { type: 'object', properties: {
   home: nullableText, when: nullableText, preview: text, preview_from: nullableText, time: text,
   unread: { type: 'boolean', description: 'A message from someone else you have not read, as Messages shows it.' },
   muted_at: { ...nullableText, description: 'When you muted it: you get no message alerts from it. Null when it is not muted.' },
-}, required: ['conversation_id', 'kind', 'title', 'channel', 'home', 'when', 'preview', 'preview_from', 'time', 'unread', 'muted_at'], additionalProperties: false }
+  not_delivered: { type: 'boolean', description: 'A message here was not delivered, the "!" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.' },
+}, required: ['conversation_id', 'kind', 'title', 'channel', 'home', 'when', 'preview', 'preview_from', 'time', 'unread', 'muted_at', 'not_delivered'], additionalProperties: false }
 const cursor = { type: ['integer', 'null'], minimum: 1 }
-const messageEntries = { type: 'array', items: { type: 'object', properties: { id: text, type: { type: 'string', enum: ['message', 'day', 'event'] } }, required: ['id', 'type'] } }
+const messageEntries = { type: 'array', items: { type: 'object', properties: { id: text, type: { type: 'string', enum: ['message', 'day', 'event'] },
+  receipt: { ...nullableText, description: 'What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.' },
+  retryable: { type: 'boolean', description: 'A message that was not delivered and can be sent again as it was written: Try again in Messages.' },
+}, required: ['id', 'type'] } }
 const messageWindow = { type: 'object', properties: { before: cursor, oldest: cursor, newest: cursor, read_through: cursor }, required: ['before', 'oldest', 'newest', 'read_through'] }
 const capabilities = { type: 'object', properties: {
   can_manage_participants: { type: 'boolean' }, can_invite_guest: { type: 'boolean' }, can_leave: { type: 'boolean' },
@@ -53,6 +57,8 @@ const messagePage = { type: 'object', properties: {
   page: messageWindow,
   viewer_role: { const: 'member' },
   capabilities,
+  failed_sends: { type: 'array', description: 'Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.',
+    items: { type: 'object', properties: { id: text, title: text, reason: text, sent_at: text, body: text }, required: ['id', 'title', 'reason', 'sent_at'] } },
 }, required: ['conversation', 'entries', 'page', 'viewer_role', 'capabilities'] }
 const earlierPage = { type: 'object', properties: { conversation_id: text, entries: messageEntries, page: messageWindow }, required: ['conversation_id', 'entries', 'page'] }
 const CONVERSATION_STATES = ['read', 'unread', 'archived', 'restored', 'muted', 'unmuted']
@@ -115,7 +121,7 @@ export async function handleConversationTools(ctx: McpExecutorContext): Promise<
       const window = mcpPageWindow(args, resource)
       const options = { ...filter, userId, limit: window.limit + 1, offset: window.offset }
       const { threads: rows, has_unread } = await readWorkspaceInbox(db, organizationId, options)
-      const conversations = rows.slice(0, window.limit).map(row => ({ conversation_id: row.id, kind: row.kind, title: row.title, channel: row.channel, home: row.home, when: row.when, preview: row.preview, preview_from: row.preview_from, time: row.time, unread: row.unread, muted_at: row.muted_at ?? null }))
+      const conversations = rows.slice(0, window.limit).map(row => ({ conversation_id: row.id, kind: row.kind, title: row.title, channel: row.channel, home: row.home, when: row.when, preview: row.preview, preview_from: row.preview_from, time: row.time, unread: row.unread, muted_at: row.muted_at ?? null, not_delivered: row.not_delivered === true }))
       return { conversations, has_unread, page_info: mcpPageInfo(window, conversations.length, rows.length > window.limit, resource) }
     }
     case 'list_conversation_recipients': return { current_user_id: userId, members: await listTeamMembers(env, principal) }

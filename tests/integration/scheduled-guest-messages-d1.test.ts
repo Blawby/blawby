@@ -5,18 +5,15 @@ import { Miniflare } from 'miniflare'
 import { H3Event } from 'nitro/h3'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
-import { cancelStay, createStay, updateStay, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, type StayAccess } from '../../server/domain/stays.ts'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplates, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { guestMessageDueAt } from '../../server/domain/guest-message-schedule.ts'
 import { planSourceMessages, resendScheduledGuestMessage, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { prepareToday } from '../../server/domain/today.ts'
-import { closeTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
-import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, bookingEditorPath, type ConversationPage } from '../../shared/messages-contract.ts'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, type ConversationPage } from '../../shared/messages-contract.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import type { DashboardInvalidation } from '../../shared/dashboard-invalidations.ts'
-import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
+import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
@@ -98,38 +95,9 @@ test('the business outbox sends due messages, leaves future ones pending and rec
       assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
     }
 
-    // Phone alone, with no email and no Blawby account, is nowhere to send: nothing is stored for Dee, and her stay is one task naming the first message waiting.
-    const deeMessages = async () => (await db.prepare('SELECT template_title, status FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(dee.id).all()).results
-    const deeContact = async () => (await db.prepare("SELECT kind, subject_type, title, status FROM tasks WHERE dedupe_key = ?").bind(`guest_contact:${dee.id}`).all()).results
-    assert.deepEqual(await deeMessages(), [])
-    assert.deepEqual(await deeContact(), [{ kind: 'message_delivery', subject_type: 'booking', title: 'Welcome', status: 'open' }])
-
-    // Fay booked an hour ago with no email, so her welcome fell due while nothing could reach her. Her email plans what her booking would have, and the welcome goes at once.
-    const fay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'fay', check_in_date: day(33), check_out_date: day(34), adults: 1, guest_name: 'Fay', total_minor: 15_000 })
-    const hourAgo = new Date(Date.now() - 3_600_000).toISOString(), earlier = new Date(Date.now() - 7_200_000).toISOString()
-    await db.prepare('UPDATE bookings SET created_at = ?, received_at = ? WHERE id = ?').bind(hourAgo, hourAgo, fay.id).run()
-    await db.prepare('UPDATE message_templates SET schedule_enabled_at = ? WHERE id = ?').bind(earlier, welcome.id).run()
-    await queue.drain(env, 'stay.changed')
-    assert.equal(await planned(fay.id, welcome.id), null)
-    await updateStay(db, env, manager, fay.id, { version: fay.version, guest_email: 'fay@example.test' }, 'en')
-    await queue.drain(env, 'stay.changed')
-    assert.deepEqual([(await planned(fay.id, welcome.id))?.status, (await planned(fay.id, welcome.id))?.due_at], ['pending', new Date(Date.parse(hourAgo) + 5 * 60_000).toISOString()])
-    assert.equal((await planned(fay.id, arrival.id))?.status, 'pending')
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0 })
-    assert.deepEqual(await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND event_name = 'thread.scheduled_message'").bind(fay.conversation_id).first(), { body: 'Hey Fay, thanks for booking.' })
-    assert.equal(await db.prepare('SELECT status FROM tasks WHERE dedupe_key = ?').bind(`guest_contact:${fay.id}`).first('status'), 'done')
-
-    // Gil's request was dismissed. His email still sends him what waited, and the request stays dismissed.
-    const owner = await taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId: 'm-owner', userId: OWNER, role: 'owner' }, { env }))
-    const gil = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'gil', check_in_date: day(36), check_out_date: day(37), adults: 1, guest_name: 'Gil', total_minor: 15_000 })
-    await db.prepare('UPDATE bookings SET created_at = ?, received_at = ? WHERE id = ?').bind(hourAgo, hourAgo, gil.id).run()
-    await queue.drain(env, 'stay.changed')
-    const gilContact = () => db.prepare('SELECT id, status FROM tasks WHERE dedupe_key = ?').bind(`guest_contact:${gil.id}`).first<{ id: string; status: string }>()
-    await closeTask(db, owner, (await gilContact())!.id, { status: 'skipped', env })
-    await updateStay(db, env, manager, gil.id, { version: gil.version, guest_email: 'gil@example.test' }, 'en')
-    await queue.drain(env, 'stay.changed')
-    assert.deepEqual([(await planned(gil.id, welcome.id))?.status, (await gilContact())?.status], ['pending', 'skipped'])
-    assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, new Date().toISOString()), { sent: 1, failed: 0 })
+    // Phone alone, with no email and no Blawby account, is nowhere to send: Dee's messages are planned as anyone's, and each fails when it is due.
+    const deeMessages = async () => (await db.prepare('SELECT template_title, status, error_code FROM scheduled_guest_messages WHERE booking_id = ? ORDER BY due_at').bind(dee.id).all()).results
+    assert.deepEqual(await deeMessages(), [{ template_title: 'Welcome', status: 'pending', error_code: null }, { template_title: 'Arrival', status: 'pending', error_code: null }])
 
     // Eve's conversation is addressed through Channex. The provider's answer to
     // the read before any send is malformed, so nothing is sent and the
@@ -151,12 +119,13 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     // Ten minutes later every welcome is due and no arrival note is.
     const later = new Date(Date.now() + 10 * 60_000).toISOString()
     try {
-      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 2, failed: 1 })
+      assert.partialDeepStrictEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 2, failed: 2 })
     } finally { globalThis.fetch = realFetch }
     assert.deepEqual(providerCalls.filter(call => call.startsWith('POST')), [])
     const providerFailed = (await planned(eve.id, welcome.id))!
     assert.deepEqual([providerFailed.status, providerFailed.error_code, providerFailed.error_field, providerFailed.message_id, providerFailed.sent_at], ['failed', 'DELIVERY_FAILED', 'delivery', null, null])
     assert.ok(providerFailed.reason)
+    assert.deepEqual((await deeMessages())[0], { template_title: 'Welcome', status: 'failed', error_code: 'DELIVERY_FAILED' })
 
     const sent = (await planned(ana.id, welcome.id))!
     assert.equal(sent.status, 'sent')
@@ -164,17 +133,6 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual(await db.prepare('SELECT e.conversation_id, e.author_kind, e.author_user_id, e.event_name, e.body, d.channel, d.purpose, d.status FROM messages e JOIN guest_thread_deliveries d ON d.message_id = e.id WHERE e.id = ?').bind(sent.message_id).first(), {
       conversation_id: ana.conversation_id, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: null, event_name: 'thread.scheduled_message', body: 'Hey Ana, thanks for booking.', channel: 'email', purpose: 'scheduled_message', status: 'sent',
     })
-    const read = async (at: string) => { const plan = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(at) }); return await plan.read(await executeBatch(db, plan.queries)) }
-    const today = await read(later)
-    // A message a provider refused says it didn't send and opens its conversation, where the reason is.
-    const delivery = today.cards.find(card => card.headline === 'Welcome to Eve didn’t send')
-    assert.deepEqual([delivery?.action, delivery?.to], [{ title: 'Open conversation', detail: '', icon: 'i-lucide-messages-square' }, `/dashboard/org/messages/${eve.conversation_id}/reservation/${eve.id}?pane=beside`])
-    assert.ok(!today.cards.some(card => card.headline === 'Welcome to Dee didn’t send'))
-    const contact = today.cards.find(card => card.headline === 'Add Dee’s email')
-    assert.deepEqual([contact?.action, contact?.to], [{ title: 'Add email', detail: 'Welcome', icon: 'i-lucide-pencil' }, `${bookingEditorPath('org', dee.id)}/guest?${new URLSearchParams({ back: '/dashboard/org' })}`])
-    const { sections } = await listTasks(db, owner, parseTaskListQuery({ kind: 'message_delivery' }), new Date(later))
-    const contactTask = sections.flatMap(section => section.tasks).find(task => task.booking_id === dee.id)
-    assert.deepEqual([contactTask?.title, contactTask?.detail], ['Add Dee’s email', 'Welcome'])
     for (const stay of [ana, cy, eve]) assert.equal((await planned(stay.id, arrival.id))?.status, 'pending')
 
     // A failed message shows in its conversation with why, and can be sent again.
@@ -195,7 +153,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
 
     // A repeated run sends nothing again and changes no recorded outcome.
     assert.deepEqual(await sendDueOutbox(db, channexEnv, ORG, later), { sent: 0, failed: 0, next: (await planned(ana.id, arrival.id))?.due_at })
-    assert.equal(await db.prepare("SELECT count(*) AS n FROM messages WHERE event_name = 'thread.scheduled_message'").first('n'), 4)
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM messages WHERE event_name = 'thread.scheduled_message'").first('n'), 2)
 
     // A schedule saved after its event has passed records the miss instead of sending late.
     const lateNote = await saveMessageTemplate(db, env, manager, null, { title: 'Pre-arrival', body: 'Your stay is a week away.', schedule: { trigger: 'check_in', offset_days: -7, local_time: '09:00', product_ids: [cabin.id] } })
@@ -211,7 +169,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const changed = await saveMessageTemplate(db, env, manager, lateNote.id, { title: 'Pre-arrival', body: 'Your stay is coming up.', version: lateNote.version,
       schedule: { trigger: 'check_in', offset_days: -6, local_time: '09:00', product_ids: [cabin.id] } })
     assert.equal((await planned(cy.id, lateNote.id))?.body, 'Your stay is coming up.')
-    assert.deepEqual((await publications()).slice(observed).filter(event => event.type === 'MESSAGE_UPDATE').map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, eve, fay, gil].map(stay => stay.conversation_id).sort())
+    assert.deepEqual((await publications()).slice(observed).filter(event => event.type === 'MESSAGE_UPDATE').map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, dee, eve].map(stay => stay.conversation_id).sort())
     observed = (await publications()).length
     const cyNote = (await planned(cy.id, lateNote.id))!
     await cancelScheduledGuestMessage(db, env, manager, cyNote.id!)
@@ -221,7 +179,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await deleteMessageTemplate(db, env, manager, lateNote.id, changed.version)
     assert.equal(await db.prepare('SELECT count(*) FROM message_templates WHERE id = ?').bind(lateNote.id).first('count(*)'), 0)
     assert.deepEqual(await db.prepare('SELECT template_id, status FROM scheduled_guest_messages WHERE id = ?').bind(cyNote.id).first(), { template_id: null, status: 'cancelled' })
-    assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, eve, fay, gil].map(stay => stay.conversation_id).sort())
+    assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, cy, dee, eve].map(stay => stay.conversation_id).sort())
     // The constraint migration must preserve the linked delivery on an existing template.
     const migration = readFileSync('migrations/0007_automatic_message_days.sql', 'utf8')
     await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
@@ -317,15 +275,6 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(deliveredReview?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(deliveredReview?.message_id).first(),
       { conversation_id: ana.conversation_id, body: 'Thanks for staying. We would love your feedback.' })
-
-    await sendDueOutbox(db, env, ORG, dee.ends_at)
-    assert.deepEqual(await db.prepare('SELECT status, closed_at FROM tasks WHERE kind = ? AND subject_id = ?')
-      .bind('message_delivery', dee.id).first(), { status: 'cancelled', closed_at: dee.ends_at })
-    assert.deepEqual(await deeMessages(), [])
-    const checkoutToday = prepareToday({ slug: 'org', userId: OWNER, range: 'today', now: new Date(dee.ends_at) })
-    const checkoutFeed = await checkoutToday.read(await executeBatch(db, checkoutToday.queries))
-    assert.ok(checkoutFeed.cards.some(card => card.id === `departure:${dee.id}`))
-    assert.ok(!checkoutFeed.cards.some(card => card.id === contact?.id))
 
     const zone = 'America/Denver'
     const relativeDay = { trigger: 'check_in' as const, offset_days: -1, product_ids: [cabin.id] }

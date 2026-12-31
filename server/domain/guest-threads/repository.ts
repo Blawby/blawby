@@ -6,7 +6,7 @@ import { isPlatformMessageAuthor, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/sh
 import { HTTPError } from 'nitro'
 import { BOOKING_ENDS_SQL, bookingDay, parseGuestRequest, stayRequestPayBySql, stayRequestRespondBySql } from '~/server/domain/requests'
 import {
-  MEMBER_REPLY_EVENT, MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
+  MIRRORED_EVENT, OPENING_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL, SUPPORT_CONVERSATION_SQL,
   addressedToSql, archiveQuery, muteQuery, isEventMessage, conversationAccessDenied, participantGuard, guestConversationMemberSql, guestVisibleSql, listUnreadIds, messageHasContentSql, unreadSql, type ConversationGuard, type MessageRow,
 } from '~/server/domain/conversations'
 import { messagePreview } from './attachments'
@@ -24,24 +24,6 @@ import { jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatch
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
-
-/**
- * A business response is visible on the web or evidenced by the guest's real
- * delivery, or is the host's own message on Airbnb. Blawby's replies sent
- * through Airbnb are not mirrored back (channel-messages.ts), so a mirrored
- * host message is one typed on Airbnb.
- */
-function successfulBusinessReplySql(reply: string): string {
-  return `(${reply}.author_kind = 'member' AND ${messageHasContentSql(reply)} AND (
-    (${reply}.event_name = '${MEMBER_REPLY_EVENT}' AND (${reply}.channel = 'web' OR EXISTS (
-      SELECT 1 FROM guest_thread_deliveries delivery
-      WHERE delivery.message_id = ${reply}.id AND delivery.purpose = 'member_reply'
-        AND delivery.provider <> 'log_only' AND NULLIF(TRIM(delivery.provider_message_id), '') IS NOT NULL
-        AND delivery.status IN ('accepted', 'sent', 'delivered', 'read')
-    ))) OR (${reply}.event_name = '${MIRRORED_EVENT}' AND ${reply}.channel = 'airbnb'
-      AND NULLIF(TRIM(json_extract(${reply}.payload_json, '$.provider_message_id')), '') IS NOT NULL)
-  ))`
-}
 
 /**
  * The booking a conversation is about.
@@ -344,6 +326,8 @@ type ListRow = {
   session_booked: number | null
   /** The kind of the viewer's oldest open task about this conversation's booking, class date or order. */
   owed_task: string | null
+  /** A message here was not delivered and nobody has sent it again or dismissed it. */
+  not_delivered: number
   product_kind: ProductKind | null
   vertical: string | null
   record_image_url: string | null
@@ -464,6 +448,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END AS session_booked,
       -- The work the viewer owes in this conversation, which takes its row as Airbnb's Priority does.
       ${opts.buyerAudience ? 'NULL' : owedTaskSql('gt', jobVisibleSql('t', 'page.viewer_user_id'))} AS owed_task,
+      ${opts.buyerAudience ? '0' : `CASE WHEN gt.kind = 'team' THEN 0 ELSE ${notDeliveredSql('gt')} END`} AS not_delivered,
       booked_product.kind AS product_kind, o.vertical,
       job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,
       CASE WHEN job_task.kind = 'turnover' THEN ${turnoverGuestSql('gt')} END AS job_guest_name, op.party_size AS job_party, json_extract(told_job.payload_json, '$.job') AS told_job,
@@ -585,6 +570,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         id: row.id, ...opts.includeSortKey && { last_message_at: row.placed_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
         channel: 'direct', home: title, when: booked,
         preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: notice && !opts.buyerAudience ? update(locale) : from, preview_notice: notice,
+        ...row.not_delivered === 1 && { not_delivered: true as const },
         ...sent, unread: row.unread === 1, markable: row.markable === 1, ...seat, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
@@ -593,7 +579,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
     const shownName = opts.buyerAudience ? row.organization_name
       : request && !support && party > 1 && row.product_kind !== 'service' ? platformText(locale, 'cms_metadata.today.name_s_group_of_count', { name: firstName(guestName), count: party }) : guestName
     const traveler = opts.buyerAudience && row.user_id !== opts.userId
-    const owed = support ? null : owedText(row, guestName, locale, now)
+    const owed = support ? null : owedText(row, locale, now)
     const inquiry = request?.kind === 'booking' ? request.payload.inquiry : undefined
     return {
       id: row.id,
@@ -612,6 +598,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         : request?.kind === 'contact' && !request.payload.career_application && row.support_case !== 1 && row.order_number === null && !opts.buyerAudience ? platformText(locale, 'cms_metadata.messages.inquiry') : null),
       // The work the viewer owes here, as Airbnb's Priority row says "Add note for guest request".
       ...owed && { owed },
+      ...row.not_delivered === 1 && { not_delivered: true as const },
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_notice: notice,
       // Blawby's own notice is "Blawby update: …" to the business, as Airbnb heads its own; to its guest, it is the business's.
@@ -671,8 +658,8 @@ type LatestMessage = { authorKind: MessageRow['author_kind']; actorUserId: strin
 const update = (locale: string) => platformText(locale, 'cms_metadata.messages.blawby_update')
 
 /** What the viewer owes in a conversation, as its Priority row says it. */
-const owedText = (row: ListRow, guestName: string, locale: string, now: Date) => row.owed_task === null ? null
-  : owedWork(JSON.parse(row.owed_task) as OwedTask, firstName(guestName), row.product_kind === 'service', locale, now)
+const owedText = (row: ListRow, locale: string, now: Date) => row.owed_task === null ? null
+  : owedWork(JSON.parse(row.owed_task) as OwedTask, row.product_kind === 'service', locale, now)
 
 function previewFrom(message: LatestMessage, context: { guestName: string; viewerId: string; primaryGuestId: string | null; buyer: boolean; business: string; locale: string }): string {
   // The booking's own opening message is the guest's, as the conversation draws it.
@@ -843,18 +830,6 @@ export function prepareUnreadMailboxes(now = new Date()) {
 /** Which of these conversations the viewer has unread, by the one statement. */
 export { listUnreadIds }
 
-/** A successful manual reply can resolve a failed scheduled delivery for the same booking. */
-export function resolveScheduledDeliveryFailure(message: BatchQuery, now: string): BatchQuery {
-  return {
-    query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ?
-      WHERE kind = 'message_delivery' AND status = 'open' AND subject_type = 'scheduled_guest_message' AND subject_id IN (
-        SELECT m.id FROM messages reply JOIN conversations c ON c.id = reply.conversation_id AND c.kind = 'booking'
-        JOIN scheduled_guest_messages m ON m.booking_id = c.booking_id AND m.organization_id = c.organization_id
-        WHERE reply.id = (${message.query}) AND ${successfulBusinessReplySql('reply')} AND reply.occurred_at > m.updated_at)`,
-    params: [now, now, ...(message.params ?? [])],
-  }
-}
-
 /** Booking mutations also reconcile approval and change requests. */
 export function conversationTaskQueries(conversationId: string | BatchQuery, now: string): BatchQuery[] {
   const conversation = typeof conversationId === 'string' ? { query: '?', params: [conversationId] } : conversationId
@@ -949,6 +924,50 @@ export async function setConversationSeat(db: DbClient, input: { organizationId:
  * A conversation the quiet rule keeps in Past cannot be brought back by
  * unarchiving, and a blocked one is in Blocked, not in either.
  */
+/** A reply's deliveries to the guest: a member's own, or one the outbox sent. Alerts to the business are not the message's delivery. */
+const REPLY_PURPOSES_SQL = "('member_reply', 'scheduled_message')"
+
+/** A scheduled message of this conversation that failed before any of it reached the thread: its send-later reply's own, or its booking's. */
+const failedSendSql = (conversation: string, scheduled: string) => `${scheduled}.organization_id = ${conversation}.organization_id AND ${scheduled}.status = 'failed'
+  AND ${scheduled}.message_id IS NULL AND ${scheduled}.task_id IS NULL
+  AND (${scheduled}.conversation_id = ${conversation}.id OR (${scheduled}.conversation_id IS NULL AND ${conversation}.kind = 'booking' AND ${scheduled}.booking_id = ${conversation}.booking_id))`
+
+/**
+ * Whether a message in this conversation was not delivered, as iOS Messages marks the conversation: a reply every delivery of which
+ * failed and nobody dismissed, or a scheduled message that never reached it. Sending it again, or dismissing it, takes the mark away.
+ */
+export const notDeliveredSql = (conversation: string) => `(EXISTS (SELECT 1 FROM messages fm JOIN guest_thread_deliveries fd ON fd.message_id = fm.id
+    WHERE fm.conversation_id = ${conversation}.id AND fd.purpose IN ${REPLY_PURPOSES_SQL} AND fd.status = 'failed' AND fd.dismissed_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries sd WHERE sd.message_id = fm.id AND sd.purpose IN ${REPLY_PURPOSES_SQL}
+        AND sd.status IN ('accepted', 'sent', 'delivered', 'read')))
+  OR EXISTS (SELECT 1 FROM scheduled_guest_messages fs WHERE ${failedSendSql(conversation, 'fs')}))`
+
+/**
+ * Dismiss: the person has seen that this conversation's messages were not delivered and will not send them again. A reply keeps its
+ * Not delivered under it in the conversation; a scheduled message that never reached it is cancelled, as its own Cancel would, by whoever could.
+ */
+export async function dismissNotDelivered(db: DbClient, input: { organizationId: string; conversationId: string; userId: string }): Promise<{ not_delivered: boolean }> {
+  const now = new Date().toISOString()
+  const manager = `EXISTS (SELECT 1 FROM member mm WHERE mm.organizationId = ? AND mm.userId = ? AND ${roleMatchesSql('mm.role', rolesAllowing({ operations: ['update'] }))})`
+  const [, , after] = await executeBatch(db, [{
+    query: `UPDATE guest_thread_deliveries SET dismissed_at = ?, updated_at = ? WHERE status = 'failed' AND dismissed_at IS NULL AND purpose IN ${REPLY_PURPOSES_SQL}
+      AND message_id IN (SELECT id FROM messages WHERE organization_id = ? AND conversation_id = ?)`,
+    params: [now, now, input.organizationId, input.conversationId],
+  }, {
+    query: `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = NULL, error_field = NULL,
+        error_code = CASE WHEN author_user_id IS NULL THEN 'cancelled_by_manager' ELSE 'cancelled_by_author' END, updated_at = ?
+      WHERE id IN (SELECT fs.id FROM conversations c JOIN scheduled_guest_messages fs ON ${failedSendSql('c', 'fs')}
+        WHERE c.organization_id = ? AND c.id = ? AND ((fs.author_user_id IS NULL AND ${manager}) OR fs.author_user_id = ?))`,
+    params: [now, input.organizationId, input.conversationId, input.organizationId, input.userId, input.userId],
+  }, {
+    // What stays is a scheduled message this person cannot cancel: the row says so, as its Cancel would refuse.
+    query: `SELECT ${notDeliveredSql('c')} AS not_delivered FROM conversations c WHERE c.organization_id = ? AND c.id = ?`, params: [input.organizationId, input.conversationId],
+  }], { operation: 'Dismiss not delivered' })
+  const left = after!.results[0] as { not_delivered: number } | undefined
+  if (!left) conversationAccessDenied()
+  return { not_delivered: left.not_delivered === 1 }
+}
+
 export async function archiveConversation(db: DbClient, input: { organizationId: string; conversationId: string; userId: string; archived: boolean; guard?: ConversationGuard }): Promise<{ archived: boolean }> {
   const now = new Date().toISOString()
   const rule = pastByRuleSql(now)

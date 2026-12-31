@@ -23,7 +23,7 @@ export default defineHandler(async event => {
   const query = getQuery(event)
   const actions = query.view === 'workspaces'
   if (query.view !== undefined && !actions) throw new HTTPError({ statusCode: 400, message: 'Choose a valid workspace view', data: { code: 'INVALID_QUERY', field: 'view' } })
-  const prepare = (user: string | BatchQuery) => prepareAccountWorkspaces(event, user, { activeOnly: query.onboarding_status === 'active', actions })
+  const prepare = (user: string | BatchQuery) => prepareAccountWorkspaces(event, user, { activeOnly: query.onboarding_status === 'active', actions, unread: query.unread === 'true' })
   let plan: ReturnType<typeof prepare> | undefined
   const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
   const session = await getAuthSession(event, env, { document, authoritative: true })

@@ -22,5 +22,5 @@ const props = defineProps<{ options: string[]; choices?: {value:string; label:st
 const zone = defineModel<string | null>({ required: true })
 const searchId = useId()
 const { t } = useI18n()
-const items = computed(() => props.choices ?? props.options.map(value => ({ value, label: `${timezoneLabel(value)} (${value})` })))
+const items = computed(() => props.choices ?? props.options.map(value => ({ value, label: timezoneLabel(value) })))
 </script>

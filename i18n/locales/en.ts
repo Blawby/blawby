@@ -225,7 +225,7 @@ export default {
     "prepayment_per_guest": "A deposit of {amount} per guest is paid when you book. The rest of the price is paid to the business at the start.",
     "prepayment_per_booking": "A deposit of {amount} is paid when you book. The rest of the price is paid to the business at the start.",
     "cancel_deposit_kept": "The deposit of {amount} is non-refundable, so it won't be returned.",
-    "cancel_refund": "You'll get a full refund.",
+    "cancel_refund": "You'll get {amount} back.",
     "cancel_no_refund": "It's less than {window} before the start time, so your payment won't be refunded.",
     "cancel_closed": "Online cancellation closed {window} before the start time. Contact the business to cancel.",
     "reservation_heading": "Reservation policies",
@@ -239,6 +239,7 @@ export default {
     "accessibility": "Please contact us before booking if you need accessibility arrangements."
   },
   "stay": {
+    "sign_in_to_message_host": "Sign in to message your host",
     "all_day": "All day",
     "group_stays": "{group} stays for {count} more day | {group} stays for {count} more days",
     "phase_cancelled": "Reservation cancelled",
@@ -469,6 +470,8 @@ export default {
     "date_unavailable": "Date unavailable"
   },
   "booking": {
+    "due_at_venue": "Payment is due at the venue.",
+    "due_to_business": "Payment is due to {business}.",
     "refundable_deposit": "Refundable deposit of {amount}, paid to the host separately",
     "retainer_in_trust": "Retainer of {amount} held in trust, paid to the firm separately",
     "confirmed": "Booking confirmed",
@@ -936,6 +939,25 @@ export default {
       "make_new": "Make a New Reservation",
       "toast_cancel_failed": "Failed to cancel reservation",
       "toast_refund_failed": "Could not retry your deposit refund. Please try again."
+    },
+    "consultation_cancel": {
+      "title": "Cancel consultation",
+      "checking": "Checking consultation details...",
+      "cancel_visit": "Cancel your consultation?",
+      "booking_for": "Consultation for:",
+      "date": "Date:",
+      "time": "Time:",
+      "confirm": "Confirm Cancellation",
+      "keep": "Keep Consultation",
+      "cancelled_title": "Consultation Cancelled",
+      "cancelled_desc": "Your consultation on {date} has been cancelled. You can request a new time whenever you're ready.",
+      "back_home": "Back to Home",
+      "invalid_link": "Invalid Link",
+      "invalid_link_desc": "We could not find a consultation matching this link. It may already have been cancelled or expired.",
+      "make_new": "View practice areas",
+      "toast_cancel_failed": "Failed to cancel consultation",
+      "retry_refund": "Retry refund",
+      "toast_refund_failed": "Could not retry your refund. Please try again."
     },
     "experience_cancel": {
       "title": "Cancel booking",
@@ -2511,6 +2533,7 @@ export default {
     "search_tasks": "Search tasks",
     "invalid_task_return": "Choose where to return from this task.",
     "task_conversation_unavailable": "The job conversation isn’t available.",
+    "job_conversation_pending": "Conversation is being set up",
     "only_visible_to_you": "Only visible to you",
     "recent": "Recent",
     "payment_fees_deducted": "Fees deducted at capture",

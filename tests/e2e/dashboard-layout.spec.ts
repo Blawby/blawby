@@ -1422,9 +1422,10 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     page.off('request', observeJourney)
     // Count across the whole visit so a speculative request would also count.
     const detailPath = resolveDashboardRoute(reservationPath)!.documentPath
+    // A wide screen reads it with its conversation, in one request that names both documents.
     const detailReads = await page.evaluate(path => performance.getEntriesByType('resource')
       .map(entry => new URL(entry.name))
-      .map(url => url.pathname + url.search)
+      .flatMap(url => [url.pathname + url.search, ...url.searchParams.getAll('path')])
       .filter(url => url === path), detailPath)
     expect(detailReads).toEqual([detailPath])
     await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify({ detailReads, journeyRequests }, null, 2))

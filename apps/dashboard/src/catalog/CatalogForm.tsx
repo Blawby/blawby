@@ -1032,15 +1032,15 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
         setRemedies({ message: say(cause), sent: submission(), links: refused.data.links.flatMap(entry => isRecord(entry) && typeof entry.label === 'string' && typeof entry.to === 'string' ? [{ label: entry.label, to: entry.to }] : []) })
         return false
       }
-      if (doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
+      const article = doc.fields.find(field => field.article_blocks)
+      // Only an article is carried onto the record as reread: a page section names its fields by where it stands, so its refusal is said and the draft stays.
+      if (article && doc.save_status && commit.kind === 'submit_request' && commit.method === 'PATCH' && responseStatus(cause) === 409) {
         // The record is read again and the save goes on from it: past someone else's change to anything not written here, and by the writer's word over one that is.
         await saved()
-        // Only an article's refusals are said in the document's words; another record's second refusal may be its own (a path already taken), so it is said as the server said it.
-        if (again) setFailure(doc.fields.some(field => field.article_blocks) ? doc.save_status.changed : say(cause))
+        if (again) setFailure(doc.save_status.changed)
         else changedElsewhere.current = true
         return false
       }
-      const article = doc.fields.find(field => field.article_blocks)
       const refusedAt = article && typeof refused?.data.block_index === 'number' ? articleOf(articleBlocks(article, draft))[refused.data.block_index] : undefined
       if (refused && article && refusedAt) {
         refuseBlock(article, refusedAt, refused.code === 'CONTENT_BLOCK_LINK_INVALID' ? 'invalid_link' : 'refused_section')

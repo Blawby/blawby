@@ -2265,6 +2265,8 @@ export async function updateTask(db: DbClient, viewer: TaskViewer, taskId: strin
   const assigned = touchesAssignee ? await readTaskAssignee(db, viewer.principal.organizationId, body, current.kind === 'maintenance') : current.assigned_member_id
   if (assigned === null && isJobTask(current)) fail(422, 'JOB_ASSIGNEE_REQUIRED', 'A job always has someone doing it: choose a member', 'assigned_member_id')
   const startsAt = body.starts_at === undefined ? current.starts_at : instant(body.starts_at, 'starts_at')
+  // A change's task carries when the proposal expires, which closes it, so nobody reschedules it.
+  if (current.kind === 'booking_change' && startsAt !== current.starts_at) fail(422, 'INVALID_TASK_FIELD', 'This task expires with the change it is about', 'starts_at')
   const dueAt = dueInstant(body.due_at === undefined ? current.due_at : dueInput(body.due_at), startsAt, current.timezone)
   const notes = body.notes === undefined ? current.notes : text(body.notes, 'notes', isJobTask(current) ? JOB_NOTES_MAX : 5000)
   const title = body.title === undefined ? current.title : current.kind === 'custom' || current.kind === 'maintenance' ? text(body.title, 'title', 200, true) : fail(422, 'INVALID_TASK_FIELD', 'This task takes its title from what it is about', 'title')

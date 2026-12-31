@@ -276,11 +276,14 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       return place.title
     })
     const scopes = locationId ? [locationId] : [null, ...locations.map(place => place.id)]
-    const price = formatProductPriceRange(summarizeProductPrices(product.variants, scopes.map(location_id => ({ currency, location_id }))))
+    const prices = summarizeProductPrices(product.variants, scopes.map(location_id => ({ currency, location_id })))
+    // A table held for nothing is listed with no price, rather than as costing $0.00.
+    const freeTable = product.kind === 'table' && prices.highest?.unit_amount === 0
+    const price = formatProductPriceRange(prices)
     const note = product.details[PRICING_NOTE_HANDLE]
     return {
       id: product.id, label: internalName ?? product.stay?.internal_name ?? product.name,
-      summary: [price ?? (typeof note === 'string' && note.trim() ? note : t('no_price_set')), product.booking?.held_online ? t('online') : null, ...bindings,
+      summary: [freeTable ? null : price ?? (typeof note === 'string' && note.trim() ? note : t('no_price_set')), product.booking?.held_online ? t('online') : null, ...bindings,
         ...(!bindings.length && !product.booking?.held_online ? [t('no_locations_set')] : [])].filter(Boolean).join(' · '),
       to: `${base}/${product.id}${locationId ? `?location_id=${encodeURIComponent(locationId)}&kind=${product.kind}` : ''}`,
       native: product.kind === 'stay' ? 'stay' : 'offering',

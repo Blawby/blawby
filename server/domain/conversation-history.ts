@@ -30,7 +30,7 @@ import { ONGOING_RENT_SQL } from './payments'
 import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
+import { bookingConfirmedAtSql, bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
 import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, jobReminderText, owedTaskSql, owedWork, type OwedTask, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
@@ -53,6 +53,8 @@ type ReservationFacts = {
   created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: BookingStatus; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
   trip: { location: string | null; cover: MediaPresentation | null; actual_check_out_date: string | null; ongoing_rent: 0 | 1; respond_by: string | null; pay_by: string | null } | null
   confirmation: { at: string; message_id: string; event: 'booking.confirm' | 'payment.payment_captured' } | null
+  /** Whether the booking was ever confirmed: a cancellation does not unsay it. */
+  was_confirmed: 0 | 1
 }
 
 function reservationInThread(context: HistoryContext, viewer: { conversation: ConversationRow; role: ConversationViewerRole }, now: Date, locale: string): ConversationHeader['reservation'] {
@@ -64,7 +66,7 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
   const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
   const summary = [context.record_title, dates].filter(Boolean).join(' · ')
   let confirmation = null
-  if (facts.status === 'confirmed' && conversation.kind === 'booking') {
+  if (facts.was_confirmed === 1 && conversation.kind === 'booking') {
     // A stay is a reservation of guests; anything else is named as its business names it: a law firm's consultation of clients.
     const words = facts.stay ? null : resolveBookingPresentation(facts.product_kind, facts.vertical, locale)
     const party = words ? words.formatCount(facts.party_size) : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: facts.party_size, value: facts.party_size })
@@ -371,7 +373,12 @@ export function prepareConversationPage({ conversationId, userId, organizationId
             LEFT JOIN business_locations place ON place.organization_id = home.organization_id AND place.id = home.location_id
             WHERE home.organization_id = b.organization_id AND home.product_id = b.product_id
           )) END,
-          'confirmation', CASE WHEN c.kind = 'booking' AND b.status = 'confirmed' THEN
+          -- Cancelled after it was confirmed: a stay request was paid for, and nothing records the booking leaving straight from pending.
+          'was_confirmed', CASE b.status WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 0 ELSE
+            (${stayRequestRespondBySql('b')} IS NULL OR ${bookingConfirmedAtSql('b')} IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM messages left_pending WHERE left_pending.organization_id = c.organization_id AND left_pending.conversation_id = c.id
+              AND json_extract(left_pending.payload_json, '$.beforeStatus') = 'pending' AND json_extract(left_pending.payload_json, '$.afterStatus') = 'cancelled') END,
+          'confirmation', CASE WHEN c.kind = 'booking' AND b.status <> 'pending' THEN
             (SELECT json_object('at', m.occurred_at, 'message_id', m.id, 'event', m.event_name) FROM messages m
               WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
                 AND m.event_name IN ('booking.confirm', 'payment.payment_captured')

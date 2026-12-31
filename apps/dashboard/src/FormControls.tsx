@@ -154,7 +154,7 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
       style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined,
         // A figure's field is one figure high whether blank or typed: iOS keeps the blank one's height as the type grows, cutting the figure.
-        minHeight: figure ? StyleSheet.flatten(figure).lineHeight : 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+        minHeight: figure ? StyleSheet.flatten(figure)?.lineHeight : 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18, lineHeight: 26 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}

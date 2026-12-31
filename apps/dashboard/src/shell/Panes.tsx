@@ -188,9 +188,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ||
     Platform.OS === 'web' && foreground && !addressed && level.id === CONVERSATION_LEVEL_ID ? level.documentPath : undefined)
+  // An inbox opens a conversation as the reader arrives, never as they change its filter: a control of its own that opens the same list.
+  const filtered = useRef(false)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
-    openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },
+    openRoute: action => { filtered.current = level.screen === 'layout' && action.to.split('?')[0] === level.path; openingFrom(level, action.to); return host.openRoute(action) },
     formCommit: setFormCommit,
     formExit: setFormExit,
     request: (path, method, body, signal) => {
@@ -270,10 +272,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const target = create ?? (head && reported.current && !head.stale && dashboardAutoOpens(level, url) ? head.auto_open : undefined)
   const been = useRef(false)
   if (!addressed) been.current = true
-  // An inbox opens a conversation as the reader arrives, never as they change its filter.
-  const arrival = useRef(documentPath)
-  const filtered = useRef(false)
-  if (level.screen === 'layout' && documentPath !== arrival.current) filtered.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
   const openTarget = (opens: string) => {
     if (query.has('editMode') || filtered.current || level.autoOpenOnce && been.current) return

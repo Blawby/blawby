@@ -104,7 +104,7 @@ test('a guest-thread email sends once, a failed reply requires an explicit resen
       startsAt: seating!.starts_at, timezone: 'Asia/Bangkok', partySize: 1, partySizeIsMinimum: false, answers: [] })
     const createdEmail=await db.prepare("SELECT d.status,d.email_json FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id WHERE e.conversation_id='change-proof' AND d.purpose='guest_acknowledgement'").first<{status:string;email_json:string}>()
     assert.equal(createdEmail?.status,'sent')
-    assert.match(JSON.parse(createdEmail!.email_json).message.html,/Security deposit · [^<]*500\.00/u)
+    assert.match(JSON.parse(createdEmail!.email_json).message.html,/>Security deposit · \$500\.00</u)
     assert.match(JSON.parse(createdEmail!.email_json).message.html,/href="https:\/\/proof\.example\/dashboard\/account\/messages\/change-proof\/reservation"/)
     assert.equal(await buildBuyerRequestActivityUrl(env,db,{organizationId:'another-tenant',threadId:'change-proof'}),null,'another tenant cannot mint an account management link for this request')
     const propose = async (key: string, partySize: number) => {

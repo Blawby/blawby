@@ -104,10 +104,10 @@ export async function setBookingDeposit(db: DbClient, env: GuestInboxPublication
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ], { operation: 'Set booking deposit' })
-  // Open dashboards read again what the booking owes.
-  await publishBusinessInvalidation(env, actor.organizationId)
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
+  // Open dashboards read again what the booking owes.
+  await publishBusinessInvalidation(env, actor.organizationId)
   return saved
 }
 

@@ -754,9 +754,8 @@ function countHeading(counts: Array<{ category: TodayCategory; count: number }>,
 /**
  * Sorts the cards into sections. "You have 2 reservations and 1 request" heads
  * today's arrivals, departures, stays and jobs in time order, then requests; overdue
- * cleans, tasks and payments follow together under "Overdue", oldest first;
- * then "You have 3 messages that didn’t send" and so on, each over its own
- * cards. Setup is not counted: a business with only setup left reads "Finish
+ * cleans, tasks and payments follow together under "Overdue", oldest first.
+ * Setup is not counted: a business with only setup left reads "Finish
  * setting up to take bookings".
  */
 function todaySections(cards: Card[], range: TodayRange, locale: string, category?: TodayCategory) {

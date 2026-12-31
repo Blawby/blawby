@@ -13,7 +13,7 @@ import { readAlterationRequest, resolveAlterationRequest, type AlterationRequest
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatCalendarDate } from '~/utils/timezone'
-import { appendMessage, conversationMemberSql, findMessageByDedupeKey, getMessage, type MessageRow } from '~/server/domain/conversations'
+import { appendMessage, findMessageByDedupeKey, getMessage, type MessageRow } from '~/server/domain/conversations'
 import { mirrorChannexThread } from './channel-messages'
 import { conversationTaskQueries } from './repository'
 import type { GuestThreadRow } from './types'
@@ -222,13 +222,12 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
   if (outcome !== wanted) throw new HTTPError({ statusCode: 409, message: `This change request was already ${outcome} on Airbnb.`, data: { code: 'CHANGE_REQUEST_RESOLVED', field: 'decision', outcome } })
 }
 
-/** A channel decides when its request closes. Until its recorded answer arrives, show it on the authorized stay. */
-export function pendingStayChangesQuery(input: Record<'bookingId' | 'conversationId' | 'organizationId' | 'userId', { sql: string }>): BatchQuery {
+/** A channel decides when its request closes. Until its recorded answer arrives, show it on the stay. `conversation` is a SQL term for a booking conversation the caller has authorized. */
+export function pendingStayChangesQuery(conversation: string): BatchQuery {
   return { query: `SELECT proposal.id, proposal.payload_json
-    FROM conversations c JOIN messages proposal ON proposal.conversation_id = c.id
-    WHERE c.id = ${input.conversationId.sql} AND c.organization_id = ${input.organizationId.sql} AND c.booking_id = ${input.bookingId.sql} AND c.kind = 'booking'
-      AND ${conversationMemberSql('c', input.userId.sql, 'booking')} AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
-      AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = c.id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
+    FROM messages proposal
+    WHERE proposal.conversation_id = ${conversation} AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
+      AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = proposal.conversation_id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
     ORDER BY proposal.sequence DESC`, params: [`${PREFIX}*`] }
 }
 

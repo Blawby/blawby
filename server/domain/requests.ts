@@ -446,12 +446,14 @@ export function threadPayloadForGuest(input: GuestThreadInput): GuestThreadPaylo
   }
 }
 
+type RequestState = Pick<ThreadOperationalRecord, 'unit' | 'status' | 'ends_at' | 'respond_by' | 'pay_by' | 'payment_processing'>
+
 /**
  * What a tenant can still do. Nothing is approved and nothing is marked done:
  * a booking arrives confirmed, and one whose end has passed is complete
  * because the clock says so.
  */
-export function requestActions(record: ThreadOperationalRecord | null, now: string): string[] {
+export function requestActions(record: RequestState | null, now: string): string[] {
   if (!canCancelBookingRequest(record, now)) return []
   if (record.unit === 'nights') {
     if (record.status !== 'pending' || !record.respond_by) return []
@@ -466,7 +468,7 @@ export function timedBookingActions(record: { status: string; ends_at: string },
   return record.status === 'pending' ? ['confirm', 'reject', 'change', 'cancel'] : ['change', 'cancel']
 }
 
-export function canCancelBookingRequest(record: ThreadOperationalRecord | null, now: string): record is ThreadOperationalRecord {
+export function canCancelBookingRequest<T extends Pick<ThreadOperationalRecord, 'status' | 'ends_at'>>(record: T | null, now: string): record is T {
   return Boolean(record && ['pending', 'confirmed'].includes(record.status) && record.ends_at > now && !isBookingComplete(record, now))
 }
 

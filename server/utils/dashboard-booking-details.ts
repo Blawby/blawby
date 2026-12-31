@@ -386,7 +386,7 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
   return [
     ...bookingDisplayQueries(source, photos),
     ...[...pendingBookingChangeQueries('(SELECT conversation_id FROM selected_booking)', now),
-    { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
+    { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE organization_id = (SELECT organization_id FROM selected_booking) AND booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),
     ].map(scope),

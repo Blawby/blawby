@@ -342,7 +342,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await noteEditor.getByRole('button', { name: 'Save', exact: true }).click()
     const noteResponse = await saved
     expect(noteResponse.status()).toBe(200)
-    expect(await noteResponse.json()).toEqual({ booking: { booking_id: bookingId, private_notes: privateNote, version: expect.any(Number) } })
+    expect(await noteResponse.json()).toEqual({ booking: { booking_id: bookingId, private_notes: privateNote, assigned_member_id: actor.id, version: expect.any(Number) } })
     await expect(privateNoteLink.getByText(privateNote, { exact: true })).toBeVisible()
     expect(await body(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).toMatchObject({
       booking: { booking_id: bookingId, private_notes: privateNote, status: 'confirmed' },

@@ -747,7 +747,10 @@ test('new legal consultations require an eligible named attorney while experienc
     const removed = await createAuth(env).api.removeMember({ headers: new Headers({ authorization: 'Bearer owner-session-token' }), body: { organizationId: ORG, memberIdOrEmail: 'morgan' } })
     assert.equal(removed.member.id, 'morgan')
     assert.deepEqual((await getProduct(db, ORG, consultation)).booking, { ...onlineOffering.booking, assigned_member_id: null }, 'departure clears current responsibility while preserving the online offering and its authored booking facts')
-    assert.deepEqual(await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first(), bookedBeforeDeparture, 'membership removal retains every booked attorney fact')
+    // The upcoming consultation goes to the owner, as its practice area now has nobody; every other booked fact stays.
+    const bookedAfterDeparture = await db.prepare('SELECT * FROM bookings WHERE id=?').bind(booked.bookingId).first<Record<string, unknown>>()
+    assert.deepEqual({ ...bookedAfterDeparture, updated_at: bookedBeforeDeparture!.updated_at },
+      { ...bookedBeforeDeparture, assigned_member_id: 'member-actor', version: Number(bookedBeforeDeparture!.version) + 1 }, 'membership removal moves the upcoming consultation to the owner')
     assert.deepEqual(await db.prepare("SELECT * FROM product_sessions WHERE id='consultation-morgan'").first(), sessionBeforeDeparture, 'membership removal retains the booked session')
     const attorneyDeparted = (error: unknown) => { const failure = error as { status: number; data: unknown }; assert.equal(failure.status, 409); assert.deepEqual(failure.data, { code: 'ATTORNEY_REQUIRED', field: 'host' }); return true }
     await assert.rejects(listScheduleSessions(db, { env, organizationId: ORG, productId: consultation, fromInstant: startsAt, toInstant: `${day}T23:59:59.999Z` }), attorneyDeparted)

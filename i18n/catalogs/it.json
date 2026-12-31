@@ -6163,6 +6163,13 @@
   "cms.quick_reply_not_scheduled": "Non programmata",
   "cms.review_template": "Controlla modello",
   "cms.delete_template": "Elimina modello",
+  "cms.publication_date": "Data di pubblicazione",
+  "cms.schedule_publication": "Programma la pubblicazione",
+  "cms.publish_now": "Pubblica ora",
+  "cms.post_destination_id": "ID del post o del messaggio",
+  "cms.post_find_on_destination": "Trova il post corrispondente su {value_1} e inserisci il suo ID per confermare che è stato pubblicato.",
+  "cms.cancel_publication_schedule": "Annulla programmazione",
+  "cms.no_scheduled_publications": "Nessuna pubblicazione programmata",
   "cms.scheduled_for": "Programmato per",
   "cms.schedule_message": "Programma messaggio",
   "cms.all_channels": "Tutti i canali",
@@ -6352,5 +6359,8 @@
   "cms.comment_reply_words": "Parole nel commento",
   "cms.comment_public_reply": "Risposta pubblica",
   "cms.comment_reply_schedule": "Quando un commento dice {value_1}",
-  "cms.first_message_reply_schedule": "Quando qualcuno ti scrive per la prima volta"
+  "cms.first_message_reply_schedule": "Quando qualcuno ti scrive per la prima volta",
+  "cms.instagram_is_processing_the_video": "Instagram sta elaborando il video",
+  "cms.instagram_is_processing_the_photos": "Instagram sta elaborando le foto",
+  "cms.post_publishing_to_instagram_edit_later": "Questo post è in fase di pubblicazione su Instagram. Potrai modificarlo al termine."
 }

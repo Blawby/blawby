@@ -8,7 +8,6 @@ export const dashboardReadAheadSchema = z.optional(z.array(z.string().check(z.st
 export const dashboardDocumentReferenceSchema = z.object({
   kind: z.enum(['catalog_screen', 'agenda', 'layout']),
   endpoint: z.string().check(z.startsWith('/api/')),
-  refresh_interval_seconds: z.optional(z.int().check(z.positive())),
 })
 
 export const dashboardButtonSchema = z.object({

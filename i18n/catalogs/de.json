@@ -6163,6 +6163,13 @@
   "cms.quick_reply_not_scheduled": "Nicht geplant",
   "cms.review_template": "Vorlage überprüfen",
   "cms.delete_template": "Vorlage löschen",
+  "cms.publication_date": "Veröffentlichungsdatum",
+  "cms.schedule_publication": "Veröffentlichung planen",
+  "cms.publish_now": "Jetzt veröffentlichen",
+  "cms.post_destination_id": "Beitrags- oder Nachrichten-ID",
+  "cms.post_find_on_destination": "Suche den zugehörigen Beitrag auf {value_1} und gib seine ID ein, um die Veröffentlichung zu bestätigen.",
+  "cms.cancel_publication_schedule": "Planung aufheben",
+  "cms.no_scheduled_publications": "Keine geplanten Veröffentlichungen",
   "cms.scheduled_for": "Geplant für",
   "cms.schedule_message": "Nachricht planen",
   "cms.all_channels": "Alle Kanäle",
@@ -6352,5 +6359,8 @@
   "cms.comment_reply_words": "Wörter im Kommentar",
   "cms.comment_public_reply": "Öffentliche Antwort",
   "cms.comment_reply_schedule": "Wenn ein Kommentar {value_1} enthält",
-  "cms.first_message_reply_schedule": "Wenn dir jemand zum ersten Mal schreibt"
+  "cms.first_message_reply_schedule": "Wenn dir jemand zum ersten Mal schreibt",
+  "cms.instagram_is_processing_the_video": "Instagram verarbeitet das Video",
+  "cms.instagram_is_processing_the_photos": "Instagram verarbeitet die Fotos",
+  "cms.post_publishing_to_instagram_edit_later": "Dieser Beitrag wird gerade auf Instagram veröffentlicht. Du kannst ihn bearbeiten, sobald das abgeschlossen ist."
 }

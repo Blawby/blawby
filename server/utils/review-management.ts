@@ -394,6 +394,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv & C
   const result = emptyReviewSync()
   await importReviewById(db, env, home, ref.data.id, result, now.toISOString())
   if (result.could_not_import) throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
+  await publishBusinessInvalidation(env, home.organization_id)
   await notifyGuestReview(db, env, home, ref.data.id, now)
   return { status: 'mirrored', review_sync: result }
 }

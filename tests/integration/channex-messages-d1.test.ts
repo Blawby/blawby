@@ -907,7 +907,7 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     const soonReview = { ...providerReview, id: 'review-soon', ota_reservation_id: 'Airbnb-soon', submission_expires_at: soonDeadline.toISOString() }
     await mirror(airbnbReviewResource(soonReview.id, soonReview, 'soon'))
     const agenda = await today()
-    assert.equal(agenda.document?.screen.refresh_interval_seconds, 10)
+    assert.equal(agenda.document?.screen.stale_at, soonDeadline.toISOString())
     assert.deepEqual(agenda.cards.filter(card => card.id.startsWith('guest-review:')).map(card => [card.id, card.when]), [
       [`guest-review:${soon.id}`, '1 day left'], [`guest-review:${stay.id}`, '12 days left'],
     ])

@@ -113,7 +113,7 @@ export function renderMcpPrompt(name: string, args: Record<string, string>): { d
           "If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery.",
           `Publish only to: ${destinations}. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere.`,
           "Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination.",
-          "Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; failed with the provider's reason; or skipped.",
+          "Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; preparing, which means Instagram is still processing the media and the final result must be checked with get_post; failed with the provider's reason; or skipped.",
         ].join(" "),
       };
     }

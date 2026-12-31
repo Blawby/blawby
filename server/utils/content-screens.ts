@@ -326,7 +326,7 @@ function categoriesPane(event: H3Event, slug: string, leaf: ContentLeaf, query: 
 /** The social posts, a page at a time and filtered by status, with the channels each is live on. */
 function postsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locationId = typeof query.location_id === 'string' && query.location_id.trim() ? query.location_id.trim() : null
-  const status = query.status === 'draft' || query.status === 'published' ? query.status : null
+  const status = query.status === 'draft' || query.status === 'published' || query.status === 'scheduled' ? query.status : null
   const cursor = typeof query.cursor === 'string' && query.cursor ? query.cursor : undefined
   // A page's cursor belongs to the business's posts with this filter.
   const resource = { resource: `posts:${slug}:${status ?? ''}:${locationId ?? ''}` }
@@ -343,21 +343,21 @@ function postsPane(event: H3Event, slug: string, query: Record<string, unknown>)
     const tail = (extra: Record<string, string> = {}) => { const search = new URLSearchParams(params(extra)); return search.size ? `?${search}` : '' }
     const screen = (extra: Record<string, string> = {}) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'posts', params(extra)) })
     const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { dateStyle: 'medium' })
-    const channelName = (channel: string) => t(channel === 'facebook' ? 'facebook' : 'instagram')
-    const filters = [['', t('all')], ['published', t('live')], ['draft', t('drafts')]].map(([value, label]) => ({ value: value || 'all', label: label!, to: `${base}${tail(value ? { status: value } : {})}`, document: screen(value ? { status: value } : {}) }))
+    const channelName = (channel: string) => channel === 'discord' ? 'Discord' : t(channel === 'facebook' ? 'facebook' : 'instagram')
+    const filters = [['', t('all')], ['published', t('live')], ['draft', t('drafts')], ['scheduled', t('scheduled')]].map(([value, label]) => ({ value: value || 'all', label: label!, to: `${base}${tail(value ? { status: value } : {})}`, document: screen(value ? { status: value } : {}) }))
     const empty = !page.posts.length
     const unconnected = empty ? presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
       connections.read(rows.slice(list.queries.length), organization.id)).channels.filter(channel => (channel.channel === 'facebook' || channel.channel === 'instagram') && !channel.connected) : []
     return { title: t('posts'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, ...unconnected.length ? [{ id: 'connect', label: t('connect_your_social_accounts_to_publish_posts_from_here') }] : []],
       filters, filter_label: t('post_status'), active_filter: status ?? 'all', empty_group: 'main',
-      empty_title: status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
+      empty_title: status === 'scheduled' ? t('no_scheduled_publications') : status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
       header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${tail()}` }],
       rows: [
         ...page.posts.map((post): CatalogRow => {
           const cover = post.media.find(entry => entry.slot === 'cover')?.thumbnail_url ?? null
           const live = post.publications.filter(item => item.state === 'published').map(item => channelName(item.channel))
           return { id: post.id, group: 'main', label: post.title?.trim() || t('no_headline'), ...(cover ? { image: cover } : {}),
-            summary: post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
+            summary: post.publication_schedule?.status === 'scheduled' ? `${t('scheduled')} · ${formatTimestamp(post.publication_schedule.published_at, locale, organization.timezone)}` : post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
             lines: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', live.length ? t('published_on_value_1', { value_1: live.join(', ') }) : ''].filter(Boolean),
             to: `${base}/${encodeURIComponent(post.id)}${tail()}` }
         }),

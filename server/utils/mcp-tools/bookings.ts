@@ -63,7 +63,7 @@ function mcpBookingProvenance(provenance: ThreadPayload['provenance'] | null) {
   return provenance ? { source: provenance.source, external_reference: provenance.external_reference, guest_acknowledgement: provenance.guest_acknowledgement } : null
 }
 
-const depositOutput = { type: ['object', 'null'], description: 'The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.' }
+const depositOutput = { type: ['object', 'null'], description: 'The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.' }
 const depositEntryKinds = ['received', 'returned', 'withheld']
 const unpaidItem = { type: 'object', properties: {
   reason: { type: 'string', enum: ['rent', 'balance', 'deposit'] }, label: { ...text, description: 'What it is for: "Rent for Dec 1 – Jan 1", "Balance", or the deposit’s label (Security deposit, Retainer in trust).' },

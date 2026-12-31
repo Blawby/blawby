@@ -126,7 +126,7 @@ export const TASK_TOOLS: McpToolDefinition[] = [
     inputSchema: { product_id: { ...text, minLength: 1 }, members: HOME_PARTS_SCHEMA.team, cleaning: HOME_PARTS_SCHEMA.cleaning, anyOf: [{ required: ['members'] }, { required: ['cleaning'] }] }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { team: homeTeam }, required: ['team'] },
   }),
-  organizationTool({ name: 'list_opportunities', domain: 'tasks', minimumRole: 'admin', description: 'List what Today suggests: unfinished setup, and booked guests nobody has welcomed yet.',
+  organizationTool({ name: 'list_opportunities', domain: 'tasks', minimumRole: 'admin', description: 'List what Today suggests: catalog changes not yet announced, unfinished setup, and booked guests nobody has welcomed yet.',
     inputSchema: { location_id: { ...text, minLength: 1 } },
     outputSchema: { type: 'object', properties: { opportunities: { type: 'array', items: opportunity } }, required: ['opportunities'] },
   }),

@@ -225,6 +225,7 @@
   "booking_policy.reservation_heading": "预订政策",
   "checkout_state.back_to": "返回 {business}",
   "checkout_state.booking_confirmed": "您的预订已确认",
+  "checkout_state.load_failed": "无法加载付款表单。",
   "checkout_state.keep_open": "请保持此页面打开。",
   "checkout_state.membership_active": "您的会员资格已生效",
   "checkout_state.membership_ended": "此会员资格已结束",

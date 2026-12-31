@@ -225,6 +225,7 @@
   "booking_policy.reservation_heading": "預約政策",
   "checkout_state.back_to": "返回 {business}",
   "checkout_state.booking_confirmed": "您的預訂已確認",
+  "checkout_state.load_failed": "無法載入付款表單。",
   "checkout_state.keep_open": "請保持此頁面開啟。",
   "checkout_state.membership_active": "您的會員資格已生效",
   "checkout_state.membership_ended": "此會員資格已結束",

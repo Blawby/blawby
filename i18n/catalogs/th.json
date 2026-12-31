@@ -382,6 +382,7 @@
   "booking_policy.reservation_heading": "นโยบายการจอง",
   "checkout_state.back_to": "กลับไปที่ {business}",
   "checkout_state.booking_confirmed": "การจองของคุณได้รับการยืนยันแล้ว",
+  "checkout_state.load_failed": "ไม่สามารถโหลดแบบฟอร์มการชำระเงินได้",
   "checkout_state.keep_open": "โปรดเปิดหน้านี้ไว้",
   "checkout_state.membership_active": "การเป็นสมาชิกของคุณเริ่มใช้งานแล้ว",
   "checkout_state.membership_ended": "สมาชิกภาพนี้สิ้นสุดแล้ว",

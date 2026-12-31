@@ -52,6 +52,7 @@ export default {
   "checkout_state": {
     "reviewing": "Reviewing payment details",
     "keep_open": "Keep this page open.",
+    "load_failed": "The payment form could not load.",
     "stay_confirmed": "Your stay is confirmed",
     "booking_confirmed": "Your booking is confirmed",
     "order_confirmed": "Thank you, your order #{number} is confirmed",

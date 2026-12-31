@@ -29,10 +29,11 @@ import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, mergeViewerStatements, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { requestNow } from '~/server/utils/request-scope'
+import { readPersonalWorkspace } from '~/server/utils/workspace-description'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
-import { applicationLocale, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
@@ -385,7 +386,8 @@ async function readWorkspacePage(event: H3Event, slug: string, panel: string) {
   // What the page holds whatever its rows say is made while D1 answers.
   const [results] = await Promise.all([
     read.results ?? executeBatch(db, plan.queries, { operation: 'Read the dashboard document' }),
-    import('~/server/utils/dashboard-web-page').then(({ readPersonalWorkspace }) => readPersonalWorkspace(event)),
+    readPersonalWorkspace(event),
+    import('~/server/utils/dashboard-web-page').then(({ readPage }) => readPage()),
   ])
   await plan.present(results, session)
 }

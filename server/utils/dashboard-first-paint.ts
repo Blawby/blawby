@@ -30,7 +30,7 @@ import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isRecord } from '~/server/utils/type-guards'
-import { readPersonalWorkspace } from '~/server/utils/dashboard-web-page'
+import { readPersonalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError } from 'nitro'

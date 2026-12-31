@@ -731,9 +731,9 @@ export function prepareDashboardCatalog(query: Record<string, unknown>, locale: 
     ${query.location_id === undefined ? cardsOrganization : viewer.organizationId.sql} AS location_organization_id,
     ${document ? "CASE WHEN viewer.vertical = 'lodging' THEN viewer.organization_id END" : 'viewer.organization_id'} AS home_organization_id,
     CASE WHEN ${roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ menu: ['read'] }))} THEN viewer.organization_id END AS kitchen_organization_id FROM viewer)` }
-  // Only a menu's tile shows its location's picture.
+  // Only a menu's tile in the list shows its location's picture. A wide screen's menu page draws that list from the menu's own read.
   const locationRead = prepareDashboardLocations({ sql: 'reader.location_organization_id' }, { user: 'reader.user_id', unrestricted: 'reader.reads_all' }, true, false,
-    !isMenu && !page?.after && (kind === 'all' || kind === 'menu'))
+    isMenu || !page?.after && (kind === 'all' || kind === 'menu'))
   const homes = prepareDashboardCatalogHomes(query.document === 'true', locale, page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected),
     page ? "CASE WHEN viewer.vertical = 'lodging' THEN viewer.organization_id END" : document ? `(SELECT organization_id FROM viewer WHERE vertical = 'lodging')` : BATCH_VIEWER.organization,
     { organization: 'reader.home_organization_id', member: 'reader.member_id' })

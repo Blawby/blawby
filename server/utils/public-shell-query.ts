@@ -2,7 +2,7 @@ import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
-import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, statementsOverSet, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
 import { publicReviewAggregateQuery } from '~/server/utils/public-review-aggregate'
 import type { PublicBase } from '~/server/utils/public-base'
@@ -265,8 +265,7 @@ export function publicDocumentCollectionKind(path: string): PublicDocumentCollec
 
 export function preparePublicCollectionRows(organizationId: string, kind: PublicDocumentCollectionKind, previewMenu: boolean, locationId?: string) {
   const products = preparePublicProductSelection(organizationId, kind, kind !== 'dish' || !previewMenu, locationId)
-  // Each part is its own statement, so no one row grows with the menu.
-  const parts = products.queries(products.ids)
+  const parts = statementsOverSet(products.ids, products.queries)
   const sections = prepareCollectionList({ organizationId })
   return {
     queries: [publicProductMediaQuery(organizationId, kind, kind === 'dish', locationId), ...parts, ...sections.queries],

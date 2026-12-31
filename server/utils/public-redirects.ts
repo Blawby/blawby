@@ -46,14 +46,15 @@ export function articlePathWithoutCategory(pathname: string): string | null {
 }
 
 /** Blawby's own redirect rows, by the address an old categorized article URL shortens to. */
-export function platformRedirectQuery(organizationId: string, pathname: string): BatchQuery {
+export function platformRedirectQuery(organization: string | { sql: string }, pathname: string): BatchQuery {
+  const id = typeof organization === 'string' ? '?' : organization.sql
   return { query: `SELECT to_path FROM organization_redirects
-    WHERE organization_id = ? AND locale = (SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1) AND from_path = ? AND behavior = 'redirect' LIMIT 1`,
-  params: [organizationId, organizationId, articlePathWithoutCategory(pathname) ?? pathname] }
+    WHERE organization_id = ${id} AND locale = (SELECT locale FROM organization_locales WHERE organization_id = ${id} AND is_source = 1) AND from_path = ? AND behavior = 'redirect' LIMIT 1`,
+  params: [...typeof organization === 'string' ? [organization, organization] : [], articlePathWithoutCategory(pathname) ?? pathname] }
 }
 
 /** The offering an old location-scoped product address names, when its page is now the site's own; none for any other path. */
-export function retiredProductQuery(organizationId: string, path: string): BatchQuery[] {
+export function retiredProductQuery(organization: string | { sql: string }, path: string): BatchQuery[] {
   const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
   if (!moved) return []
   // A stale link can carry anything; a pathname the URL parser kept but
@@ -67,7 +68,11 @@ export function retiredProductQuery(organizationId: string, path: string): Batch
   // Product kind owns the route. A service can take bookings while retaining
   // its branch's product URL.
   return [{ query: `SELECT p.slug, p.kind FROM products p
-      JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ? AND pp.published = 1
+      JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND pp.published = 1
      WHERE p.slug = ? AND p.active = 1 AND p.kind IN ('experience', 'stay', 'item')
-     LIMIT 1`, params: [organizationId, slug] }]
+     LIMIT 1`, params: [...typeof organization === 'string' ? [organization] : [], slug] }]
 }
+
+/** The redirect rules a public page's URL is checked against before the page is read. */
+export const publicRedirectQueries = (organization: string | { sql: string }, path: string, platform: boolean): BatchQuery[] =>
+  platform ? [platformRedirectQuery(organization, path)] : [publicTenantRedirectQuery(organization, path), ...retiredProductQuery(organization, path)]

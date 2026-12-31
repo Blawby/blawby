@@ -232,6 +232,15 @@ export function rowsJson(statement: BatchQuery & { order?: string }): string {
 }
 
 /**
+ * Statements that read one set of rows, each selecting the set itself. A set that grows with the business is read this way: merged into one row
+ * its parts would meet D1's 2,000,000-byte row limit.
+ */
+export function statementsOverSet(set: BatchQuery, parts: BatchQuery[]): BatchQuery[] {
+  return parts.map(part => part.query.includes(MERGED_SET)
+    ? withCte('merged_set', set, { ...part, query: part.query.replaceAll(MERGED_SET, 'merged_set') }, true) : part)
+}
+
+/**
  * Statements that read one set of rows, as one statement that selects the set
  * once. D1 plans a CTE's definition again at every reference, so the set is
  * read once into a JSON array and each part, a column of the one row, reads

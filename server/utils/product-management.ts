@@ -12,7 +12,7 @@ import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { stayWeekendPrice } from '~/shared/prices'
 import { ANNOUNCED_PRODUCT_FIELDS } from '~/server/domain/opportunities'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, statementsOverSet, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
 import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -744,12 +744,12 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
 
 export function preparePublicProductSelection(organizationId: string, kind: 'dish' | 'experience' | 'table', publishedOnly: boolean, locationId?: string) {
   const { selection, params } = organizationProductSelection({ organizationId, kind, publishedOnly, locationId })
+  const relationships = productHydrationQueries(organizationId, { query: `SELECT id FROM ${MERGED_SET}` }).slice(0, 7)
+  // These products cannot carry stay settings.
+  const queries = [{ query: `SELECT ${PRODUCT_COLUMNS} FROM products p
+    WHERE p.organization_id = ? AND p.id IN (SELECT id FROM ${MERGED_SET}) ORDER BY p.name, p.id`, params: [organizationId] }, ...relationships]
   return {
-    ids: { query: `SELECT p.id ${selection}`, params },
-    /** The offerings `ids` names and their parts. These products cannot carry stay settings. */
-    queries: (ids: BatchQuery) => [{ query: `SELECT ${PRODUCT_COLUMNS} FROM products p
-      WHERE p.organization_id = ? AND p.id IN (${ids.query}) ORDER BY p.name, p.id`, params: [organizationId, ...ids.params ?? []] },
-    ...productHydrationQueries(organizationId, ids).slice(0, 7)],
+    queries, ids: { query: `SELECT p.id ${selection}`, params },
     read: ([products, ...rows]: Awaited<ReturnType<typeof executeBatch>>) =>
       hydrateProductRows((products!.results as Row[]).map(mapProductRow), rows, new Map(), new Map()),
   }
@@ -783,19 +783,19 @@ export function preparePublishedOfferingGrid(organization: { sql: string }, pred
   }
 }
 
-/** Published offerings with their pictures, beside the seller their booking readiness reads. Each part is its own statement, so no one row grows with the catalog. */
+/** Published offerings with their pictures, beside the seller their booking readiness reads. */
 export function preparePublicProducts(input: { organizationId: string; kind?: ProductKind; publishedOnly: boolean } & Pick<Parameters<typeof organizationProductSelection>[0], 'productIds' | 'locationId' | 'publishedAtLocation'>) {
   const { organizationId, kind } = input
   const { selection, params } = organizationProductSelection(input)
-  const selected = { query: `SELECT p.id ${selection}`, params }
+  const selected = { query: `SELECT id FROM ${MERGED_SET}` }
   const relations = prepareProductRelations(organizationId, selected)
-  const media = preparePublicSocialMedia(organizationId, 'product', { sql: selected.query, params })
+  const media = preparePublicSocialMedia(organizationId, 'product', { sql: selected.query })
   const requireReadiness = input.publishedOnly && (!kind || kind === 'experience' || kind === 'service' || kind === 'stay')
   return {
-    queries: [
-      { query: `SELECT ${PRODUCT_COLUMNS} ${selection} ORDER BY p.name, p.id`, params },
+    queries: statementsOverSet({ query: `SELECT p.id ${selection}`, params }, [
+      { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ? AND p.id IN (${selected.query}) ORDER BY p.name, p.id`, params: [organizationId] },
       ...relations.queries, ...media.queries, bookingScheduleScopesQuery(organizationId, selected), checkoutSellerQuery({ query: '?', params: [organizationId] }),
-    ],
+    ]),
     /** Every selected offering, and those of them a guest can book or buy now. */
     async read([records, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv) {
       const [placements, schedules, sellerRows] = rows.splice(relations.queries.length)
@@ -814,18 +814,16 @@ export const publicExperienceIds = (organizationId: string): BatchQuery => prepa
 
 export function preparePublicExperiences(scope: string) {
   const selection = preparePublicProductSelection(scope, 'experience', true)
-  const queries = selection.queries({ query: `SELECT id FROM ${MERGED_SET}` })
-  const merged = mergeStatements(selection.ids, [...queries, checkoutSellerQuery({ query: '?', params: [scope] }), bookingScheduleScopesQuery(scope, {
+  const queries = statementsOverSet(selection.ids, [...selection.queries, checkoutSellerQuery({ query: '?', params: [scope] }), bookingScheduleScopesQuery(scope, {
     query: `SELECT p.id FROM products p WHERE p.organization_id = ?
       AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')`,
     params: [scope],
   })])
   return {
-    queries: [merged.query],
-    read(results: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
-      const rows = merged.read(results[0]!)
-      const products = selection.read(rows.slice(0, queries.length))
-      const [sellerRows, schedules] = rows.slice(queries.length)
+    queries,
+    read(rows: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+      const products = selection.read(rows.slice(0, selection.queries.length))
+      const [sellerRows, schedules] = rows.slice(selection.queries.length)
       return publicProductWindow(db, organizationId, products, undefined, env, { currency,
         scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]), seller: () => checkoutSellerFromRows(sellerRows!.results) })
     },

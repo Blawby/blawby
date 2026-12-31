@@ -110,6 +110,7 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.getByRole('button', { name: /^Remove/ }).click()
     await page.getByRole('dialog', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
+    expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
     const website = `/dashboard/${tenant.slug}/website`
     const editor = `${website}/pages/${pageId}`
     const api = `/api/editor/organizations/${tenant.organizationId}`

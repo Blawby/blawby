@@ -961,7 +961,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await page.getByRole('link', { name: 'View transactions' }).click()
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10)
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
-    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(month.startsWith(new Date().toISOString().slice(0, 4)) ? {} : { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
+    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(month.startsWith(new Intl.DateTimeFormat('en', { timeZone: tenant.timezone, year: 'numeric' }).format(now)) ? {} : { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
     // The payment has no buyer, so its state stands alone.
     for (const line of [day, 'Paid']) await expect(visibleRow(page, fixture).getByText(line, { exact: true })).toBeVisible()
     // A checkout that charged nothing and never became a booking (no subject) is not a transaction.

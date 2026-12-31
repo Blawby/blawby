@@ -100,8 +100,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   const shown = useRef(levels)
   shown.current = levels
   // A navigation reads its foreground document while the router commits the new pane.
-  // A conversation read ahead opens with its reservation, its own for good, so nothing moves under the reader's next click. A list's first row can change:
-  // only the list's fresh read says which one opens (Panes).
+  // A list's fresh read determines which row opens beside it.
   const open = useCallback(async (chosen: Parameters<DashboardHost['openRoute']>[0]) => {
     const chain = chosen.presentation === 'page' ? resolveDashboardLevels(chosen.to) : []
     const isShown = (path?: string) => shown.current.some(pane => pane.path === path)
@@ -165,7 +164,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
   else if (prepared?.shown) preparedNight.current = undefined
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
-  /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
+  /** Reads ahead the rows a document opens beside it. Reservations read when their detail opens. */
   const follow = async (level: DashboardLevel, value: unknown, address: string, signal: AbortSignal, firstPaint = false) => {
     for (let hop = 0; hop < 3 && !signal.aborted; hop++) {
       const next = opensNext(level, value, address, true)
@@ -177,8 +176,7 @@ export const DashboardShell = memo(function DashboardShell({ host, url, levels, 
       value = served ?? await store.prefetch(level.documentPath, signal)
     }
   }
-  // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
-  // page's, and goes out with the page's first draw rather than after the conversation has drawn.
+  // Follow the first paint's documents so their adjacent panes can open with them.
   useEffect(() => {
     const controller = new AbortController()
     const deepest = levels.at(-1)

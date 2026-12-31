@@ -188,7 +188,6 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
 
   private async scheduleWake(organizationId: string, kind: BusinessWakeKind, at: number): Promise<void> {
     await this.ctx.storage.transaction(async (storage) => {
-      const scheduled = await storage.getAlarm()
       const wakes = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? {}
       const previous = wakes[kind]
       if (!previous || previous.revision === this.activeWakes.get(kind) || at < previous.at) {
@@ -196,10 +195,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         await storage.put(BUSINESS_WAKES, wakes)
       }
       await storage.put(BUSINESS_ORGANIZATION, organizationId)
-      const pendingTimes = BUSINESS_WAKE_KINDS.flatMap(purpose => {
-        const wake = wakes[purpose]
-        return wake && wake.revision !== this.activeWakes.get(purpose) ? [wake.at] : []
-      })
+      // A newer alarm replaces Cloudflare's retry. The running alarm will see these saved wakes when it finishes.
+      if (this.activeWakes.size) return
+      const scheduled = await storage.getAlarm()
+      const pendingTimes = BUSINESS_WAKE_KINDS.flatMap(purpose => wakes[purpose]?.at ?? [])
       const earliest = Math.min(...pendingTimes)
       if (Number.isFinite(earliest) && (scheduled === null || earliest < scheduled)) await storage.setAlarm(earliest)
     })

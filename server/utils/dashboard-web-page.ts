@@ -10,6 +10,8 @@ import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWi
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
 import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
+import { applicationLocale } from '~/server/utils/localization'
+import { oncePerRequest } from '~/server/utils/request-scope'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** Scripts for the two shared layouts, the active Expo route and the document screens (scripts/build-expo-web.mjs). */
@@ -28,6 +30,13 @@ const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPag
   const beforeEntry = value.html.slice(0, at)
   const fromEntry = `<script src="${entry}" defer fetchpriority="high"></script>` + value.html.slice(at + tag.length)
   return { ...value, bootstrap, entry, beforeEntry, fromEntry }
+})
+
+/** What a page holds whatever its rows say: the web build's page and the personal workspace. A page asks for it while D1 answers. */
+export const readPersonalWorkspace = (event: HTTPEvent) => oncePerRequest(event, 'dashboard-personal-workspace', async () => {
+  const workspace = personalWorkspace(applicationLocale(event))
+  await readPage()
+  return workspace
 })
 
 /** Blawby's own pictures a layout shows, in its order: the art of a job's row, the mark on a guest's. */

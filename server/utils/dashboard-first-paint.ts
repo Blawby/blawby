@@ -30,7 +30,7 @@ import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isRecord } from '~/server/utils/type-guards'
-import { personalWorkspace } from '~/server/utils/workspace-description'
+import { readPersonalWorkspace } from '~/server/utils/dashboard-web-page'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError } from 'nitro'
@@ -142,7 +142,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       at = next
     }
     const paint: DashboardFirstPaint = {
-      url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
+      url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: await readPersonalWorkspace(event),
       documents, ...accountShell && { account_shell: accountShell },
     }
     return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), levels, context }

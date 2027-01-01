@@ -1712,6 +1712,8 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
 
 /** A five-month lease entered by hand: three months due, two to come, with Stripe answering for the business's account. */
 async function handEnteredLease(t: TestContext) {
+  // Mid-month: a month's rent is owed once its first day has passed, so on the 1st the month that starts that day is not yet counted.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00.000Z') })
  const { db, runtime, env: bootEnv } = await boot()
   const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
   const first = new Date()
@@ -1749,6 +1751,8 @@ async function handEnteredLease(t: TestContext) {
   const answered = new Map<string, unknown>()
   fakeStripe(t, async (request, init) => {
    const key = new Headers(init?.headers).get('idempotency-key')
+   // Time passes at Stripe, so the rows written around each call keep their order.
+   t.mock.timers.tick(1000)
    if (key && answered.has(key)) return Response.json(answered.get(key))
    const answer = respond(request, init)
    if (request.pathname === '/v1/checkout/sessions') await meanwhile.run?.()

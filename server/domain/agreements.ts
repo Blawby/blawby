@@ -24,7 +24,7 @@ import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, isLeaseStay, type A
 import { bookingDay } from '~/server/domain/requests'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
-import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarDate, localDateAt } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -496,7 +496,7 @@ async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, b
     [JSON.stringify(accounts), booking.productId, booking.bookingId, conversation.organization_id])
   if (!read) throw new Error('The agreement has no organization')
   if (!read.product_name || !read.starts_at) throw new Error('The agreement names a booking whose offering or start is missing')
-  const day = (at: string) => formatTimestamp(at, 'en-US', booking.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
+  const day = (at: string) => formatCalendarDate(bookingDay(at, booking.timezone), 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   const dates = [...new Set([day(read.starts_at), day(booking.endsAt)])].join(' – ')
   const organization = { name: read.name }
   const accountEmails = JSON.parse(read.emails) as Record<string, string | null>

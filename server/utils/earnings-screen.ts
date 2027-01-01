@@ -238,7 +238,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           ...sources(selected, future).map(source => ({ label: source.label, value: value(later(selected) ? null : source.amount, data.currency), ...earningsSourceColor(source.key) })),
           { label: `${t('cms.total')} (${data.currency})`, value: value(shown(selected), data.currency), total: true as const }],
           details: [{ label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.service_fee'), value: money(-selected.fees, data.currency) },
-            { label: t('cms.total_paid'), value: money(paidEarnings(selected), data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }],
+            { label: t('cms.total_paid'), value: money(paidEarnings(selected), data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) },
+            ...(data.voucher_tax ? [{ label: t('gift_vouchers.tax_paid'), value: money(data.voucher_tax, data.currency) }] : [])],
             link: { label: t('cms.view_transactions'), to: route('transactions', monthDays(month)).to } },
           { label: t('cms.performance_stats'), rows: data.statistics.map(row => ({ label: row.label, value: row.display })) }] },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.

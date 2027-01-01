@@ -97,9 +97,9 @@
                 <dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt>
                 <dd class="tabular-nums">{{ money(-handoff.voucher_amount) }}</dd>
               </div>
-              <div v-if="review && review.tax > 0" class="flex justify-between gap-4" data-payment-tax>
+              <div v-if="handoff.tax || review?.tax" class="flex justify-between gap-4" data-payment-tax>
                 <dt class="text-default">{{ t('payment.tax') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency, locale) }}</dd>
+                <dd class="tabular-nums text-default">{{ money(handoff.tax || review!.tax) }}</dd>
               </div>
               <div v-if="review && review.surcharge > 0" class="flex justify-between gap-4" data-payment-surcharge>
                 <dt class="text-default">{{ t('payment.surcharge') }}</dt>
@@ -380,7 +380,7 @@ const priceLines = computed(() => {
     ...(value.order.delivery_method === 'pickup' ? [{ label: [value.order.pickup_location_title ? t('shop.pickup_free', { place: value.order.pickup_location_title }) : t('shop.pickup'), value.order.pickup_location_address].filter(Boolean).join(' · '), amount: t('shop.free') }] : []),
   ]
   // A deposit is paid toward the whole price, which is what the line shows.
-  const price = value.deposit?.total_minor ?? value.subtotal + value.voucher_amount
+  const price = value.deposit?.total_minor ?? value.subtotal + value.voucher_amount - value.tax
   if (value.quantity === 1) return [{ label: value.title, amount: money(price) }]
   return [{ label: t('payment.unit_line', { price: money(value.unit_amount), count: guests.value || value.quantity }), amount: money(price) }]
 })

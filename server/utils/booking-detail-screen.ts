@@ -436,8 +436,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   // The money.
-  const voucherRow = (voucher: { amount_minor: number; tax_added: boolean }): CatalogRow => ({ id: 'gift_voucher', group: 'payments', label: tx('gift_vouchers.paid_by_voucher'), value: money(voucher.amount_minor),
-    ...(voucher.tax_added ? {} : { lines: [tx('gift_vouchers.tax_not_added')] }) })
+  const voucherRow = (voucher: { amount_minor: number; tax_minor: number }): CatalogRow => ({ id: 'gift_voucher', group: 'payments', label: tx('gift_vouchers.paid_by_voucher'), value: money(voucher.amount_minor),
+    ...(voucher.tax_minor ? { lines: [tx('payment.tax_included', { amount: money(voucher.tax_minor) })] } : {}) })
   if (withPayments && isCurrencyCode(withPayments.currency)) {
     const labels = stayPaymentMethodLabels(locale)
     const channelManaged = isChannelManagedStay(withPayments)

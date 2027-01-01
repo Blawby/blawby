@@ -31,7 +31,7 @@
   "gift_vouchers.disputed": "Contesté",
   "gift_vouchers.dispute_open": "Ce bon ne peut pas être utilisé tant que la contestation de l’acheteur est ouverte.",
   "gift_vouchers.refund_after_redemption": "Ce montant a déjà servi à des réservations. Le remboursement ne les annule pas et ne le récupère pas.",
-  "gift_vouchers.tax_not_added": "Aucune taxe n’a été ajoutée à cette réservation. Elle est calculée sur les paiements par carte, et aucune carte n’a été débitée.",
+  "gift_vouchers.tax_paid": "Taxes payées avec des bons cadeaux",
   "gift_vouchers.pay_by_card": "Votre bon cadeau ne peut plus être utilisé pour ce séjour. Payez le prix total par carte.",
   "cms.you_sent_value_1_to_value_2": "Vous avez envoyé {value_1} à {value_2}",
   "cms.send_money_maximum": "Vous pouvez envoyer jusqu’à {amount}.",

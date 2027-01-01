@@ -518,22 +518,26 @@ async function checkoutReadiness(db: DbClient, env: CloudflareEnv, organizationI
   return { ready: true as const, stripe: createStripeClient(keys.secretKey, 'payments', env.DB), connected: { ...connected, stripe_account_id: connected.stripe_account_id }, parent: connected.fee_mode === 'standard' ? undefined : keys.methodConfiguration, handoff }
 }
 
+/** Stripe Tax rejects sellers outside its business locations. For supported sellers, only an active registration enables it. */
+export async function stripeTaxActive(stripe: Stripe, connected: { country: string | null; stripe_account_id: string }): Promise<boolean> {
+  if (!connected.country || !STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)) return false
+  const stripeAccount = connected.stripe_account_id
+  const [settings, registrations] = await Promise.all([
+    stripe.tax.settings.retrieve({}, { stripeAccount }),
+    stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
+  ])
+  return settings.status === 'active' && registrations.data.length > 0
+}
+
 /** The configured native Stripe account and methods must accept a paid booking before it is offered. */
 export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>, buyer?: ConnectedBuyer | string | null) {
   const readiness = await checkoutReadiness(db, env, organizationId, seller)
   if (!readiness.ready) throw new HTTPError({ statusCode: readiness.statusCode, statusMessage: readiness.statusMessage, data: readiness.handoff })
   const { stripe, connected, handoff } = readiness
   const stripeAccount = connected.stripe_account_id
-  // Stripe Tax rejects sellers outside its business locations. For supported
-  // sellers, only an active registration enables it; provider failures surface.
   const [methods, tax, customer] = await Promise.allSettled([
     connectedMethodConfiguration(stripe, stripeAccount, readiness.parent),
-    connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)
-      ? Promise.all([
-        stripe.tax.settings.retrieve({}, { stripeAccount }),
-        stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
-      ])
-      : null,
+    stripeTaxActive(stripe, connected),
     buyer ? connectedBuyerCustomer(db, stripe, buyer, stripeAccount, connected.livemode) : null,
   ])
   // A seller with an inactive payment configuration needs the setup action even if Stripe Tax also fails.
@@ -541,8 +545,7 @@ export async function requireStripeCheckoutAcceptance(db: DbClient, env: Cloudfl
   if ('problem' in methods.value) throw new HTTPError({ statusCode: 409, statusMessage: methods.value.problem, data: handoff })
   if (tax.status === 'rejected') throw tax.reason
   if (customer.status === 'rejected') throw customer.reason
-  const automaticTax = tax.value !== null && tax.value[0].status === 'active' && tax.value[1].data.length > 0
-  return { connected, stripe, methodConfigurationId: methods.value.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points), customer: customer.value }
+  return { connected, stripe, methodConfigurationId: methods.value.configuration.id, automaticTax: tax.value, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points), customer: customer.value }
 }
 
 export async function refreshStripeConnectedAccount(

@@ -31,7 +31,7 @@
   "gift_vouchers.disputed": "En disputa",
   "gift_vouchers.dispute_open": "Este vale no se puede usar mientras la disputa del comprador esté abierta.",
   "gift_vouchers.refund_after_redemption": "Ya se usó este importe en reservas. El reembolso no las cancela ni lo recupera.",
-  "gift_vouchers.tax_not_added": "No se añadieron impuestos a esta reserva. Se calculan en los pagos con tarjeta y no se cobró ninguna tarjeta.",
+  "gift_vouchers.tax_paid": "Impuestos pagados con vales regalo",
   "gift_vouchers.pay_by_card": "Tu vale regalo ya no se puede usar para esta estancia. Paga el precio completo con tarjeta.",
   "cms.you_sent_value_1_to_value_2": "Enviaste {value_1} a {value_2}",
   "cms.send_money_maximum": "Puedes enviar hasta {amount}.",

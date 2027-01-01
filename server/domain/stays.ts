@@ -1,4 +1,4 @@
-import { redeemVoucherQueries, returnVoucherQuery, voucherBookingMoneySql, voucherUnavailable, voucherWriteRefused, type VoucherBookingMoney, type VoucherSpend } from '~/server/domain/gift-vouchers'
+import { redeemVoucherQueries, returnVoucherQuery, voucherBookingMoneySql, voucherUnavailable, voucherWriteRefused, type VoucherBookingMoney, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -4205,7 +4205,7 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   const refundBase = refundableHeld - voucherRefund
   const divisor = BigInt(heldBase)
   const refund = heldBase === 0 ? 0 : refundBase + Number((BigInt(heldSurcharge) * BigInt(refundBase) + divisor / 2n) / divisor)
-  return { policy: stay.cancellation_policy, paid_minor: paid + (voucher?.paid ?? 0), refund_minor: refund, currency: stay.currency, ...(voucher?.paid ? { voucher_refund_minor: voucherRefund } : {}) }
+  return { policy: stay.cancellation_policy, paid_minor: paid + (voucher ? voucher.paid + voucher.tax : 0), refund_minor: refund, currency: stay.currency, ...(voucher?.paid ? { voucher_refund_minor: voucherRefund } : {}) }
 }
 
 export interface StayReservationHome {
@@ -6215,9 +6215,9 @@ export function checkoutStayChangedEvent(input: {
 /** Finish an approved stay when the guest pays its full price with a voucher. */
 export async function confirmGiftCoveredStay(db: DbClient, input: {
   organizationId: string; buyerUserId: string; bookingId: string
-  approved: Extract<Awaited<ReturnType<typeof readApprovedStayCheckout>>, { status: 'pending' }>; voucher: VoucherSpend
+  approved: Extract<Awaited<ReturnType<typeof readApprovedStayCheckout>>, { status: 'pending' }>; voucher: VoucherSpend; voucherTax: VoucherTax | null
 }) {
-  const { organizationId, bookingId, buyerUserId, approved, voucher } = input
+  const { organizationId, bookingId, buyerUserId, approved, voucher, voucherTax } = input
   const { quote, conversationId, version } = approved
   const now = new Date().toISOString()
   const guard = approvedStayPaymentPredicate({
@@ -6237,7 +6237,7 @@ export async function confirmGiftCoveredStay(db: DbClient, input: {
     assertBookingBatchWrite({ query: 'changes()=1', params: [] }),
     organizationEventQuery({ organizationId, locationId: quote.location_id, actorId: buyerUserId, eventType: 'stay.updated',
       entityType: 'stay', entityId: bookingId, metadata: { status: 'confirmed' }, dedupeKey: stayRequestConfirmationKey(bookingId) }),
-    ...redeemVoucherQueries(organizationId,voucher,quote.currency,now,{ booking_id: bookingId }),
+    ...redeemVoucherQueries(organizationId,voucher,quote.currency,now,{ booking_id: bookingId, tax: voucherTax }),
     ...conversationTaskQueries(conversationId, now),
     depositTaskQuery(organizationId, { sql: '?', params: [bookingId] }, now),
     ], { operation: 'Pay for approved stay with gift voucher' })

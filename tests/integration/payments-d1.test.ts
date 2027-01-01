@@ -1154,7 +1154,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },
-      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, voucher_amount: 0, voucher_unavailable: false, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
+      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, voucher_amount: 0, voucher_unavailable: false, tax: 0, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
       payment_method_configuration: 'pmc_cabin', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })
@@ -1356,7 +1356,7 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
     const env = { ...bootEnv, STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
     await payable(db, 'taxed')
     await db.prepare("UPDATE payments SET price_snapshot_json=? WHERE id='taxed'").bind(JSON.stringify({ title: 'Consultation', tax_code: 'txcd_20030000', price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: true, method_configuration_id: 'pmc_seller',
-      voucher: { voucher_id: 'gift', amount: 2000, covered_amount: 2000, fixed: false } })).run()
+      voucher: { voucher_id: 'gift', amount: 2000, covered_amount: 2000, tax_amount: 0, available: 2000, fixed: false } })).run()
     await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_replacement',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
     // The checkout opened before the business changed accounts: it is paid on the earlier one, with the business's surcharge.
     await db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,'separate',?)").bind(ORG, NOW).run()
@@ -3126,6 +3126,9 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   const declined = new Set<string>()
   const calls: string[] = []
   const membershipKeys: string[] = []
+  // Stripe Tax at 10% added to the price: a transaction per reference, and never more reversed than was recorded.
+  const calculations = new Map<string, { price: number; ip: string | null }>()
+  const taxTransactions = new Map<string, { id: string; key: string | null; original: string | null; amount: number }>()
   const realFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(request instanceof Request ? request.url : String(request))
@@ -3135,6 +3138,39 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v1/billing/meter_events') assert.fail('A Standard payment must not be reported to Stripe Billing')
    if (url.pathname === '/v1/refunds' && init?.method === 'GET') return Response.json({ object: 'list', data: [], has_more: false })
    const body = new URLSearchParams(String(init?.body ?? ''))
+   if (url.pathname === '/v1/tax/settings') return Response.json({ object: 'tax.settings', status: 'active' })
+   if (url.pathname === '/v1/tax/registrations') return Response.json({ object: 'list', data: [{ id: 'taxreg_seller', object: 'tax.registration', status: 'active' }], has_more: false })
+   if (url.pathname.startsWith('/v1/tax/')) assert.equal(new Headers(init?.headers).get('stripe-account'), 'acct_seller')
+   if (url.pathname.startsWith('/v1/tax/calculations')) {
+    const id = init?.method === 'POST' ? `taxcalc_${calculations.size + 1}` : url.pathname.split('/')[4]!
+    if (init?.method === 'POST') {
+     assert.equal(body.get('line_items[0][tax_behavior]'), 'exclusive')
+     calculations.set(id, { price: Number(body.get('line_items[0][amount]')), ip: body.get('customer_details[ip_address]') })
+    }
+    const { price } = calculations.get(id)!
+    return Response.json({ id, object: 'tax.calculation', amount_total: price * 1.1, tax_amount_exclusive: price * 0.1, tax_amount_inclusive: 0 })
+   }
+   if (url.pathname.startsWith('/v1/tax/transactions/')) {
+    const [reference, key] = [body.get('reference')!, new Headers(init!.headers).get('idempotency-key')]
+    const existing = taxTransactions.get(reference)
+    if (existing) { assert.equal(existing.key, key, 'Stripe refuses a second transaction with one reference'); return Response.json({ id: existing.id, object: 'tax.transaction' }) }
+    const original = body.get('original_transaction')
+    const amount = original ? Number(body.get('flat_amount')) : calculations.get(body.get('calculation')!)!.price * 1.1
+    const transaction = { id: `tax_${taxTransactions.size + 1}`, key, original, amount }
+    taxTransactions.set(reference, transaction)
+    return Response.json({ id: transaction.id, object: 'tax.transaction' })
+   }
+   if (url.pathname === '/v1/tax/associations/find') {
+    const paid = url.searchParams.get('payment_intent')
+    return Response.json({ object: 'tax.association', payment_intent: paid, tax_transaction_attempts: [{ source: paid, status: 'committed', committed: { transaction: `tax_of_${paid}` } }] })
+   }
+   if (url.pathname.startsWith('/v1/refunds/re_pi_')) {
+    const paid = url.pathname.slice('/v1/refunds/re_'.length)
+    return Response.json({ id: `re_${paid}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: amounts[paid.slice(3)], currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: {} })
+   }
+   if (url.pathname === '/v1/customers') return Response.json({ id: 'cus_taxed', object: 'customer' })
+   if (url.pathname === '/v1/customers/cus_taxed/payment_methods') return Response.json({ object: 'list', data: [], has_more: false })
+   if (url.pathname === '/v1/payment_methods/pm_taxed') return Response.json({ id: 'pm_taxed', object: 'payment_method', type: 'card', billing_details: { address: { country: 'US', postal_code: '98104' } }, card: { brand: 'visa', last4: '4242', funding: 'credit', wallet: null } })
    if (url.pathname === '/v1/checkout/sessions' && init?.method === 'POST') {
     const key = new Headers(init.headers).get('idempotency-key')
     assert.ok(key)
@@ -3153,7 +3189,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    if (url.pathname === '/v1/refunds' && init?.method === 'POST') {
     const paid = body.get('payment_intent')!
     calls.push(`refund:${paid.slice(3)}`)
-    return Response.json({ id: `re_${paid}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { blawby_refund_id: body.get('metadata[blawby_refund_id]') } })
+    return Response.json({ id: `re_${paid}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: amounts[paid.slice(3)], currency: 'usd', status: 'succeeded', payment_intent: paid, reason: 'requested_by_customer', metadata: { blawby_refund_id: body.get('metadata[blawby_refund_id]') } })
    }
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
@@ -3775,6 +3811,92 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    } finally {
     await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
    }
+  })
+  await t.test('a gift voucher pays the tax on a booking as a card does, and returns it once', async () => {
+   const starts = new Date(Date.now() + 20 * 86_400_000).toISOString()
+   await db.batch([
+    db.prepare("UPDATE stripe_connected_accounts SET country='US' WHERE organization_id=?").bind(ORG),
+    db.prepare("UPDATE products SET details_json=? WHERE id='gift-item'").bind(JSON.stringify({ gift_voucher: true })),
+    db.prepare("UPDATE inventory_levels SET available=2 WHERE product_variant_id='gift-value' AND location_id='studio'"),
+    ...[['taxed-within', 8000], ['taxed-beyond', 9600]].flatMap(([id, amount]) => [
+     db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES(?,?,'gift-class',?,'host','host')").bind(id, ORG, id),
+     db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,tax_behavior,created_by,updated_by) VALUES(?,?,?,'USD',?,'exclusive','host','host')").bind(`${id}-price`, ORG, id, amount),
+    ]),
+    db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('taxed-slot',?,'gift-class','studio','Asia/Bangkok',?,?,4,'scheduled','host','host')").bind(ORG, starts, new Date(Date.parse(starts) + 3_600_000).toISOString()),
+   ])
+   const lines = [{ product_variant_id: 'gift-value', quantity: 2 }]
+   const delivery = { method: 'email', location_id: 'studio' } as const
+   const { quote_revision } = await quoteOrder(db, ORG, { lines, delivery })
+   const sale = await createOrderCheckout(db, env, { organizationId: ORG, buyerUserId: 'guest', lines, delivery, shipping_details: null, quote_revision,
+    guest: { name: 'Buyer', email: 'guest@example.com', phone: null }, note: null, recipient_email: 'verified@example.com', idempotencyKey: 'taxed-gift-order', origin: null })
+   statuses[sale.payment_id] = 'requires_capture'
+   await processPaymentEvent(db, getStripe(env), authorized(sale.payment_id), env)
+   const [whole, part] = (await listGiftVouchers(db, ORG)).filter(voucher => voucher.balance === 10000)
+   assert.ok(whole && part)
+   await events.drain(env, 'voucher.tax')
+   const balance = async (id: string) => (await listGiftVouchers(db, ORG, id))[0]!.balance
+   const book = async (variant: string, voucherId: string) => {
+    const sent = workerRequest('/api/public/products/studio-class/book', foreignCookie, { idempotency_key: variant, product_session_id: 'taxed-slot', product_variant_id: variant,
+     party_size: 1, guest_name: 'Recipient', guest_email: 'other@example.com', voucher_code: await giftVoucherCode(env, voucherId) })
+    sent.headers.set('cf-connecting-ip', '203.0.113.9')
+    const response = await app.request(sent)
+    assert.equal(response.status, 201, await response.clone().text())
+    return await response.json() as { booking_id: string; conversation_id: string; status: string; payment_id: string; purchase_claim: string }
+   }
+   const reported = async () => {
+    await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
+    const response = await request(earningsScreenEndpoint('payments', 'performance'), hostCookie)
+    await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+    assert.equal(response.status, 200, await response.clone().text())
+    const { cards } = await response.json() as { cards: Array<{ details?: Array<{ rows: Array<{ label: string; value: string }> }> }> }
+    return cards.flatMap(card => card.details ?? []).flatMap(detail => detail.rows).find(row => row.label === 'Tax paid with gift vouchers')?.value
+   }
+   const cancel = async (id: string) => {
+    const cancellation = { id, organizationId: ORG, kind: 'booking' as const, now: new Date().toISOString(), env, buyerUserId: 'other' }
+    assert.equal((await cancelBookingRequest(db, cancellation))?.record.status, 'cancelled')
+    await cancelBookingRequest(db, cancellation)
+    const returned = events.pending.find(item => item.body.type === 'voucher.tax')!
+    await events.drain(env, 'voucher.tax')
+    await events.deliver(env, { ...returned, id: 'redelivered' })
+   }
+
+   // $80 and $8 tax: the voucher pays both, and Stripe Tax has the sale.
+   const covered = await book('taxed-within', whole.id)
+   assert.equal(covered.status, 'confirmed')
+   assert.deepEqual([...calculations.values()], [{ price: 8000, ip: '203.0.113.9' }])
+   assert.equal(await balance(whole.id), 1200)
+   await events.drain(env, 'voucher.tax')
+   const recorded = [...taxTransactions.values()]
+   assert.deepEqual(recorded.map(entry => [entry.original, entry.amount]), [[null, 8800]])
+   assert.deepEqual((await readStayMoney(db, ORG, covered.booking_id))?.voucher_money_json, JSON.stringify({ paid: 8000, refunded: 0, currency: 'USD', tax: 800, tax_included: 0 }))
+   assert.equal(await reported(), '$8.00')
+   await cancel(covered.conversation_id)
+   assert.equal(await balance(whole.id), 10000)
+   assert.deepEqual([...taxTransactions.values()].slice(1).map(entry => [entry.original, entry.amount]), [[recorded[0]!.id, -8800]])
+   assert.equal(await reported(), undefined)
+
+   // $96 and $9.60 tax: the voucher pays its $100 and the card the $5.60 of tax left.
+   const split = await book('taxed-beyond', part.id)
+   assert.equal((await requirePayment(db, ORG, split.payment_id)).amount, 560)
+   const open = await paymentHandoff(db, routeEnv, ORG, split.payment_id, split.purchase_claim)
+   assert.deepEqual([open.subtotal, open.voucher_amount, open.tax], [560, 10000, 960])
+   const review = await reviewPayment(db, env, ORG, split.payment_id, split.purchase_claim, 'pm_taxed', '203.0.113.9')
+   assert.deepEqual([review.tax, review.total], [0, 560])
+   // The card's review prices the calculation the voucher was spent against.
+   assert.equal(calculations.size, 2)
+   statuses[split.payment_id] = 'requires_capture'
+   await processPaymentEvent(db, getStripe(env), authorized(split.payment_id), env)
+   const paidSplit = await requirePayment(db, ORG, split.payment_id)
+   const splitBooking = await db.prepare("SELECT b.status,b.total_minor,c.id AS conversation_id FROM bookings b JOIN conversations c ON c.booking_id=b.id WHERE b.id=?").bind(paidSplit.subject_id).first<{ status: string; total_minor: number; conversation_id: string }>()
+   assert.deepEqual([splitBooking?.status, splitBooking?.total_minor], ['confirmed', 9600])
+   assert.equal(await balance(part.id), 0)
+   // Stripe records a card payment's calculation itself.
+   assert.equal(taxTransactions.size, 2)
+   assert.deepEqual(JSON.parse((await readStayMoney(db, ORG, paidSplit.subject_id!))!.voucher_money_json!), { paid: 9600, refunded: 0, currency: 'USD', tax: 400, tax_included: 0 })
+   await cancel(splitBooking!.conversation_id)
+   assert.equal(await balance(part.id), 10000)
+   assert.deepEqual([...taxTransactions.values()].slice(2).map(entry => [entry.original, entry.amount]), [[`tax_of_pi_${split.payment_id}`, -10000]])
+   await db.prepare("UPDATE stripe_connected_accounts SET country='TH' WHERE organization_id=?").bind(ORG).run()
   })
   await t.test('readiness that commits during collection keeps order, task and message times in sequence', async race => {
    race.mock.timers.enable({ apis: ['Date'], now: Date.now() })

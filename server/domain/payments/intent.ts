@@ -1,5 +1,7 @@
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { postalAddressText } from '~/shared/goods'
+import { voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { calculatePurchaseTax } from './tax'
 import type { StayInstallment } from '~/shared/stay-installments'
 import { stripeMetadataId } from './stripe-metadata'
 import { publishEvent } from '~/server/events'
@@ -174,7 +176,9 @@ function snapshotOf(payment: Payment) {
     stayGuest: stay?.guest ?? null, approval: approvedStayBooking(snapshot), fee_mode: paymentFeeMode(snapshot),
     automatic_tax: snapshot.automatic_tax, tax_code: snapshot.tax_code as string | null, tax_behavior: snapshot.price!.tax_behavior as Price['tax_behavior'],
     order: orderSnapshotOf(snapshot),
-    voucher_amount: isRecord(snapshot.voucher) && typeof snapshot.voucher.covered_amount === 'number' ? snapshot.voucher.covered_amount : 0,
+    voucher_amount: snapshot.voucher ? voucherSpendAmount(snapshot.voucher as VoucherSpend) : 0,
+    // A voucher that covered the whole price was quoted with its tax, which the card pays the rest of.
+    voucher_tax: (snapshot.voucher_tax ?? null) as VoucherTax | null,
     voucher_unavailable: snapshot.voucher_unavailable === true,
   }
 }
@@ -213,7 +217,7 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
-    voucher_amount: snapshot.voucher_amount, voucher_unavailable: snapshot.voucher_unavailable,
+    voucher_amount: snapshot.voucher_amount, voucher_unavailable: snapshot.voucher_unavailable, tax: snapshot.voucher_tax?.tax ?? 0,
     order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
@@ -305,7 +309,8 @@ export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizati
   const snapshot = snapshotOf(payment)
   const rate = validatedSurchargeBasisPoints(payment.surcharge_basis_points)
   const method = await stripe.paymentMethods.retrieve(paymentMethodId, {}, { stripeAccount: payment.stripe_account_id })
-  const tax = snapshot.automatic_tax ? await calculateTax(stripe, payment, snapshot, method, buyerIp) : null
+  const tax = snapshot.voucher_tax ? await stripe.tax.calculations.retrieve(snapshot.voucher_tax.calculation_id, {}, { stripeAccount: payment.stripe_account_id })
+    : snapshot.automatic_tax ? await calculateTax(stripe, payment, snapshot, method, buyerIp) : null
   // A gift voucher is a payment, not a discount: tax is on the whole purchase, and the card pays what the voucher does not.
   const amount = tax ? tax.amount_total - snapshot.voucher_amount : payment.amount
   const intent = await stripe.paymentIntents.update(current.id, {
@@ -328,7 +333,7 @@ export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizati
     const applicationFee = paymentApplicationFee(snapshot.fee_mode, amount + surcharge)
     await stripe.paymentIntents.update(intent.id, { application_fee_amount: applicationFee }, { stripeAccount: payment.stripe_account_id })
   }
-  const review: PaymentReview = { payment_method_id: method.id, subtotal: payment.amount, tax: tax?.tax_amount_exclusive ?? 0, tax_included: tax?.tax_amount_inclusive ?? 0, surcharge, total: amount + surcharge, reviewed_at: new Date().toISOString() }
+  const review: PaymentReview = { payment_method_id: method.id, subtotal: payment.amount, tax: snapshot.voucher_tax ? 0 : tax?.tax_amount_exclusive ?? 0, tax_included: tax?.tax_amount_inclusive ?? 0, surcharge, total: amount + surcharge, reviewed_at: new Date().toISOString() }
   if (review.total !== review.subtotal + review.tax + review.surcharge) throw new Error('Stripe Tax returned a total that does not add up')
   if (snapshot.approval && tax && !tax.id) throw new Error('Stripe Tax returned a calculation without an ID')
   const stored: StoredPaymentReview = { ...review, ...(snapshot.approval && tax?.id ? { tax_calculation_id: tax.id } : {}) }
@@ -353,20 +358,12 @@ async function calculateTax(stripe: Stripe, payment: Payment, snapshot: ReturnTy
     ? { address: { country: address.country, line1: address.line1, line2: address.line2, city: address.city, state: address.state, postal_code: address.postal_code }, address_source: 'billing' as const }
     : buyerIp ? { ip_address: buyerIp } : null
   if (!located) throw new HTTPError({ statusCode: 409, statusMessage: 'Enter your billing address so tax can be calculated', data: { code: 'customer_tax_location_invalid' } })
-  try {
-    return await stripe.tax.calculations.create({
-      currency: payment.currency.toLowerCase(),
-      // An unspecified price takes the account's default tax behavior in Stripe Tax settings.
-      line_items: order
-        ? order.lines.map((line, index) => ({ amount: line.amount, quantity: line.quantity, reference: `${payment.id}:${index}`, ...(line.tax_behavior !== 'unspecified' ? { tax_behavior: line.tax_behavior } : {}), ...(line.tax_code ? { tax_code: line.tax_code } : {}) }))
-        : [{ amount: payment.amount + snapshot.voucher_amount, reference: payment.id, ...(snapshot.tax_behavior !== 'unspecified' ? { tax_behavior: snapshot.tax_behavior } : {}), ...(snapshot.tax_code ? { tax_code: snapshot.tax_code } : {}) }],
-      ...(order?.shipping ? { shipping_cost: { amount: order.shipping.amount } } : {}),
-      customer_details: located,
-    }, { stripeAccount: payment.stripe_account_id })
-  } catch (error) {
-    if (error instanceof stripe.errors.StripeInvalidRequestError && error.code === 'customer_tax_location_invalid') throw new HTTPError({ statusCode: 409, statusMessage: error.message, data: { code: error.code }, cause: error })
-    throw error
-  }
+  return calculatePurchaseTax(stripe, payment.stripe_account_id, {
+    currency: payment.currency, located, shipping: order?.shipping?.amount,
+    lines: order
+      ? order.lines.map((line, index) => ({ amount: line.amount, quantity: line.quantity, reference: `${payment.id}:${index}`, tax_behavior: line.tax_behavior, tax_code: line.tax_code }))
+      : [{ amount: payment.amount + snapshot.voucher_amount, reference: payment.id, tax_behavior: snapshot.tax_behavior, tax_code: snapshot.tax_code }],
+  })
 }
 
 /**

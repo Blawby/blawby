@@ -5,7 +5,7 @@ import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
 import type Stripe from 'stripe'
-import { issueGiftVouchers, settleVoucherQueries, type VoucherSpend } from '~/server/domain/gift-vouchers'
+import { issueGiftVouchers, settleVoucherQueries, voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { notifyProductBookingCreated } from '~/server/domain/product-bookings'
 import { cancelFailedCheckoutBooking } from '~/server/domain/bookings'
@@ -398,7 +398,8 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  const bookingId = approval?.bookingId ?? crypto.randomUUID()
  const policy=JSON.stringify(snapshot.policy)
  const voucher = snapshot.voucher as VoucherSpend | undefined
- const paid = payment.amount + (voucher?.covered_amount ?? 0)
+ // What the payment and the voucher paid of the price: a voucher that covered it whole left the card only tax.
+ const paid = payment.amount + (voucher ? voucherSpendAmount(voucher) : 0) - ((snapshot.voucher_tax as VoucherTax | undefined)?.tax ?? 0)
  const activeCheckout = { query: "EXISTS (SELECT 1 FROM payment_checkout_holds WHERE id=? AND organization_id=? AND status='active')",
    params: [hold.id, payment.organization_id] }
  const assertWrite = (predicate: BatchQuery) => assertBookingBatchWrite(capturedVisit ? {

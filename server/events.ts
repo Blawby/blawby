@@ -60,6 +60,8 @@ export type DomainEvent =
       intent_created: number; saved_method_id: string | null
       booking: { unit: 'nights'; id: string } | { unit: 'slot'; conversation_id: string } | { unit: 'order'; id: string } | null
     }
+  /** A voucher paid for a booking or got its value back: Stripe Tax's record follows. */
+  | { type: 'voucher.tax'; organization_id: string; booking_id: string }
   /** A paid order was shipped or collected: the buyer is told. */
   | { type: 'order.fulfilled'; organization_id: string; order_id: string }
   | { type: 'order.cancelled'; organization_id: string; order_id: string }
@@ -218,6 +220,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'payment.financial' || event.type === 'payment.captured') {
     const { notifyRecordedPayment } = await import('~/server/domain/payments/events')
     await notifyRecordedPayment(env, event)
+    return
+  }
+  if (event.type === 'voucher.tax') {
+    const { recordVoucherTax } = await import('~/server/domain/payments/tax')
+    await recordVoucherTax(env, event)
     return
   }
   if (event.type === 'order.fulfilled') {

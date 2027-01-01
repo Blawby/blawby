@@ -31,7 +31,7 @@
   "gift_vouchers.disputed": "有爭議",
   "gift_vouchers.dispute_open": "買家的付款爭議結束前，此禮品券無法使用。",
   "gift_vouchers.refund_after_redemption": "此金額已用於預訂。退款不會取消這些預訂，也不會收回此金額。",
-  "gift_vouchers.tax_not_added": "此預訂未加收稅費。稅費按信用卡付款計算，而此預訂沒有信用卡扣款。",
+  "gift_vouchers.tax_paid": "使用禮品券支付的稅費",
   "gift_vouchers.pay_by_card": "您的禮品券已無法用於本次住宿。請以信用卡支付全額。",
   "cms.you_sent_value_1_to_value_2": "你已向 {value_2} 匯款 {value_1}",
   "cms.send_money_maximum": "你最多可以匯款 {amount}。",

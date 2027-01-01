@@ -31,7 +31,7 @@
   "gift_vouchers.disputed": "Đang khiếu nại",
   "gift_vouchers.dispute_open": "Không thể dùng phiếu này khi khiếu nại thanh toán của người mua còn mở.",
   "gift_vouchers.refund_after_redemption": "Số tiền này đã được dùng cho các lượt đặt chỗ. Hoàn tiền không hủy các lượt đó và không thu hồi số tiền này.",
-  "gift_vouchers.tax_not_added": "Lượt đặt chỗ này chưa được cộng thuế. Thuế được tính trên thanh toán bằng thẻ và không có thẻ nào bị tính tiền.",
+  "gift_vouchers.tax_paid": "Thuế thanh toán bằng phiếu quà tặng",
   "gift_vouchers.pay_by_card": "Phiếu quà tặng của bạn không còn dùng được cho kỳ lưu trú này. Hãy thanh toán toàn bộ giá bằng thẻ.",
   "cms.you_sent_value_1_to_value_2": "Bạn đã gửi {value_1} cho {value_2}",
   "cms.send_money_maximum": "Bạn có thể gửi tối đa {amount}.",

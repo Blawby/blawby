@@ -31,7 +31,7 @@
   "gift_vouchers.disputed": "不審請求の申し立て中",
   "gift_vouchers.dispute_open": "購入者による不審請求の申し立てが終了するまで、このギフト券は利用できません。",
   "gift_vouchers.refund_after_redemption": "この金額はすでに予約に使用されています。返金しても予約は取り消されず、金額も戻りません。",
-  "gift_vouchers.tax_not_added": "この予約には税金が加算されていません。税金はカード決済時に計算されますが、カードへの請求はありませんでした。",
+  "gift_vouchers.tax_paid": "ギフト券で支払われた税金",
   "gift_vouchers.pay_by_card": "ギフト券はこの宿泊に利用できなくなりました。全額をカードでお支払いください。",
   "cms.you_sent_value_1_to_value_2": "{value_2}さんに{value_1}を送金しました",
   "cms.send_money_maximum": "最大{amount}まで送金できます。",

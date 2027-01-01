@@ -2,7 +2,8 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { voucherSpendFor } from '~/server/domain/gift-vouchers'
+import { taxVoucherSpend } from '~/server/domain/payments/tax'
+import { voucherCardAmount, voucherSpendFor } from '~/server/domain/gift-vouchers'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { confirmGiftCoveredStay, readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
@@ -42,18 +43,23 @@ export default defineHandler(async event => {
     key = `approved-stay:${bookingId}:${approved.version}:${previous.id}`
     previous = await readCheckoutAttempt(env.DB, organizationId, key)
   }
-  const voucher = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
+  const spend = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
     organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
     location_id: approved.quote.location_id, currency: approved.quote.currency, due_now: approved.quote.total_minor,
     amount_per_unit: approved.quote.total_minor,
   }) : null
-  if (voucher?.covered_amount === approved.quote.total_minor) {
-    await confirmGiftCoveredStay(env.DB, { organizationId, bookingId, buyerUserId, approved, voucher })
+  const taxed = spend?.covered_amount === approved.quote.total_minor ? await taxVoucherSpend(env.DB, env, organizationId, spend, {
+    currency: approved.quote.currency, tax_behavior: approved.quote.tax_behavior, tax_code: approved.taxCode, reference: bookingId, guestIp: event.req.headers.get('cf-connecting-ip'),
+  }) : null
+  const voucher = taxed?.voucher ?? spend
+  const voucherTax = taxed?.tax ?? null
+  if (voucher && voucherCardAmount(approved.quote.total_minor, voucher, voucherTax) === 0) {
+    await confirmGiftCoveredStay(env.DB, { organizationId, bookingId, buyerUserId, approved, voucher, voucherTax })
     return giftReceipt()
   }
   const checkout = await createPaymentCheckout(env.DB, env, {
     unit: 'nights', organizationId, buyerUserId, buyer: session.user, requestId: approved.conversationId,
-    requestFingerprint: key, idempotencyKey: key, previous, voucher, voucherUnavailable: !voucher && Boolean(approved.voucherCodeHash), quantity: 1, following: () => [],
+    requestFingerprint: key, idempotencyKey: key, previous, voucher, voucherTax, voucherUnavailable: !voucher && Boolean(approved.voucherCodeHash), quantity: 1, following: () => [],
     origin: { request: event.req, pageEventId: null },
     stay: approved.quote, guest: approved.guest, terms: { quote: approved.quote, policy: approved.policy, taxCode: approved.taxCode },
     approval: { bookingId, buyerUserId, version: approved.version, conversationId: approved.conversationId, expiresAt: approved.expiresAt },

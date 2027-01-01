@@ -1576,7 +1576,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   if (!organization || !stay.guest_email || !stay.guest_name) throw new Error('A stay booked on the site needs its organization, guest name and email')
   const voucher = JSON.parse(voucherPayment!.money) as VoucherBookingMoney
   if (!paid && !voucher.paid) throw new Error('A stay booked on the site is confirmed only once it is paid')
-  const paidAmount = (paid?.amount ?? 0) + voucher.paid
+  const paidAmount = (paid?.amount ?? 0) + voucher.paid + voucher.tax
   if (!isCurrencyCode(stay.currency)) throw new Error('The stay has an unsupported currency')
   const home = stay.home
   const studio = organizationName({ organizationId, organizationName: organization.name })

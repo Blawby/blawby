@@ -154,11 +154,17 @@ export function preparePaymentPerformance(
   {
     query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
   },
+  {
+    // The tax on bookings a voucher paid for with no card. The voucher's own sale is the gross, so this is beside the month's.
+    query: `SELECT created_at, CASE kind WHEN 'redeemed' THEN 1 ELSE -1 END * (json_extract(tax_json, '$.tax') + json_extract(tax_json, '$.tax_included')) AS tax
+      FROM gift_voucher_entries e WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL
+        AND EXISTS (SELECT 1 FROM gift_voucher_entries d WHERE d.booking_id = e.booking_id AND d.kind = 'redeemed' AND json_type(d.tax_json, '$.calculation_id') = 'text')`, params: periodParams
+  },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
   return { queries, read }
 
-  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
+  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, voucherTax, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null; payouts_account: number; previous_accounts: string | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const previousAccounts = JSON.parse(account.previous_accounts ?? '[]') as NonNullable<EarningsPerformance['previous_accounts']>
@@ -234,7 +240,8 @@ export function preparePaymentPerformance(
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null || !hasPayments(normalizeVertical(account.vertical) as OrganizationVertical, account.payouts_account === 1) ? null : account.payouts_connected === 1,
       ...(previousAccounts.length ? { previous_accounts: previousAccounts } : {}), months,
-      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items, channel_reservations: selected.channel_reservations,
+      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0),
+      voucher_tax: (voucherTax!.results as Array<{ created_at: string; tax: number }>).filter(entry => bookingDay(entry.created_at, account.timezone).startsWith(month)).reduce((sum, entry) => sum + entry.tax, 0), items, channel_reservations: selected.channel_reservations,
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },

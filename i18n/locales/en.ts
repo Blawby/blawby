@@ -34,7 +34,7 @@ export default {
     "disputed": "Disputed",
     "dispute_open": "This voucher can't be used while the buyer's dispute is open.",
     "refund_after_redemption": "Bookings already used this amount. The refund doesn't cancel them or take it back.",
-    "tax_not_added": "Tax wasn't added to this booking. It is calculated on card payments, and no card was charged.",
+    "tax_paid": "Tax paid with gift vouchers",
     "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card."
   },
   "error_page": {

@@ -97,16 +97,18 @@ CREATE TABLE `gift_voucher_entries` (
 	`eligible_product_id` text,
 	`payment_id` text,
 	`booking_id` text,
+	`tax_json` text,
 	`created_at` text NOT NULL,
 	FOREIGN KEY (`voucher_id`) REFERENCES `gift_voucher_entries`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`order_line_id`) REFERENCES `order_lines`(`id`) ON UPDATE no action ON DELETE cascade,
-	CONSTRAINT "gift_voucher_entry_check" CHECK(
+	CONSTRAINT "gift_voucher_entry_check" CHECK((
 		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
 			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND covered_amount IS NULL)
 		OR (kind IN ('redeemed', 'returned') AND voucher_id IS NOT NULL AND order_line_id IS NULL AND unit IS NULL
 			AND code_hash IS NULL AND eligible_product_id IS NULL AND covered_amount IS NOT NULL AND covered_amount > 0
 			AND ((kind = 'redeemed' AND amount < 0 AND (payment_id IS NOT NULL OR booking_id IS NOT NULL))
 				OR (kind = 'returned' AND amount > 0 AND booking_id IS NOT NULL))))
+		AND (tax_json IS NULL OR (kind <> 'issued' AND json_valid(tax_json) AND json_type(tax_json, '$.tax') = 'integer' AND json_type(tax_json, '$.tax_included') = 'integer')))
 );
 --> statement-breakpoint
 CREATE INDEX `gift_voucher_entries_voucher_idx` ON `gift_voucher_entries` (`voucher_id`);--> statement-breakpoint

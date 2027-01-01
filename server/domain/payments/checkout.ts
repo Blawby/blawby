@@ -15,12 +15,12 @@ import { tokenHash } from './buyer'
 import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conversions'
 import { approvedStayBooking, assertMinorAmount, type ApprovedStayBooking, type Payment } from './index'
-import { isCurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, stripeMinimumCharge } from '~/shared/currencies'
 import { quotePaymentsBillingFx, requireBillingFxQuote } from './fx'
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import type { CheckoutStay, StayQuote } from '~/server/domain/stays'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
-import { redeemVoucherQueries, voucherUnavailable, voucherWriteRefused, type VoucherSpend } from '~/server/domain/gift-vouchers'
+import { leaveForCard, redeemVoucherQueries, voucherCardAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { STRIPE_METADATA_KEY } from './stripe-metadata'
 import { isStayInstallments, stayCheckoutAmount, stayInstallments, type StayInstallment } from '~/shared/stay-installments'
 
@@ -36,6 +36,8 @@ interface CheckoutInputBase {
   previous: CheckoutAttempt | null | undefined
   seller?: Awaited<ReturnType<typeof readCheckoutSeller>>
   voucher?: VoucherSpend | null
+  /** The tax on a price the voucher covers whole, calculated before the voucher paid what it could of it. */
+  voucherTax?: VoucherTax | null
   /** The voucher given with the booking has nothing left to spend, which the guest reads before paying by card. */
   voucherUnavailable?: boolean
   following: (paymentId: string) => BatchQuery[]
@@ -129,6 +131,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   if(previous&&!previous.stripe_payment_intent_id&&previous.hold_status==='released')throw new HTTPError({statusCode:409,statusMessage:'Checkout was rejected; start a new request',data:{code:'checkout_failed'}})
   const now = new Date().toISOString()
   let voucher = input.voucher ?? null
+  let voucherTax = input.voucherTax ?? null
   let price: Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'> | undefined
   let catalogPriceId: string | null = null
   let stay: StayPurchase | null = null
@@ -164,6 +167,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       throw new HTTPError({ statusCode: 409, statusMessage: 'Checkout no longer matches the approved stay' })
     }
     voucher = (snapshot.voucher ?? null) as VoucherSpend | null
+    voucherTax = (snapshot.voucher_tax ?? null) as VoucherTax | null
     purchaseQuantity = snapshot.quantity
     const frozenPrice = snapshot.price as Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'>
     // A checkout frozen before deposits (#2179) has no charge: it took the whole price.
@@ -172,7 +176,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       if (!isRecord(frozenCharge) || !Number.isSafeInteger(frozenCharge.total_minor) || !Number.isSafeInteger(frozenCharge.due_now_minor)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored checkout snapshot does not match its payment' })
       charge = { total_minor: frozenCharge.total_minor as number, due_now_minor: frozenCharge.due_now_minor as number }
     }
-    if ((charge ? charge.due_now_minor : frozenPrice.unit_amount * purchaseQuantity) - (voucher?.covered_amount ?? 0) !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
+    if (voucherCardAmount(charge ? charge.due_now_minor : frozenPrice.unit_amount * purchaseQuantity, voucher, voucherTax) !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
     if (input.buyerUserId !== null && frozen.buyer_user_id !== input.buyerUserId) throw new HTTPError({statusCode:403,statusMessage:'Checkout belongs to another buyer'})
     if (input.unit === 'slot') {
       if (snapshot.product_id !== input.productId || snapshot.variant_id !== input.variantId || snapshot.session_id !== input.sessionId
@@ -187,7 +191,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       const frozenStay = snapshot.stay
       if (!isStayPurchase(frozenStay) || frozenStay.product_id !== input.stay.product_id || frozenStay.check_in_date !== input.stay.check_in_date
         || frozenStay.check_out_date !== input.stay.check_out_date || frozenStay.adults !== input.stay.adults || frozenStay.children !== input.stay.children
-        || frozenStay.infants !== input.stay.infants || !isStayInstallments(snapshot.installments) || stayCheckoutAmount(frozenStay, snapshot.installments) - (voucher?.covered_amount ?? 0) !== frozen.amount || !isRecord(snapshot.policy)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored stay purchase is invalid', data: { code: 'idempotency_conflict', field: 'idempotency_key' } })
+        || frozenStay.infants !== input.stay.infants || !isStayInstallments(snapshot.installments) || voucherCardAmount(stayCheckoutAmount(frozenStay, snapshot.installments), voucher, voucherTax) !== frozen.amount || !isRecord(snapshot.policy)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored stay purchase is invalid', data: { code: 'idempotency_conflict', field: 'idempotency_key' } })
       stay = frozenStay
       installments = (snapshot.installments ?? null) as StayInstallment[] | null
       policy = snapshot.policy as unknown as BookingPolicy
@@ -240,7 +244,11 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     automaticTax = acceptance.automaticTax
   }
   if(!price || !connected?.stripe_account_id || automaticTax === undefined || !methodConfigurationId)throw new Error('Immutable checkout price or connected account is missing')
-  const amount = (charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity) - (voucher?.covered_amount ?? 0)
+  const due = charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity
+  // Stripe refuses a charge below its minimum, so a voucher leaves the card at least that much.
+  const short = voucher && !previous ? stripeMinimumCharge(price.currency) - voucherCardAmount(due, voucher, voucherTax) : 0
+  if (voucher && short > 0) voucher = leaveForCard(voucher, short)
+  const amount = voucherCardAmount(due, voucher, voucherTax)
   assertMinorAmount(amount)
   const id = previous?.id ?? crypto.randomUUID(), holdId = crypto.randomUUID()
   const returnToken=previous?.return_token ?? crypto.randomUUID()+crypto.randomUUID()
@@ -281,7 +289,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
         params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
     const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: billingFx,
-      policy, ...(voucher ? { voucher } : {}), ...(input.voucherUnavailable ? { voucher_unavailable: true } : {}), ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
+      policy, ...(voucher ? { voucher } : {}), ...(voucherTax ? { voucher_tax: voucherTax } : {}), ...(input.voucherUnavailable ? { voucher_unavailable: true } : {}), ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[
       { query: `INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,price_snapshot_json,idempotency_key,checkout_expires_at,return_token,return_token_hash,return_expires_at,created_at,updated_at)

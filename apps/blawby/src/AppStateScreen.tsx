@@ -1,11 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Platform, Pressable, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { Text } from '@blawby/dashboard/typography'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { ErrorBoundaryProps } from 'expo-router'
 import { useRouter } from 'expo-router/build/hooks/useRouter'
 import { usePathname } from 'expo-router/build/hooks/usePathname'
-import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, ShellNav } from '@blawby/dashboard/native'
+import { FailureCard, inkOf, NotFound, Offline, OfflineBanner, retryScreen, ShellNav } from '@blawby/dashboard/native'
 import { readRefused } from '@blawby/dashboard/host'
 import { buildLoginUrl, buildPostLoginUrl, teamThreadAccountSwitchUrl } from '../../../shared/auth/return-target'
 import { dashboardUnavailable, type DashboardPage } from '../../../shared/dashboard-first-paint'
@@ -86,6 +86,11 @@ export function DashboardFailureScreen(props: ErrorBoundaryProps) {
   return <FailureScreen {...props} />
 }
 
+/** A screen of the web navigator that could not be drawn: the failure covers what its layout draws around it. */
+export function RouteFailureScreen(props: ErrorBoundaryProps) {
+  return <View style={StyleSheet.absoluteFill}><DashboardFailureScreen {...props} /></View>
+}
+
 /** The session ended: it is signed out here too, and sign-in returns to this address. A sign-out that fails says so once, here. */
 function SessionEnded({ retry }: Pick<ErrorBoundaryProps, 'retry'>) {
   const pathname = usePathname()
@@ -108,7 +113,7 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
     reported.current = error
     void reportExpoError(error, 'Expo Router error boundary', pathname)
   }, [error, pathname])
-  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} back={words.back} />
+  return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retryScreen(error, retry)} back={words.back} />
 }
 
 /** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */

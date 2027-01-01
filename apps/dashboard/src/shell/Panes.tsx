@@ -48,13 +48,23 @@ function ScreenBoundary({ address, children, failed, fallback, refused }: { addr
   }}>{children}</AddressBoundary>
 }
 
+/**
+ * Try again, for what a screen threw. Code that failed to download (Expo's AsyncRequireError, web only) stays failed in React's lazy, so drawing
+ * again throws the same error: only a new page asks for the code again.
+ */
+export function retryScreen(error: Error, redraw: () => Promise<void>): Promise<void> {
+  if (error.name !== 'AsyncRequireError') return redraw()
+  window.location.reload()
+  return Promise.resolve()
+}
+
 /** What a screen threw belongs to its address: another address draws the screen again, as Try again does, without remounting what did not fail. */
 export class AddressBoundary extends React.Component<{ address: string; children: ReactNode; caught(error: Error, retry: () => Promise<void>): ReactNode; failed?(error: Error): void }, { address: string; error?: Error }> {
   state: { address: string; error?: Error } = { address: this.props.address }
   static getDerivedStateFromError(error: Error) { return { error } }
   static getDerivedStateFromProps({ address }: { address: string }, state: { address: string }) { return address === state.address ? null : { address, error: undefined } }
   componentDidCatch(error: Error) { this.props.failed?.(error) }
-  private retry = () => new Promise<void>(resolve => this.setState({ error: undefined }, resolve))
+  private retry = () => retryScreen(this.state.error!, () => new Promise<void>(resolve => this.setState({ error: undefined }, resolve)))
   render() { return this.state.error ? this.props.caught(this.state.error, this.retry) : this.props.children }
 }
 

@@ -240,7 +240,7 @@ test('a page kept for a day ends at the next price, session or local day, and ne
     VALUES ('place', 'org', 'Place', 'place', 'Asia/Bangkok', 'active', '{"periods":[{"open":{"day":0,"hour":0,"minute":0}}]}')`).run()
   assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T17:00:00.000Z')
   await db.prepare("INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('class', 'org', 'experience', 'Class', 'class', 'actor', 'actor')").run()
-  await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, advance_notice_minutes, held_online, scheduling_mode, confirmation_mode, created_by, updated_by) VALUES ('class', 'org', 'slot', 30, 60, 1, 'business', 'instant', 'actor', 'actor')").run()
+  await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, advance_notice_minutes, held_online, scheduling_mode, confirmation_mode, created_by, updated_by) VALUES ('class', 'org', 'slot', 30, 60, 0, 'business', 'instant', 'actor', 'actor')").run()
   await db.prepare("INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, capacity, created_by, updated_by) VALUES ('session', 'org', 'class', 'UTC', '2026-06-10T12:00:00.000Z', '2026-06-10T12:30:00.000Z', 8, 'actor', 'actor')").run()
   assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T11:00:00.000Z')
   assert.equal(await kept('2026-06-10T11:30:00.000Z'), '2026-06-10T17:00:00.000Z')

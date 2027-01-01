@@ -2193,6 +2193,11 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(await scheduledReservationMessage(), null)
     assert.equal((await read()).home.location, null)
     assert.equal((await call(payPath, {}, ownerCookie, 'POST', true)).status, 404)
+    // The guest reads what the voucher pays and its tax before they confirm it.
+    assert.equal((await (await call(payPath, {}, cookie, 'POST', true)).json()).data.code, 'review_required')
+    const reviewed = await call(payPath, { review: true }, cookie, 'POST', true)
+    assert.equal(reviewed.status, 200, await reviewed.clone().text())
+    assert.deepEqual((await read()).voucher, { review: { voucher_minor: 30_000, card_minor: 1_000, tax_minor: 1_000, tax_included_minor: 0 } })
     await db.prepare("INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,status,created_at,updated_at) VALUES('voucher-refund','voucher-sale','voucher-refund',30000,'business','pending',?,?)").bind(NOW, NOW).run()
     const pay = await call(payPath, {}, cookie, 'POST', true)
     assert.equal(pay.status, 200, await pay.clone().text())

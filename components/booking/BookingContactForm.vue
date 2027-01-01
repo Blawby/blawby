@@ -48,10 +48,17 @@
     </div>
 
     <div v-if="voucher" class="space-y-2">
-      <div v-if="form.voucher_code" class="flex items-center justify-between gap-3">
-        <p role="status" class="text-sm font-medium">{{ t('gift_vouchers.applied') }}<template v-if="amountApplied"> · {{ amountApplied }}</template></p>
+      <section v-if="checkout" role="status" class="space-y-2 rounded-lg border border-default p-4" data-voucher-summary>
+        <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.price_details') }}</h3>
+        <dl class="space-y-2 text-sm">
+          <div class="flex justify-between gap-4"><dt>{{ voucher.title }}</dt><dd class="tabular-nums">{{ money(checkout.due_minor) }}</dd></div>
+          <div class="flex justify-between gap-4"><dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt><dd class="tabular-nums">{{ money(-checkout.voucher_minor) }}</dd></div>
+          <div v-if="checkout.tax_minor" class="flex justify-between gap-4"><dt>{{ t('payment.tax') }}</dt><dd class="tabular-nums">{{ money(checkout.tax_minor) }}</dd></div>
+          <div class="flex justify-between gap-4 border-t border-default pt-2 font-semibold"><dt>{{ t('payment.total') }} <span class="underline">{{ checkout.currency }}</span></dt><dd class="tabular-nums">{{ money(checkout.card_minor) }}</dd></div>
+        </dl>
+        <p v-if="checkout.tax_included_minor" class="text-xs text-muted">{{ t('payment.tax_included', { amount: money(checkout.tax_included_minor) }) }}</p>
         <button type="button" class="py-2 text-sm underline" @click="removeVoucher">{{ t('gift_vouchers.remove') }}</button>
-      </div>
+      </section>
       <template v-else>
         <UFormField :label="t('gift_vouchers.code')">
           <div class="flex items-center gap-2">
@@ -65,7 +72,7 @@
     <div class="space-y-3 pt-2">
       <TermsNotice v-if="showTerms || voucherCoversCheckout" />
       <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading || checkingVoucher">
-        {{ loading ? t('site.experience_detail.processing') : (!voucherCoversCheckout && submitText) || t('site.experience_detail.confirm_booking') }}
+        {{ loading ? t('site.experience_detail.processing') : ((!voucherCoversCheckout || showTerms) && submitText) || t('site.experience_detail.confirm_booking') }}
       </TenantButton>
     </div>
   </form>
@@ -76,7 +83,7 @@ import PhoneInput from '~/components/PhoneInput.vue'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import type { CountryCode } from '~/utils/phone'
 import type { FormQuestion } from '~/shared/form-questions'
-import type { CurrencyCode } from '~/shared/currencies'
+import type { VoucherCheckout } from '~/composables/useGiftVoucher'
 import { formatMinorAmount } from '~/shared/prices'
 import { getErrorMessage } from '~/utils/errors'
 import { unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
@@ -89,7 +96,8 @@ export interface ContactFormState {
   /** The country the guest chose for the phone field; the location's is the default. */
   phoneCountry?: CountryCode
   notes: string
-  voucher_code?: string
+  /** The gift voucher applied, with what the guest was shown it pays. */
+  voucher?: { code: string; checkout: VoucherCheckout }
   /** Answers to the offering's, location's or home's own questions, by question ID. */
   answers: FormAnswerDraft
 }
@@ -101,7 +109,8 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
-  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number; fixed_covers_booking: boolean }
+  /** The booking a gift voucher can pay toward, as the server prices it. */
+  voucher?: { title: string; purchase: Record<string, unknown> }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -117,42 +126,33 @@ const props = withDefaults(defineProps<{
   questionsNotice: '',
 })
 const { t, locale } = useI18n()
-const { code, lookup } = useGiftVoucher()
-const voucherDraft = ref(form.value.voucher_code ?? code.value)
+const { code, apply } = useGiftVoucher()
+const voucherDraft = ref(form.value.voucher?.code ?? code.value)
 const voucherError = ref('')
 const checkingVoucher = ref(false)
-const amountApplied = ref('')
-const voucherCoversCheckout = ref(false)
-const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher) : null)
+const checkout = computed(() => form.value.voucher?.checkout)
+const voucherCoversCheckout = computed(() => checkout.value?.card_minor === 0)
+const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher.purchase) : null)
+const money = (minor: number) => formatMinorAmount(minor, checkout.value!.currency, locale.value)
 watch(voucherTerms, removeVoucher)
 onMounted(() => {
-  if (!form.value.voucher_code) return
+  if (!form.value.voucher) return
   removeVoucher()
   void applyVoucher()
 })
 function removeVoucher() {
-  form.value.voucher_code = undefined
-  amountApplied.value = ''
-  voucherCoversCheckout.value = false
+  form.value.voucher = undefined
   voucherError.value = ''
 }
 async function applyVoucher() {
-  const terms = props.voucher
+  const terms = voucherTerms.value
   const requested = voucherDraft.value.trim()
-  if (!terms || checkingVoucher.value || !requested) return
+  if (!props.voucher || checkingVoucher.value || !requested) return
   checkingVoucher.value = true
   voucherError.value = ''
   try {
-    const credit = await lookup(requested)
-    if (credit.balance <= 0 || credit.currency !== terms.currency || credit.location_id !== terms.location_id ||
-        (credit.eligible_product_id && credit.eligible_product_id !== terms.product_id)) {
-      throw new Error(t('gift_vouchers.unavailable'))
-    }
-    if (voucherTerms.value !== JSON.stringify(terms)) return
-    const applied = Math.min(credit.eligible_product_id ? terms.unit_amount : terms.due_now_minor, credit.balance)
-    amountApplied.value = formatMinorAmount(applied, terms.currency, locale.value)
-    voucherCoversCheckout.value = applied >= terms.due_now_minor && (!credit.eligible_product_id || terms.fixed_covers_booking)
-    form.value.voucher_code = requested
+    const applied = await apply(requested, props.voucher.purchase)
+    if (voucherTerms.value === terms) form.value.voucher = { code: requested, checkout: applied }
   } catch (error) {
     voucherError.value = getErrorMessage(error, t('gift_vouchers.unavailable'))
   } finally {

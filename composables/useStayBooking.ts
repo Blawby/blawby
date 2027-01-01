@@ -404,6 +404,10 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   }
 
 
+  /** What a gift voucher is priced against. */
+  const voucherPurchase = computed(() => quote.value ? { title: context.value.product.name,
+    purchase: { slug: context.value.product.slug, check_in_date: checkIn.value, check_out_date: checkOut.value, adults: adults.value, children: children.value, infants: infants.value, rate: rate.value } } : undefined)
+
   async function submitBooking(contact: ContactFormState) {
     if (submitting.value || submittedRequest.value) return
     if (!quote.value || !checkIn.value || !checkOut.value) {
@@ -416,7 +420,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     try {
       const guest = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null }
       const confirmationMode = quote.value.confirmation_mode
-      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, contact.voucher_code, formQuestions.submission()])
+      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, contact.voucher?.code, formQuestions.submission()])
       if (fingerprint !== requestFingerprint) {
         requestKey = crypto.randomUUID()
         requestFingerprint = fingerprint
@@ -429,7 +433,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
           idempotency_key: requestKey, check_in_date: checkIn.value, check_out_date: checkOut.value,
           adults: adults.value, children: children.value, infants: infants.value, rate: rate.value,
           guest_name: guest.name, guest_email: guest.email, guest_phone: guest.phone, notes: guest.notes, ...formQuestions.submission(), locale: locale.value,
-          confirmation_mode: confirmationMode, voucher_code: contact.voucher_code,
+          confirmation_mode: confirmationMode, voucher_code: contact.voucher?.code, tax_minor: contact.voucher?.checkout.tax_minor,
           page_event_id: await pageEventId(),
         },
         validate: (value): value is CheckoutResponse => isRecord(value) && value.success === true
@@ -448,6 +452,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
       const failure = normalizeApiError(error)
+      // The tax on the stay changed since the guest was shown it: they apply the voucher again and read the new one.
+      if (failure.code === 'review_required') contactForm.value.voucher = undefined
       // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
       if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
         rate.value = 'refundable'
@@ -501,7 +507,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   })
 
   return {
-    checkout, enquiryPath, needsApproval, actionLabel, submittedRequest,
+    checkout, enquiryPath, needsApproval, actionLabel, submittedRequest, voucherPurchase,
     bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, calendar, calendarPending, calendarError, checkIn, checkOut, dateField, adults, children, infants, rate, maxGuests,
     quote, quotePending, bookingError, submitting, breakdown, depositAmount, priceSummary, rangeLabel, guestsLabel, nightCount,
     openCalendar, loadCalendar, horizon, night, canCheckIn, canCheckOut, checkInHint, checkOutHint, firstCheckIn, earliestCheckOut, selectDay, setCheckIn, setCheckOut, clearDates, clearCheckOut, openBooking, submitBooking, money, nightsLabel, dateLabel,

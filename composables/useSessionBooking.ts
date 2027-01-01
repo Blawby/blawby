@@ -301,6 +301,10 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   watch([timeSelection, selectedVariantId, partySize], () => { timedQuote.value = null })
   usePayPagePreload(() => timedQuote.value?.payment_required === true)
 
+  /** What a gift voucher is priced against, once the quote says this booking is paid online. */
+  const voucherPurchase = computed(() => timedQuote.value?.payment_required ? { title: context.value.product.name,
+    purchase: { slug: context.value.product.slug, product_session_id: timedQuote.value.product_session_id, product_variant_id: selectedVariantId.value, party_size: partySize.value } } : undefined)
+
   async function reviewSelection() {
     const session = selectedSession.value
     const variant = selectedVariantId.value
@@ -357,7 +361,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         organizationId: context.value.organizationId, productId: context.value.product.id,
         sessionId: session.id, variantId: selectedVariantId.value, partySize: partySize.value,
         name: contact.name.trim(), email: contact.email.trim(),
-        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, voucher_code: contact.voucher_code, ...formQuestions.submission(),
+        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, voucher_code: contact.voucher?.code, ...formQuestions.submission(),
       })
       if (fingerprint !== checkoutFingerprint) {
         checkoutRequestKey.value = crypto.randomUUID()
@@ -379,7 +383,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
             guest_name: contact.name,
             guest_email: contact.email,
             guest_phone: contact.phone || null,
-            notes: contact.notes || null, voucher_code: contact.voucher_code,
+            notes: contact.notes || null, voucher_code: contact.voucher?.code, tax_minor: contact.voucher?.checkout.tax_minor,
             ...formQuestions.submission(),
             locale: locale.value,
             page_event_id: await pageEventId(),
@@ -434,6 +438,8 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         if (context.value.product.id === productId) bookingTaken.value = true
         return
       }
+      // The tax on the booking changed since the guest was shown it: they apply the voucher again and read the new one.
+      if (failure.code === 'review_required') contactForm.value.voucher = undefined
       // Changed questions are a review of what was entered, not a failure to retype.
       bookingError.value = formQuestions.handleRefusal(failure) && formQuestions.notice.value ? '' : failure.message
     } finally {
@@ -442,7 +448,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   }
 
     return { bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, selectedVariantId, selectedPrice, sellableVariants, variantPriceLabel, depositAmount, productKind: computed(() => context.value.product.kind),
-      timeSelection, submitting, timedQuote, quotePending, reviewSelection, bookingError, bookingTaken, sessions, sessionsPending, availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, guestsMin, guestsMax,
+      timeSelection, submitting, timedQuote, voucherPurchase, quotePending, reviewSelection, bookingError, bookingTaken, sessions, sessionsPending, availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, guestsMin, guestsMax,
       selectedSession, loadSessions, openBooking, openBookingAt, upcomingSessions,
       sessionDayLabel, sessionTimeLabel, submitBooking }
 }

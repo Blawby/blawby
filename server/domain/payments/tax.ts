@@ -1,9 +1,10 @@
 import { HTTPError } from 'nitro'
 import type Stripe from 'stripe'
 import { execute, queryFirst, type DbClient } from '~/server/db'
-import { voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { leaveForCard, voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { getStripeConnectedAccount, paymentsStripe, stripeTaxActive } from '~/server/utils/stripe-connect'
+import { stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import type { Price } from '~/shared/prices'
 
 /** Stripe Tax's calculation for a purchase, located where Stripe says it can locate the buyer. */
@@ -27,31 +28,41 @@ export async function calculatePurchaseTax(stripe: Stripe, stripeAccount: string
   }
 }
 
+/** How a voucher and a card share what is due with its tax: the voucher pays first, and a card pays nothing or at least Stripe's minimum. */
+export function splitWithVoucher(spend: VoucherSpend, due: number, tax: VoucherTax | null, currency: CurrencyCode, needsCard = false) {
+  const covering = tax ? { ...spend, tax_amount: Math.min(tax.tax, spend.available - spend.covered_amount) } : spend
+  const voucher = tax ? { ...covering, amount: spend.fixed ? spend.amount : voucherSpendAmount(covering) } : spend
+  const card = due + (tax?.tax ?? 0) - voucherSpendAmount(voucher)
+  const short = card > 0 || needsCard ? stripeMinimumCharge(currency) - card : 0
+  return short > 0 ? { voucher: leaveForCard(voucher, short), tax, card: card + short } : { voucher, tax, card }
+}
+
 /**
- * Tax on a price a voucher covers whole. The voucher is a payment, so Stripe Tax
- * calculates on the purchase as it does for a card, and the voucher pays the
- * tax on top with what it has left. What it cannot pay is the card's.
+ * What a voucher and a card pay of a booking. The voucher is a payment, so when
+ * it covers the whole price Stripe Tax calculates on the purchase as it does for
+ * a card, and the voucher pays the tax on top with what it has left. Without the
+ * guest here to locate, the tax waits for the card they enter at checkout, as it
+ * does for any booking staff make.
  */
-export async function taxVoucherSpend(db: DbClient, env: CloudflareEnv, organizationId: string, spend: VoucherSpend, purchase: {
-  currency: string; tax_behavior: Price['tax_behavior']; tax_code: string | null; reference: string
+export async function shareWithVoucher(db: DbClient, env: CloudflareEnv, organizationId: string, spend: VoucherSpend, due: number, purchase: {
+  currency: CurrencyCode; tax_behavior: Price['tax_behavior']; tax_code: string | null; reference: string
   /** The guest's own address; null when staff or an assistant makes the booking for them. */
   guestIp: string | null
-}): Promise<{ voucher: VoucherSpend; tax: VoucherTax | null }> {
+}) {
+  const untaxed = (needsCard = false) => splitWithVoucher(spend, due, null, purchase.currency, needsCard)
+  if (spend.covered_amount !== due) return untaxed()
   const connected = await getStripeConnectedAccount(db, organizationId)
-  if (!connected?.stripe_account_id) return { voucher: spend, tax: null }
+  if (!connected?.stripe_account_id) return untaxed()
   const stripe = paymentsStripe(env, connected.livemode)
-  if (!await stripeTaxActive(stripe, { country: connected.country, stripe_account_id: connected.stripe_account_id })) return { voucher: spend, tax: null }
-  if (!purchase.guestIp) throw new HTTPError({ statusCode: 409, statusMessage: 'Tax on this booking depends on where the guest is. Ask them to book on the website with their gift voucher.', data: { code: 'customer_tax_location_invalid' } })
+  if (!await stripeTaxActive(stripe, { country: connected.country, stripe_account_id: connected.stripe_account_id })) return untaxed()
+  if (!purchase.guestIp) return untaxed(true)
   const calculation = await calculatePurchaseTax(stripe, connected.stripe_account_id, {
     currency: purchase.currency, located: { ip_address: purchase.guestIp },
-    lines: [{ amount: spend.covered_amount, reference: purchase.reference, tax_behavior: purchase.tax_behavior, tax_code: purchase.tax_code }],
+    lines: [{ amount: due, reference: purchase.reference, tax_behavior: purchase.tax_behavior, tax_code: purchase.tax_code }],
   })
   if (!calculation.id) throw new Error('Stripe Tax returned a calculation without an ID')
-  const voucher = { ...spend, tax_amount: Math.min(calculation.tax_amount_exclusive, spend.available - spend.covered_amount) }
-  return {
-    voucher: { ...voucher, amount: spend.fixed ? spend.amount : voucherSpendAmount(voucher) },
-    tax: { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode, calculation_id: calculation.id, tax: calculation.tax_amount_exclusive, tax_included: calculation.tax_amount_inclusive },
-  }
+  return splitWithVoucher(spend, due, { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode, calculation_id: calculation.id,
+    tax: calculation.tax_amount_exclusive, tax_included: calculation.tax_amount_inclusive }, purchase.currency)
 }
 
 /**

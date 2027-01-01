@@ -2,11 +2,11 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { taxVoucherSpend } from '~/server/domain/payments/tax'
-import { voucherCardAmount, voucherSpendFor } from '~/server/domain/gift-vouchers'
+import { shareWithVoucher, splitWithVoucher } from '~/server/domain/payments/tax'
+import { voucherSpendAmount, voucherSpendFor } from '~/server/domain/gift-vouchers'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
-import { confirmGiftCoveredStay, readApprovedStayCheckout } from '~/server/domain/stays'
-import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
+import { confirmGiftCoveredStay, readApprovedStayCheckout, saveStayVoucherReview } from '~/server/domain/stays'
+import { cloudflareEnv, jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { notifyStayBooked } from '~/server/utils/notifications'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
@@ -20,6 +20,7 @@ export default defineHandler(async event => {
   const bookingId = getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
   const buyerUserId = session.user.id
+  const body = await readRequiredBody<Record<string, unknown>>(event)
   const owned = await ownedBuyerRequest(env.DB, buyerUserId, bookingId, 'booking')
   if (owned.unit !== 'nights') throw new HTTPError({ statusCode: 404, message: 'Stay not found' })
   const organizationId = owned.organization_id
@@ -43,17 +44,27 @@ export default defineHandler(async event => {
     key = `approved-stay:${bookingId}:${approved.version}:${previous.id}`
     previous = await readCheckoutAttempt(env.DB, organizationId, key)
   }
+  const { currency, total_minor: due } = approved.quote
   const spend = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
     organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
-    location_id: approved.quote.location_id, currency: approved.quote.currency, due_now: approved.quote.total_minor,
-    amount_per_unit: approved.quote.total_minor,
+    location_id: approved.quote.location_id, currency, due_now: due, amount_per_unit: due,
   }) : null
-  const taxed = spend?.covered_amount === approved.quote.total_minor ? await taxVoucherSpend(env.DB, env, organizationId, spend, {
-    currency: approved.quote.currency, tax_behavior: approved.quote.tax_behavior, tax_code: approved.taxCode, reference: bookingId, guestIp: event.req.headers.get('cf-connecting-ip'),
-  }) : null
-  const voucher = taxed?.voucher ?? spend
-  const voucherTax = taxed?.tax ?? null
-  if (voucher && voucherCardAmount(approved.quote.total_minor, voucher, voucherTax) === 0) {
+  // A guest paying with a voucher reads what it pays, its tax and what is left before confirming.
+  if (body.review === true) {
+    const shared = spend && await shareWithVoucher(env.DB, env, organizationId, spend, due, {
+      currency, tax_behavior: approved.quote.tax_behavior, tax_code: approved.taxCode, reference: bookingId, guestIp: event.req.headers.get('cf-connecting-ip'),
+    })
+    if (!previous) await saveStayVoucherReview(env.DB, organizationId, bookingId, approved.version,
+      shared ? { covered: spend!.covered_amount === due, tax: shared.tax, voucher_minor: voucherSpendAmount(shared.voucher), card_minor: shared.card } : { covered: false, tax: null, voucher_minor: 0, card_minor: due })
+    return jsonResponse({ success: true }, { headers: { 'cache-control': 'private, no-store' } })
+  }
+  if (spend && !approved.voucherReview) throw new HTTPError({ statusCode: 409, message: 'Review the payment again before confirming', data: { code: 'review_required' } })
+  // A voucher that covers more than the guest was shown has no tax calculated yet, which the card page does.
+  const covers = spend?.covered_amount === due
+  const shared = spend && splitWithVoucher(spend, due, covers ? approved.voucherReview!.tax : null, currency, covers && !approved.voucherReview!.covered)
+  const voucher = shared?.voucher ?? null
+  const voucherTax = shared?.tax ?? null
+  if (voucher && shared?.card === 0) {
     await confirmGiftCoveredStay(env.DB, { organizationId, bookingId, buyerUserId, approved, voucher, voucherTax })
     return giftReceipt()
   }

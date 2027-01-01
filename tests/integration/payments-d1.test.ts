@@ -3193,6 +3193,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    }
    const [, , resource, id, action] = url.pathname.split('/')
    const paymentId = id!.replace(/^(pi|ch)_/u, '')
+   if (resource === 'payment_intents' && !action && body.has('amount')) amounts[paymentId] = Number(body.get('amount'))
    const amount = amounts[paymentId]
    const charge = { id: `ch_${paymentId}`, object: 'charge', livemode: false, amount, amount_captured: statuses[paymentId] === 'succeeded' ? amount : 0, amount_refunded: 0, application_fee_amount: Math.round(amount * 0.014),
     currency: 'usd', created: 1_790_000_000, payment_intent: `pi_${paymentId}`, receipt_url: 'https://pay.stripe.com/receipts/order', billing_details: { email: 'buyer@example.com' } }
@@ -3667,7 +3668,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    }
    const book = (slot: number, variant: string) => request('/api/public/products/studio-class/book', buyerCookie, {
     idempotency_key: `gift-booking-${slot}`, product_session_id: `gift-slot-${slot}`, product_variant_id: variant,
-    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: code,
+    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: code, tax_minor: 0,
    })
    const partial = await book(0, 'gift-class-short')
    assert.equal(partial.status, 201, await partial.clone().text())
@@ -3779,7 +3780,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    const fixedCode = await giftVoucherCode(env, fixed.id)
    const redeemFixed = (key: string) => request('/api/public/products/studio-class/book', accountCookie, {
     idempotency_key: key, product_session_id: 'gift-slot-0', product_variant_id: 'gift-class-short',
-    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: fixedCode,
+    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: fixedCode, tax_minor: 0,
    })
    const fixedBooking = await redeemFixed('fixed-seat')
    assert.equal(fixedBooking.status, 201, await fixedBooking.clone().text())
@@ -3835,11 +3836,21 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.ok(whole && part)
    await events.drain(env, 'voucher.tax')
    const balance = async (id: string) => (await listGiftVouchers(db, ORG, id))[0]!.balance
-   const book = async (variant: string, voucherId: string) => {
-    const sent = workerRequest('/api/public/products/studio-class/book', foreignCookie, { idempotency_key: variant, product_session_id: 'taxed-slot', product_variant_id: variant,
-     party_size: 1, guest_name: 'Recipient', guest_email: 'other@example.com', voucher_code: await giftVoucherCode(env, voucherId) })
+   const fromGuest = (path: string, body: object) => {
+    const sent = workerRequest(path, foreignCookie, body)
     sent.headers.set('cf-connecting-ip', '203.0.113.9')
-    const response = await app.request(sent)
+    return app.request(sent)
+   }
+   const seat = (variant: string) => ({ product_session_id: 'taxed-slot', product_variant_id: variant, party_size: 1 })
+   const shown = async (variant: string, voucherId: string) => {
+    const response = await fromGuest('/api/public/gift-vouchers/lookup', { voucher_code: await giftVoucherCode(env, voucherId), purchase: { slug: 'studio-class', ...seat(variant) } })
+    assert.equal(response.status, 200, await response.clone().text())
+    return (await response.json() as { checkout: { tax_minor: number } }).checkout
+   }
+   const send = async (variant: string, voucherId: string, tax: number) => fromGuest('/api/public/products/studio-class/book', { idempotency_key: variant, ...seat(variant),
+    guest_name: 'Recipient', guest_email: 'other@example.com', voucher_code: await giftVoucherCode(env, voucherId), tax_minor: tax })
+   const book = async (variant: string, voucherId: string) => {
+    const response = await send(variant, voucherId, (await shown(variant, voucherId)).tax_minor)
     assert.equal(response.status, 201, await response.clone().text())
     return await response.json() as { booking_id: string; conversation_id: string; status: string; payment_id: string; purchase_claim: string }
    }
@@ -3861,9 +3872,15 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    }
 
    // $80 and $8 tax: the voucher pays both, and Stripe Tax has the sale.
+   assert.deepEqual(await shown('taxed-within', whole.id), { currency: 'USD', due_minor: 8000, tax_minor: 800, tax_included_minor: 0, voucher_minor: 8800, card_minor: 0 })
+   // A total the guest was not shown is never charged to their voucher.
+   const unseen = await send('taxed-within', whole.id, 0)
+   assert.equal(unseen.status, 409)
+   assert.equal((await unseen.json() as { data: { code: string } }).data.code, 'review_required')
+   assert.equal(await balance(whole.id), 10000)
    const covered = await book('taxed-within', whole.id)
    assert.equal(covered.status, 'confirmed')
-   assert.deepEqual([...calculations.values()], [{ price: 8000, ip: '203.0.113.9' }])
+   assert.ok([...calculations.values()].every(calculation => calculation.price === 8000 && calculation.ip === '203.0.113.9'))
    assert.equal(await balance(whole.id), 1200)
    await events.drain(env, 'voucher.tax')
    const recorded = [...taxTransactions.values()]
@@ -3876,14 +3893,16 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(await reported(), undefined)
 
    // $96 and $9.60 tax: the voucher pays its $100 and the card the $5.60 of tax left.
+   assert.deepEqual(await shown('taxed-beyond', part.id), { currency: 'USD', due_minor: 9600, tax_minor: 960, tax_included_minor: 0, voucher_minor: 10000, card_minor: 560 })
    const split = await book('taxed-beyond', part.id)
+   const calculated = calculations.size
    assert.equal((await requirePayment(db, ORG, split.payment_id)).amount, 560)
    const open = await paymentHandoff(db, routeEnv, ORG, split.payment_id, split.purchase_claim)
    assert.deepEqual([open.subtotal, open.voucher_amount, open.tax], [560, 10000, 960])
    const review = await reviewPayment(db, env, ORG, split.payment_id, split.purchase_claim, 'pm_taxed', '203.0.113.9')
    assert.deepEqual([review.tax, review.total], [0, 560])
    // The card's review prices the calculation the voucher was spent against.
-   assert.equal(calculations.size, 2)
+   assert.equal(calculations.size, calculated)
    statuses[split.payment_id] = 'requires_capture'
    await processPaymentEvent(db, getStripe(env), authorized(split.payment_id), env)
    const paidSplit = await requirePayment(db, ORG, split.payment_id)
@@ -3897,6 +3916,21 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    await cancel(splitBooking!.conversation_id)
    assert.equal(await balance(part.id), 10000)
    assert.deepEqual([...taxTransactions.values()].slice(2).map(entry => [entry.original, entry.amount]), [[`tax_of_pi_${split.payment_id}`, -10000]])
+
+   // Staff and assistants book with a voucher as they do without one: the card page locates the guest, and an assistant cannot open it.
+   const operate = async (key: string, source: string, voucher: boolean) => createProductBooking(new H3Event(Object.assign(new Request('https://proof.example/api/dashboard/bookings', { method: 'POST' }), { runtime: { name: 'cloudflare', cloudflare: { env } } })), {
+    organizationId: ORG, slug: 'studio-class', ...(source === 'dashboard' ? {} : { financialWritesAllowed: false }),
+    body: { ...seat('taxed-within'), guest_name: 'Recipient', guest_email: 'other@example.com', ...(voucher ? { voucher_code: await giftVoucherCode(env, whole.id) } : {}) },
+    operator: { userId: 'host', idempotencyKey: key, source, externalReference: null, guestAcknowledgement: false },
+   })
+   const refused = async (key: string, voucher: boolean) => operate(key, 'operator', voucher).then(() => assert.fail('an assistant opened a card payment'), (error: HTTPError) => [error.statusCode, error.statusMessage, error.data])
+   assert.deepEqual(await refused('assistant-voucher', true), await refused('assistant-card', false))
+   const staffed = await operate('staff-voucher', 'dashboard', true)
+   assert.equal(staffed.body.status, 'checkout', JSON.stringify(staffed.body))
+   const { payment_id: staffPayment, purchase_claim: staffClaim } = staffed.body as { payment_id: string; purchase_claim: string }
+   assert.equal((await requirePayment(db, ORG, staffPayment)).amount, 50)
+   const located = await reviewPayment(db, env, ORG, staffPayment, staffClaim, 'pm_taxed', null)
+   assert.deepEqual([located.tax, located.total, calculations.get(`taxcalc_${calculations.size}`)?.price], [800, 850, 8000])
    await db.prepare("UPDATE stripe_connected_accounts SET country='TH' WHERE organization_id=?").bind(ORG).run()
   })
   await t.test('readiness that commits during collection keeps order, task and message times in sequence', async race => {

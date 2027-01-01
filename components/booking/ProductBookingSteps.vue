@@ -62,7 +62,7 @@
             :default-country="defaultPhoneCountry"
             :phone-required="phoneRequired"
             :loading="submitting"
-            :voucher="timedQuote?.payment_required && timedQuote.policy.payment ? { product_id: timedQuote.product_id, location_id: timedQuote.location_id, currency: timedQuote.currency, due_now_minor: timedQuote.due_now_minor, unit_amount: timedQuote.policy.payment.basis === 'per_guest' ? timedQuote.policy.payment.unit_amount : timedQuote.total_minor, fixed_covers_booking: timedQuote.policy.payment.basis === 'per_booking' || partySize === 1 } : undefined"
+            :voucher="voucherPurchase"
             :show-terms="!timedQuote?.payment_required"
             :submit-text="timedQuote?.payment_required ? t('payment.continue_to_pay') : submitText"
             @submit="submitBooking"
@@ -80,7 +80,7 @@ import type { SessionBookingController } from '~/composables/useSessionBooking'
 import { formatTime, timezoneLabel, zoneNameAt } from '~/utils/timezone'
 // A paid booking is not confirmed in the dialog: the guest goes on to pay, so the button says so.
 const props = defineProps<{ controller: SessionBookingController; submitText: string; phoneRequired?: boolean }>()
-const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, depositAmount, productKind, sessionsPending,
+const { voucherPurchase, bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, depositAmount, productKind, sessionsPending,
   availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, timeSelection, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, guestsMin, guestsMax, bookingError, bookingTaken, sessions, loadSessions, submitting, timedQuote, quotePending, reviewSelection, submitBooking } = props.controller
 const { t, locale } = useI18n()
 const variantGroup = useId()

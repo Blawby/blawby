@@ -15,12 +15,12 @@ import { tokenHash } from './buyer'
 import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conversions'
 import { approvedStayBooking, assertMinorAmount, type ApprovedStayBooking, type Payment } from './index'
-import { isCurrencyCode, stripeMinimumCharge } from '~/shared/currencies'
+import { isCurrencyCode } from '~/shared/currencies'
 import { quotePaymentsBillingFx, requireBillingFxQuote } from './fx'
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import type { CheckoutStay, StayQuote } from '~/server/domain/stays'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
-import { leaveForCard, redeemVoucherQueries, voucherCardAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { redeemVoucherQueries, voucherCardAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { STRIPE_METADATA_KEY } from './stripe-metadata'
 import { isStayInstallments, stayCheckoutAmount, stayInstallments, type StayInstallment } from '~/shared/stay-installments'
 
@@ -245,9 +245,6 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   }
   if(!price || !connected?.stripe_account_id || automaticTax === undefined || !methodConfigurationId)throw new Error('Immutable checkout price or connected account is missing')
   const due = charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity
-  // Stripe refuses a charge below its minimum, so a voucher leaves the card at least that much.
-  const short = voucher && !previous ? stripeMinimumCharge(price.currency) - voucherCardAmount(due, voucher, voucherTax) : 0
-  if (voucher && short > 0) voucher = leaveForCard(voucher, short)
   const amount = voucherCardAmount(due, voucher, voucherTax)
   assertMinorAmount(amount)
   const id = previous?.id ?? crypto.randomUUID(), holdId = crypto.randomUUID()

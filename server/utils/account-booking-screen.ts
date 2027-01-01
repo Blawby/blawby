@@ -130,6 +130,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (!isCurrencyCode(stay.currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: String(stay.currency) }))
     const currency = stay.currency
     const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), currency, locale)}`
+    const stayNights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
     const actions = stay.available_actions
     const guide = home.arrival_guide
     const status = processing ? tx('payment.processing') : stay.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : stay.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval')
@@ -139,7 +140,21 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (stay.guest_name) add({ id: 'guest', group: 'party', label: stay.guest_name, image: stay.guest_image_url, avatar: true })
     if (actions.includes('pay') || actions.includes('view_payment')) {
       const label = tx(actions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')
-      add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(`/api/account/bookings/${encodeURIComponent(stay.id)}/pay`, {}, label, undefined, { open_response_url: 'pay_url' }) })
+      const pay = `/api/account/bookings/${encodeURIComponent(stay.id)}/pay`
+      const review = actions.includes('pay') ? guestStay!.voucher?.review : null
+      if (review) {
+        add({ id: 'price', group: 'summary', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: stayNights }), value: money(stay.total_minor) })
+        if (review.voucher_minor) add({ id: 'voucher', group: 'summary', label: tx('gift_vouchers.paid_by_voucher'), value: money(-review.voucher_minor) })
+        else add({ id: 'voucher', group: 'summary', label: tx('gift_vouchers.pay_by_card') })
+        if (review.tax_minor) add({ id: 'tax', group: 'summary', label: tx('payment.tax'), value: money(review.tax_minor) })
+        add({ id: 'due', group: 'summary', label: tx('payment.total'), value: money(review.card_minor), ...(review.tax_included_minor ? { lines: [tx('payment.tax_included', { amount: money(review.tax_included_minor) })] } : {}) })
+      }
+      // A voucher's booking has no card page to show its tax, so the guest reads it here first and then confirms.
+      if (actions.includes('pay') && guestStay!.voucher && !review) add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(pay, { review: true }, label) })
+      else {
+        const confirm = review?.card_minor === 0 ? tx('payment.confirm') : label
+        add({ id: 'pay', group: 'summary', label: confirm, icon: 'i-lucide-credit-card', action: request(pay, {}, confirm, undefined, { open_response_url: 'pay_url' }) })
+      }
     }
     const arrives = [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale) : ''].filter(Boolean).join('\n')
     const leaves = [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale) : ''].filter(Boolean).join('\n')
@@ -186,8 +201,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (home.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: home.host.bio })
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
-    const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
-    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [refundedBookingLabel(stay, locale) ?? t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
+    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: stayNights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [refundedBookingLabel(stay, locale) ?? t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
     if (channel === 'direct') {
       const split = stay.ongoing_rent || paidInPart(stay)
       if (split || stay.refunded_minor > 0) for (const row of bookingPaidRows(stay, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })

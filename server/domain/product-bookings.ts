@@ -13,9 +13,9 @@ import { resolveLocationContact } from '~/server/utils/contact-resolution'
 import { toE164 } from '~/utils/phone'
 import { addLocalDays, formatTimestampWithZone } from '~/utils/timezone'
 import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
-import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/booking-policy-summary'
-import { taxVoucherSpend } from '~/server/domain/payments/tax'
-import { quoteVoucherSpend, redeemVoucherQueries, voucherCardAmount, voucherCodeHash, voucherUnavailable, voucherWriteRefused } from '~/server/domain/gift-vouchers'
+import { bookingPolicy, formatBookingPolicySummary, type BookingPolicy } from '~/server/utils/booking-policy-summary'
+import { shareWithVoucher } from '~/server/domain/payments/tax'
+import { quoteVoucherSpend, redeemVoucherQueries, voucherCodeHash, voucherSpendAmount, voucherUnavailable, voucherWriteRefused, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
@@ -42,7 +42,7 @@ import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { isRecord } from '~/server/utils/type-guards'
-import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayFromCheckoutQueries, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
+import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStay, quoteStayAvailability, readPublicStayHome, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayFromCheckoutQueries, stayQuoteNightQueries, type StayCreationHome, type StayQuoteInput } from '~/server/domain/stays'
 import { requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { accountActivityPath } from '~/shared/account-activity'
 import { localizeStoredFormQuestions, validateFormAnswers } from '~/server/domain/form-questions'
@@ -232,12 +232,56 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
     const { id, location_id, starts_at, ends_at, timezone } = opening
     const { variant, price, requiresPayment, policy } = terms
     return { unit: 'slot' as const, product_id: offering.id, product_variant_id: variant.id, product_session_id: id, party_size: selection.partySize,
-      location_id, starts_at, ends_at, timezone, currency: price.currency, tax_behavior: price.tax_behavior,
+      location_id, starts_at, ends_at, timezone, currency: price.currency, tax_behavior: price.tax_behavior, tax_code: offering.tax_code,
       ...(requiresPayment && policy.payment ? bookingCharge(policy.payment, selection.partySize) : { total_minor: 0, due_now_minor: 0 }), payment_required: requiresPayment, policy }
   }
 }
 
 export type PublicTimedQuoteRead = { slug: string; plan: ReturnType<typeof preparePublicTimedQuote>; rows: D1Result[] }
+
+/** What the guest's choice costs, with the offering's tax code. */
+export async function readPublicQuote(env: CloudflareEnv, organizationId: string, input: TimedQuoteInput & StayQuoteInput, prepared?: PublicTimedQuoteRead) {
+  const plan = prepared?.plan ?? preparePublicTimedQuote({ query: '?', params: [organizationId] }, input)
+  const result = await plan.read(env, organizationId, prepared?.rows ?? await executeBatch(env.DB, plan.queries, { operation: 'Read booking quote terms' }))
+  if (result.unit === 'slot') {
+    const { tax_code, ...quote } = result
+    return { quote, tax_code }
+  }
+  const home = await readPublicStayHome(env.DB, organizationId, result.productId)
+  const whole = (value: unknown) => typeof value === 'string' && /^\d{1,2}$/.test(value) ? Number(value) : value
+  return { quote: { unit: 'nights' as const, ...await quoteStay(env.DB, organizationId, home, {
+    check_in_date: input.check_in_date, check_out_date: input.check_out_date,
+    adults: whole(input.adults), children: input.children === undefined ? 0 : whole(input.children), infants: input.infants === undefined ? 0 : whole(input.infants), rate: input.rate,
+  }) }, tax_code: home.tax_code }
+}
+
+/** What a voucher is spent toward on a party's seats, and what is due now with it. */
+async function quoteSeatsVoucher(db: DbClient, input: { organization_id: string; code_hash: string; product_id: string; location_id: string | null; currency: string }, payment: NonNullable<BookingPolicy['payment']>, partySize: number) {
+  const charge = bookingCharge(payment, partySize)
+  const perGuest = payment.basis === 'per_guest'
+  const spend = await quoteVoucherSpend(db, { ...input, due_now: charge.due_now_minor, amount_per_unit: perGuest ? payment.unit_amount : charge.total_minor })
+  // A class voucher pays its unit past the deposit; the other guests still pay theirs.
+  const due = spend.fixed ? Math.max(charge.due_now_minor, spend.covered_amount + (perGuest && partySize > 1 ? bookingCharge(payment, partySize - 1).due_now_minor : 0)) : charge.due_now_minor
+  return { spend, due }
+}
+
+/** A voucher applied to a booking before the guest confirms it: what is due, its tax, and what the voucher and a card pay. */
+export async function quoteVoucherCheckout(env: CloudflareEnv, organizationId: string, codeHash: string, input: TimedQuoteInput & StayQuoteInput, guestIp: string | null) {
+  const { quote, tax_code } = await readPublicQuote(env, organizationId, input)
+  const scope = { organization_id: organizationId, code_hash: codeHash, product_id: quote.product_id, location_id: quote.location_id, currency: quote.currency }
+  if (quote.unit === 'slot' && (!quote.payment_required || !quote.policy.payment)) voucherUnavailable()
+  const { spend, due } = quote.unit === 'slot' ? await quoteSeatsVoucher(env.DB, scope, quote.policy.payment!, quote.party_size)
+    : { spend: await quoteVoucherSpend(env.DB, { ...scope, due_now: quote.total_minor, amount_per_unit: quote.total_minor }), due: quote.total_minor }
+  const { voucher, tax, card } = await shareWithVoucher(env.DB, env, organizationId, spend, due, {
+    currency: quote.currency, tax_behavior: quote.tax_behavior, tax_code, reference: quote.product_id, guestIp,
+  })
+  return { currency: quote.currency, due_minor: due, tax_minor: tax?.tax ?? 0, tax_included_minor: tax?.tax_included ?? 0, voucher_minor: voucherSpendAmount(voucher), card_minor: card }
+}
+
+/** A voucher pays the tax the guest was shown, or none of it. */
+function requireShownTax(shown: unknown, tax: VoucherTax | null) {
+  if (shown !== (tax?.tax ?? 0)) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
+}
 
 /** Creation delivery is shared by ordinary claims and authenticated Checkout conversion. */
 export async function notifyProductBookingCreated(env: CloudflareEnv, db: DbClient, organizationId: string, requestId: string) {
@@ -527,20 +571,16 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   const presentation = resolveBookingPresentation(product.kind, organization.vertical)
   if (codeHash && (!requiresPayment || !policy.payment)) voucherUnavailable()
   const charge = policy.payment ? bookingCharge(policy.payment, partySize) : null
-  const spend = codeHash && charge && policy.payment ? await quoteVoucherSpend(db, {
+  const spend = codeHash && policy.payment ? await quoteSeatsVoucher(db, {
     organization_id: organizationId, code_hash: codeHash, product_id: product.id, location_id: session.location_id, currency: price.currency,
-    due_now: charge.due_now_minor, amount_per_unit: policy.payment.basis === 'per_guest' ? price.unit_amount : charge.total_minor,
-  }) : null
-  // A class voucher pays its unit past the deposit; the other guests still pay theirs.
-  const dueNow = spend?.fixed && charge && policy.payment
-    ? Math.max(charge.due_now_minor, spend.covered_amount + (policy.payment.basis === 'per_guest' && partySize > 1 ? bookingCharge(policy.payment, partySize - 1).due_now_minor : 0))
-    : charge?.due_now_minor
-  const taxed = spend && spend.covered_amount === dueNow ? await taxVoucherSpend(db, env, organizationId, spend, {
+  }, policy.payment, partySize) : null
+  const shared = spend ? await shareWithVoucher(db, env, organizationId, spend.spend, spend.due, {
     currency: price.currency, tax_behavior: price.tax_behavior, tax_code: product.tax_code, reference: threadId, guestIp: operator ? null : event.req.headers.get('cf-connecting-ip'),
   }) : null
-  const voucher = taxed?.voucher ?? spend
-  const voucherTax = taxed?.tax ?? null
-  const needsCard = requiresPayment && voucherCardAmount(dueNow!, voucher, voucherTax) > 0
+  const voucher = shared?.voucher ?? null
+  const voucherTax = shared?.tax ?? null
+  const needsCard = requiresPayment && (!shared || shared.card > 0)
+  if (!needsCard && voucher && !operator) requireShownTax(body.tax_minor, voucherTax)
   if (needsCard && context.financialWritesAllowed === false) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'This booking requires online payment. Review the offering in the dashboard and complete its payment workflow before a booking can be created.', data: {
       code: 'financial_action_required', dashboard_url: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(product.id)}/booking`,
@@ -577,7 +617,7 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     // the payment authorization saves its operational booking and activity.
     const checkout = await createPaymentCheckout(db, env, {
       unit: 'slot', organizationId, buyerUserId: userId, buyer, productId: product.id, variantId: productVariantId,
-      sessionId: session.id, terms: { resolved, price, title: product.name, taxCode: product.tax_code, ...(voucher && charge ? { voucher_charge: { ...charge, due_now_minor: dueNow! } } : {}) }, answers, requestId: threadId, requestFingerprint: await hashIdentifier(JSON.stringify({ guestName, guestEmail, phone: normalizedGuestPhone, notes })), quantity: partySize, idempotencyKey: checkoutKey,
+      sessionId: session.id, terms: { resolved, price, title: product.name, taxCode: product.tax_code, ...(voucher && charge ? { voucher_charge: { ...charge, due_now_minor: spend!.due } } : {}) }, answers, requestId: threadId, requestFingerprint: await hashIdentifier(JSON.stringify({ guestName, guestEmail, phone: normalizedGuestPhone, notes })), quantity: partySize, idempotencyKey: checkoutKey,
       voucher, voucherTax, previous: checkoutAttempt, seller: !checkoutAttempt && facts.seller ? checkoutSellerFromRows(facts.seller) : undefined,
       origin: operator ? null : { request: event.req, pageEventId },
       following: paymentId => requestInsertQueries({
@@ -791,12 +831,13 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     }
     throw error
   }
-  const taxed = spend && quote && spend.covered_amount === quote.total_minor ? await taxVoucherSpend(db, env, organizationId, spend, {
+  const shared = spend && quote ? await shareWithVoucher(db, env, organizationId, spend, quote.total_minor, {
     currency: quote.currency, tax_behavior: quote.tax_behavior, tax_code: home.tax_code, reference: idempotencyKey, guestIp: event.req.headers.get('cf-connecting-ip'),
   }) : null
-  const voucher = taxed?.voucher ?? spend
-  const voucherTax = taxed?.tax ?? null
-  if (voucher && quote && voucherCardAmount(quote.total_minor, voucher, voucherTax) === 0) {
+  const voucher = shared?.voucher ?? null
+  const voucherTax = shared?.tax ?? null
+  if (voucher && quote && shared?.card === 0) {
+    requireShownTax(body.tax_minor, voucherTax)
     const now = new Date().toISOString()
     const stayId = crypto.randomUUID()
     const policy = JSON.stringify({ ...stayCheckoutPolicy(home.guestTerms, quote), voucher_stay: { nightly: quote.nightly, total_minor: quote.total_minor }, voucher_fingerprint: fingerprint })

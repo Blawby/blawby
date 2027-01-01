@@ -23,7 +23,7 @@ export function visitRefundPaymentQuery(organizationId: string, bookingId: strin
 /** `committed` is the caller's own write in the same batch: the refund is queued only where it took effect. */
 export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAction;organizationId:string;actorUserId:string;bookingId:string;authorizationId?:string;financialWritesAllowed?:boolean;note?:string;committed:BatchQuery;now:string;payments:Payment[];actorRole:()=>Promise<string|null>}):Promise<{queries:BatchQuery[];guard:BatchQuery|null}> {
  const {payments}=input
- const voucher = returnVoucherQuery(input.organizationId, input.bookingId, input.now, input.committed)
+ const voucher = returnVoucherQuery(input.organizationId, { booking_id: input.bookingId }, input.now, input.committed)
  // The operator approves refunding the whole booking once, on its checkout payment.
  const payment=payments[0]
  if(!payment)return {queries:[voucher],guard:null}
@@ -76,7 +76,7 @@ export async function guestVisitRefundQueries(db: DbClient, input: {
  if (!booking || !guestCancellationRefunds(input.startsAt, input.advanceNoticeMinutes, parseBookingPolicy(booking.policy_json), input.now)) return { queries: [], guard: null }
  const committed = { query: 'EXISTS (SELECT 1 FROM messages WHERE conversation_id=? AND dedupe_key=?)',
   params: [input.requestId, `booking:${input.bookingId}:guest-cancel`] }
- const voucher = returnVoucherQuery(input.organizationId, input.bookingId, input.now, committed)
+ const voucher = returnVoucherQuery(input.organizationId, { booking_id: input.bookingId }, input.now, committed)
  const paymentId = booking.payment_id
  if (!paymentId) return { queries: [voucher], guard: null }
  const key = guestVisitRefundKey(input.bookingId)

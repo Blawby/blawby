@@ -459,6 +459,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
       if (withPayments.gift_voucher) add(voucherRow(withPayments.gift_voucher))
       for (const online of withPayments.online_payments) {
+        // A voucher paid for all of it: its row is above, and no money moved.
+        if (online.amount_minor === 0) continue
         add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), ...(online.refunded_minor > 0 ? { lines: [paymentStateLabel({ captured_amount: online.captured_minor, refunded_amount: online.refunded_minor }, locale)] } : {}), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
         if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
           to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
@@ -467,6 +469,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   if (timed?.payments?.length === 0) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
   for (const entry of timed?.payments ?? []) {
+    if (entry.payment.amount === 0) continue
     rows.push(...paymentRows(entry, locale, record.timezone, { to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment.id)}` }))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `refund-${entry.payment.id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }

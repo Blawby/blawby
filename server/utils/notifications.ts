@@ -2464,8 +2464,9 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
   const charges = {
     subtotal: money(order.subtotal_amount),
     shipping: order.delivery_method === 'shipping' ? [order.shipping_rate_name, money(order.shipping_amount)].filter(Boolean).join(' · ') : null,
-    tax: order.payment.tax_amount ? money(order.payment.tax_amount) : null,
+    tax: order.payment.tax_amount || order.gift_voucher?.tax ? money(order.payment.tax_amount || order.gift_voucher!.tax) : null,
     surcharge: order.payment.surcharge_amount ? money(order.payment.surcharge_amount) : null,
+    voucher: order.gift_voucher ? `−${money(order.gift_voucher.paid)}` : null,
     paymentMethod,
   }
   const guestMessage = guestOrderConfirmedMessage({
@@ -2533,8 +2534,9 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
   const first = order.lines[0]
   if (!first) throw new Error('A cancelled order has no items')
   // Cancelled before capture, nothing was charged; cancelled by a full refund, what was paid comes back.
-  const reason = order.payment.captured_amount === 0 ? 'unpaid' as const : 'refunded' as const
-  const amount = reason === 'unpaid' ? order.payment.amount : order.payment.refunded_amount
+  const voucher = order.gift_voucher
+  const reason = voucher && order.payment.amount === 0 ? 'voucher' as const : order.payment.captured_amount === 0 ? 'unpaid' as const : 'refunded' as const
+  const amount = reason === 'voucher' ? voucher!.paid : reason === 'unpaid' ? order.payment.amount : order.payment.refunded_amount
   const threadContext = await getOpeningThreadContext(db, order.conversation_id)
   const [inboxUrl, hero, logoUrl, guest, contact, manageUrl] = await Promise.all([
     buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: order.location_id, threadId: order.conversation_id }),
@@ -2552,7 +2554,7 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
   })
   const guestMessage = guestOrderCancelledMessage({
     locale: guest.locale, guestName: guestContact.name, organizationName: guest.organizationName, organizationLogoUrl: logoUrl, orderNumber: order.number, items,
-    heroImageUrl: hero?.imageUrl ?? null, total: formatMinorAmount(amount, order.currency, guest.locale), reason, manageUrl,
+    heroImageUrl: hero?.imageUrl ?? null, total: formatMinorAmount(amount, order.currency, guest.locale), reason, voucherReturned: voucher !== null, manageUrl,
     contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
   })
   const payload = { order_id: order.id, order_number: String(order.number), guest_name: guestContact.name, email: guestContact.email, organization_name: studio, deep_link: inboxUrl ?? '' }

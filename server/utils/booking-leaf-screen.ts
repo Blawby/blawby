@@ -691,6 +691,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
+      { key: 'voucher_code', label: platformText(locale, 'gift_vouchers.code'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 40, hint: t('optional') },
       { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
     ],
     // A home the link supplied is shown, not edited, so the write carries it.

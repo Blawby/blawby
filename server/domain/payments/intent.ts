@@ -1,7 +1,8 @@
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { postalAddressText } from '~/shared/goods'
-import { voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
-import { calculatePurchaseTax } from './tax'
+import { reholdVoucherQueries, spendOnTax, voucherCardAmount, voucherSpendAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { calculatePurchaseTax, orderTaxLines, orderTaxLocation, taxLocation, voucherTaxFrom } from './tax'
+import { connectedBuyerCustomer } from '~/server/utils/billing-customer'
 import type { StayInstallment } from '~/shared/stay-installments'
 import { stripeMetadataId } from './stripe-metadata'
 import { publishEvent } from '~/server/events'
@@ -14,10 +15,10 @@ import { createStripeClient } from '~/server/utils/stripe-client'
 import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } from '~/server/utils/stripe-connect'
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
 import { approvedStayBooking, type Payment } from './index'
-import { isStayPurchase, type PaymentReview } from './checkout'
+import { isStayPurchase, openPaymentIntent, type PaymentReview } from './checkout'
 import { orderSnapshotOf, quoteOrder, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
 import { PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
-import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, type CheckoutHold } from './events'
+import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, settleVoucherPayment, type CheckoutHold } from './events'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { approvedStayPaymentPredicate } from '~/server/domain/stays'
 import { accountActivityPath } from '~/shared/account-activity'
@@ -40,7 +41,7 @@ type IntentWithSurcharge = Stripe.PaymentIntent & { amount_details?: { surcharge
 export type PaymentHandoffState = 'open' | 'processing' | 'verifying' | 'paid' | 'failed' | 'expired' | 'taken'
 
 export type CheckoutPayment = Payment & {
-  confirmation_in_flight: number; stripe_payment_intent_id: string; checkout_expires_at: string; return_expires_at: string
+  confirmation_in_flight: number; without_card: number; hold_status: string | null; order_status: string | null; checkout_expires_at: string; return_expires_at: string
   surcharge_basis_points: number | null; checkout_hold: string | null; stripe_customer_id: string | null
   checkout_active: number | null; hold_starts_at: string | null; hold_ends_at: string | null; hold_timezone: string | null
   hold_quantity: number | null; hold_conversation_id: string | null
@@ -74,7 +75,9 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
   const handoff = read === 'handoff'
   const pricing = handoff || read === 'review'
   const query = `SELECT p.*,
-    CASE WHEN h.status='active' AND h.expires_at>? AND json_type(p.review_json,'$.confirmation_started_at')='text' THEN 1 ELSE 0 END AS confirmation_in_flight
+    CASE WHEN h.status='active' AND h.expires_at>? AND json_type(p.review_json,'$.confirmation_started_at')='text' THEN 1 ELSE 0 END AS confirmation_in_flight,
+    (p.amount=0 OR json_extract(p.price_snapshot_json,'$.collects_address') IS 1) AS without_card, h.status AS hold_status,
+    (SELECT o.status FROM orders o WHERE o.organization_id=p.organization_id AND o.id=p.subject_id AND p.subject_type='order') AS order_status
     ${pricing ? ', a.surcharge_basis_points' : ''}
     ${read === 'settlement' ? `, (${checkoutHoldSql}) AS checkout_hold` : ''}
     ${handoff ? `, customer.stripe_customer_id,
@@ -108,7 +111,7 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
     const payment = row as CheckoutPayment | undefined
     if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
     if (hash === null) throw new HTTPError({ statusCode: 400, statusMessage: 'Purchase claim required' })
-    if (!payment.stripe_payment_intent_id || !payment.checkout_expires_at || !payment.return_expires_at) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
+    if ((!payment.stripe_payment_intent_id && !payment.without_card) || !payment.checkout_expires_at || !payment.return_expires_at) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
     if (payment.subject_type === 'booking' && payment.captured_amount > 0 && !payment.subject_id) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Payment was received, but the booking could not be confirmed', data: { code: 'payment_booking_unconfirmed' } })
     }
@@ -118,7 +121,12 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
 
 const lapsed = (payment: CheckoutPayment, now: string) => payment.checkout_expires_at <= now || payment.return_expires_at <= now
 
-async function readCheckoutIntent(stripe: Stripe, payment: CheckoutPayment, now: string) {
+async function readCheckoutIntent(stripe: Stripe, payment: CheckoutPayment, now: string): Promise<{ intent: Stripe.Response<Stripe.PaymentIntent> | null; state: PaymentHandoffState; confirming: boolean }> {
+  if (!payment.stripe_payment_intent_id) {
+    const saved = payment.hold_status ?? payment.order_status
+    return { intent: null, confirming: false, state: saved === 'active' || saved === 'pending' ? lapsed(payment, now) ? 'expired' : 'open'
+      : saved === 'released' ? lapsed(payment, now) ? 'expired' : 'taken' : 'paid' }
+  }
   const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id, { expand: ['latest_charge'] }, { stripeAccount: payment.stripe_account_id })
   const confirming = payment.confirmation_in_flight === 1 && (intent.status === 'requires_confirmation' || intent.status === 'requires_payment_method')
   const state: PaymentHandoffState = payment.captured_amount > 0 ? 'paid'
@@ -176,8 +184,9 @@ function snapshotOf(payment: Payment) {
     stayGuest: stay?.guest ?? null, approval: approvedStayBooking(snapshot), fee_mode: paymentFeeMode(snapshot),
     automatic_tax: snapshot.automatic_tax, tax_code: snapshot.tax_code as string | null, tax_behavior: snapshot.price!.tax_behavior as Price['tax_behavior'],
     order: orderSnapshotOf(snapshot),
+    voucher: (snapshot.voucher ?? null) as VoucherSpend | null, collects_address: snapshot.collects_address === true,
     voucher_amount: snapshot.voucher ? voucherSpendAmount(snapshot.voucher as VoucherSpend) : 0,
-    // A voucher that covered the whole price was quoted with its tax, which the card pays the rest of.
+    // The tax calculated from the buyer's address, which a voucher pays what it can of and a card the rest.
     voucher_tax: (snapshot.voucher_tax ?? null) as VoucherTax | null,
     voucher_unavailable: snapshot.voucher_unavailable === true,
   }
@@ -217,7 +226,10 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
-    voucher_amount: snapshot.voucher_amount, voucher_unavailable: snapshot.voucher_unavailable, tax: snapshot.voucher_tax?.tax ?? 0,
+    voucher_amount: snapshot.voucher_amount, voucher_unavailable: snapshot.voucher_unavailable, tax: snapshot.voucher_tax?.tax ?? 0, tax_included: snapshot.voucher_tax?.tax_included ?? 0,
+    // A voucher can pay the tax too, so the buyer's billing address is asked for before the amount a card pays is known.
+    collects_address: snapshot.collects_address,
+    address_required: snapshot.collects_address && (!snapshot.voucher_tax || (payment.amount > 0 && !payment.stripe_payment_intent_id)),
     order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
@@ -250,7 +262,7 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
     // what was saved. After a review only Stripe knows whether the payment is processing, was refused, or waits on the
     // microdeposit page whose address it issues, and a released checkout's cancellation reason is Stripe's. A buyer with a
     // Customer here is read too: the payment's buyer can change after checkout, and only the intent says whose it was opened for.
-    const untouched = payment.stripe_customer_id === null && payment.checkout_active === 1 && payment.review_json === null && payment.captured_amount === 0
+    const untouched = payment.stripe_payment_intent_id !== null && payment.stripe_customer_id === null && payment.checkout_active === 1 && payment.review_json === null && payment.captured_amount === 0
     const { intent, state } = untouched ? { intent: null, state: lapsed(payment, now) ? 'expired' as const : 'open' as const } : await readCheckoutIntent(stripe, payment, now)
     const snapshot = snapshotOf(payment)
     if (intent && stripeMetadataId('payment', intent.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
@@ -280,6 +292,11 @@ export async function cancelStayPayment(db: DbClient, env: CloudflareEnv, organi
   if (snapshot.approval) throw new HTTPError({ statusCode: 409, statusMessage: 'Manage changes from your approved stay' })
   if (state === 'processing') throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has started processing and cannot be changed here', data: { code: 'payment_in_progress' } })
   if (state === 'paid') throw new HTTPError({ statusCode: 409, statusMessage: 'This stay is already paid; open its booking to request a change', data: { code: 'payment_paid' } })
+  if (!current) {
+    const released = state === 'open' ? await execute(db, "UPDATE payment_checkout_holds SET status='released' WHERE payment_id=? AND organization_id=? AND status='active'", [payment.id, organizationId]) : null
+    if (released?.meta.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has expired; start the booking again', data: { code: 'payment_expired' } })
+    return { status: 'canceled' }
+  }
   if (current.livemode !== Boolean(payment.livemode) || current.currency.toUpperCase() !== payment.currency || stripeMetadataId('payment', current.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
   if (state !== 'open' && state !== 'verifying' && current.status !== 'canceled') throw new HTTPError({ statusCode: 409, statusMessage: state === 'expired' ? 'This payment has expired; start the booking again' : 'This payment was not accepted; start the booking again', data: { code: `payment_${state}` } })
   if (current.status !== 'canceled' && !['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(current.status)) {
@@ -289,6 +306,55 @@ export async function cancelStayPayment(db: DbClient, env: CloudflareEnv, organi
   if (canceled.status !== 'canceled') throw new Error('Stripe did not cancel the purchase')
   await reconcilePaymentIntent(db, stripe, payment, canceled, env)
   return { status: 'canceled' }
+}
+
+const REVIEW_REQUIRED = { statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } }
+
+/** Only an open checkout can still be priced or paid. */
+function requireOpen(state: PaymentHandoffState, confirming: boolean) {
+  if (confirming) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
+  if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : state === 'expired' ? 'This payment has expired; start the booking again' : 'This payment was not accepted; start the booking again', data: { code: `payment_${state}` } })
+}
+
+/**
+ * The billing address of a buyer whose voucher can pay tax. Stripe Tax
+ * calculates on the whole purchase from it, once, for the voucher and a card
+ * alike: the voucher pays the price and the tax with what it has, and a
+ * PaymentIntent is opened only when something is left for a card. A remainder
+ * Stripe cannot charge is refused by Stripe, as any card payment's is.
+ */
+export async function calculateVoucherPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string, address: Parameters<typeof taxLocation>[0]) {
+  const { payment, stripe, intent, state, confirming } = await requireClaimedPayment(db, env, organizationId, paymentId, claim, 'review')
+  // A card being authenticated is paying the amount it was confirmed with.
+  requireOpen(state, confirming || intent?.status === 'requires_action')
+  const snapshot = snapshotOf(payment)
+  const held = snapshot.voucher
+  if (!held || !snapshot.collects_address) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment takes no billing address' })
+  const connected = { stripe_account_id: payment.stripe_account_id, livemode: Boolean(payment.livemode), fee_mode: snapshot.fee_mode }
+  const due = payment.amount + snapshot.voucher_amount - (snapshot.voucher_tax?.tax ?? 0)
+  const tax = voucherTaxFrom(await calculatePurchaseTax(stripe, payment.stripe_account_id, { currency: payment.currency, ...bookingTaxLines(payment, snapshot, due), located: taxLocation(address, 'billing') }),
+    { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode })
+  const voucher = spendOnTax(held, tax)
+  const amount = voucherCardAmount(due, voucher, tax)
+  try {
+    await executeBatch(db, [
+      ...reholdVoucherQueries(payment, voucher, tax, amount),
+      { query: `UPDATE payments SET amount=?, price_snapshot_json=json_set(price_snapshot_json,'$.voucher',json(?),'$.voucher_tax',json(?)), review_json=NULL,
+          stripe_payment_intent_id=CASE WHEN ?=0 THEN NULL ELSE stripe_payment_intent_id END, updated_at=? WHERE id=? AND organization_id=? AND captured_amount=0 AND price_snapshot_json=?`,
+        params: [amount, JSON.stringify(voucher), JSON.stringify(tax), amount, new Date().toISOString(), payment.id, organizationId, payment.price_snapshot_json] },
+      assertBookingBatchWrite({ query: 'changes()=1', params: [] }),
+    ], { operation: 'Calculate tax on a voucher payment' })
+  } catch (error) {
+    if (voucherWriteRefused(error)) voucherUnavailable()
+    if (bookingBatchWriteRefused(error)) throw new HTTPError(REVIEW_REQUIRED)
+    throw error
+  }
+  if (amount > 0 && !payment.stripe_payment_intent_id) await openPaymentIntent(db, stripe, {
+    paymentId: payment.id, organizationId, idempotencyKey: `${payment.idempotency_key}:${tax.calculation_id}`, retry: false, amount, currency: payment.currency, connected,
+    methodConfigurationId: snapshot.method_configuration_id, surcharge: validatedSurchargeBasisPoints(payment.surcharge_basis_points), description: snapshot.title,
+    customer: payment.buyer_user_id ? await connectedBuyerCustomer(db, stripe, payment.buyer_user_id, connected.stripe_account_id, connected.livemode) : null, saveCard: false,
+  })
+  return { tax: tax.tax, voucher_amount: voucherSpendAmount(voucher), subtotal: amount }
 }
 
 /**
@@ -303,8 +369,8 @@ export async function cancelStayPayment(db: DbClient, env: CloudflareEnv, organi
  */
 export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string, paymentMethodId: string, buyerIp: string | null) {
   const { payment, stripe, intent: current, state, confirming } = await requireClaimedPayment(db, env, organizationId, paymentId, claim, 'review')
-  if (confirming) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
-  if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : state === 'expired' ? 'This payment has expired; start the booking again' : 'This payment was not accepted; start the booking again', data: { code: `payment_${state}` } })
+  requireOpen(state, confirming)
+  if (!current) throw new HTTPError(REVIEW_REQUIRED)
   if (!/^pm_[A-Za-z0-9]+$/u.test(paymentMethodId)) throw new HTTPError({ statusCode: 400, statusMessage: 'Payment method required' })
   const snapshot = snapshotOf(payment)
   const rate = validatedSurchargeBasisPoints(payment.surcharge_basis_points)
@@ -348,23 +414,14 @@ export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizati
 /** Stripe Tax's calculation for the purchase, located where Stripe says it can locate the buyer. */
 async function calculateTax(stripe: Stripe, payment: Payment, snapshot: ReturnType<typeof snapshotOf>, method: Stripe.PaymentMethod, buyerIp: string | null) {
   const address = method.billing_details.address
-  const order = snapshot.order
-  // Goods are taxed where they are delivered: the shipping address, or the location where they are collected.
-  if (order?.delivery_method === 'pickup' && !order.pickup_address) throw new HTTPError({ statusCode: 409, statusMessage: 'The pickup location has no address to calculate tax for', data: { code: 'pickup_address_missing' } })
-  const shipped = order?.shipping_details?.address ?? order?.pickup_address
-  const located = shipped
-    ? { address: { country: shipped.country, line1: shipped.line1, line2: shipped.line2, city: shipped.city, state: shipped.state, postal_code: shipped.postal_code }, address_source: 'shipping' as const }
-    : address?.country
-    ? { address: { country: address.country, line1: address.line1, line2: address.line2, city: address.city, state: address.state, postal_code: address.postal_code }, address_source: 'billing' as const }
-    : buyerIp ? { ip_address: buyerIp } : null
+  const located = (snapshot.order && orderTaxLocation(snapshot.order)) ?? (address?.country ? taxLocation(address, 'billing') : buyerIp ? { ip_address: buyerIp } : null)
   if (!located) throw new HTTPError({ statusCode: 409, statusMessage: 'Enter your billing address so tax can be calculated', data: { code: 'customer_tax_location_invalid' } })
-  return calculatePurchaseTax(stripe, payment.stripe_account_id, {
-    currency: payment.currency, located, shipping: order?.shipping?.amount,
-    lines: order
-      ? order.lines.map((line, index) => ({ amount: line.amount, quantity: line.quantity, reference: `${payment.id}:${index}`, tax_behavior: line.tax_behavior, tax_code: line.tax_code }))
-      : [{ amount: payment.amount + snapshot.voucher_amount, reference: payment.id, tax_behavior: snapshot.tax_behavior, tax_code: snapshot.tax_code }],
-  })
+  return calculatePurchaseTax(stripe, payment.stripe_account_id, { currency: payment.currency, located,
+    ...(snapshot.order ? orderTaxLines(snapshot.order, payment.id) : bookingTaxLines(payment, snapshot, payment.amount + snapshot.voucher_amount)) })
 }
+
+const bookingTaxLines = (payment: Payment, snapshot: ReturnType<typeof snapshotOf>, amount: number) =>
+  ({ lines: [{ amount, reference: payment.id, tax_behavior: snapshot.tax_behavior, tax_code: snapshot.tax_code }] })
 
 /**
  * Confirms exactly what was reviewed: the same method on the intent, the same
@@ -372,27 +429,33 @@ async function calculateTax(stripe: Stripe, payment: Payment, snapshot: ReturnTy
  * from the webhook or the return; a bank debit clears later and books then.
  * Every path settles idempotently from Stripe's own status.
  */
-export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string, input: { payment_method_id: string; total: number }, siteOrigin: string) {
+export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string, input: { payment_method_id: string | null; total: number; voucher_amount: unknown }, siteOrigin: string) {
   const { payment, stripe, intent: current, state, confirming } = await requireClaimedPayment(db, env, organizationId, paymentId, claim, 'settlement')
   const hold = payment.checkout_hold ? JSON.parse(payment.checkout_hold) as CheckoutHold : null
-  if (confirming) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
-  if (state !== 'open') throw new HTTPError({ statusCode: 409, statusMessage: state === 'paid' ? 'This payment is already complete' : state === 'processing' || state === 'verifying' ? 'This payment is already in progress' : 'This payment can no longer be confirmed; start the booking again', data: { code: `payment_${state}` } })
-  const review = parseReview(payment.review_json)
-  if (!review || review.payment_method_id !== input.payment_method_id || review.total !== input.total) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
-  const { approval, stay, automatic_tax, order, fee_mode } = snapshotOf(payment)
-  if ((current.application_fee_amount ?? 0) !== paymentApplicationFee(fee_mode, review.total)) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Review the updated payment total before confirming.' })
-  }
-  if (approval && review.confirmation_started_at) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
-  if (approval && automatic_tax && !review.tax_calculation_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Review the payment again before confirming', data: { code: 'review_required' } })
-  const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
-  if (current.status !== 'requires_confirmation' || attached !== review.payment_method_id || current.amount !== review.subtotal + review.tax) throw new HTTPError({ statusCode: 409, statusMessage: 'The payment changed since it was reviewed; review it again', data: { code: 'review_required' } })
+  requireOpen(state, confirming)
+  const { approval, stay, automatic_tax, order, fee_mode, voucher_amount, voucher_tax, collects_address } = snapshotOf(payment)
   if (order?.quote_revision) {
     const quote = await quoteOrder(db, organizationId, { lines: order.lines, delivery: { method: order.delivery_method, location_id: order.location_id } })
     if (quote.quote_revision !== order.quote_revision) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Your order has changed. Review the current price and availability before continuing', data: { code: 'ORDER_QUOTE_CHANGED' } })
     }
   }
+  // A voucher pays the whole purchase, tax included: no method is charged, and saving the purchase is what pays for it.
+  if (payment.amount === 0) {
+    if ((collects_address && !voucher_tax) || input.total !== 0 || input.voucher_amount !== voucher_amount) throw new HTTPError(REVIEW_REQUIRED)
+    const paid = await settleVoucherPayment(db, env, payment, hold)
+    return { status: paid ? 'succeeded' as const : 'canceled' as const, taken: !paid, client_secret: null, requires_action: false, bank_verification_url: null }
+  }
+  if (!current) throw new HTTPError(REVIEW_REQUIRED)
+  const review = parseReview(payment.review_json)
+  if (!review || review.payment_method_id !== input.payment_method_id || review.total !== input.total) throw new HTTPError(REVIEW_REQUIRED)
+  if ((current.application_fee_amount ?? 0) !== paymentApplicationFee(fee_mode, review.total)) {
+    throw new HTTPError({ statusCode: 409, statusMessage: 'Review the updated payment total before confirming.' })
+  }
+  if (approval && review.confirmation_started_at) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is already in progress', data: { code: 'payment_in_progress' } })
+  if (approval && automatic_tax && !review.tax_calculation_id) throw new HTTPError(REVIEW_REQUIRED)
+  const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
+  if (current.status !== 'requires_confirmation' || attached !== review.payment_method_id || current.amount !== review.subtotal + review.tax) throw new HTTPError({ statusCode: 409, statusMessage: 'The payment changed since it was reviewed; review it again', data: { code: 'review_required' } })
   let confirmingPayment = payment
   if (approval) {
     const started = new Date().toISOString()
@@ -521,6 +584,13 @@ export async function completePaymentReturn(db: DbClient, env: CloudflareEnv, or
   if (payment.captured_amount <= 0) {
     const stripe = paymentsStripe(env, Boolean(payment.livemode))
     const { intent, state } = await readCheckoutIntent(stripe, initial, now)
+    if (!intent) {
+      if (state === 'taken' || state === 'expired') return { state }
+      if (state !== 'paid') throw new HTTPError({ statusCode: 409, statusMessage: 'This purchase has not been confirmed' })
+      const receipt = await paymentReceipt(db, env, payment, hold, snapshotOf(payment).order)
+      if (!snapshotOf(payment).approval) await claimCheckoutReturn(db, userId ?? await buyer(), claim, payment, undefined, guard)
+      return receipt
+    }
     if (intent.livemode !== Boolean(payment.livemode) || stripeMetadataId('payment', intent.metadata) !== payment.id) throw new HTTPError({ statusCode: 409, statusMessage: 'Stripe has not authenticated this purchase' })
     if (guard && intent.status !== 'succeeded') await executeBatch(db, [guard], { operation: 'Authorize checkout return status' })
     if (state === 'taken') return { state: 'taken' }

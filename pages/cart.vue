@@ -79,9 +79,20 @@
             <div class="flex justify-between"><span>{{ t('shop.subtotal') }}</span><span>{{ money(summary.subtotal) }}</span></div>
             <div v-if="method === 'shipping' && chosenRate" class="flex justify-between"><span>{{ t('shop.shipping') }}</span><span>{{ money(chosenRate.amount) }}</span></div>
             <div v-else-if="method === 'pickup' && deliveryQuote" class="flex justify-between"><span>{{ t('shop.pickup') }}</span><span>{{ t('shop.free') }}</span></div>
-            <div class="flex justify-between pt-2 text-base font-semibold text-default"><span>{{ t('shop.total') }}</span><span>{{ money(summary.subtotal + (method === 'shipping' ? chosenRate?.amount ?? 0 : 0)) }}</span></div>
+            <div v-if="voucherPays" class="flex justify-between" data-cart-voucher><span>{{ t('gift_vouchers.paid_by_voucher') }}</span><span>−{{ money(voucherPays) }}</span></div>
+            <div class="flex justify-between pt-2 text-base font-semibold text-default"><span>{{ t('shop.total') }}</span><span>{{ money(total - voucherPays) }}</span></div>
             <p v-if="summary.ship_by" class="text-muted">{{ t(method === 'pickup' ? 'order.ready_by' : 'order.ships_by') }} {{ formatCalendarDate(summary.ship_by, locale, { weekday: 'short', month: 'short', day: 'numeric' }) }}</p>
             <p class="text-muted">{{ t('shop.taxes_at_payment') }}</p>
+          </div>
+          <div class="space-y-2 border-t border-default pt-4 text-sm">
+            <button v-if="voucher" type="button" class="min-h-11 text-muted underline" :disabled="submitting" @click="voucher = null">{{ t('gift_vouchers.remove') }}</button>
+            <UFormField v-else :label="t('gift_vouchers.code')">
+              <div class="flex items-center gap-2">
+                <UInput v-model="voucherDraft" autocomplete="off" maxlength="40" class="min-w-0 flex-1" @keydown.enter.prevent="applyVoucher" />
+                <TenantButton type="button" variant="outline" :loading="checkingVoucher" :disabled="!voucherDraft.trim() || checkingVoucher" @click="applyVoucher">{{ t('gift_vouchers.apply') }}</TenantButton>
+              </div>
+            </UFormField>
+            <p v-if="voucherError || (voucher && !voucherPays)" role="alert" class="text-error">{{ voucherError || t('gift_vouchers.unavailable') }}</p>
           </div>
         </aside>
       </div>
@@ -97,6 +108,7 @@ import { ApiClientError, publicApiMutation, isRecord } from '~/utils/api-clients
 import { getErrorMessage } from '~/utils/errors'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import type { OrderQuote } from '~/server/domain/goods'
+import type { PublicGiftVoucher } from '~/composables/useGiftVoucher'
 
 definePageMeta({ layout: false })
 useResponseHeader('cache-control').value = 'private, no-store'
@@ -208,6 +220,31 @@ const ready = computed(() => !missing.value.length
 const submitting = ref(false)
 const submitError = ref('')
 const reviewChanged = ref(false)
+
+const total = computed(() => summary.value.subtotal + (method.value === 'shipping' ? chosenRate.value?.amount ?? 0 : 0))
+const { code: voucherCode, lookup: lookupVoucher } = useGiftVoucher()
+const voucherDraft = ref(voucherCode.value)
+const voucher = ref<{ code: string; details: PublicGiftVoucher } | null>(null)
+const voucherError = ref('')
+const checkingVoucher = ref(false)
+/** What the voucher pays of this order before tax: one for an amount, sold at the location the order is from. */
+const voucherPays = computed(() => {
+  const details = voucher.value?.details, order = deliveryQuote.value ?? quote.value
+  return details && order && details.eligible_product_id === null && details.currency === order.currency && details.location_id === order.location.id ? Math.min(details.balance, total.value) : 0
+})
+async function applyVoucher() {
+  const requested = voucherDraft.value.trim()
+  if (!requested || checkingVoucher.value) return
+  checkingVoucher.value = true
+  voucherError.value = ''
+  try {
+    voucher.value = { code: requested, details: await lookupVoucher(requested) }
+  } catch (cause) {
+    voucherError.value = getErrorMessage(cause, t('gift_vouchers.unavailable'))
+  } finally {
+    checkingVoucher.value = false
+  }
+}
 const requestKey = ref<string | null>(null)
 async function checkout() {
   if (!ready.value || !deliveryQuote.value || submitting.value) return
@@ -222,7 +259,7 @@ async function checkout() {
     const response = await publicApiMutation('/api/public/orders', {
       method: 'POST',
       body: {
-        lines: cart.lines.value, delivery, quote_revision: deliveryQuote.value.quote_revision, note: note.value.trim() || null, idempotency_key: requestKey.value,
+        lines: cart.lines.value, delivery, quote_revision: deliveryQuote.value.quote_revision, note: note.value.trim() || null, voucher_code: voucherPays.value ? voucher.value!.code : undefined, idempotency_key: requestKey.value,
         guest_name: guest.name.trim(), guest_email: guest.email.trim(), guest_phone: guest.phone.trim() || null,
         shipping_details: method.value === 'shipping' ? { name: recipient.value.trim(), phone: guest.phone.trim() || null, address: { ...address, line2: address.line2 || null, city: address.city || null, state: address.state || null, postal_code: address.postal_code || null } } : undefined,
       },

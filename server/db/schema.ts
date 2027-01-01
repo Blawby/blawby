@@ -3427,6 +3427,8 @@ export const gift_voucher_entries = sqliteTable("gift_voucher_entries", {
 	eligible_product_id: text(),
 	payment_id: text(),
 	booking_id: text(),
+	/** The order of goods it paid for. */
+	order_id: text(),
 	/** The tax the voucher paid or got back, and Stripe Tax's record of it when no card payment carries one. */
 	tax_json: text(),
 	created_at: text().notNull(),
@@ -3434,6 +3436,7 @@ export const gift_voucher_entries = sqliteTable("gift_voucher_entries", {
 	unique("gift_voucher_units_unique").on(table.order_line_id, table.unit),
 	unique("gift_voucher_codes_unique").on(table.code_hash),
 	unique("gift_voucher_booking_entry_unique").on(table.booking_id, table.kind),
+	unique("gift_voucher_order_entry_unique").on(table.order_id, table.kind),
 	unique("gift_voucher_payment_entry_unique").on(table.payment_id, table.kind, table.voucher_id),
 	index("gift_voucher_entries_voucher_idx").on(table.voucher_id),
 	index("gift_voucher_entries_org_idx").on(table.organization_id, table.kind, table.created_at),
@@ -3441,11 +3444,11 @@ export const gift_voucher_entries = sqliteTable("gift_voucher_entries", {
 	foreignKey({ columns: [table.order_line_id], foreignColumns: [order_lines.id], name: "gift_voucher_order_line_fk" }).onDelete("cascade"),
 	check("gift_voucher_entry_check", sql`(
 		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
-			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND covered_amount IS NULL)
+			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND order_id IS NULL AND covered_amount IS NULL)
 		OR (kind IN ('redeemed', 'returned') AND voucher_id IS NOT NULL AND order_line_id IS NULL AND unit IS NULL
 			AND code_hash IS NULL AND eligible_product_id IS NULL AND covered_amount IS NOT NULL AND covered_amount > 0
 			AND ((kind = 'redeemed' AND amount < 0 AND (payment_id IS NOT NULL OR booking_id IS NOT NULL))
-				OR (kind = 'returned' AND amount > 0 AND booking_id IS NOT NULL))))
+				OR (kind = 'returned' AND amount > 0 AND (booking_id IS NOT NULL OR order_id IS NOT NULL)))))
 		AND (tax_json IS NULL OR (kind <> 'issued' AND json_valid(tax_json) AND json_type(tax_json, '$.tax') = 'integer' AND json_type(tax_json, '$.tax_included') = 'integer'))`),
 ]);
 

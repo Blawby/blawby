@@ -15,11 +15,11 @@ export default defineHandler(async event => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const hash = await voucherCodeHash(body.voucher_code)
   if (!hash) voucherUnavailable()
-  // With the booking it is applied to, the guest reads what it pays, its tax and what is left before confirming.
+  // With the booking it is applied to, the guest reads what it pays and what is left before confirming.
   if (isRecord(body.purchase)) {
     const { slug, product_session_id, product_variant_id, party_size, check_in_date, check_out_date, adults, children, infants, rate } = body.purchase
     if (typeof slug !== 'string' || !slug) throw new HTTPError({ statusCode: 400, message: 'Product not found' })
-    const checkout = await quoteVoucherCheckout(env, organizationId, hash, { slug, product_session_id, product_variant_id, party_size, check_in_date, check_out_date, adults, children, infants, rate }, event.req.headers.get('cf-connecting-ip'))
+    const checkout = await quoteVoucherCheckout(env, organizationId, hash, { slug, product_session_id, product_variant_id, party_size, check_in_date, check_out_date, adults, children, infants, rate })
     return jsonResponse({ checkout }, { headers: { 'cache-control': 'private, no-store' } })
   }
   const { title, balance, currency, eligible_product_id, eligible_product_slug, eligible_product_title, eligible_product_kind, location_id, location_title, location_slug } = await readGiftVoucher(DB, organizationId, hash)

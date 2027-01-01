@@ -1,4 +1,4 @@
-import { redeemVoucherQueries, returnVoucherQuery, voucherBookingMoneySql, voucherUnavailable, voucherWriteRefused, type VoucherBookingMoney, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { quoteVoucherSpend, redeemVoucherQueries, returnVoucherQuery, voucherBookingMoneySql, voucherCodeHash, voucherUnavailable, voucherWriteRefused, type VoucherBookingMoney } from '~/server/domain/gift-vouchers'
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -26,7 +26,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, STAY_PRICING_RULE_TYPES, stayPricingDiscount, STAY_GAP_NIGHTS, STAY_AVAILABILITY_FIELDS, stayPushedCalendarRules, stayListingRules, stayWeekendAdjustment, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, readStayRestrictedWeekdays, stayWeekday, STAY_ENDPOINT_RULES, type StayRestrictedWeekdays, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
-import { d1JsonStringSet, d1JsonValue, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, selectedColumnNames, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, selectedColumnNames, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { payments as paymentsTable } from '~/server/db/schema'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -58,7 +58,7 @@ import { changeNightPrice, selectPrice, stayWeekendPrice, type Price, type Price
 import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
-import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestConfirmationKey, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
+import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, requireBookingConfig } from '~/server/utils/availability'
 import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/server/domain/guest-threads/opening'
@@ -3448,6 +3448,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   }
   // The guest's answers to the home's questions, as the host took them; a retry with other answers is another stay.
   const answered = JSON.stringify(formAnswersFingerprint(input.answers))
+  const voucherHash = await voucherCodeHash(input.voucher_code)
   const replay = async () => {
     const existing = await queryFirst<Record<string, unknown>>(db, `SELECT ${STAY_COLUMNS} FROM ${STAY_FROM} WHERE s.organization_id = ? AND s.idempotency_key = ?`, [access.organizationId, key])
     if (!existing) return null
@@ -3464,6 +3465,9 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     if ((payment === null) !== (initialPayment === null) || (payment && initialPayment && Object.entries(payment).some(([field, value]) => initialPayment[field as keyof StayPaymentFields] !== value))) {
       fail(409, 'IDEMPOTENCY_CONFLICT', 'This key belongs to a stay with a different saved initial payment', 'idempotency_key')
     }
+    const redeemed = await queryFirst<{ code_hash: string }>(db, `SELECT v.code_hash FROM gift_voucher_entries e JOIN gift_voucher_entries v ON v.id = e.voucher_id
+      WHERE e.organization_id = ? AND e.booking_id = ? AND e.kind = 'redeemed'`, [access.organizationId, stored.id])
+    if ((redeemed?.code_hash ?? null) !== voucherHash) fail(409, 'IDEMPOTENCY_CONFLICT', 'This key belongs to a stay with a different gift voucher', 'idempotency_key')
     return getStay(db, access, stored.id)
   }
   if (home.replay) {
@@ -3486,10 +3490,15 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const partySize = fields.adults + fields.children
   const turnovers = await turnoverTaskQueries(db, { organizationId: access.organizationId, now, before: null,
     after: { id, product_id: home.product_id, status: 'confirmed', check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } }, [home])
-  // What the new stay still owes, with the receipt taken alongside it: each unpaid month of a lease, or the rest of its total.
+  // The host's own total carries its tax, as its card payment requests do: the voucher pays toward what is left of it.
+  const unpaid = fields.total_minor - (payment?.amount_minor ?? 0)
+  const voucher = voucherHash ? await quoteVoucherSpend(db, { organization_id: access.organizationId, code_hash: voucherHash, product_id: home.product_id,
+    location_id: home.location_id, currency: home.currency, due_now: unpaid, amount_per_unit: unpaid }) : null
+  // What the new stay still owes, with the receipt and voucher taken alongside it: each unpaid month of a lease, or the rest of its total.
   const ledger = { owner: 'app' as const, channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor, timezone: home.timezone }
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: { ...ledger, id, product_id: home.product_id, status: 'confirmed' },
-    money: stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null, rent_due_day: imported?.rent_due_day }) })
+    money: stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null, rent_due_day: imported?.rent_due_day,
+      voucher_money_json: voucher && JSON.stringify({ paid: voucher.covered_amount, refunded: 0, currency: home.currency, tax: 0, tax_included: 0 } satisfies VoucherBookingMoney) }) })
   let writes: Awaited<ReturnType<typeof executeBatch>>
   try {
     writes = await executeTurnoverBatch(db, [
@@ -3508,6 +3517,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.created', entityType: 'stay', entityId: id,
         context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbooking: overbook } : {}) } } : {}) }),
       ...(payment ? stayPaymentInsert(access, { id, currency: home.currency, location_id: home.location_id }, payment, `${key}:payment`, now) : []),
+      ...(voucher ? redeemVoucherQueries(access.organizationId, voucher, home.currency, now, { booking_id: id }) : []),
       ...turnovers.queries,
       ...owed,
       depositTaskQuery(access.organizationId, { sql: '?', params: [id] }, now),
@@ -3519,6 +3529,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
       const concurrent = await replay()
       if (concurrent) return publish(concurrent)
     }
+    if (voucherWriteRefused(error)) voucherUnavailable()
     throw error
   }
   return publish(stayDetailFrom(access, writes.at(-1)?.results[0]), changedTaskIds(writes))
@@ -4083,7 +4094,7 @@ export async function cancelFailedCheckoutStay(db: DbClient, env: StayMutationEn
   const taskIdsQuery = turnoverTaskIdsQuery(organizationId, stay, stay.status === 'cancelled' ? stay.cancelled_at : now)
   let taskIds: string[]
   if (stay.status === 'confirmed') {
-    const voucher = returnVoucherQuery(organizationId, bookingId, now, {
+    const voucher = returnVoucherQuery(organizationId, { booking_id: bookingId }, now, {
       query: "EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='cancelled' AND cancelled_at=?)",
       params: [organizationId, bookingId, now],
     })
@@ -4118,7 +4129,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
           ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params, ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
         SELECT ${tableColumnsSql(paymentsTable, 'p')} FROM payments p WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
-          AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
+          AND subject_id IN (SELECT id FROM owned_stay) AND (captured_amount > 0 OR amount = 0) ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
   ]
   return { queries, read }
 
@@ -4130,7 +4141,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   const voucherStay: unknown = typeof voucher_stay === 'string' ? JSON.parse(voucher_stay) : null
   const stay = mapStay(stayRow)
   const payments = paymentRows!.results as unknown as Payment[]
-  if ((!payments[0] || JSON.parse(payments[0].price_snapshot_json).rent_link === true) && voucher.paid === 0) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
+  if ((!payments[0] || JSON.parse(payments[0].price_snapshot_json).rent_link === true) && !voucherStay) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
   return { stay, payments, voucher, voucherStay, home: has_cancellation_home ? { check_in_time } : null, confirmed_at }
   }
 }
@@ -4314,8 +4325,6 @@ export interface GuestStay {
   cancellation: StayCancellationQuote | null
   cancellation_error?: 'confirmation_time'
   payment_processing: boolean
-  /** The gift voucher an approved stay was requested with, and what it pays once the guest has asked. */
-  voucher: { review: Omit<StayVoucherReview, 'tax' | 'covered'> & { tax_minor: number; tax_included_minor: number } | null } | null
 }
 
 /**
@@ -4333,17 +4342,16 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
   const agreement = agreementQueries({ booking: { sql: stayId, params: [] }, organization: { sql: organization, params: [] } }, true)
   // An empty owned-stay selection produces no outer row, so a timed booking never evaluates the stay facts.
   const merged = mergeStatements(null, [
-    { query: 'SELECT organization_id, paid_online, payment_processing, voucher_requested, voucher_review FROM guest_stay' },
+    { query: 'SELECT organization_id, paid_online, payment_processing FROM guest_stay' },
     stayDetailSelection({ query: organization }, { query: stayId }, true),
     ...home.queries, ...paid.queries, ...agreement,
   ], [{
     query: `guest_stay AS MATERIALIZED (
       SELECT s.id, s.organization_id, s.product_id,
-           (EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0
+           (EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND (captured_amount > 0 OR amount = 0)
              AND json_extract(price_snapshot_json, '$.rent_link') IS NOT 1)
-             OR EXISTS (SELECT 1 FROM gift_voucher_entries v WHERE v.organization_id=s.organization_id AND v.booking_id=s.id AND v.kind='redeemed')) AS paid_online,
-           CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing,
-           json_type(s.policy_json,'$.stay_request.voucher_code_hash') IS NOT NULL AS voucher_requested, json_extract(s.policy_json,'$.stay_request.voucher_review') AS voucher_review
+             OR json_type(s.policy_json,'$.voucher_stay')='object') AS paid_online,
+           CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing
       FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
       WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ${buyer.sql} AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')}
         AND s.owner = 'app' AND s.product_session_id IS NULL)`,
@@ -4358,7 +4366,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     const homeRows = rows.slice(0, home.queries.length)
     const paidRows = rows.slice(home.queries.length, home.queries.length + paid.queries.length)
     const agreementRows = rows.slice(home.queries.length + paid.queries.length)
-    const owned = ownedRows!.results[0] as { organization_id: string; paid_online: number; payment_processing: number; voucher_requested: number; voucher_review: string | null }
+    const owned = ownedRows!.results[0] as { organization_id: string; paid_online: number; payment_processing: number }
     // Whether the home is cleaned is the team's, never the guest's.
     const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
     if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
@@ -4370,7 +4378,6 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     const cancellation = paidStay && !missingConfirmation ? guestStayCancellationQuote(paidStay.stay, paidStay.payments, paidStay.home, paidStay.confirmed_at, now.toISOString(), paidStay.voucher, paidStay.voucherStay) : null
     const { agreement, deposit } = await bookingAgreementFromRows(env, agreementRows, { ...viewer, canManage: false, guest: true }, null)
     const paymentProcessing = owned.payment_processing === 1
-    const review = owned.voucher_review === null ? null : JSON.parse(owned.voucher_review) as StayVoucherReview
     // Actions offered to this buyer at this read; each write still checks its own current state.
     const availableActions = [
       ...(showArrival ? ['request_change'] : []),
@@ -4379,8 +4386,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
       ...(stay.request_status === 'awaiting_payment' && (paymentProcessing || (stay.pay_by !== null && stay.pay_by > now.toISOString()))
         ? [paymentProcessing ? 'view_payment' : 'pay'] : []),
     ]
-    return { organization_id: owned.organization_id, stay: { ...stay, private_notes: null, payments: stay.payments.map(entry => ({ ...entry, reference: null, note: null })), agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing,
-      voucher: owned.voucher_requested ? { review: review && { voucher_minor: review.voucher_minor, card_minor: review.card_minor, tax_minor: review.tax?.tax ?? 0, tax_included_minor: review.tax?.tax_included ?? 0 } } : null }
+    return { organization_id: owned.organization_id, stay: { ...stay, private_notes: null, payments: stay.payments.map(entry => ({ ...entry, reference: null, note: null })), agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing }
   }
 }
 
@@ -4453,7 +4459,7 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     })
     const results = await executeTurnoverBatch(db, [
       ...cancellation.queries,
-      ...(quote.voucher_refund_minor ? [returnVoucherQuery(organizationId, stayId, now, {
+      ...(quote.voucher_refund_minor ? [returnVoucherQuery(organizationId, { booking_id: stayId }, now, {
         query: "EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='cancelled' AND version=?)",
         params: [organizationId, stayId, next],
       }, quote.voucher_refund_minor)] : []),
@@ -6165,28 +6171,17 @@ export async function dispatchStayCheckoutDeadlines(env: CloudflareEnv, organiza
   }
 }
 
-/** What the guest is shown a voucher pays of their approved stay before they confirm it. */
-export interface StayVoucherReview { /** Whether the voucher covered the whole price, and so was quoted with its tax. */ covered: boolean; tax: VoucherTax | null; voucher_minor: number; card_minor: number }
-
-/** Keep what the guest's voucher pays of their approved stay, for them to read and confirm. */
-export async function saveStayVoucherReview(db: DbClient, organizationId: string, bookingId: string, version: number, review: StayVoucherReview) {
-  const saved = await execute(db, "UPDATE bookings SET policy_json=json_set(policy_json,'$.stay_request.voucher_review',json(?)) WHERE organization_id=? AND id=? AND version=? AND status='pending'",
-    [JSON.stringify(review), organizationId, bookingId, version])
-  if (saved.meta.changes !== 1) fail(409, 'STAY_REQUEST_NOT_PAYABLE', 'This stay request is no longer available to pay.', 'booking_id')
-}
-
 /** Read the approved booking under its guest, using the terms accepted with the request. */
 export async function readApprovedStayCheckout(db: DbClient, organizationId: string, bookingId: string, buyerUserId: string) {
   const now = new Date().toISOString()
-  const approved = await queryFirst<{ policy_json: string; conversation_id: string; status: 'pending' | 'confirmed'; version: number; ends_at: string; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
-    SELECT b.policy_json, r.id AS conversation_id, b.status, b.version, b.ends_at, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
+  const approved = await queryFirst<{ policy_json: string; conversation_id: string; version: number; ends_at: string; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
+    SELECT b.policy_json, r.id AS conversation_id, b.version, b.ends_at, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
       FROM bookings b JOIN conversations r ON r.booking_id=b.id AND r.organization_id=b.organization_id AND r.kind='booking'
       JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
      WHERE b.organization_id=? AND b.id=? AND b.user_id=? AND r.user_id=b.user_id AND ${CURRENT_GUEST_SQL('r')}
        AND b.owner='app' AND b.channel='direct' AND b.product_session_id IS NULL
-       AND (b.status='pending' OR (b.status='confirmed' AND json_type(b.policy_json,'$.stay_request')='object' AND json_type(b.policy_json,'$.voucher_stay')='object'))`,
+       AND b.status='pending'`,
   [now, organizationId, bookingId, buyerUserId])
-  if (approved?.status === 'confirmed') return { status: 'confirmed' as const, conversationId: approved.conversation_id }
   if (!approved?.pay_by || !isValidInstant(approved.pay_by) || (approved.pay_by <= now && approved.in_flight !== 1)) {
     fail(409, 'STAY_REQUEST_NOT_PAYABLE', 'This stay request is no longer available to pay.', 'booking_id')
   }
@@ -6210,8 +6205,7 @@ export async function readApprovedStayCheckout(db: DbClient, organizationId: str
     throw new Error('The approved stay no longer matches its guest or frozen quote')
   }
   const guest: CheckoutStay['guest'] = { ...thread.payload.guest, name: thread.payload.guest.name, email: thread.payload.guest.email, notes: note?.body ?? null, answers: stay.answers }
-  return { status: 'pending' as const, quote: quote as unknown as StayQuote, guest, policy, taxCode: approved.tax_code,
-    voucherReview: isRecord(request) && isRecord(request.voucher_review) ? request.voucher_review as unknown as StayVoucherReview : null,
+  return { quote: quote as unknown as StayQuote, guest, policy, taxCode: approved.tax_code,
     voucherCodeHash: isRecord(request) && typeof request.voucher_code_hash === 'string' ? request.voucher_code_hash : null,
     expiresAt: approved.pay_by, conversationId: approved.conversation_id, version: approved.version, endsAt: approved.ends_at }
 }
@@ -6225,42 +6219,6 @@ export function checkoutStayChangedEvent(input: {
     booking_id: input.stayId, product_id: input.productId, location_id: input.locationId,
     version: input.version, nights_changed: input.range !== null,
     push_ranges: input.range ? [input.range] : [], review_due_at: bookingReviewDueAt(input.endsAt), quiet: false, task_ids: [],
-  }
-}
-
-/** Finish an approved stay when the guest pays its full price with a voucher. */
-export async function confirmGiftCoveredStay(db: DbClient, input: {
-  organizationId: string; buyerUserId: string; bookingId: string
-  approved: Extract<Awaited<ReturnType<typeof readApprovedStayCheckout>>, { status: 'pending' }>; voucher: VoucherSpend; voucherTax: VoucherTax | null
-}) {
-  const { organizationId, bookingId, buyerUserId, approved, voucher, voucherTax } = input
-  const { quote, conversationId, version } = approved
-  const now = new Date().toISOString()
-  const guard = approvedStayPaymentPredicate({
-    organizationId, bookingId, conversationId, buyerUserId, version, through: now,
-    productId: quote.product_id, checkIn: quote.check_in_date, checkOut: quote.check_out_date,
-  })
-  try {
-    await executeBatch(db, [{
-      query: `UPDATE bookings SET status='confirmed', version=version+1, updated_at=?,
-        policy_json=json_set(policy_json,'$.voucher_stay',json(?)) WHERE organization_id=? AND id=? AND (${guard.query})
-          AND ${noStayRequestPaymentInFlightSql('?')}`,
-      params: [now, JSON.stringify({ nightly: quote.nightly, total_minor: quote.total_minor }), organizationId, bookingId,
-        ...guard.params, conversationId, now],
-      event: checkoutStayChangedEvent({ organizationId, stayId: bookingId, productId: quote.product_id, locationId: quote.location_id,
-        version: version + 1, range: null, endsAt: approved.endsAt }),
-    },
-    assertBookingBatchWrite({ query: 'changes()=1', params: [] }),
-    organizationEventQuery({ organizationId, locationId: quote.location_id, actorId: buyerUserId, eventType: 'stay.updated',
-      entityType: 'stay', entityId: bookingId, metadata: { status: 'confirmed' }, dedupeKey: stayRequestConfirmationKey(bookingId) }),
-    ...redeemVoucherQueries(organizationId,voucher,quote.currency,now,{ booking_id: bookingId, tax: voucherTax }),
-    ...conversationTaskQueries(conversationId, now),
-    depositTaskQuery(organizationId, { sql: '?', params: [bookingId] }, now),
-    ], { operation: 'Pay for approved stay with gift voucher' })
-  } catch (error) {
-    if (voucherWriteRefused(error)) voucherUnavailable()
-    if (bookingBatchWriteRefused(error)) fail(409, 'STAY_REQUEST_NOT_PAYABLE', 'This stay request is no longer available to pay.', 'booking_id')
-    throw error
   }
 }
 

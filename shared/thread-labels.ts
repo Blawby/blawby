@@ -209,6 +209,8 @@ export const THREAD_LABEL_KEYS = [
   'cms.you_08b041',
   'cms_metadata.messages.sending',
   'cms_metadata.today.ship_by_date',
+  'gift_vouchers.paid_by_voucher',
+  'gift_vouchers.returned',
   'order.mark_ready',
   'shop.order_cancelled',
   'shop.order_collected',

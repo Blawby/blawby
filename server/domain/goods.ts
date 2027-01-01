@@ -4,7 +4,8 @@
  * becomes paid in the same batch that writes its conversation, takes its
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
-import { GIFT_CARD_TAX_CODE } from '~/server/domain/gift-vouchers'
+import { GIFT_CARD_TAX_CODE, quoteVoucherSpend, redeemVoucherQueries, returnVoucherQuery, settleVoucherQueries, spendOnTax, voucherCardAmount, voucherCodeHash, voucherPaidSql, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { calculatePurchaseTax, orderTaxLines, orderTaxLocation, voucherTaxFrom } from '~/server/domain/payments/tax'
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -472,6 +473,8 @@ export interface OrderCheckoutInput {
   lines: unknown; delivery: unknown; shipping_details: unknown; quote_revision?: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
   recipient_email?: unknown; gift_message?: unknown
+  /** A gift voucher spent on the goods. */
+  voucher_code?: unknown
   idempotencyKey: string
   admitNewPurchase?: () => Promise<void>
   origin: { request: { headers: Headers }; pageEventId: string | null } | null
@@ -503,13 +506,15 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     gift_message: trimmedText(input.gift_message, 'gift_message', 1000, false),
   } : null
   if (recipient && !isEmailAddress(recipient.recipient_email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid recipient email', 'recipient_email')
+  const voucherHash = await voucherCodeHash(input.voucher_code)
+  if (digital && voucherHash) fail(409, 'GIFT_VOUCHER_UNAVAILABLE', 'A gift voucher cannot buy another gift voucher.', 'voucher_code')
   const shipped = input.delivery.method === 'shipping'
   const parsedDetails = shipped ? shippingDetailsSchema.safeParse(input.shipping_details) : null
   if (parsedDetails && !parsedDetails.success) fail(400, 'VALIDATION_ERROR', 'A shipping name and address are required', 'shipping_details')
   const shippingDetails: ShippingDetails | null = parsedDetails?.success ? parsedDetails.data : null
   const checkoutBuyer = input.buyer ?? input.buyerUserId
   // The request as the buyer made it: a retry with the same key reopens its checkout without repricing it.
-  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, ...(recipient ? { recipient } : {}), quote_revision: input.quote_revision }))
+  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, ...(recipient ? { recipient } : {}), ...(voucherHash ? { voucherHash } : {}), quote_revision: input.quote_revision }))
   const previous = await readCheckoutAttempt(db, input.organizationId, key)
   if (previous) {
     // A checkout whose original buyer was deleted cannot be reopened by another session.
@@ -517,7 +522,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     const frozen = JSON.parse(previous.price_snapshot_json) as { request_fingerprint?: unknown; method_configuration_id: string; title: string }
     if (previous.subject_type !== 'order' || frozen.request_fingerprint !== fingerprint) fail(409, 'IDEMPOTENCY_CONFLICT', 'This checkout key was used for a different order', 'idempotency_key')
     const handoff: PaymentHandoff = { payment_id: previous.id, pay_path: `/pay/${encodeURIComponent(previous.id)}`, purchase_claim: previous.return_token!, expires_at: previous.checkout_expires_at! }
-    if (previous.stripe_payment_intent_id) return handoff
+    if (previous.stripe_payment_intent_id || previous.amount === 0) return handoff
     // The saved purchase is reopened at the amount and currency it was saved with.
     const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1, fee_mode: paymentFeeMode(frozen) }
     const stripe = paymentsStripe(env, connected.livemode)
@@ -550,6 +555,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   if (!connected.stripe_account_id) throw new Error('Checkout has no connected account')
   const total = quote.subtotal + (shipping?.amount ?? 0)
   const id = crypto.randomUUID()
+  const spend = voucherHash ? await quoteVoucherSpend(db, { organization_id: input.organizationId, code_hash: voucherHash, product_id: null, location_id: quote.location.id, currency: quote.currency, due_now: total, amount_per_unit: total }) : null
   const returnToken = crypto.randomUUID() + crypto.randomUUID()
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
   const handoff: PaymentHandoff = { payment_id: id, pay_path: `/pay/${encodeURIComponent(id)}`, purchase_claim: returnToken, expires_at: expiresAt }
@@ -567,10 +573,21 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     ship_dues: Object.fromEntries([...new Set(quote.ship_dates.flatMap(line => [line.stock, line.mixed, line.made]).filter((date): date is string => date !== null))]
       .map(date => [date, localDateTimeToInstant(date, '23:59', quote.location.timezone, 'compatible').toISOString()])),
   }
+  let voucher = spend
+  let voucherTax: VoucherTax | null = null
+  // Goods are taxed at an address the order already has, so a voucher that covers them pays their tax from the start.
+  const located = spend?.covered_amount === total && acceptance.automaticTax ? orderTaxLocation(order) : null
+  if (spend && located) {
+    voucherTax = voucherTaxFrom(await calculatePurchaseTax(stripe, connected.stripe_account_id, { currency: quote.currency, located, ...orderTaxLines(order, id) }),
+      { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode })
+    voucher = spendOnTax(spend, voucherTax)
+  }
+  const amount = voucherCardAmount(total, voucher, voucherTax)
   const purchase = {
     title, tax_code: null, quantity: 1, price: { unit_amount: total, currency: quote.currency, tax_behavior: behaviors.length === 1 ? behaviors[0] : 'unspecified' },
     automatic_tax: acceptance.automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: fingerprint,
     fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, quote.currency) : undefined, product_id: quote.lines[0]!.product_id, order,
+    ...(voucher ? { voucher } : {}), ...(voucherTax ? { voucher_tax: voucherTax } : {}),
   }
   const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
   const number = `(SELECT COALESCE(MAX(number), 1000) + 1 FROM orders WHERE organization_id = ?)`
@@ -588,19 +605,21 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     { query: `INSERT INTO payments (id, organization_id, buyer_user_id, stripe_account_id, livemode, subject_type, subject_id, location_id, currency, amount, price_snapshot_json,
         idempotency_key, checkout_expires_at, return_token, return_token_hash, return_expires_at, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, 'order', ?, ?, ?, ?, json_set(?, '$.checkout_origin', json((${origin.query})), '$.order.number', (SELECT number FROM orders WHERE id = ?)), ?, ?, ?, ?, ?, ?, ?)`,
-      params: [id, input.organizationId, input.buyerUserId, connected.stripe_account_id, Number(connected.livemode), orderId, quote.location.id, quote.currency, total,
+      params: [id, input.organizationId, input.buyerUserId, connected.stripe_account_id, Number(connected.livemode), orderId, quote.location.id, quote.currency, amount,
         JSON.stringify(purchase), ...(origin.params ?? []), orderId, `checkout:${input.organizationId}:${key}`, expiresAt, returnToken, await tokenHash(returnToken),
         new Date(Date.now() + 86_400_000).toISOString(), now, now] },
+    ...(voucher ? redeemVoucherQueries(input.organizationId, voucher, quote.currency, now, { payment_id: id, tax: voucherTax, card: amount }) : []),
   ]
   try { await executeBatch(db, queries, { operation: 'Save order checkout' }) }
   catch (error) {
     if (await readCheckoutAttempt(db, input.organizationId, key)) return createOrderCheckout(db, env, input, attempt)
+    if (voucherWriteRefused(error)) voucherUnavailable()
     // Two buyers took the same next order number; the later one takes the one after it.
     if (attempt < 3 && error instanceof Error && /orders\.organization_id, orders\.number|orders_org_number_unique/u.test(error.message + String((error as { cause?: unknown }).cause ?? ''))) return createOrderCheckout(db, env, input, attempt + 1)
     throw error
   }
-  const savedCards = await openPaymentIntent(db, stripe, {
-    paymentId: id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: false, amount: total, currency: quote.currency,
+  const savedCards = amount === 0 ? 0 : await openPaymentIntent(db, stripe, {
+    paymentId: id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: false, amount, currency: quote.currency,
     connected, methodConfigurationId, surcharge: acceptance.surchargeBasisPoints, description: title, customer, saveCard: false,
   })
   await publishEvent(env, { type: 'payment.checkout_started', organization_id: input.organizationId, payment_id: id, saved_cards_offered: savedCards })
@@ -686,6 +705,7 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
         FROM orders o JOIN business_locations l ON l.organization_id = o.organization_id AND l.id = o.location_id
         WHERE o.organization_id = ? AND o.id = ? AND o.status = 'paid' AND o.delivery_method <> 'email' ON CONFLICT (dedupe_key) DO NOTHING`,
       params: [crypto.randomUUID(), JSON.stringify(order.ship_dues), `order_fulfillment:${order.id}`, paidAt, paidAt, payment.organization_id, order.id] },
+    ...(snapshot.voucher ? settleVoucherQueries(payment, { order_id: order.id }, snapshot.voucher as VoucherSpend) : []),
     ...following,
   ]
   try { return await executeBatch(db, queries, { operation: 'Pay order' }) }
@@ -716,11 +736,16 @@ export function cancelUncapturedOrderQueries(payment: Pick<Payment, 'id' | 'orga
     { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'
         AND EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'cancelled')`,
       params: [now, now, `order_fulfillment:${payment.subject_id}`, payment.organization_id, payment.subject_id] },
+    returnOrderVoucherQuery(payment, now),
     // Last: whether the order now stands cancelled with nothing captured, so a retry after the commit still announces it.
     { query: `SELECT 1 AS cancelled FROM orders o JOIN payments p ON p.id = ? AND p.captured_amount = 0 WHERE o.organization_id = ? AND o.id = ? AND o.status = 'cancelled'`,
       params: [payment.id, payment.organization_id, payment.subject_id] },
   ]
 }
+
+/** A cancelled order gives its voucher back what it paid. */
+const returnOrderVoucherQuery = (payment: Pick<Payment, 'organization_id' | 'subject_id'>, now: string) =>
+  returnVoucherQuery(payment.organization_id, { order_id: payment.subject_id! }, now, { query: "EXISTS (SELECT 1 FROM orders WHERE organization_id=? AND id=? AND status='cancelled' AND cancelled_at=?)", params: [payment.organization_id, payment.subject_id, now] })
 
 /**
  * Cancels an unshipped order whose capture is refunded in full, as Shopify's
@@ -740,6 +765,7 @@ export function cancelRefundedOrderQueries(payment: Pick<Payment, 'id' | 'organi
     { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'
         AND EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'cancelled')`,
       params: [now, now, `order_fulfillment:${payment.subject_id}`, payment.organization_id, payment.subject_id] },
+    returnOrderVoucherQuery(payment, now),
     { query: `SELECT 1 AS cancelled FROM orders o JOIN payments p ON p.id = ? AND p.captured_amount > 0 AND p.refunded_amount = p.captured_amount
         WHERE o.organization_id = ? AND o.id = ? AND o.status = 'cancelled'`, params: scope },
   ]
@@ -778,6 +804,8 @@ export interface OrderRecord {
   currency: string; subtotal_amount: number; ship_by: string | null; carrier: string | null; tracking_number: string | null; tracking_url: string | null
   ready_at: string | null; fulfilled_at: string | null; paid_at: string | null; cancelled_at: string | null; created_at: string
   payment: { id: string; amount: number; captured_amount: number; refunded_amount: number; tax_amount: number; surcharge_amount: number; receipt_url: string | null } | null
+  /** What a gift voucher paid toward the goods, the tax in that, and what it got back. */
+  gift_voucher: { paid: number; refunded: number; tax: number } | null
   guest: { name: string | null; email: string | null; phone: string | null } | null
   lines: OrderLineRow[]
 }
@@ -801,6 +829,8 @@ export function orderRecordQuery(organizationId: string | { sql: string }, where
   return { query: `SELECT o.*, l.title AS location_title, l.timezone, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
       (SELECT json_object('id', p.id, 'amount', p.amount, 'captured_amount', p.captured_amount, 'refunded_amount', p.refunded_amount, 'tax_amount', p.tax_amount,
         'surcharge_amount', p.surcharge_amount, 'receipt_url', p.receipt_url) FROM payments p WHERE p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id) AS payment,
+      (SELECT json_object('paid', -SUM(e.amount) FILTER (WHERE e.kind = 'redeemed'), 'refunded', COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'returned'), 0),
+        'tax', COALESCE(SUM(json_extract(e.tax_json, '$.tax')) FILTER (WHERE e.kind = 'redeemed'), 0)) FROM gift_voucher_entries e WHERE e.organization_id = o.organization_id AND e.order_id = o.id HAVING COUNT(*) > 0) AS gift_voucher,
       (SELECT json_extract(c.payload_json, '$.guest') FROM conversations c WHERE c.organization_id = o.organization_id AND c.id = o.conversation_id) AS guest,
       (SELECT json_group_array(json_object('id', x.id, 'product_id', x.product_id, 'product_variant_id', x.product_variant_id, 'title', x.title, 'variant_title', x.variant_title,
         'sku', x.sku, 'quantity', x.quantity, 'unit_amount', x.unit_amount, 'made_to_order_quantity', x.made_to_order_quantity, 'stock_taken', x.stock_taken))
@@ -816,7 +846,7 @@ export function orderRecordFromRow(row: unknown): OrderRecord | null {
   if (!isRecord(row)) return null
   const json = (value: unknown) => typeof value === 'string' ? JSON.parse(value) as unknown : null
   return { ...(row as unknown as OrderRecord), location_address: postalAddressText(stripeAddress(typeof row.location_address === 'string' ? row.location_address : null)), shipping_details: json(row.shipping_details) as ShippingDetails | null,
-    payment: json(row.payment) as OrderRecord['payment'], guest: json(row.guest) as OrderRecord['guest'], lines: (json(row.lines) ?? []) as OrderLineRow[] }
+    payment: json(row.payment) as OrderRecord['payment'], gift_voucher: json(row.gift_voucher) as OrderRecord['gift_voucher'], guest: json(row.guest) as OrderRecord['guest'], lines: (json(row.lines) ?? []) as OrderLineRow[] }
 }
 
 export async function readOrder(db: DbClient, organizationId: string, where: { orderId: string } | { conversationId: string }): Promise<OrderRecord | null> {
@@ -824,13 +854,15 @@ export async function readOrder(db: DbClient, organizationId: string, where: { o
   return orderRecordFromRow(await queryFirst(db, plan.query, plan.params))
 }
 
-const unrefundedCapture = `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
-  AND p.subject_type = 'order' AND p.subject_id = orders.id AND p.captured_amount > p.refunded_amount)`
+/** Money still pays for the order: a card's capture, or the voucher that paid it whole. */
+const paidFor = `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
+  AND p.subject_type = 'order' AND p.subject_id = orders.id AND (p.captured_amount > p.refunded_amount OR ${voucherPaidSql('p')}))`
 
 function fulfillmentRefusal(order: OrderRecord): { code: string; message: string } | null {
   if (order.status !== 'paid') return { code: 'ORDER_NOT_PAID', message: 'Only a paid order can be fulfilled' }
-  if (!order.payment || order.payment.captured_amount <= 0) return { code: 'ORDER_NOT_CAPTURED', message: 'This order’s payment has not been collected yet' }
-  if (order.payment.refunded_amount >= order.payment.captured_amount) return { code: 'ORDER_REFUNDED', message: 'This order was refunded in full' }
+  const voucherPaid = order.payment?.amount === 0
+  if (!order.payment || (!voucherPaid && order.payment.captured_amount <= 0)) return { code: 'ORDER_NOT_CAPTURED', message: 'This order’s payment has not been collected yet' }
+  if (!voucherPaid && order.payment.refunded_amount >= order.payment.captured_amount) return { code: 'ORDER_REFUNDED', message: 'This order was refunded in full' }
   if (order.delivery_method === 'email') return { code: 'ORDER_EMAIL_DELIVERY', message: 'Gift vouchers are sent by email' }
   if (order.fulfilled_at) return { code: 'ORDER_FULFILLED', message: 'This order is already fulfilled' }
   return null
@@ -846,7 +878,30 @@ function requireFulfillableOrder(order: OrderRecord | null): asserts order is Or
 export function orderActionCapabilities(order: OrderRecord | null, canUpdate: boolean) {
   const actionable = canUpdate && order !== null && fulfillmentRefusal(order) === null
   const canMarkReady = actionable && order.delivery_method === 'pickup' && order.ready_at === null
-  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady }
+  // A card payment's full refund cancels its order; an order a voucher paid whole has no refund to send, so it is cancelled itself.
+  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady, can_cancel_order: actionable && order.payment?.amount === 0 }
+}
+
+/** Cancels an unfulfilled order its voucher paid whole: the stock comes back and the voucher gets its value back. */
+export async function cancelVoucherOrder(db: DbClient, env: CloudflareEnv, input: { organizationId: string; orderId: string }): Promise<OrderRecord> {
+  const order = await readOrder(db, input.organizationId, { orderId: input.orderId })
+  requireFulfillableOrder(order)
+  if (order.payment!.amount !== 0) fail(409, 'ORDER_PAID_BY_CARD', 'Refund this order’s payment to cancel it')
+  const payment = { id: order.payment!.id, organization_id: input.organizationId, subject_id: order.id }
+  try {
+    await executeBatch(db, [
+      assertBookingBatchWrite({ query: `EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ${paidFor})`, params: [input.organizationId, order.id] }),
+      ...cancelUncapturedOrderQueries(payment, new Date().toISOString()),
+    ], { operation: 'Cancel voucher order' })
+  } catch (error) {
+    if (!bookingBatchWriteRefused(error)) throw error
+    requireFulfillableOrder(await readOrder(db, input.organizationId, { orderId: order.id }))
+    throw error
+  }
+  await publishEvent(env, { type: 'order.cancelled', organization_id: input.organizationId, order_id: order.id })
+  const saved = await readOrder(db, input.organizationId, { orderId: order.id })
+  if (saved?.status !== 'cancelled') throw new Error('Cancelled order was not read back')
+  return saved
 }
 
 /** Records that pickup can start and tells the buyer in the order's conversation. */
@@ -864,7 +919,7 @@ export async function markOrderReady(db: DbClient, input: { organizationId: stri
   })
   const results = await executeBatch(db, [
     { query: `UPDATE orders SET ready_at = ?, updated_at = ? WHERE organization_id = ? AND id = ?
-        AND delivery_method = 'pickup' AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS NULL AND ${unrefundedCapture}`,
+        AND delivery_method = 'pickup' AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS NULL AND ${paidFor}`,
       params: [now, now, input.organizationId, order.id] },
     ...message.queries,
     orderRecordQuery(input.organizationId, { orderId: order.id }),
@@ -902,7 +957,7 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
   try {
     await executeBatch(db, [
       { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS ? AND ${unrefundedCapture}`,
+        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS ? AND ${paidFor}`,
         params: [carrier, tracking, url, now, now, input.organizationId, order.id, order.ready_at] },
       assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
       { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,

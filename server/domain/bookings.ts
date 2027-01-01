@@ -90,7 +90,7 @@ export async function cancelFailedCheckoutBooking(db: DbClient, env: CloudflareE
       bookingStatusQuery({ organizationId, bookingId, status: 'cancelled', reason, now,
         guard: { query: `status = 'confirmed' AND product_session_id = ? AND ${failedCheckout.query}`,
           params: [target.product_session_id, ...failedCheckout.params] } }),
-      returnVoucherQuery(organizationId, bookingId, now, { query: "EXISTS (SELECT 1 FROM bookings WHERE id=? AND organization_id=? AND status='cancelled' AND cancelled_at=?)", params: [bookingId, organizationId, now] }),
+      returnVoucherQuery(organizationId, { booking_id: bookingId }, now, { query: "EXISTS (SELECT 1 FROM bookings WHERE id=? AND organization_id=? AND status='cancelled' AND cancelled_at=?)", params: [bookingId, organizationId, now] }),
       revokeReview,
       ...conversationTaskQueries(target.conversation_id, now),
       (await import('~/server/domain/unpaid')).closedBookingPaymentTasksQuery(organizationId, bookingId, now),

@@ -544,6 +544,8 @@ export interface GuestOrderCharges {
   shipping: string | null
   tax: string | null
   surcharge: string | null
+  /** What a gift voucher paid, taken off the total. */
+  voucher: string | null
   /** The card or method charged ("Visa - 4242"), as Stripe reports it. */
   paymentMethod: string | null
 }
@@ -585,6 +587,7 @@ export function guestOrderConfirmedMessage(input: GuestOrderInput & { charges: G
       fact('shipping', labels['shop.shipping']!, input.charges.shipping),
       fact('tax', labels['payment.tax']!, input.charges.tax),
       fact('surcharge', labels['payment.surcharge']!, input.charges.surcharge),
+      fact('voucher', labels['gift_vouchers.paid_by_voucher']!, input.charges.voucher),
       fact('total', labels['payment.total']!, input.total),
       fact('paymentMethod', labels['order.payment_method']!, input.charges.paymentMethod),
       fact('shipTo', labels['order.ship_to']!, input.shipTo),
@@ -604,10 +607,11 @@ export function guestOrderConfirmedMessage(input: GuestOrderInput & { charges: G
 
 /**
  * The buyer's notice that their order is off, as Shopify's order cancelled:
- * either the payment never completed (nothing was charged) or the business
- * refunded it in full before it shipped (the refund is its own email).
+ * either the payment never completed (nothing was charged), the business
+ * refunded it in full before it shipped (the refund is its own email), or the
+ * voucher that paid for it has its value back.
  */
-export function guestOrderCancelledMessage(input: Omit<GuestOrderInput, 'shipBy' | 'shipTo' | 'pickupAt'> & { reason: 'unpaid' | 'refunded' }): NotificationMessage {
+export function guestOrderCancelledMessage(input: Omit<GuestOrderInput, 'shipBy' | 'shipTo' | 'pickupAt'> & { reason: 'unpaid' | 'refunded' | 'voucher'; voucherReturned: boolean }): NotificationMessage {
   const locale = guestLocale(input)
   const labels = locale.messages
   return {
@@ -616,7 +620,8 @@ export function guestOrderCancelledMessage(input: Omit<GuestOrderInput, 'shipBy'
     title: labels['email.subject.order_cancelled']!.replace('{number}', String(input.orderNumber)),
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,
-    intro: labels[input.reason === 'unpaid' ? 'order.cancelled_unpaid' : 'order.cancelled_refunded']!,
+    intro: [input.reason === 'voucher' ? null : labels[input.reason === 'unpaid' ? 'order.cancelled_unpaid' : 'order.cancelled_refunded'],
+      input.voucherReturned ? labels['order.voucher_returned'] : null].filter(Boolean).join(' '),
     facts: facts(
       fact('items', labels['order.items']!, input.items.join('\n')),
       fact('total', labels[input.reason === 'unpaid' ? 'payment.total' : 'payment.paid']!, input.total),

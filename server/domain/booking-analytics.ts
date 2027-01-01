@@ -34,7 +34,7 @@ async function paymentSubject(db: DbClient, payment: Payment): Promise<PaymentSu
  */
 export async function recordCheckoutStarted(db: DbClient, event: Extract<DomainEvent, { type: 'payment.checkout_started' }>) {
   const payment = await queryFirst<Payment>(db, 'SELECT * FROM payments WHERE id=? AND organization_id=?', [event.payment_id, event.organization_id])
-  if (!payment?.stripe_payment_intent_id) throw new Error('Checkout analytics requires a linked payment')
+  if (!payment) throw new Error('Checkout analytics requires its payment')
   const subject = await paymentSubject(db, payment)
   await recordOrganizationConversionEvent(db, null, {
     organizationId: payment.organization_id, eventName: 'payment_checkout_started', stage: 'started', surface: 'website',

@@ -53,10 +53,9 @@
         <dl class="space-y-2 text-sm">
           <div class="flex justify-between gap-4"><dt>{{ voucher.title }}</dt><dd class="tabular-nums">{{ money(checkout.due_minor) }}</dd></div>
           <div class="flex justify-between gap-4"><dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt><dd class="tabular-nums">{{ money(-checkout.voucher_minor) }}</dd></div>
-          <div v-if="checkout.tax_minor" class="flex justify-between gap-4"><dt>{{ t('payment.tax') }}</dt><dd class="tabular-nums">{{ money(checkout.tax_minor) }}</dd></div>
           <div class="flex justify-between gap-4 border-t border-default pt-2 font-semibold"><dt>{{ t('payment.total') }} <span class="underline">{{ checkout.currency }}</span></dt><dd class="tabular-nums">{{ money(checkout.card_minor) }}</dd></div>
         </dl>
-        <p v-if="checkout.tax_included_minor" class="text-xs text-muted">{{ t('payment.tax_included', { amount: money(checkout.tax_included_minor) }) }}</p>
+        <p v-if="checkout.tax_at_checkout" class="text-xs text-muted">{{ t('gift_vouchers.tax_at_checkout') }}</p>
         <button type="button" class="py-2 text-sm underline" @click="removeVoucher">{{ t('gift_vouchers.remove') }}</button>
       </section>
       <template v-else>
@@ -131,7 +130,7 @@ const voucherDraft = ref(form.value.voucher?.code ?? code.value)
 const voucherError = ref('')
 const checkingVoucher = ref(false)
 const checkout = computed(() => form.value.voucher?.checkout)
-const voucherCoversCheckout = computed(() => checkout.value?.card_minor === 0)
+const voucherCoversCheckout = computed(() => checkout.value?.card_minor === 0 && !checkout.value.tax_at_checkout)
 const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher.purchase) : null)
 const money = (minor: number) => paymentMoney(minor, checkout.value!.currency, locale.value)
 watch(voucherTerms, removeVoucher)

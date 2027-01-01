@@ -18,7 +18,7 @@ useResponseHeader('cache-control').value = 'private, no-store'
 
 interface BuyerOrder {
   number: number; status: string; ship_by: string | null; ready_at: string | null; fulfilled_at: string | null; tracking_url: string | null; receipt_url: string | null; currency: string
-  delivery_method: 'shipping' | 'pickup'; location_title: string; location_address?: string | null; shipping_rate_name: string | null; shipping_amount: number; total: number | null; carrier: string | null; tracking_number: string | null
+  delivery_method: 'shipping' | 'pickup'; location_title: string; location_address?: string | null; shipping_rate_name: string | null; shipping_amount: number; total: number | null; gift_voucher: { paid: number; refunded: number } | null; carrier: string | null; tracking_number: string | null
   shipping_details: { name: string; address: { line1: string; line2: string | null; city: string | null; state: string | null; postal_code: string | null; country: string } } | null
   guest: { email: string | null } | null
   lines: Array<{ title: string; variant_title: string | null; quantity: number; unit_amount: number }>
@@ -51,7 +51,7 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props']>(() => {
   if (pending.value) return { state: 'reviewing', live: true, title: t('checkout_state.reviewing'), help: t('checkout_state.keep_open') }
   if (!value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization.name }), to: localePath('/'), quiet: true } }
   // A cancelled order says whether money was taken: a paid one was refunded in full, an unpaid one was never charged.
-  if (value.status === 'cancelled') return { state: 'not_completed', title: t('email.subject.order_cancelled', { number: value.number }), help: t(value.receipt_url ? 'order.cancelled_refunded' : 'order.cancelled_unpaid') }
+  if (value.status === 'cancelled') return { state: 'not_completed', title: t('email.subject.order_cancelled', { number: value.number }), help: [value.gift_voucher && !value.total && !value.receipt_url ? null : t(value.receipt_url ? 'order.cancelled_refunded' : 'order.cancelled_unpaid'), value.gift_voucher ? t('order.voucher_returned') : null].filter(Boolean).join(' ') }
   const pickup = pickupOrderStatus(value)
   const delivery = pickup && pickup !== 'shop.order_paid' ? t(pickup)
     : value.fulfilled_at ? t('shop.order_shipped')

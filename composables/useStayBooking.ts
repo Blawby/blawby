@@ -433,7 +433,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
           idempotency_key: requestKey, check_in_date: checkIn.value, check_out_date: checkOut.value,
           adults: adults.value, children: children.value, infants: infants.value, rate: rate.value,
           guest_name: guest.name, guest_email: guest.email, guest_phone: guest.phone, notes: guest.notes, ...formQuestions.submission(), locale: locale.value,
-          confirmation_mode: confirmationMode, voucher_code: contact.voucher?.code, tax_minor: contact.voucher?.checkout.tax_minor,
+          confirmation_mode: confirmationMode, voucher_code: contact.voucher?.code,
           page_event_id: await pageEventId(),
         },
         validate: (value): value is CheckoutResponse => isRecord(value) && value.success === true
@@ -452,8 +452,6 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
       const failure = normalizeApiError(error)
-      // The tax on the stay changed since the guest was shown it: they apply the voucher again and read the new one.
-      if (failure.code === 'review_required') contactForm.value.voucher = undefined
       // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
       if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
         rate.value = 'refundable'

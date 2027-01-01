@@ -157,7 +157,7 @@ export function preparePaymentPerformance(
   {
     // The tax vouchers paid on bookings. A voucher's own sale is the gross, so this is beside the tax cards paid.
     query: `SELECT created_at, CASE kind WHEN 'redeemed' THEN 1 ELSE -1 END * (json_extract(tax_json, '$.tax') + json_extract(tax_json, '$.tax_included')) AS tax
-      FROM gift_voucher_entries WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL AND booking_id IS NOT NULL`, params: periodParams
+      FROM gift_voucher_entries WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL AND COALESCE(booking_id, order_id) IS NOT NULL`, params: periodParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]

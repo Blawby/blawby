@@ -51,15 +51,22 @@ export const voucherSpendAmount = (spend: Pick<VoucherSpend, 'covered_amount' | 
 export const voucherCardAmount = (due: number, voucher: VoucherSpend | null, tax: VoucherTax | null) =>
   due + (tax?.tax ?? 0) - (voucher ? voucherSpendAmount(voucher) : 0)
 
-/** Leaves `short` more for the card, off the tax the voucher pays first. */
-export function leaveForCard(spend: VoucherSpend, short: number): VoucherSpend {
-  const tax = Math.min(spend.tax_amount, short)
-  const left = { ...spend, tax_amount: spend.tax_amount - tax, covered_amount: spend.covered_amount - (short - tax) }
-  return { ...left, amount: spend.fixed ? spend.amount : voucherSpendAmount(left) }
+/** What a voucher pays once Stripe Tax has said what is added to the price: the price, then the tax with what it has left. */
+export function spendOnTax(spend: VoucherSpend, tax: VoucherTax): VoucherSpend {
+  const paid = { ...spend, tax_amount: Math.min(tax.tax, spend.available - spend.covered_amount) }
+  return { ...paid, amount: spend.fixed ? spend.amount : voucherSpendAmount(paid) }
 }
 
+/** The booking or order an entry pays for. */
+export type VoucherSubject = { booking_id: string } | { order_id: string }
+const subjectColumn = (subject: VoucherSubject) => 'booking_id' in subject ? { column: 'booking_id', id: subject.booking_id } : { column: 'order_id', id: subject.order_id }
+
+/** Whether a voucher paid the query's payment whole, leaving Stripe nothing to charge. */
+export const voucherPaidSql = (payment: string) => `(${payment}.amount=0 AND EXISTS (SELECT 1 FROM gift_voucher_entries paid
+  WHERE paid.organization_id=${payment}.organization_id AND paid.payment_id=${payment}.id AND paid.kind='redeemed' AND COALESCE(paid.booking_id,paid.order_id) IS NOT NULL))`
+
 export function voucherUnavailable(): never {
-  throw new HTTPError({ statusCode: 409, message: 'This gift voucher has no available value for this booking.', data: { code: 'GIFT_VOUCHER_UNAVAILABLE', field: 'voucher_code' } })
+  throw new HTTPError({ statusCode: 409, message: 'This gift voucher has no available value for this purchase.', data: { code: 'GIFT_VOUCHER_UNAVAILABLE', field: 'voucher_code' } })
 }
 
 export function voucherWriteRefused(error: unknown): boolean {
@@ -77,7 +84,7 @@ export function giftVoucherCode(env: Pick<CloudflareEnv, 'EMAIL_REPLY_SECRET'>, 
   return hmacHex(env.EMAIL_REPLY_SECRET, `gift-voucher:v1:${voucherId}`, 20)
 }
 
-/** A voucher's face value less what bookings used and, with `includeHolds`, what open checkouts hold. */
+/** A voucher's face value less what bookings and orders used and, with `includeHolds`, what open checkouts hold. */
 function unspentSql(voucher: string, includeHolds: boolean, excludedPayment: string) {
   return `MAX(0, ${voucher}.amount + ${voucherChangesSql(voucher, includeHolds, excludedPayment)})`
 }
@@ -86,9 +93,12 @@ function voucherChangesSql(voucher: string, includeHolds: boolean, excludedPayme
   return `COALESCE((
     SELECT SUM(e.amount) FROM gift_voucher_entries e
     WHERE e.organization_id=${voucher}.organization_id AND e.voucher_id=${voucher}.id
-      AND (e.booking_id IS NOT NULL${includeHolds ? ` OR (e.payment_id IS NOT ${excludedPayment} AND EXISTS (
+      AND (COALESCE(e.booking_id,e.order_id) IS NOT NULL${includeHolds ? ` OR (e.payment_id IS NOT ${excludedPayment} AND (EXISTS (
         SELECT 1 FROM payment_checkout_holds h WHERE h.organization_id=e.organization_id AND h.payment_id=e.payment_id
-          AND h.status='active' AND h.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))` : ''})
+          AND h.status='active' AND h.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR EXISTS (
+        SELECT 1 FROM payments held JOIN orders pending ON pending.organization_id=held.organization_id AND pending.id=held.subject_id
+          WHERE held.organization_id=e.organization_id AND held.id=e.payment_id AND held.subject_type='order'
+            AND pending.status='pending' AND held.checkout_expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))))` : ''})
   ), 0)`
 }
 
@@ -116,7 +126,7 @@ function balanceSql(includeHolds: boolean, excludedPayment = 'NULL') {
   return `CASE WHEN ${OPEN_DISPUTE_SQL} THEN 0 ELSE ${unspentSql('v', includeHolds, excludedPayment)} - ${refundedSql(includeHolds, excludedPayment)} END`
 }
 
-/** What refunding the query's payment `p` finds: what its vouchers can still spend, and what bookings already used. Null when it sold no voucher. */
+/** What refunding the query's payment `p` finds: what its vouchers can still spend, and what was already used. Null when it sold no voucher. */
 export const voucherSaleSql =
   `(SELECT json_object('redeemed', SUM(-${voucherChangesSql('v', false)}), 'unspent', MAX(0, SUM(${unspentSql('v', false, 'NULL')}) - ${RETURNED_SALE_SQL})) FROM gift_voucher_entries v
     WHERE v.kind='issued' AND v.payment_id=p.id HAVING COUNT(*)>0)`
@@ -159,11 +169,14 @@ export async function readGiftVoucher(db: DbClient, organizationId: string, hash
 }
 
 interface VoucherPurchase {
-  organization_id: string; code_hash: string; product_id: string; location_id: string | null
+  organization_id: string; code_hash: string
+  /** The offering booked; null for an order of goods, which a class voucher does not pay for. */
+  product_id: string | null
+  location_id: string | null
   currency: string; due_now: number; amount_per_unit: number
 }
 
-/** What a voucher pays toward a booking, or null when it has nothing to spend on it. */
+/** What a voucher pays toward a purchase, or null when it has nothing to spend on it. */
 export async function voucherSpendFor(db: DbClient, input: VoucherPurchase): Promise<VoucherSpend | null> {
   const read = giftVouchersQuery(input.organization_id, { code_hash: input.code_hash })
   const voucher = await queryFirst<GiftVoucher>(db, read.query, read.params)
@@ -180,37 +193,54 @@ export async function quoteVoucherSpend(db: DbClient, input: VoucherPurchase): P
   return await voucherSpendFor(db, input) ?? voucherUnavailable()
 }
 
-export function redeemVoucherQueries(organizationId: string, spend: VoucherSpend, currency: string, now: string, reference: { booking_id: string; tax?: VoucherTax | null } | { payment_id: string }): BatchQuery[] {
-  const bookingId = 'booking_id' in reference ? reference.booking_id : null
-  const paymentId = 'payment_id' in reference ? reference.payment_id : null
-  // A card payment beside the voucher carries the purchase's calculation; without one this entry does.
-  const calculation = 'booking_id' in reference ? reference.tax : null
-  const tax = calculation ?? (spend.tax_amount ? { tax: spend.tax_amount, tax_included: 0 } : null)
+/** Spends a voucher on a saved booking, or holds it for an open checkout. */
+export function redeemVoucherQueries(organizationId: string, spend: VoucherSpend, currency: string, now: string, reference: { booking_id: string } | { payment_id: string; tax: VoucherTax | null; card: number }): BatchQuery[] {
+  const [bookingId, paymentId, tax] = 'booking_id' in reference ? [reference.booking_id, null, null] : [null, reference.payment_id, entryTax(spend, reference.tax, reference.card)]
   return [
     {
       query: `INSERT INTO gift_voucher_entries (id,organization_id,voucher_id,kind,currency,amount,covered_amount,payment_id,booking_id,tax_json,created_at)
         SELECT ?,v.organization_id,v.id,'redeemed',v.currency,-?,?,?, ?,?,?
         ${source} WHERE v.organization_id=? AND v.id=? AND v.kind='issued' AND v.currency=? AND (${balanceSql(true)})>=?`,
-      params: [crypto.randomUUID(), spend.amount, spend.covered_amount, paymentId, bookingId, tax && JSON.stringify(tax), now, organizationId, spend.voucher_id, currency, spend.amount],
-      ...(calculation && bookingId ? { event: { type: 'voucher.tax' as const, organization_id: organizationId, booking_id: bookingId } } : {}),
+      params: [crypto.randomUUID(), spend.amount, spend.covered_amount, paymentId, bookingId, tax, now, organizationId, spend.voucher_id, currency, spend.amount],
     },
-    { query: "SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('{}','GIFT_VOUCHER_WRITE_REFUSED') END" },
+    { query: VOUCHER_WRITTEN_SQL },
   ]
 }
 
-/** A delayed Stripe confirmation must still win the same balance comparison when the booking is written. */
-export function settleVoucherQueries(payment: Pick<Payment, 'organization_id' | 'id'>, bookingId: string, spend: VoucherSpend): BatchQuery[] {
+const VOUCHER_WRITTEN_SQL = "SELECT CASE WHEN changes()=1 THEN 1 ELSE json_extract('{}','GIFT_VOUCHER_WRITE_REFUSED') END"
+
+/** The tax a voucher paid. A card payment beside it carries the purchase's calculation to Stripe Tax; with no card, this entry does. */
+function entryTax(spend: VoucherSpend, tax: VoucherTax | null, card: number): string | null {
+  if (!tax) return null
+  return JSON.stringify(card === 0 ? tax : { tax: spend.tax_amount, tax_included: 0 })
+}
+
+/** What an open checkout holds of its voucher, once the buyer's address says what the tax is. */
+export function reholdVoucherQueries(payment: Pick<Payment, 'organization_id' | 'id'>, spend: VoucherSpend, tax: VoucherTax, card: number): BatchQuery[] {
+  return [
+    { query: `UPDATE gift_voucher_entries SET amount=-?, tax_json=? WHERE organization_id=? AND payment_id=? AND kind='redeemed' AND COALESCE(booking_id,order_id) IS NULL
+        AND (SELECT ${balanceSql(true, 'gift_voucher_entries.payment_id')} ${source} WHERE v.id=gift_voucher_entries.voucher_id)>=?`,
+      params: [spend.amount, entryTax(spend, tax, card), payment.organization_id, payment.id, spend.amount] },
+    { query: VOUCHER_WRITTEN_SQL },
+  ]
+}
+
+/** A delayed Stripe confirmation must still win the same balance comparison when the booking or order is written. */
+export function settleVoucherQueries(payment: Pick<Payment, 'organization_id' | 'id' | 'amount'>, subject: VoucherSubject, spend: VoucherSpend): BatchQuery[] {
+  const { column, id } = subjectColumn(subject)
   return [
     assertBookingBatchWrite({ query: `EXISTS (
       SELECT 1 FROM gift_voucher_entries d JOIN gift_voucher_entries v ON v.id=d.voucher_id
       JOIN order_lines l ON l.id=v.order_line_id JOIN orders o ON o.id=l.order_id
       JOIN payments p ON p.id=v.payment_id
       WHERE d.organization_id=? AND d.payment_id=? AND d.kind='redeemed'
-        AND d.booking_id IS NULL AND d.voucher_id=? AND d.amount=-? AND d.covered_amount=?
+        AND COALESCE(d.booking_id,d.order_id) IS NULL AND d.voucher_id=? AND d.amount=-? AND d.covered_amount=?
         AND (${balanceSql(true, 'd.payment_id')}) >= -d.amount)`,
       params: [payment.organization_id, payment.id, spend.voucher_id, spend.amount, spend.covered_amount] }),
-    { query: `UPDATE gift_voucher_entries SET booking_id=? WHERE organization_id=? AND payment_id=? AND kind='redeemed' AND booking_id IS NULL`,
-      params: [bookingId, payment.organization_id, payment.id] },
+    { query: `UPDATE gift_voucher_entries SET ${column}=? WHERE organization_id=? AND payment_id=? AND kind='redeemed' AND COALESCE(booking_id,order_id) IS NULL`,
+      params: [id, payment.organization_id, payment.id],
+      // Stripe Tax records a card payment's calculation itself; with no card, this records it.
+      ...(payment.amount === 0 ? { event: { type: 'voucher.tax' as const, organization_id: payment.organization_id, subject } } : {}) },
     assertBookingBatchWrite({ query: 'changes()=1', params: [] }),
   ]
 }
@@ -231,19 +261,20 @@ export function voucherFundedSql(organization: string, booking: string) {
 export type VoucherBookingMoney = { paid: number; refunded: number; currency: string | null; tax: number; tax_included: number }
 
 /** Gives back what a voucher paid of the price, all of it or `coveredAmount`, with the same share of the tax it paid. */
-export function returnVoucherQuery(organizationId: string, bookingId: string, now: string, when: BatchQuery, coveredAmount: number | null = null): BatchQuery {
+export function returnVoucherQuery(organizationId: string, subject: VoucherSubject, now: string, when: BatchQuery, coveredAmount: number | null = null): BatchQuery {
+  const { column, id } = subjectColumn(subject)
   const share = (part: string) => `CAST(ROUND(COALESCE(json_extract(d.tax_json,'$.${part}'),0)*1.0*d.returned/d.covered_amount) AS INTEGER)`
   return {
-    query: `INSERT INTO gift_voucher_entries (id,organization_id,voucher_id,kind,currency,amount,covered_amount,booking_id,tax_json,created_at)
+    query: `INSERT INTO gift_voucher_entries (id,organization_id,voucher_id,kind,currency,amount,covered_amount,${column},tax_json,created_at)
       SELECT ?,d.organization_id,d.voucher_id,'returned',d.currency,
-        CASE WHEN d.returned=d.covered_amount THEN -d.amount ELSE MIN(d.returned+${share('tax')}, -d.amount) END, d.returned,d.booking_id,
+        CASE WHEN d.returned=d.covered_amount THEN -d.amount ELSE MIN(d.returned+${share('tax')}, -d.amount) END, d.returned,d.${column},
         CASE WHEN d.tax_json IS NOT NULL THEN json_object('tax',${share('tax')},'tax_included',${share('tax_included')}) END,?
       FROM (SELECT e.*, MIN(COALESCE(?,e.covered_amount),e.covered_amount) AS returned FROM gift_voucher_entries e
-        WHERE e.organization_id=? AND e.booking_id=? AND e.kind='redeemed') d
+        WHERE e.organization_id=? AND e.${column}=? AND e.kind='redeemed') d
       WHERE d.returned>0 AND (${when.query})
-      ON CONFLICT(booking_id,kind) DO NOTHING`,
-    params: [crypto.randomUUID(), now, coveredAmount, organizationId, bookingId, ...when.params ?? []],
-    event: { type: 'voucher.tax', organization_id: organizationId, booking_id: bookingId },
+      ON CONFLICT(${column},kind) DO NOTHING`,
+    params: [crypto.randomUUID(), now, coveredAmount, organizationId, id, ...when.params ?? []],
+    event: { type: 'voucher.tax', organization_id: organizationId, subject },
   }
 }
 

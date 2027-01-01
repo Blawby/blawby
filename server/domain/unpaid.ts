@@ -109,7 +109,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
   const voucher = row.voucher_money_json ? JSON.parse(row.voucher_money_json) as VoucherBookingMoney : null
-  const fundedAtCheckout = paidAtCheckout(online) || (voucher?.paid ?? 0) > 0
+  const fundedAtCheckout = paidAtCheckout(online) || (voucher !== null && voucher.paid > 0 && voucher.paid >= stay.total_minor)
   const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today, fundedAtCheckout, voucher)
   const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null

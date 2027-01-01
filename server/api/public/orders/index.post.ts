@@ -22,7 +22,7 @@ export default defineHandler(async event => {
     },
     lines: body.lines, delivery: body.delivery, shipping_details: body.shipping_details, quote_revision: body.quote_revision,
     guest: { name: body.guest_name, email: body.guest_email, phone: body.guest_phone }, note: body.note,
-    recipient_email: body.recipient_email, gift_message: body.gift_message,
+    recipient_email: body.recipient_email, gift_message: body.gift_message, voucher_code: body.voucher_code,
     idempotencyKey: typeof body.idempotency_key === 'string' ? body.idempotency_key : '',
     origin: { request: event.req, pageEventId: readPageEventId(body.page_event_id) },
   })

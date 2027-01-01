@@ -141,20 +141,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (actions.includes('pay') || actions.includes('view_payment')) {
       const label = tx(actions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')
       const pay = `/api/account/bookings/${encodeURIComponent(stay.id)}/pay`
-      const review = actions.includes('pay') ? guestStay!.voucher?.review : null
-      if (review) {
-        add({ id: 'price', group: 'summary', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: stayNights }), value: money(stay.total_minor) })
-        if (review.voucher_minor) add({ id: 'voucher', group: 'summary', label: tx('gift_vouchers.paid_by_voucher'), value: money(-review.voucher_minor) })
-        else add({ id: 'voucher', group: 'summary', label: tx('gift_vouchers.pay_by_card') })
-        if (review.tax_minor) add({ id: 'tax', group: 'summary', label: tx('payment.tax'), value: money(review.tax_minor) })
-        add({ id: 'due', group: 'summary', label: tx('payment.total'), value: money(review.card_minor), ...(review.tax_included_minor ? { lines: [tx('payment.tax_included', { amount: money(review.tax_included_minor) })] } : {}) })
-      }
-      // A voucher's booking has no card page to show its tax, so the guest reads it here first and then confirms.
-      if (actions.includes('pay') && guestStay!.voucher && !review) add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(pay, { review: true }, label) })
-      else {
-        const confirm = review?.card_minor === 0 ? tx('payment.confirm') : label
-        add({ id: 'pay', group: 'summary', label: confirm, icon: 'i-lucide-credit-card', action: request(pay, {}, confirm, undefined, { open_response_url: 'pay_url' }) })
-      }
+      add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(pay, {}, label, undefined, { open_response_url: 'pay_url' }) })
     }
     const arrives = [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale) : ''].filter(Boolean).join('\n')
     const leaves = [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale) : ''].filter(Boolean).join('\n')

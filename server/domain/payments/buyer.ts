@@ -1,5 +1,6 @@
 import {transferBookingGuestSeat} from '~/server/domain/conversation-participants'
 import {HTTPError} from 'nitro'
+import {voucherPaidSql} from '~/server/domain/gift-vouchers'
 import {bound,executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {CURRENT_GUEST_SQL} from '~/server/domain/conversations'
 import {ownerPicturesFromRows} from '~/server/notifications/hero'
@@ -220,22 +221,22 @@ export async function tokenHash(token:string):Promise<string>{return Array.from(
 export function originalCheckoutClaim(paymentId: string, userId: string, hash: string, now: string) {
  const queries: BatchQuery[] = [
   {query:`UPDATE payments SET claimed_at=?,claimed_user_id=?
-    WHERE id=? AND buyer_user_id=? AND return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND captured_amount>0`,
+    WHERE id=? AND buyer_user_id=? AND return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')})`,
    params:[now,userId,paymentId,userId,hash,now]},
   {query:`SELECT 1 AS claimed FROM payments WHERE id=? AND buyer_user_id=? AND return_token_hash=?
-    AND return_expires_at>? AND claimed_at IS NOT NULL AND captured_amount>0`, params:[paymentId,userId,hash,now]},
+    AND return_expires_at>? AND claimed_at IS NOT NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')})`, params:[paymentId,userId,hash,now]},
  ]
  return { queries, read: ([, owner]: D1Result[]) => owner?.results.length === 1 }
 }
 
-/** Hidden Checkout-return proof, accepted only after native Stripe verification. */
+/** Hidden Checkout-return proof, accepted only after native Stripe verification or once a voucher paid the whole purchase. */
 export async function claimCheckoutReturn(db:DbClient,userId:string,token:string,payment?:Pick<Payment,'id'|'buyer_user_id'|'captured_amount'|'claimed_at'|'return_token_hash'|'return_expires_at'>,
  receipt?: { queries: BatchQuery[]; read: (rows: D1Result[]) => Promise<void> }, guard?: BatchQuery) {
  if(!/^[a-f0-9-]{72}$/u.test(token)) throw new HTTPError({statusCode:400,statusMessage:'Invalid Checkout return proof'})
  const hash=await tokenHash(token),now=new Date().toISOString()
  // The purchase was paid but this browser's identity cannot hold its receipt: it is another account's, or the return window closed.
  const unavailable=()=>new HTTPError({statusCode:404,statusMessage:'Purchase return proof expired or already used',data:{code:'PURCHASE_RETURN_UNAVAILABLE'}})
- const available=`SELECT p.id AS payment_id,p.claimed_at,p.buyer_user_id FROM payments p WHERE p.return_token_hash=? AND p.return_expires_at>? AND p.captured_amount>0 AND ((p.claimed_at IS NOT NULL AND p.buyer_user_id=?) OR (p.claimed_at IS NULL AND (p.buyer_user_id IS NULL OR p.buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=p.buyer_user_id AND u.isAnonymous=1))))`
+ const available=`SELECT p.id AS payment_id,p.claimed_at,p.buyer_user_id FROM payments p WHERE p.return_token_hash=? AND p.return_expires_at>? AND (p.captured_amount>0 OR ${voucherPaidSql('p')}) AND ((p.claimed_at IS NOT NULL AND p.buyer_user_id=?) OR (p.claimed_at IS NULL AND (p.buyer_user_id IS NULL OR p.buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=p.buyer_user_id AND u.isAnonymous=1))))`
  const params=[hash,now,userId,userId]
  const claim=payment?.return_token_hash===hash && payment.return_expires_at && payment.return_expires_at>now && payment.captured_amount>0 && payment.buyer_user_id===userId
   ? {payment_id:payment.id,claimed_at:payment.claimed_at,buyer_user_id:payment.buyer_user_id}
@@ -264,7 +265,7 @@ export async function claimCheckoutReturn(db:DbClient,userId:string,token:string
  const claimedConversation={query:`c.id=${conversationId} AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)`,params:[claim.payment_id,claim.payment_id,claim.payment_id,hash,userId,now]}
  const result=await executeBatch(db,[
   ...leading,
-  {query:'UPDATE payments SET claimed_at=?,claimed_user_id=?,buyer_user_id=? WHERE return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND captured_amount>0 AND (buyer_user_id IS NULL OR buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=payments.buyer_user_id AND u.isAnonymous=1))',params:[now,userId,userId,hash,now,userId]},
+  {query:`UPDATE payments SET claimed_at=?,claimed_user_id=?,buyer_user_id=? WHERE return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')}) AND (buyer_user_id IS NULL OR buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=payments.buyer_user_id AND u.isAnonymous=1))`,params:[now,userId,userId,hash,now,userId]},
   {query:'UPDATE payment_checkout_holds SET buyer_user_id=? WHERE payment_id=? AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)',params:[userId,claim.payment_id,hash,userId,now]},
   {query:"UPDATE bookings SET user_id=? WHERE id=(SELECT subject_id FROM payments WHERE id=? AND subject_type='booking') AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)",params:[userId,claim.payment_id,hash,userId,now]},
   {query:"UPDATE orders SET buyer_user_id=? WHERE id=(SELECT subject_id FROM payments WHERE id=? AND subject_type='order') AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)",params:[userId,claim.payment_id,hash,userId,now]},

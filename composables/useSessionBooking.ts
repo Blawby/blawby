@@ -383,7 +383,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
             guest_name: contact.name,
             guest_email: contact.email,
             guest_phone: contact.phone || null,
-            notes: contact.notes || null, voucher_code: contact.voucher?.code, tax_minor: contact.voucher?.checkout.tax_minor,
+            notes: contact.notes || null, voucher_code: contact.voucher?.code,
             ...formQuestions.submission(),
             locale: locale.value,
             page_event_id: await pageEventId(),
@@ -438,8 +438,6 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         if (context.value.product.id === productId) bookingTaken.value = true
         return
       }
-      // The tax on the booking changed since the guest was shown it: they apply the voucher again and read the new one.
-      if (failure.code === 'review_required') contactForm.value.voucher = undefined
       // Changed questions are a review of what was entered, not a failure to retype.
       bookingError.value = formQuestions.handleRefusal(failure) && formQuestions.notice.value ? '' : failure.message
     } finally {

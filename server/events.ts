@@ -1,5 +1,6 @@
 import type { BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import type { VoucherSubject } from '~/server/domain/gift-vouchers'
 import type { ChannelStayTerms } from '~/server/domain/stays'
 import type { PaymentFinancialEvent } from '~/server/domain/payments/notifications'
 import type { McpToolCallEvent } from '~/server/utils/mcp-telemetry'
@@ -56,12 +57,14 @@ export type DomainEvent =
   | { type: 'payment.financial'; organization_id: string; payment_id: string; notice?: PaymentFinancialEvent }
   | { type: 'payment.checkout_started'; organization_id: string; payment_id: string; saved_cards_offered: number | null }
   | {
-      type: 'payment.captured'; organization_id: string; payment_id: string; notice: PaymentFinancialEvent
+      type: 'payment.captured'; organization_id: string; payment_id: string
+      /** What Stripe captured; null when a voucher paid the whole purchase. */
+      notice: PaymentFinancialEvent | null
       intent_created: number; saved_method_id: string | null
       booking: { unit: 'nights'; id: string } | { unit: 'slot'; conversation_id: string } | { unit: 'order'; id: string } | null
     }
-  /** A voucher paid for a booking or got its value back: Stripe Tax's record follows. */
-  | { type: 'voucher.tax'; organization_id: string; booking_id: string }
+  /** A voucher paid for a booking or order, or got its value back: Stripe Tax's record follows. */
+  | { type: 'voucher.tax'; organization_id: string; subject: VoucherSubject }
   /** A paid order was shipped or collected: the buyer is told. */
   | { type: 'order.fulfilled'; organization_id: string; order_id: string }
   | { type: 'order.cancelled'; organization_id: string; order_id: string }

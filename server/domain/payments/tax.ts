@@ -1,10 +1,10 @@
 import { HTTPError } from 'nitro'
 import type Stripe from 'stripe'
 import { execute, queryFirst, type DbClient } from '~/server/db'
-import { leaveForCard, voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import type { VoucherSubject, VoucherTax } from '~/server/domain/gift-vouchers'
+import type { OrderSnapshot } from '~/server/domain/goods'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { getStripeConnectedAccount, paymentsStripe, stripeTaxActive } from '~/server/utils/stripe-connect'
-import { stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import type { Price } from '~/shared/prices'
 
 /** Stripe Tax's calculation for a purchase, located where Stripe says it can locate the buyer. */
@@ -28,59 +28,52 @@ export async function calculatePurchaseTax(stripe: Stripe, stripeAccount: string
   }
 }
 
-/** How a voucher and a card share what is due with its tax: the voucher pays first, and a card pays nothing or at least Stripe's minimum. */
-export function splitWithVoucher(spend: VoucherSpend, due: number, tax: VoucherTax | null, currency: CurrencyCode, needsCard = false) {
-  const covering = tax ? { ...spend, tax_amount: Math.min(tax.tax, spend.available - spend.covered_amount) } : spend
-  const voucher = tax ? { ...covering, amount: spend.fixed ? spend.amount : voucherSpendAmount(covering) } : spend
-  const card = due + (tax?.tax ?? 0) - voucherSpendAmount(voucher)
-  const short = card > 0 || needsCard ? stripeMinimumCharge(currency) - card : 0
-  return short > 0 ? { voucher: leaveForCard(voucher, short), tax, card: card + short } : { voucher, tax, card }
+/** Goods are taxed where they are delivered, or at the location where they are collected; null when they are sent by email. */
+export function orderTaxLocation(order: Omit<OrderSnapshot, 'number'>) {
+  const address = order.shipping_details?.address ?? order.pickup_address
+  if (order.delivery_method === 'pickup' && !address) throw new HTTPError({ statusCode: 409, statusMessage: 'The pickup location has no address to calculate tax for', data: { code: 'pickup_address_missing' } })
+  return address ? taxLocation(address, 'shipping') : null
 }
 
-/**
- * What a voucher and a card pay of a booking. The voucher is a payment, so when
- * it covers the whole price Stripe Tax calculates on the purchase as it does for
- * a card, and the voucher pays the tax on top with what it has left. Without the
- * guest here to locate, the tax waits for the card they enter at checkout, as it
- * does for any booking staff make.
- */
-export async function shareWithVoucher(db: DbClient, env: CloudflareEnv, organizationId: string, spend: VoucherSpend, due: number, purchase: {
-  currency: CurrencyCode; tax_behavior: Price['tax_behavior']; tax_code: string | null; reference: string
-  /** The guest's own address; null when staff or an assistant makes the booking for them. */
-  guestIp: string | null
-}) {
-  const untaxed = (needsCard = false) => splitWithVoucher(spend, due, null, purchase.currency, needsCard)
-  if (spend.covered_amount !== due) return untaxed()
-  const connected = await getStripeConnectedAccount(db, organizationId)
-  if (!connected?.stripe_account_id) return untaxed()
-  const stripe = paymentsStripe(env, connected.livemode)
-  if (!await stripeTaxActive(stripe, { country: connected.country, stripe_account_id: connected.stripe_account_id })) return untaxed()
-  if (!purchase.guestIp) return untaxed(true)
-  const calculation = await calculatePurchaseTax(stripe, connected.stripe_account_id, {
-    currency: purchase.currency, located: { ip_address: purchase.guestIp },
-    lines: [{ amount: due, reference: purchase.reference, tax_behavior: purchase.tax_behavior, tax_code: purchase.tax_code }],
-  })
+export const orderTaxLines = (order: Pick<OrderSnapshot, 'shipping' | 'lines'>, reference: string) => ({
+  shipping: order.shipping?.amount,
+  lines: order.lines.map((line, index) => ({ amount: line.amount, quantity: line.quantity, reference: `${reference}:${index}`, tax_behavior: line.tax_behavior, tax_code: line.tax_code })),
+})
+
+export const taxLocation = (address: { country: string | null; line1?: string | null; line2?: string | null; city?: string | null; state?: string | null; postal_code?: string | null }, source: 'billing' | 'shipping') => ({
+  address: { country: address.country!, line1: address.line1, line2: address.line2, city: address.city, state: address.state, postal_code: address.postal_code }, address_source: source,
+})
+
+/** Stripe Tax's calculation as a voucher's purchase keeps it. */
+export function voucherTaxFrom(calculation: Stripe.Tax.Calculation, account: { stripe_account_id: string; livemode: boolean }): VoucherTax {
   if (!calculation.id) throw new Error('Stripe Tax returned a calculation without an ID')
-  return splitWithVoucher(spend, due, { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode, calculation_id: calculation.id,
-    tax: calculation.tax_amount_exclusive, tax_included: calculation.tax_amount_inclusive }, purchase.currency)
+  return { ...account, calculation_id: calculation.id, tax: calculation.tax_amount_exclusive, tax_included: calculation.tax_amount_inclusive }
+}
+
+/** Whether the business collects tax through Stripe Tax, which needs the address a buyer gives at checkout. */
+export async function collectsTax(db: DbClient, env: CloudflareEnv, organizationId: string): Promise<boolean> {
+  const connected = await getStripeConnectedAccount(db, organizationId)
+  if (!connected?.stripe_account_id) return false
+  return stripeTaxActive(paymentsStripe(env, connected.livemode), { country: connected.country, stripe_account_id: connected.stripe_account_id })
 }
 
 /**
  * Brings Stripe Tax's transactions level with what a voucher paid for a booking
- * and got back. A booking no card paid has no PaymentIntent to carry its
+ * or order and got back. A purchase no card paid has no PaymentIntent to carry its
  * calculation, so its transaction is created here. Stripe reverses a card's
  * refund itself; the voucher's share of either is reversed here.
  */
-export async function recordVoucherTax(env: CloudflareEnv, event: { organization_id: string; booking_id: string }): Promise<void> {
+export async function recordVoucherTax(env: CloudflareEnv, event: { organization_id: string; subject: VoucherSubject }): Promise<void> {
+  const [column, subject] = Object.entries(event.subject)[0]!
   const entry = await queryFirst<{
     id: string; tax_json: string | null; returned_id: string | null; returned_amount: number | null; returned_tax_json: string | null
     stripe_account_id: string | null; livemode: number | null; stripe_payment_intent_id: string | null; tax_calculated: number | null
   }>(env.DB, `SELECT d.id, d.tax_json, r.id AS returned_id, r.covered_amount AS returned_amount, r.tax_json AS returned_tax_json,
       p.stripe_account_id, p.livemode, p.stripe_payment_intent_id, p.captured_amount>0 AND json_extract(p.price_snapshot_json,'$.automatic_tax')=1 AS tax_calculated
     FROM gift_voucher_entries d
-    LEFT JOIN gift_voucher_entries r ON r.organization_id=d.organization_id AND r.booking_id=d.booking_id AND r.kind='returned'
+    LEFT JOIN gift_voucher_entries r ON r.organization_id=d.organization_id AND r.${column}=d.${column} AND r.kind='returned'
     LEFT JOIN payments p ON p.organization_id=d.organization_id AND p.id=d.payment_id
-    WHERE d.organization_id=? AND d.booking_id=? AND d.kind='redeemed'`, [event.organization_id, event.booking_id])
+    WHERE d.organization_id=? AND d.${column}=? AND d.kind='redeemed'`, [event.organization_id, subject])
   if (!entry) return
   const paid = entry.tax_json ? JSON.parse(entry.tax_json) as Partial<VoucherTax> & { transaction_id?: string } : null
   const save = (id: string, transaction: string) => execute(env.DB,

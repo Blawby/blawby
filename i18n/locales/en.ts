@@ -28,14 +28,16 @@ export default {
     "order_number": "Order #{number}",
     "refunded": "Refunded",
     "amount_only": "Voucher for an amount",
-    "unavailable": "This gift voucher has no available value for this booking.",
+    "unavailable": "This gift voucher has no available value for this purchase.",
     "choose_location": "Choose a location",
     "email_delivery": "Delivered by email",
     "disputed": "Disputed",
     "dispute_open": "This voucher can't be used while the buyer's dispute is open.",
     "refund_after_redemption": "Bookings already used this amount. The refund doesn't cancel them or take it back.",
     "tax_paid": "Tax paid with gift vouchers",
-    "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card."
+    "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card.",
+    "tax_at_checkout": "Tax is calculated at checkout.",
+    "returned": "Returned to gift voucher"
   },
   "error_page": {
     "status": "Error {status}",
@@ -83,7 +85,10 @@ export default {
     "track": "Track your order",
     "payment_method": "Payment method",
     "cancelled_unpaid": "Your payment was not completed, so your order was cancelled. You were not charged.",
-    "cancelled_refunded": "Your order was cancelled and refunded in full. The refund comes in a separate email."
+    "cancelled_refunded": "Your order was cancelled and refunded in full. The refund comes in a separate email.",
+    "voucher_returned": "What the gift voucher paid is back on it.",
+    "cancel": "Cancel order",
+    "cancel_voucher_detail": "The gift voucher gets back what it paid, and the items go back in stock."
   },
   "checkout_state": {
     "reviewing": "Reviewing payment details",
@@ -237,7 +242,12 @@ export default {
     "check_status": "Check payment status",
     "taken": "Someone else just booked this",
     "taken_help": "You haven’t been charged. Choose another date or time to continue.",
-    "choose_again": "Choose another date or time"
+    "choose_again": "Choose another date or time",
+    "billing_address": "Billing address",
+    "change_address": "Change address",
+    "tax_from_address": "Tax is calculated from your billing address.",
+    "tax_changed": "The tax changed. Review the new total before you confirm.",
+    "continue": "Continue"
   },
   "site_pages": {
     "home": "Home",

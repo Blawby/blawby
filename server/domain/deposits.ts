@@ -103,12 +103,12 @@ export async function setBookingDeposit(db: DbClient, env: GuestInboxPublication
     { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ?
         ${leaseVersion === undefined ? '' : ", rent_settings_json = json_set(rent_settings_json, '$.lease_setup.deposit_confirmed', json('true'))"}
       WHERE organization_id = ? AND id = ? AND (? IS NULL OR status <> 'cancelled')
-        ${leaseVersion === undefined ? 'AND deposit_minor IS NOT ?' : "AND version = ? AND status = 'confirmed' AND product_session_id IS NULL AND json_type(rent_settings_json, '$.lease_setup.term') = 'text'"}`,
+        ${leaseVersion === undefined ? 'AND deposit_minor IS NOT ?' : "AND version = ? AND status = 'confirmed' AND product_session_id IS NULL AND json_type(rent_settings_json, '$.lease_setup.term') = 'text'"} RETURNING id`,
     params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, leaseVersion ?? depositMinor] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ], { operation: 'Set booking deposit' })
-  if (leaseVersion !== undefined && updated?.meta.changes !== 1) fail(409, 'DEPOSIT_CHANGED', 'The lease changed before the deposit could be saved. Reload the lease.', 'deposit_minor')
+  if (leaseVersion !== undefined && updated?.results.length !== 1) fail(409, 'DEPOSIT_CHANGED', 'The lease changed before the deposit could be saved. Reload the lease.', 'deposit_minor')
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
   // Open dashboards read again what the booking owes.

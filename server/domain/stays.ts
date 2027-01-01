@@ -3295,7 +3295,8 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   if (rate !== null && nights < LONG_TERM_STAY_NIGHTS) fail(422, 'INVALID_STAY_FIELD', `A monthly rate is for stays of ${LONG_TERM_STAY_NIGHTS} nights or more; enter this stay's total_minor instead`, 'monthly_rate_minor')
   const periods = rent && rate !== null
     ? contractualRentPeriods({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate }, rent.day, rent.schedule, rentProjectionEnd(rent.schedule.first_due_on)) : null
-  if (rent && !periods) fail(422, 'INVALID_STAY_FIELD', 'Enter the first and last contractual rent dates and valid installment amounts within the lease.', 'rent_first_due_on')
+  if (rent && !periods) fail(422, 'INVALID_STAY_FIELD', rent.schedule.first_period ? 'Enter enough monthly rent to cover each part of the lease.'
+    : 'Enter the first and last contractual rent dates and valid installment amounts within the lease.', rent.schedule.first_period ? 'monthly_rate_minor' : 'rent_first_due_on')
   const total = periods && rent?.schedule.last_due_on !== null ? periods.reduce((sum, period) => sum + period.amount_minor, 0)
     : rate === null ? amount(input.total_minor, 'total_minor') : monthlyRateTotal({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate })
   if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
@@ -3591,8 +3592,12 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : settings.rent_due_day
   const enteredSchedule = lease?.schedule ?? (input.rent_full_installments === undefined ? settings.rent_schedule
     : input.rent_full_installments === false ? undefined : readFullRentSchedule(input))
-  const rentSchedule = enteredSchedule && settings.rent_schedule?.stopped_on
-    ? { ...enteredSchedule, stopped_on: settings.rent_schedule.stopped_on } : enteredSchedule
+  const datedSchedule = enteredSchedule?.first_period && !lease?.schedule ? { ...enteredSchedule,
+    first_due_on: input.check_in_date === undefined ? before.check_in_date : date(input.check_in_date, 'check_in_date'),
+    last_due_on: enteredSchedule.last_due_on === null ? null : addLocalDays(input.check_out_date === undefined ? before.check_out_date : date(input.check_out_date, 'check_out_date'), -1),
+  } : enteredSchedule
+  const rentSchedule = datedSchedule && settings.rent_schedule?.stopped_on
+    ? { ...datedSchedule, stopped_on: settings.rent_schedule.stopped_on } : datedSchedule
   if (rentSchedule && dueDay === undefined) fail(422, 'INVALID_STAY_FIELD', 'Enter the monthly rent due day.', 'rent_due_day')
   if (rentSchedule && currentRow!.installments_json !== null) fail(409, 'INVALID_STAY_FIELD', 'This stay already has a payment plan from checkout.', 'rent_first_due_on')
   const contract = rentSchedule && dueDay !== undefined ? { day: dueDay, schedule: rentSchedule } : undefined

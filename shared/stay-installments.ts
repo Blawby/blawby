@@ -110,12 +110,13 @@ export function contractualRentPeriods(stay: { check_in_date: string; check_out_
   const accepts = (due: string) => due >= first && (last === null || due <= last) && (schedule.stopped_on === undefined || due <= schedule.stopped_on)
   if (schedule.first_period) {
     if (first !== stay.check_in_date || secondDay !== undefined) return null
-    return monthlyRatePeriods({ ...stay, check_out_date: cutoff }).map((period, index) => {
+    const periods = monthlyRatePeriods({ ...stay, check_out_date: cutoff }).map((period, index) => {
       const due = rentDueOn(period.period_start, day)
       const due_on = index === 0 ? first : due < period.period_end ? due : addLocalDays(period.period_end, -1)
       const amount_minor = index === 0 && schedule.first_period === 'full' ? stay.monthly_rate_minor : period.amount_minor
       return { ...period, due_on, amount_minor }
     }).filter(period => accepts(period.due_on))
+    return periods.some(period => period.amount_minor === 0) ? null : periods
   }
   if (first !== rentDueOn(first, day) && (secondDay === undefined || first !== rentDueOn(first, secondDay))) return null
   const periods = calendarMonths(stay.check_in_date, cutoff).flatMap(month => {

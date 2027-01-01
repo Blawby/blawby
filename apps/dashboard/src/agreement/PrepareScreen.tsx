@@ -27,7 +27,7 @@ export function AgreementPrepareScreen({ host, documentPath, colorScheme }: Dash
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
   if (!screen?.prepare) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
   if (screen.lease_upload) return <LeasePacketScreen host={host} screen={screen} ink={ink} upload={screen.lease_upload} />
-  return screen.intent === 'store' ? <StoreCopy host={host} screen={screen} ink={ink} /> : <Prepare host={host} screen={screen} ink={ink} />
+  return screen.intent === 'store' ? <StoreCopy host={host} screen={screen} ink={ink} /> : <Prepare key={screen.lease_fields?.version} host={host} screen={screen} ink={ink} />
 }
 
 type Parts = { host: DashboardProps['host']; screen: AgreementScreen; ink: Ink }

@@ -455,6 +455,9 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   if (signers.some(signer => signer.role === 'guest' && signer.key.startsWith('user:') && !seated.has(signer.key))) {
     throw new HTTPError({ statusCode: 422, message: 'A signer is not a guest on this booking', data: { code: 'SIGNER_NOT_GUEST', field: 'signers' } })
   }
+  const coOwnerAlreadySigns = coOwnerKey !== null && hosts.some(signer => signer.key === coOwnerKey) && signerRows!.some(guest => guest.email === booking.coOwnerEmail
+    && signers.some(signer => signer.role === 'guest' && signer.key === `user:${guest.user_id}`))
+  if (coOwnerAlreadySigns) throw new HTTPError({ statusCode: 422, message: 'Enter a different email address for each signer.', data: { code: 'DUPLICATE_SIGNER', field: 'signers' } })
   // A guest with an account signs once, as that account: a second place under their email could never be signed.
   const accountEmails = new Set(signerRows!.flatMap(row => !row.anonymous && row.email ? [`email:${row.email}`] : []))
   const twice = signers.find(signer => signer.role === 'guest' && accountEmails.has(signer.key))

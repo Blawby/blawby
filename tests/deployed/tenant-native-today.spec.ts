@@ -211,9 +211,11 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     expect(menu.cards[1]!.detail).toBe(`${eligible.length} ${eligible.length === 1 ? 'review' : 'reviews'}`)
 
     const card = menu.cards[0]!
-    const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month }) as EarningsPerformance
+    // With no month asked, the Earnings screen the card opens shows the business's month in its own clock, which the runner's clock is not.
+    const report = await read('/api/dashboard/payments', { org, view: 'performance' }) as EarningsPerformance
     earningsShape.parse(report)
-    const current = report.months.find(row => row.month === month)!
+    expect(card.month).toBe(report.month)
+    const current = report.months.find(row => row.month === report.month)!
     const arrived = arrivedEarnings(current)
     expect(card.amount).toBe(arrived)
     expect(card.value).toBe(paymentMoney(arrived, report.currency))

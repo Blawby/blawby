@@ -760,6 +760,15 @@ export function preparePublicPostBlocks(organization: { sql: string }, document:
   } }
 }
 
+export function preparePublicPostFeed(organizationId: string, input: { locale: string; locationId?: string | null; window: { limit: number; offset: number } }) {
+  return preparePublicPostProjection({
+    query: `${publicPostSelect('?')} WHERE root.organization_id = ? AND ${listedPostSql}
+      ${input.locationId ? 'AND root.location_id = ?' : ''}
+      ORDER BY root.published_at DESC, root.id DESC LIMIT ? OFFSET ?`,
+    params: [input.locale, organizationId, ...(input.locationId ? [input.locationId] : []), input.window.limit + 1, input.window.offset],
+  })
+}
+
 /**
  * The organization's published, listed posts in one locale, newest first, a
  * page at a time. This is the feed `/posts` and every `social_posts` block read.
@@ -770,12 +779,7 @@ export async function listPublicSocialPosts(
   organizationId: string,
   input: { locale: string; locationId?: string | null; window: { limit: number; offset: number }; resource: string },
 ): Promise<{ posts: PublicSocialPost[]; page_info: McpPageInfo }> {
-  const plan = preparePublicPostProjection({
-    query: `${publicPostSelect('?')} WHERE root.organization_id = ? AND ${listedPostSql}
-      ${input.locationId ? 'AND root.location_id = ?' : ''}
-      ORDER BY root.published_at DESC, root.id DESC LIMIT ? OFFSET ?`,
-    params: [input.locale, organizationId, ...(input.locationId ? [input.locationId] : []), input.window.limit + 1, input.window.offset],
-  })
+  const plan = preparePublicPostFeed(organizationId, input)
   const rows = await executeBatch(db, plan.queries, { operation: 'Read published posts' })
   const pageInfo = (count: number, more: boolean) => mcpPageInfo(input.window, count, more, { resource: input.resource })
   if (!rows[0]!.results.length) return { posts: [], page_info: pageInfo(0, false) }
@@ -783,6 +787,15 @@ export async function listPublicSocialPosts(
   const localizations = input.locale === sourceLocale ? null : await loadExactPublicLocalizations(env, db, organizationId, input.locale)
   const posts = plan.read(rows, { env, organizationId, sourceLocale, locale: input.locale, localizations }).slice(0, input.window.limit).map(item => item.post)
   return { posts, page_info: pageInfo(posts.length, rows[0]!.results.length > input.window.limit) }
+}
+
+export function preparePublicPost(organizationId: string, slug: string, locale: string, sourceLocale: string, previewAuthorized = false) {
+  return preparePublicPostProjection({
+    query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?
+      AND root.slug = ? ${locale === sourceLocale ? '' : "AND p.row_role = 'representation'"}
+      ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1`,
+    params: [locale, organizationId, slug],
+  })
 }
 
 /**
@@ -798,12 +811,7 @@ export async function getPublicSocialPost(
   previewAuthorized = false,
 ) {
   const sourceLocale = await getSourceLocale(db, organizationId)
-  const plan = preparePublicPostProjection({
-    query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?
-      AND root.slug = ? ${locale === sourceLocale ? '' : "AND p.row_role = 'representation'"}
-      ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1`,
-    params: [locale, organizationId, slug],
-  })
+  const plan = preparePublicPost(organizationId, slug, locale, sourceLocale, previewAuthorized)
   const rows = await executeBatch(db, plan.queries, { operation: 'Read published post' })
   if (!rows[0]!.results.length) return null
   const localizations = locale === sourceLocale ? null : await loadExactPublicLocalizations(env, db, organizationId, locale)

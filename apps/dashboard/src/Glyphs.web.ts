@@ -22,6 +22,10 @@ import StarIcon from 'lucide-react/dist/esm/icons/star.js'
 import WrenchIcon from 'lucide-react/dist/esm/icons/wrench.js'
 import ListChecksIcon from 'lucide-react/dist/esm/icons/list-checks.js'
 import PackageIcon from 'lucide-react/dist/esm/icons/package.js'
+import HouseIcon from 'lucide-react/dist/esm/icons/house.js'
+import ScaleIcon from 'lucide-react/dist/esm/icons/scale.js'
+import TicketIcon from 'lucide-react/dist/esm/icons/ticket.js'
+import UtensilsIcon from 'lucide-react/dist/esm/icons/utensils.js'
 
 /**
  * An icon coloured through CSS: its strokes draw in `currentColor` and its fill is a style, so a colour that is a custom property reaches them. The
@@ -52,3 +56,7 @@ export const Star = tinted(() => StarIcon)
 export const Wrench = tinted(() => WrenchIcon)
 export const ListChecks = tinted(() => ListChecksIcon)
 export const Package = tinted(() => PackageIcon)
+export const House = tinted(() => HouseIcon)
+export const Scale = tinted(() => ScaleIcon)
+export const Ticket = tinted(() => TicketIcon)
+export const Utensils = tinted(() => UtensilsIcon)

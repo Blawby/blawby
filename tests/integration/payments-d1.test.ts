@@ -1,3 +1,5 @@
+import { giftVoucherCode, listGiftVouchers } from '../../server/domain/gift-vouchers.ts'
+import giftVoucherLookup from '../../server/api/public/gift-vouchers/lookup.post.ts'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '../../shared/messages-contract.ts'
 import { OPEN_TERMS, OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
@@ -3536,6 +3538,118 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    state: 'paid', kind: 'order', order_number: dish.number, activity_id: dish.conversation_id,
    receipt_token: (await createReplayableReservationCancelToken(CHECKOUT_REPLY_SECRET, dish.conversation_id)).token,
    pickup_cart: { location_id: 'studio', lines: [{ product_variant_id: 'tea-large', quantity: 1 }] },
+  })
+  await t.test('captured gift purchases issue once and booking spends and returns the same balance', async () => {
+   app.post('/api/public/products/:slug/book', publicBookingRoute)
+   app.post('/api/public/gift-vouchers/lookup', giftVoucherLookup)
+   const start = new Date(Date.now() + 7 * 86_400_000)
+   const days = Array.from({ length: 4 }, (_, index) => [
+    new Date(start.getTime() + index * 86_400_000).toISOString(),
+    new Date(start.getTime() + index * 86_400_000 + 3_600_000).toISOString(),
+   ])
+   await db.batch([
+    db.prepare("INSERT INTO business_locations(id,organization_id,slug,title,status,timezone) VALUES('gift-branch',?,'gift-branch','Second studio','active','Asia/Bangkok')").bind(ORG),
+    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,details_json,created_by,updated_by) VALUES('item','gift-item',?,'Studio gift','studio-gift',?,'host','host')").bind(ORG,JSON.stringify({ gift_voucher: true })),
+    db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('experience','gift-class',?,'Studio class','studio-class','host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,default_capacity,confirmation_mode,online_payment_required,created_by,updated_by) VALUES('gift-class',?,'slot',60,2,'instant',1,'host','host')").bind(ORG),
+    ...['gift-item','gift-class'].map(id => db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,?,1,'host','host')").bind(ORG,id)),
+    ...[['gift-item','studio',1],['gift-item','gift-branch',0],['gift-class','studio',1]].map(([id,location,active]) =>
+     db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES(?,?,?,?,1,'host','host')").bind(ORG,id,location,active)),
+    ...[['gift-value','gift-item',10000],['gift-class-short','gift-class',4000],['gift-class-long','gift-class',6000]].flatMap(([id, product, amount]) => [
+     db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,inventory_tracked,inventory_policy,created_by,updated_by) VALUES(?,?,?,?,?,'deny','host','host')").bind(id,ORG,product,id,Number(product==='gift-item')),
+     db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,created_by,updated_by) VALUES(?,?,?,'USD',?,'host','host')").bind(`${id}-price`,ORG,id,amount),
+    ]),
+    db.prepare("INSERT INTO inventory_levels(organization_id,product_variant_id,location_id,available,updated_at,updated_by) VALUES(?,'gift-value','studio',2,?,'host')").bind(ORG,NOW),
+    ...days.map(([starts, ends], index) => db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES(?,?,'gift-class','studio','Asia/Bangkok',?,?,2,'scheduled','host','host')").bind(`gift-slot-${index}`,ORG,starts,ends)),
+   ])
+   const cart = [{ product_variant_id: 'gift-value', quantity: 2 }]
+   const delivery = { method: 'email', location_id: 'studio' } as const
+   await assert.rejects(() => quoteOrder(db, ORG, { lines: cart, delivery: { ...delivery, location_id: 'gift-branch' } }), orderError(409, 'ITEM_UNAVAILABLE'))
+   const priced = await quoteOrder(db, ORG, { lines: cart, delivery })
+   const checkout = await createOrderCheckout(db, env, {
+    organizationId: ORG, buyerUserId: 'guest', lines: cart, delivery, shipping_details: null, quote_revision: priced.quote_revision,
+    guest: { name: 'Buyer', email: 'guest@example.com', phone: null }, note: null, recipient_email: 'verified@example.com',
+    idempotencyKey: 'gift-order', origin: null,
+   })
+   assert.deepEqual(await listGiftVouchers(db, ORG), [])
+   statuses[checkout.payment_id] = 'requires_capture'
+   const event = authorized(checkout.payment_id)
+   await processPaymentEvent(db, getStripe(env), event, env)
+   await processPaymentEvent(db, getStripe(env), { ...event, id: `${event.id}-duplicate`, type: 'payment_intent.succeeded' }, env)
+   const sold = await listGiftVouchers(db, ORG)
+   assert.deepEqual(sold.map(voucher => [voucher.amount, voucher.balance]), [[10000,10000],[10000,10000]])
+   assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE product_id='gift-class'").first('count'), 0)
+   assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM tasks WHERE subject_id=?").bind(sold[0]!.order_id).first('count'), 0)
+   assert.equal((await readOrder(db, ORG, { orderId: sold[0]!.order_id }))?.delivery_method, 'email')
+   const code = await giftVoucherCode(env, sold[0]!.id)
+   const lookup = async () => {
+    const response = await request('/api/public/gift-vouchers/lookup', accountCookie, { voucher_code: code })
+    assert.equal(response.status, 200)
+    return (await response.json() as { balance: number }).balance
+   }
+   const book = (slot: number, variant: string) => request('/api/public/products/studio-class/book', buyerCookie, {
+    idempotency_key: `gift-booking-${slot}`, product_session_id: `gift-slot-${slot}`, product_variant_id: variant,
+    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: code,
+   })
+   const partial = await book(0, 'gift-class-short')
+   assert.equal(partial.status, 201, await partial.clone().text())
+   const receipt = await partial.json() as { conversation_id: string; status: string }
+   assert.equal(receipt.status, 'confirmed')
+   assert.equal(await lookup(), 6000)
+   const raced = await Promise.all([book(1, 'gift-class-long'),book(2, 'gift-class-long')])
+   assert.deepEqual(raced.map(response => response.status).sort(), [201,409])
+   assert.equal(await lookup(), 0)
+   assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE product_id='gift-class' AND status='confirmed'").first('count'),2)
+   assert.equal((await book(3, 'gift-class-short')).status, 409)
+   const cancellation = { id: receipt.conversation_id, organizationId: ORG, kind: 'booking' as const, now: new Date().toISOString(), env, buyerUserId: 'guest' }
+   assert.equal((await cancelBookingRequest(db, cancellation))?.record.status,'cancelled')
+   await cancelBookingRequest(db, cancellation)
+   assert.equal(await lookup(),4000)
+   assert.equal((await listGiftVouchers(db, ORG, sold[0]!.id))[0]?.redeemed,6000)
+   assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_type='booking' AND subject_id IN (SELECT id FROM bookings WHERE product_id='gift-class')").first('count'),0)
+   const split = await book(3, 'gift-class-long')
+   assert.equal(split.status, 201, await split.clone().text())
+   const { payment_id: paymentId } = await split.json() as { payment_id: string }
+   assert.equal(await lookup(), 0)
+   assert.equal((await requirePayment(db, ORG, paymentId)).amount, 2000)
+   statuses[paymentId] = 'requires_capture'
+   await processPaymentEvent(db, getStripe(env), authorized(paymentId), env)
+   const payment = await requirePayment(db, ORG, paymentId)
+   assert.equal(payment.captured_amount, 2000)
+   assert.equal(await db.prepare("SELECT status FROM bookings WHERE id=?").bind(payment.subject_id).first('status'),'confirmed')
+   await reconcileRefundState(db, getStripe(env), payment, {
+    id:'re_gift_split', payment_intent:payment.stripe_payment_intent_id, created:Math.floor(Date.now()/1000), currency:'usd',
+    amount:2000, status:'succeeded', reason:'requested_by_customer', metadata:{},
+   } as Stripe.Refund, env, true)
+   assert.equal((await requirePayment(db, ORG, paymentId)).refunded_amount,2000)
+   assert.equal(await lookup(),4000)
+   await db.batch([
+    db.prepare("UPDATE products SET details_json=? WHERE id='gift-item'").bind(JSON.stringify({ gift_voucher: true, eligible_product_id: 'gift-class' })),
+    db.prepare("UPDATE inventory_levels SET available=1 WHERE product_variant_id='gift-value' AND location_id='studio'"),
+   ])
+   const fixedCart = [{ product_variant_id: 'gift-value', quantity: 1 }]
+   const fixedQuote = await quoteOrder(db, ORG, { lines: fixedCart, delivery })
+   const fixedCheckout = await createOrderCheckout(db, env, {
+    organizationId: ORG, buyerUserId: 'guest', lines: fixedCart, delivery, shipping_details: null, quote_revision: fixedQuote.quote_revision,
+    guest: { name: 'Buyer', email: 'guest@example.com', phone: null }, note: null, recipient_email: 'verified@example.com',
+    idempotencyKey: 'fixed-gift-order', origin: null,
+   })
+   statuses[fixedCheckout.payment_id] = 'requires_capture'
+   await processPaymentEvent(db, getStripe(env), authorized(fixedCheckout.payment_id), env)
+   const fixed = (await listGiftVouchers(db, ORG)).find(voucher => voucher.eligible_product_id === 'gift-class')
+   assert.ok(fixed)
+   const fixedCode = await giftVoucherCode(env, fixed.id)
+   const redeemFixed = (key: string) => request('/api/public/products/studio-class/book', accountCookie, {
+    idempotency_key: key, product_session_id: 'gift-slot-0', product_variant_id: 'gift-class-short',
+    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: fixedCode,
+   })
+   const fixedBooking = await redeemFixed('fixed-seat')
+   assert.equal(fixedBooking.status, 201, await fixedBooking.clone().text())
+   const { booking_id: bookedId, status: fixedStatus } = await fixedBooking.json() as { booking_id: string; status: string }
+   assert.equal(fixedStatus,'confirmed')
+   assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_id=?").bind(bookedId).first('count'),0)
+   assert.equal((await listGiftVouchers(db, ORG, fixed.id))[0]?.balance,0)
+   assert.equal((await redeemFixed('fixed-seat-reuse')).status,409)
   })
   await t.test('readiness that commits during collection keeps order, task and message times in sequence', async race => {
    race.mock.timers.enable({ apis: ['Date'], now: Date.now() })

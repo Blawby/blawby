@@ -56,6 +56,8 @@ export const stayHouseRuleToggles = memoize((locale: string = 'en') => ({
 export const STAY_QUIET_HOUR_TIMES = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`)
 
 const detailFields = memoize((locale: string = 'en') => ({
+  gift_voucher: { name: platformText(locale, 'gift_vouchers.title'), description: platformText(locale, 'gift_vouchers.product_description'), value_type: 'boolean', kinds: ['item'] },
+  eligible_product_id: { name: platformText(locale, 'gift_vouchers.eligible_offering'), description: platformText(locale, 'gift_vouchers.eligible_offering_description'), value_type: 'single_line_text', kinds: ['item'] },
   pricing_note: { name: platformText(locale, 'cms.price_wording'), description: platformText(locale, 'cms_metadata.registry.an_explicitly_stated_price_such_as_market_price_use_only_when_no_2c94b7'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
   tagline: { name: platformText(locale, 'cms.short_introduction'), description: platformText(locale, 'cms_metadata.registry.a_short_sentence_shown_below_the_product_title_3bca29'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
   featured: { name: platformText(locale, 'site.posts.featured'), description: platformText(locale, 'cms.featured_description'), value_type: 'boolean', kinds: PRODUCT_KINDS },

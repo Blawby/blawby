@@ -1,3 +1,5 @@
+import { giftVouchersQuery, type GiftVoucher } from '~/server/domain/gift-vouchers'
+import { authorizePayments } from '~/server/domain/payments'
 import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
@@ -24,7 +26,7 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 
-export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
+export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions', 'gift-vouchers', 'gift-voucher']
 
 type FinancialEntry = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; buyer_image: string | null } & PaidFor
@@ -65,6 +67,46 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
       const pictures = new Map(owing.map(row => [row.id, row.guest_image_url]))
       const toCollect = unpaidBookings(owing, now).map(row => ({ ...row, guest_image_url: pictures.get(row.booking_id)! }))
       return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month: performance.month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization, toCollect)
+    } }
+  }
+  if (leaf === 'gift-vouchers' || leaf === 'gift-voucher') {
+    const id = query(event, 'voucher_id')
+    if (leaf === 'gift-voucher' && !id) return refused(slug, new HTTPError({ statusCode: 404 }))
+    const allowed = roleMatchesSql(BATCH_VIEWER.role, rolesAllowing({ payments: ['read'] }))
+    const plan = giftVouchersQuery({ query: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, id ? { id } : undefined)
+    return { slug, statements: [plan], read: async ({ organization, rows }) => {
+      await authorizePayments({ organizationId: organization.id, role: organization.role, userId: organization.userId }, 'read')
+      const vouchers = rows[0]!.results as GiftVoucher[]
+      const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `gift_vouchers.${key}`, values)
+      const money = (amount: number, currency: string) => paymentMoney(amount, currency, locale)
+      const totals = (vouchers: GiftVoucher[]): CatalogRow[] => {
+        const active = vouchers.filter(voucher => !voucher.refunded)
+        return ['sold', 'redeemed', 'outstanding'].map(id => ({
+          id, label: t(id), value: [...new Set(vouchers.map(voucher => voucher.currency))].map(currency => {
+            const entries = (id === 'sold' ? vouchers : active).filter(voucher => voucher.currency === currency)
+            return money(entries.reduce((sum, voucher) => sum + (id === 'sold' ? voucher.amount : id === 'redeemed' ? voucher.redeemed : voucher.balance), 0), currency)
+          }).join(' · '),
+        }))
+      }
+      if (leaf === 'gift-voucher') {
+        const voucher = vouchers[0]
+        if (!voucher) throw new HTTPError({ statusCode: 404 })
+        return { title: voucher.title, presentation: dashboardPresentation, fields: [], rows: [
+          { id: 'order', label: t('order_number', { number: voucher.order_number }), summary: voucher.location_title },
+          ...(voucher.eligible_product_title ? [{ id: 'offering', label: t('eligible_offering'), value: voucher.eligible_product_title }] : []),
+          ...totals(vouchers),
+          ...(voucher.refunded ? [{ id: 'refund', label: t('refunded') }] : []),
+        ] }
+      }
+      return { title: t('title'), presentation: dashboardPresentation, fields: [],
+        ...(vouchers.length ? {} : { empty_title: t('no_vouchers'), empty_illustration: '/images/empty-states/orders.webp' }),
+        rows: vouchers.length ? [...totals(vouchers), ...vouchers.map(voucher => ({
+          id: voucher.id, label: voucher.title,
+          summary: `${t('order_number', { number: voucher.order_number })} · ${voucher.location_title}`,
+          value: voucher.refunded ? t('refunded') : money(voucher.balance, voucher.currency),
+          to: `/dashboard/${encodeURIComponent(slug)}/earnings/gift-vouchers/${encodeURIComponent(voucher.id)}`,
+          document: { kind: 'catalog_screen' as const, endpoint: earningsScreenEndpoint(slug, 'gift-voucher', { voucher_id: voucher.id }) },
+        }))] : [] }
     } }
   }
   if (leaf === 'booking-value') {
@@ -166,6 +208,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...previousStripeDashboardRows(locale, slug, organization.timezone, performance.previous_accounts ?? []).map(row => ({ ...row, group: 'payouts' })),
         ...organization.vertical === 'agency' ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
+        ...(organization.vertical === 'agency' ? [] : [{ id: 'gift-vouchers', group: 'reports', label: t('gift_vouchers.title'), ...route('gift-vouchers') }]),
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },
       ] })
   }

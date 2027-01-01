@@ -233,7 +233,7 @@ export async function setLocationPickup(db: DbClient, organizationId: string, lo
 // ---------------------------------------------------------------------------
 
 export interface OrderLineInput { product_variant_id: string; quantity: number }
-export type OrderDelivery = { method: 'shipping'; country: string; shipping_rate_id?: string } | { method: 'pickup'; location_id: string }
+export type OrderDelivery = { method: 'shipping'; country: string; shipping_rate_id?: string } | { method: 'pickup' | 'email'; location_id: string }
 
 export interface QuotedLine {
   product_id: string; product_variant_id: string; title: string; variant_title: string | null; sku: string | null
@@ -251,6 +251,7 @@ export interface OrderQuote {
   lines: QuotedLine[]; subtotal: number; weight_grams: number | null
   /** Null while the buyer has not chosen how it reaches them: the cart is priced at the first location offering it. */
   delivery_method: DeliveryMethod | null
+  eligible_product_id?: string | null
   /** Where the buyer may collect these items for free. */
   pickup_locations: Array<{ id: string; title: string; address: string | null }>
   /** The countries a location offering these items ships to. */
@@ -270,6 +271,7 @@ export interface OrderQuote {
 interface VariantFacts {
   id: string; product_id: string; name: string; sku: string | null; active: number; option_values: string; media_asset_id: string | null; weight_grams: number | null
   inventory_tracked: number; inventory_policy: InventoryPolicy; kind: string; product_name: string; product_active: number; published: number | null
+  gift_voucher: number | null; eligible_product_id: string | null; eligible_voucher_location: number
   order_url: string | null; tax_code: string | null; processing_days: number | null; made_to_order_days: number | null; image_url: string | null
 }
 
@@ -286,20 +288,26 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   })
   if (new Set(lines.map(line => line.product_variant_id)).size !== lines.length) fail(400, 'VALIDATION_ERROR', 'Each variant is listed once with its quantity', 'lines')
   const delivery = input.delivery === undefined || input.delivery === null ? null : input.delivery
-  if (delivery !== null && (!isRecord(delivery) || (delivery.method !== 'shipping' && delivery.method !== 'pickup'))) fail(400, 'VALIDATION_ERROR', 'delivery.method must be shipping or pickup', 'delivery.method')
+  if (delivery !== null && (!isRecord(delivery) || (delivery.method !== 'shipping' && delivery.method !== 'pickup' && delivery.method !== 'email'))) fail(400, 'VALIDATION_ERROR', 'Choose how to receive this order', 'delivery.method')
   const country = delivery?.method === 'shipping' ? countryCodeSchema.safeParse(delivery.country) : null
   if (country && !country.success) fail(400, 'VALIDATION_ERROR', 'delivery.country must be a two-letter country code', 'delivery.country')
-  if (delivery?.method === 'pickup' && (typeof delivery.location_id !== 'string' || !delivery.location_id)) fail(400, 'VALIDATION_ERROR', 'delivery.location_id is required for pickup', 'delivery.location_id')
+  if ((delivery?.method === 'pickup' || delivery?.method === 'email') && (typeof delivery.location_id !== 'string' || !delivery.location_id)) fail(400, 'VALIDATION_ERROR', 'Choose a location', 'delivery.location_id')
   const ids = d1JsonArray(lines.map(line => line.product_variant_id))
   const [variantRows, priceRows, offerRows, stockRows, locationRows, zoneRows, currencyRows] = await executeBatch(db, [
     { query: `SELECT v.id, v.product_id, v.name, v.sku, v.active, v.option_values, v.media_asset_id, v.weight_grams, v.inventory_tracked, v.inventory_policy,
-        p.kind, p.name AS product_name, p.active AS product_active, pub.published, p.order_url, p.tax_code, p.processing_days, p.made_to_order_days,
+        p.kind, json_extract(p.details_json, '$.gift_voucher') AS gift_voucher,
+        json_extract(p.details_json, '$.eligible_product_id') AS eligible_product_id,
+        EXISTS (SELECT 1 FROM products target JOIN product_booking_configs c ON c.organization_id=target.organization_id AND c.product_id=target.id
+          WHERE target.organization_id=p.organization_id AND target.id=json_extract(p.details_json, '$.eligible_product_id')
+            AND target.kind IN ('experience','service','table') AND target.active=1 AND target.removed_at IS NULL
+            AND EXISTS (SELECT 1 FROM product_locations t WHERE t.organization_id=target.organization_id AND t.product_id=target.id AND t.location_id=? AND t.active=1)) AS eligible_voucher_location,
+        p.name AS product_name, p.active AS product_active, pub.published, p.order_url, p.tax_code, p.processing_days, p.made_to_order_days,
         COALESCE(ma.public_url, (SELECT pa.public_url FROM media_placements mp JOIN media_assets pa ON pa.id = mp.asset_id
           WHERE mp.organization_id = p.organization_id AND mp.owner_type = 'product' AND mp.owner_id = p.id AND mp.slot = 'image' AND mp.status = 'active' AND pa.status = 'active' ORDER BY mp.sort_order LIMIT 1)) AS image_url
       FROM product_variants v JOIN products p ON p.organization_id = v.organization_id AND p.id = v.product_id
       LEFT JOIN product_publications pub ON pub.organization_id = p.organization_id AND pub.product_id = p.id
       LEFT JOIN media_assets ma ON ma.id = v.media_asset_id AND ma.organization_id = v.organization_id
-      WHERE v.organization_id = ? AND v.id IN (SELECT value FROM json_each(?))`, params: [organizationId, ids] },
+      WHERE v.organization_id = ? AND v.id IN (SELECT value FROM json_each(?))`, params: [delivery?.location_id ?? null, organizationId, ids] },
     { query: `SELECT * FROM prices WHERE organization_id = ? AND product_variant_id IN (SELECT value FROM json_each(?)) AND stay_date IS NULL AND weekend = 0`, params: [organizationId, ids] },
     { query: `SELECT pl.product_id, pl.location_id, pl.published FROM product_locations pl
       WHERE pl.organization_id = ? AND pl.active = 1 AND pl.product_id IN (
@@ -322,11 +330,19 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
     const variant = variants.find(row => row.id === line.product_variant_id)
     if (!variant || (variant.kind !== 'item' && variant.kind !== 'dish') || variant.order_url?.trim() || variant.active !== 1 || variant.product_active !== 1 || variant.published !== 1) fail(409, 'ITEM_UNAVAILABLE', 'An item in the order is no longer for sale', 'lines', { product_variant_id: line.product_variant_id })
   }
+  const digital = delivery?.method === 'email'
+  if (digital ? variants.length !== 1 || variants[0]?.gift_voucher !== 1 : variants.some(variant => variant.gift_voucher === 1)) {
+    fail(409, 'VOUCHER_DELIVERY_REQUIRED', 'Buy a gift voucher from its listing to send it by email', 'delivery')
+  }
+  const voucherProduct = digital ? variants[0]! : null
+  if (voucherProduct?.eligible_product_id && !voucherProduct.eligible_voucher_location) {
+    fail(409, 'VOUCHER_LOCATION_UNAVAILABLE', 'This voucher is unavailable at that location', 'delivery.location_id')
+  }
   const dishes = new Set(variants.filter(variant => variant.kind === 'dish').map(variant => variant.product_id))
   if (dishes.size && delivery?.method !== 'pickup') fail(409, 'DISH_PICKUP_REQUIRED', 'Choose a pickup location for the food and drinks in this cart', 'delivery.location_id')
   const productIds = [...new Set(variants.map(variant => variant.product_id))]
   const offering = locations.filter(location => productIds.every(productId => offers.some(offer =>
-    offer.product_id === productId && offer.location_id === location.id && (!dishes.has(productId) || offer.published === 1))))
+    offer.product_id === productId && offer.location_id === location.id && (!digital && !dishes.has(productId) || offer.published === 1))))
   const at_ = at.toISOString()
   const weights = lines.map(line => variants.find(row => row.id === line.product_variant_id)!.weight_grams)
   const weight = !dishes.size && weights.every(value => value !== null) ? lines.reduce((sum, line, index) => sum + (weights[index] as number) * line.quantity, 0) : null
@@ -343,7 +359,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       if (!price) return { failure: { status: 409, code: 'ITEM_UNPRICED', message: `${variant.product_name} has no price here`, product_variant_id: variant.id } }
       const available = stock.find(row => row.product_variant_id === variant.id && row.location_id === location.id)?.available ?? 0
       const madeToOrder = madeToOrderQuantity({ inventory_tracked: variant.inventory_tracked === 1, inventory_policy: variant.inventory_policy, available }, line.quantity)
-      if (madeToOrder > 0 && variant.inventory_policy === 'deny') return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${available} of ${variant.product_name} left`, product_variant_id: variant.id } }
+      if (madeToOrder > 0 && (digital || variant.inventory_policy === 'deny')) return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${available} of ${variant.product_name} left`, product_variant_id: variant.id } }
       const optionValues = JSON.parse(variant.option_values) as string[]
       quoted.push({
         product_id: variant.product_id, product_variant_id: variant.id, title: variant.product_name,
@@ -366,7 +382,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   // Shopify's location priority: the first location, in the order the business added them, that can sell and deliver the whole cart.
   const eligible = dishes.size ? offering.filter(candidate => candidate.id === delivery?.location_id) : offering
   const candidates = delivery === null ? eligible
-    : delivery.method === 'pickup' ? eligible.filter(candidate => candidate.id === delivery.location_id && candidate.pickup_enabled === 1) : eligible
+    : delivery.method === 'shipping' ? eligible : eligible.filter(candidate => candidate.id === delivery.location_id && (digital || candidate.pickup_enabled === 1))
   let chosen: { location: typeof locations[number]; priced: { lines: QuotedLine[]; subtotal: number }; rates: ReturnType<typeof ratesAt> } | null = null
   let firstFailure: Failure['failure'] | null = null
   const pricesAt = new Map(eligible.map(candidate => [candidate.id, priceAt(candidate)]))
@@ -382,8 +398,8 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   }
   if (!chosen) {
     if (firstFailure) fail(firstFailure.status, firstFailure.code, firstFailure.message, 'lines', { product_variant_id: firstFailure.product_variant_id })
-    fail(409, delivery === null ? 'ITEM_UNAVAILABLE' : delivery.method === 'pickup' ? 'PICKUP_UNAVAILABLE' : 'SHIPPING_UNAVAILABLE',
-      delivery === null ? 'These items are not offered together at one location' : delivery.method === 'pickup' ? 'These items cannot be collected there' : 'No shipping rate covers this order to that country', 'delivery')
+    fail(409, delivery === null || digital ? 'ITEM_UNAVAILABLE' : delivery.method === 'pickup' ? 'PICKUP_UNAVAILABLE' : 'SHIPPING_UNAVAILABLE',
+      digital ? 'This voucher is unavailable at that location' : delivery === null ? 'These items are not offered together at one location' : delivery.method === 'pickup' ? 'These items cannot be collected there' : 'No shipping rate covers this order to that country', 'delivery')
   }
   const { location, priced: { lines: quoted, subtotal }, rates: shippingRates } = chosen
   // Each line waits for the longer of the times that apply to its units: those from stock, and those made to order.
@@ -391,10 +407,10 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
     const variant = variants.find(row => row.id === line.product_variant_id)!
     return [...(line.quantity > line.made_to_order_quantity ? [variant.processing_days] : []), ...(line.made_to_order_quantity > 0 ? [variant.made_to_order_days] : [])]
   })
-  const shipBy = !dishes.size && productDays.every(days => days !== null) ? addBusinessDays(localDateAt(at, location.timezone), Math.max(0, ...(productDays as number[]))) : null
+  const shipBy = !digital && !dishes.size && productDays.every(days => days !== null) ? addBusinessDays(localDateAt(at, location.timezone), Math.max(0, ...(productDays as number[]))) : null
   const today = localDateAt(at, location.timezone)
   const dateAfter = (days: Array<number | null>) => days.every(value => value !== null) ? addBusinessDays(today, Math.max(0, ...(days as number[]))) : null
-  const shipDates = dishes.size ? [] : quoted.map(line => {
+  const shipDates = digital || dishes.size ? [] : quoted.map(line => {
     const variant = variants.find(row => row.id === line.product_variant_id)!
     return { product_variant_id: line.product_variant_id, stock: dateAfter([variant.processing_days]), mixed: dateAfter([variant.processing_days, variant.made_to_order_days]), made: dateAfter([variant.made_to_order_days]) }
   })
@@ -405,21 +421,22 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
   })
   // The countries those locations deliver it to, each rate's conditions checked once.
   const shipToCountries = new Set<string>()
-  for (const { candidate, subtotal } of dishes.size ? [] : sellable) {
+  for (const { candidate, subtotal } of digital || dishes.size ? [] : sellable) {
     for (const rate of zoneRates) {
       if (rate.location_id === candidate.id && qualifies(rate, subtotal)) for (const destination of JSON.parse(rate.countries) as string[]) shipToCountries.add(destination)
     }
   }
   const quotedLocation = { id: location.id, title: location.title, timezone: location.timezone, address: stripeAddress(location.address) }
   const quote_revision = await tokenHash(JSON.stringify({
-    currency, location: quotedLocation, method: delivery?.method, country: country?.data,
+    currency, location: quotedLocation, method: delivery?.method, country: country?.data, eligible_product_id: voucherProduct?.eligible_product_id,
     lines: quoted.map(({ image_url: _url, image_asset_id: _asset, available: _available, ...line }) => line), shippingRates,
   }))
   return { currency, quote_revision, requires_pickup_location: dishes.size > 0, location: quotedLocation, lines: quoted, subtotal, weight_grams: weight,
     delivery_method: delivery === null ? null : delivery.method as DeliveryMethod,
     ship_to_countries: [...shipToCountries].sort(),
     pickup_locations: sellable.filter(({ candidate }) => candidate.pickup_enabled === 1).map(({ candidate }) => ({ id: candidate.id, title: candidate.title, address: postalAddressText(stripeAddress(candidate.address)) })),
-    shipping_rates: shippingRates, ship_by: shipBy, ship_dates: shipDates }
+    shipping_rates: shippingRates, ship_by: shipBy, ship_dates: shipDates,
+    ...(voucherProduct ? { eligible_product_id: voucherProduct.eligible_product_id } : {}) }
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +445,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
 
 export interface OrderSnapshot {
   quote_revision?: string
+  voucher_recipient?: { recipient_email: string; gift_message: string | null; eligible_product_id: string | null }
   id: string; number: number; location_id: string; delivery_method: DeliveryMethod
   lines: Array<Pick<QuotedLine, 'product_id' | 'product_variant_id' | 'title' | 'variant_title' | 'quantity' | 'unit_amount' | 'amount' | 'tax_code' | 'tax_behavior'> & { price_id?: string }>
   shipping: { rate_id: string; name: string; amount: number } | null
@@ -452,6 +470,7 @@ export interface OrderCheckoutInput {
   organizationId: string; buyerUserId: string; buyer?: ConnectedBuyer | null
   lines: unknown; delivery: unknown; shipping_details: unknown; quote_revision?: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
+  recipient_email?: unknown; gift_message?: unknown
   idempotencyKey: string
   admitNewPurchase?: () => Promise<void>
   origin: { request: { headers: Headers }; pageEventId: string | null } | null
@@ -476,13 +495,19 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   }
   if (!isEmailAddress(guest.email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid email', 'guest_email')
   const note = trimmedText(input.note, 'note', 2000, false)
-  if (!isRecord(input.delivery) || (input.delivery.method !== 'shipping' && input.delivery.method !== 'pickup')) fail(400, 'VALIDATION_ERROR', 'Choose shipping or pickup', 'delivery')
+  if (!isRecord(input.delivery) || (input.delivery.method !== 'shipping' && input.delivery.method !== 'pickup' && input.delivery.method !== 'email')) fail(400, 'VALIDATION_ERROR', 'Choose how to receive this order', 'delivery')
+  const digital = input.delivery.method === 'email'
+  const recipient = digital ? {
+    recipient_email: trimmedText(input.recipient_email, 'recipient_email', 254, true)!.toLowerCase(),
+    gift_message: trimmedText(input.gift_message, 'gift_message', 1000, false),
+  } : null
+  if (recipient && !isEmailAddress(recipient.recipient_email)) fail(400, 'VALIDATION_ERROR', 'Enter a valid recipient email', 'recipient_email')
   const shipped = input.delivery.method === 'shipping'
   const parsedDetails = shipped ? shippingDetailsSchema.safeParse(input.shipping_details) : null
   if (parsedDetails && !parsedDetails.success) fail(400, 'VALIDATION_ERROR', 'A shipping name and address are required', 'shipping_details')
   const shippingDetails: ShippingDetails | null = parsedDetails?.success ? parsedDetails.data : null
   // The request as the buyer made it: a retry with the same key reopens its checkout without repricing it.
-  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, quote_revision: input.quote_revision }))
+  const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, ...(recipient ? { recipient } : {}), quote_revision: input.quote_revision }))
   const previous = await readCheckoutAttempt(db, input.organizationId, key)
   if (previous) {
     // A checkout whose original buyer was deleted cannot be reopened by another session.
@@ -529,7 +554,8 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const behaviors = [...new Set(quote.lines.map(line => line.tax_behavior))]
   const order: Omit<OrderSnapshot, 'number'> = {
     id: orderId, location_id: quote.location.id, delivery_method: quote.delivery_method,
-    ...(quote.requires_pickup_location ? { quote_revision: quote.quote_revision } : {}),
+    ...(quote.requires_pickup_location || digital ? { quote_revision: quote.quote_revision } : {}),
+    ...(recipient ? { voucher_recipient: { ...recipient, eligible_product_id: quote.eligible_product_id ?? null } } : {}),
     lines: quote.lines.map(({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, price_id, unit_amount, amount, tax_code, tax_behavior }) => ({ product_id, product_variant_id, title: lineTitle, variant_title, quantity, price_id, unit_amount, amount, tax_code, tax_behavior })),
     shipping, shipping_details: shippingDetails, guest, note, ship_by: quote.ship_by,
     ...(quote.delivery_method === 'pickup' ? { pickup_address: quote.location.address, pickup_location_title: quote.location.title } : {}),
@@ -588,6 +614,7 @@ export class OrderStockUnavailableError extends Error {
 /** The order's opening line in its conversation, as a booking's opens with what was booked. */
 export function orderOpening(order: OrderSnapshot): string {
   const items = order.lines.map(line => `${line.title}${line.variant_title ? ` (${line.variant_title})` : ''} × ${line.quantity}`).join(', ')
+  if (order.delivery_method === 'email') return `Order #${order.number}: ${items}. Gift voucher by email.`
   return `Order #${order.number}: ${items}. ${order.delivery_method === 'pickup' ? 'Pickup' : `Ship to ${order.shipping_details ? shippingAddressLines(order.shipping_details).slice(1).join(', ') : ''}`}`.trim()
 }
 
@@ -604,6 +631,16 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
   const pending = { query: "SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'pending'", params: [payment.organization_id, order.id] }
   const stockQueries: BatchQuery[] = []
   for (const line of order.lines) {
+    if (order.delivery_method === 'email') stockQueries.push(assertBookingBatchWrite({
+      query: `EXISTS (SELECT 1 FROM product_variants v
+        JOIN products p ON p.organization_id=v.organization_id AND p.id=v.product_id
+        JOIN product_publications pub ON pub.organization_id=p.organization_id AND pub.product_id=p.id
+        JOIN product_locations pl ON pl.organization_id=p.organization_id AND pl.product_id=p.id
+        JOIN business_locations loc ON loc.organization_id=pl.organization_id AND loc.id=pl.location_id
+        WHERE v.organization_id=? AND v.id=? AND v.active=1 AND p.active=1 AND pub.published=1
+          AND pl.location_id=? AND pl.active=1 AND pl.published=1 AND loc.status='active')`,
+      params: [payment.organization_id, line.product_variant_id, order.location_id],
+    }))
     const variant = `(SELECT inventory_tracked FROM product_variants WHERE organization_id = ? AND id = ?)`
     const available = `COALESCE((SELECT available FROM inventory_levels WHERE product_variant_id = ? AND location_id = ?), 0)`
     stockQueries.push(
@@ -614,8 +651,8 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
           WHERE organization_id = ? AND order_id = ? AND product_variant_id = ?`,
         params: [payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, line.product_variant_id, line.product_variant_id, order.location_id, payment.organization_id, order.id, line.product_variant_id] },
       assertBookingBatchWrite({ query: `NOT EXISTS (SELECT 1 FROM order_lines l JOIN product_variants v ON v.organization_id = l.organization_id AND v.id = l.product_variant_id
-          WHERE l.organization_id = ? AND l.order_id = ? AND l.product_variant_id = ? AND l.made_to_order_quantity > 0 AND v.inventory_policy = 'deny')`,
-        params: [payment.organization_id, order.id, line.product_variant_id] }),
+          WHERE l.organization_id = ? AND l.order_id = ? AND l.product_variant_id = ? AND l.made_to_order_quantity > 0 AND (v.inventory_policy = 'deny' OR ? = 'email'))`,
+        params: [payment.organization_id, order.id, line.product_variant_id, order.delivery_method] }),
       { query: `UPDATE inventory_levels SET available = available - (SELECT SUM(l.stock_taken) FROM order_lines l WHERE l.organization_id = inventory_levels.organization_id AND l.order_id = ? AND l.product_variant_id = inventory_levels.product_variant_id),
             updated_at = ?, updated_by = ?
           WHERE organization_id = ? AND product_variant_id = ? AND location_id = ?
@@ -643,7 +680,7 @@ export async function saveCheckoutOrder(db: DbClient, payment: Payment, snapshot
     { query: `INSERT INTO tasks (id, organization_id, kind, subject_type, subject_id, location_id, assigned_member_id, due_at, timezone, status, dedupe_key, version, created_at, updated_at)
         SELECT ?, o.organization_id, 'order_fulfillment', 'order', o.id, o.location_id, ${jobAssigneeSql('o.organization_id', 'NULL')}, json_extract(?, '$."' || o.ship_by || '"'), l.timezone, 'open', ?, 1, ?, ?
         FROM orders o JOIN business_locations l ON l.organization_id = o.organization_id AND l.id = o.location_id
-        WHERE o.organization_id = ? AND o.id = ? AND o.status = 'paid' ON CONFLICT (dedupe_key) DO NOTHING`,
+        WHERE o.organization_id = ? AND o.id = ? AND o.status = 'paid' AND o.delivery_method <> 'email' ON CONFLICT (dedupe_key) DO NOTHING`,
       params: [crypto.randomUUID(), JSON.stringify(order.ship_dues), `order_fulfillment:${order.id}`, paidAt, paidAt, payment.organization_id, order.id] },
     ...following,
   ]
@@ -690,7 +727,7 @@ export function cancelUncapturedOrderQueries(payment: Pick<Payment, 'id' | 'orga
  */
 export function cancelRefundedOrderQueries(payment: Pick<Payment, 'id' | 'organization_id' | 'subject_id'>, now: string): BatchQuery[] {
   const refunded = `EXISTS (SELECT 1 FROM orders o JOIN payments p ON p.id = ? AND p.captured_amount > 0 AND p.refunded_amount = p.captured_amount
-    WHERE o.organization_id = ? AND o.id = ? AND o.status = 'paid' AND o.fulfilled_at IS NULL)`
+    WHERE o.organization_id = ? AND o.id = ? AND o.status = 'paid' AND o.fulfilled_at IS NULL AND o.delivery_method <> 'email')`
   const scope = [payment.id, payment.organization_id, payment.subject_id]
   return [
     returnOrderStockQuery(payment, now, { query: refunded, params: scope }),
@@ -753,7 +790,7 @@ export async function orderReceiptAccess(member: Pick<ResolvedMembership, 'organ
   }
 }
 
-export function orderRecordQuery(organizationId: string | { sql: string }, where: { orderId: string } | { conversationId: string | { sql: string } } | { open: boolean }): BatchQuery {
+export function orderRecordQuery(organizationId: string | { sql: string }, where: { orderId: string } | { conversationId: string | { sql: string } } | { open: boolean }, physicalOnly = false): BatchQuery {
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
   const named = 'open' in where ? null : 'orderId' in where ? where.orderId : where.conversationId
   const selected = named === null ? null : typeof named === 'string' ? { sql: '?', params: [named] } : { sql: named.sql, params: [] }
@@ -765,7 +802,7 @@ export function orderRecordQuery(organizationId: string | { sql: string }, where
         'sku', x.sku, 'quantity', x.quantity, 'unit_amount', x.unit_amount, 'made_to_order_quantity', x.made_to_order_quantity, 'stock_taken', x.stock_taken))
         FROM (SELECT * FROM order_lines WHERE organization_id = o.organization_id AND order_id = o.id ORDER BY sort_order) x) AS lines
     FROM orders o JOIN business_locations l ON l.organization_id = o.organization_id AND l.id = o.location_id
-    WHERE o.organization_id = ${organization.sql} AND ${'open' in where
+    WHERE o.organization_id = ${organization.sql} ${physicalOnly ? "AND o.delivery_method <> 'email'" : ''} AND ${'open' in where
       ? `o.status IN ('paid', 'cancelled')${where.open ? " AND o.status = 'paid' AND o.fulfilled_at IS NULL" : ''} ORDER BY o.created_at DESC LIMIT 200`
       : `${'orderId' in where ? 'o.id' : 'o.conversation_id'} = ${selected!.sql}`}`,
   params: [...organization.params, ...selected?.params ?? []] }
@@ -790,6 +827,7 @@ function fulfillmentRefusal(order: OrderRecord): { code: string; message: string
   if (order.status !== 'paid') return { code: 'ORDER_NOT_PAID', message: 'Only a paid order can be fulfilled' }
   if (!order.payment || order.payment.captured_amount <= 0) return { code: 'ORDER_NOT_CAPTURED', message: 'This order’s payment has not been collected yet' }
   if (order.payment.refunded_amount >= order.payment.captured_amount) return { code: 'ORDER_REFUNDED', message: 'This order was refunded in full' }
+  if (order.delivery_method === 'email') return { code: 'ORDER_EMAIL_DELIVERY', message: 'Gift vouchers are sent by email' }
   if (order.fulfilled_at) return { code: 'ORDER_FULFILLED', message: 'This order is already fulfilled' }
   return null
 }

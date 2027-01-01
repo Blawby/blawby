@@ -106,6 +106,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions' },
   { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'] },
   { path: 'earnings/performance', id: 'earnings-performance', view: 'earnings', leaf: 'performance', take: ['?*'] },
+  { path: 'earnings/gift-vouchers', id: 'earnings-gift-vouchers', view: 'earnings', leaf: 'gift-vouchers', index: true, name: 'gift_vouchers.title' },
+  { path: 'earnings/gift-vouchers/:voucher_id', id: 'earnings-gift-voucher', view: 'earnings', leaf: 'gift-voucher', take: ['voucher_id'], name: 'gift_vouchers.singular' },
   { path: 'earnings/refunds', id: 'earnings-refunds', view: 'earnings', leaf: 'refunds', take: ['?*'], index: true, name: 'cms.refunds_and_disputes', blank: true },
   { path: 'earnings/refunds/approve', id: 'approve-refund', view: 'earnings', leaf: 'refund-approval', take: ['?*'] },
 

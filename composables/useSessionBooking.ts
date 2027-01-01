@@ -14,6 +14,7 @@ import { isRecord, normalizeApiError, publicApiRequest, publicApiMutation } from
 import { readGuestTimezone, rememberGuestTimezone, setBookingConfirmation } from '~/composables/useBookingHandoff'
 import type { SubmissionMeasurement } from '~/composables/useOrganizationConversionTracking'
 import type { ConversionValue } from '~/utils/organization-conversion-events'
+import type { BookingPolicy } from '~/server/utils/booking-policy-summary'
 import type { ContactFormState } from '~/components/booking/BookingContactForm.vue'
 import type { RawDateAvailability, TimeSlotSelection } from '~/components/booking/BookingTimeStep.vue'
 
@@ -38,6 +39,11 @@ export function fetchSessionAvailability(slug: string, location_id: string, date
         isRecord(value) && value.unit === 'slot' && (value.timezone === null || (typeof value.timezone === 'string' && isValidTimezone(value.timezone))) && Array.isArray(value.sessions),
     },
   )
+}
+
+type TimedQuote = {
+  unit: 'slot'; product_id: string; product_session_id: string; location_id: string | null; currency: string
+  total_minor: number; due_now_minor: number; payment_required: boolean; policy: BookingPolicy
 }
 
 /** The public Product booking flow, shared by product pages, online consultations and a restaurant's tables. */
@@ -290,7 +296,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   }
 
 
-  const timedQuote = ref<{ payment_required: boolean } | null>(null)
+  const timedQuote = ref<TimedQuote | null>(null)
   const quotePending = ref(false)
   watch([timeSelection, selectedVariantId, partySize], () => { timedQuote.value = null })
   usePayPagePreload(() => timedQuote.value?.payment_required === true)
@@ -307,12 +313,16 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
     bookingError.value = ''
     const party = partySize.value
     try {
-      const result = await publicApiRequest<{ quote: { unit: 'slot'; product_session_id: string; payment_required: boolean } }>(
+      const result = await publicApiRequest<{ quote: TimedQuote }>(
         `/api/public/products/${encodeURIComponent(context.value.product.slug)}/quote`, {
           query: { product_session_id: session.id, product_variant_id: variant, party_size: party },
-          validate: (value): value is { quote: { unit: 'slot'; product_session_id: string; payment_required: boolean } } =>
+          validate: (value): value is { quote: TimedQuote } =>
             isRecord(value) && isRecord(value.quote) && value.quote.unit === 'slot'
-            && value.quote.product_session_id === session.id && typeof value.quote.payment_required === 'boolean',
+            && value.quote.product_session_id === session.id && typeof value.quote.payment_required === 'boolean'
+            && typeof value.quote.product_id === 'string' && typeof value.quote.currency === 'string'
+            && (typeof value.quote.location_id === 'string' || value.quote.location_id === null)
+            && Number.isSafeInteger(value.quote.total_minor) && Number.isSafeInteger(value.quote.due_now_minor)
+            && isRecord(value.quote.policy),
         },
       )
       if (selectedSession.value?.id !== session.id || selectedVariantId.value !== variant || partySize.value !== party) return
@@ -347,7 +357,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         organizationId: context.value.organizationId, productId: context.value.product.id,
         sessionId: session.id, variantId: selectedVariantId.value, partySize: partySize.value,
         name: contact.name.trim(), email: contact.email.trim(),
-        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, ...formQuestions.submission(),
+        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, voucher_code: contact.voucher_code, ...formQuestions.submission(),
       })
       if (fingerprint !== checkoutFingerprint) {
         checkoutRequestKey.value = crypto.randomUUID()
@@ -369,7 +379,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
             guest_name: contact.name,
             guest_email: contact.email,
             guest_phone: contact.phone || null,
-            notes: contact.notes || null,
+            notes: contact.notes || null, voucher_code: contact.voucher_code,
             ...formQuestions.submission(),
             locale: locale.value,
             page_event_id: await pageEventId(),

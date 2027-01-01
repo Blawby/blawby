@@ -47,6 +47,21 @@
       ></textarea>
     </div>
 
+    <div v-if="voucher" class="space-y-2">
+      <div v-if="form.voucher_code" class="flex items-center justify-between gap-3">
+        <p role="status" class="text-sm font-medium">{{ t('gift_vouchers.applied') }}<template v-if="amountApplied"> · {{ amountApplied }}</template></p>
+        <button type="button" class="py-2 text-sm underline" @click="removeVoucher">{{ t('gift_vouchers.remove') }}</button>
+      </div>
+      <template v-else>
+        <UFormField :label="t('gift_vouchers.code')">
+          <div class="flex items-center gap-2">
+            <UInput v-model="voucherDraft" autocomplete="off" maxlength="40" class="min-w-0 flex-1" />
+            <TenantButton type="button" variant="outline" :loading="checkingVoucher" :disabled="!voucherDraft.trim() || checkingVoucher" @click="applyVoucher">{{ t('gift_vouchers.apply') }}</TenantButton>
+          </div>
+        </UFormField>
+        <p v-if="voucherError" role="alert" class="text-sm text-error">{{ voucherError }}</p>
+      </template>
+    </div>
     <div class="space-y-3 pt-2">
       <TermsNotice v-if="showTerms" />
       <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading">
@@ -61,6 +76,8 @@ import PhoneInput from '~/components/PhoneInput.vue'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import type { CountryCode } from '~/utils/phone'
 import type { FormQuestion } from '~/shared/form-questions'
+import { formatMinorAmount } from '~/shared/prices'
+import { getErrorMessage } from '~/utils/errors'
 import { unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
 
 export interface ContactFormState {
@@ -71,6 +88,7 @@ export interface ContactFormState {
   /** The country the guest chose for the phone field; the location's is the default. */
   phoneCountry?: CountryCode
   notes: string
+  voucher_code?: string
   /** Answers to the offering's, location's or home's own questions, by question ID. */
   answers: FormAnswerDraft
 }
@@ -82,6 +100,7 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
+  voucher?: { product_id: string; location_id: string | null; currency: string; due_now_minor: number; unit_amount: number }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -96,7 +115,41 @@ const props = withDefaults(defineProps<{
   answerErrors: () => ({}),
   questionsNotice: '',
 })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const { code, lookup } = useGiftVoucher()
+const voucherDraft = ref(code.value)
+const voucherError = ref('')
+const checkingVoucher = ref(false)
+const amountApplied = ref('')
+const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher) : null)
+watch(voucherTerms, removeVoucher)
+function removeVoucher() {
+  form.value.voucher_code = undefined
+  amountApplied.value = ''
+  voucherError.value = ''
+}
+async function applyVoucher() {
+  const terms = props.voucher
+  const requested = voucherDraft.value.trim()
+  if (!terms || checkingVoucher.value || !requested) return
+  checkingVoucher.value = true
+  voucherError.value = ''
+  try {
+    const credit = await lookup(requested)
+    if (credit.balance <= 0 || credit.currency !== terms.currency || credit.location_id !== terms.location_id ||
+        (credit.eligible_product_id && credit.eligible_product_id !== terms.product_id)) {
+      throw new Error(t('gift_vouchers.unavailable'))
+    }
+    if (voucherTerms.value !== JSON.stringify(terms)) return
+    const available = credit.eligible_product_id ? terms.unit_amount : credit.balance
+    amountApplied.value = formatMinorAmount(credit.eligible_product_id ? available : Math.min(available, terms.due_now_minor), terms.currency, locale.value)
+    form.value.voucher_code = requested
+  } catch (error) {
+    voucherError.value = getErrorMessage(error, t('gift_vouchers.unavailable'))
+  } finally {
+    checkingVoucher.value = false
+  }
+}
 
 const emit = defineEmits<{
   submit: [form: ContactFormState]

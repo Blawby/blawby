@@ -44,7 +44,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     const started = fulfilled.current
     const { host, L } = currentRead.current
     try {
-      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ org, conversation_id: data.conversation_id })}`)
+      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ org, conversation_id: data.conversation_id, include_email_delivery: '1' })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
       if (fulfilled.current !== started) return
       if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error('Invalid order response')

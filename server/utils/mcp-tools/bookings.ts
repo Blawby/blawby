@@ -97,9 +97,10 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_product_booking', outputSchema: { type: 'object', anyOf: [
     { type: 'object', properties: { success: { const: true }, booking_id: text, conversation_id: text, status: { type: 'string', enum: [...BOOKING_STATUSES] }, replayed: { type: 'boolean' }, http_status: { type: 'integer', minimum: 200, maximum: 299 } }, required: ['success', 'booking_id', 'conversation_id', 'status', 'http_status'] },
     { ...nightBookingReceipt, properties: { ...nightBookingReceipt.properties, success: { const: true } }, required: [...nightBookingReceipt.required, 'success'] },
-  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. A booking that must be paid online needs the dashboard.',
+  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. Use voucher_code to apply a gift voucher to a session. If card payment is needed, finish in the browser.',
     inputSchema: {
       ...nightBookingFields,
+      voucher_code: { type: 'string', minLength: 40, maxLength: 40, description: 'Gift voucher supplied by the guest, for a session.' },
       guest_email: { type: 'string', format: 'email', maxLength: 254, description: 'Their real address, never a placeholder. Sessions need it; a stay may omit it, but then they can’t be messaged.' },
       product_id: { type: 'string', description: 'Offering or home ID from list_products.' }, product_session_id: { type: 'string', description: 'From list_product_booking_sessions.' }, product_variant_id: text,
       party_size: { type: 'integer', minimum: 1, maximum: 99 }, notes: { type: 'string', maxLength: 1000 },
@@ -277,6 +278,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   }
   if (toolName === 'create_product_booking') {
     if (!event) throw new HTTPError({ statusCode: 500, message: 'Booking creation requires the request context' })
+    if (args.voucher_code !== undefined) await assertRoleAllows({ ...principal, permissions: { payments: ['refund'] } })
     const result = await createMemberBooking(event, {
       principal, productId: requiredString(args, 'product_id'), body: args, financialWritesAllowed: false,
       operator: { idempotencyKey: requiredString(args, 'idempotency_key'), source: optionalString(args, 'source') ?? 'operator',

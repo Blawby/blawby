@@ -174,6 +174,7 @@ function snapshotOf(payment: Payment) {
     stayGuest: stay?.guest ?? null, approval: approvedStayBooking(snapshot), fee_mode: paymentFeeMode(snapshot),
     automatic_tax: snapshot.automatic_tax, tax_code: snapshot.tax_code as string | null, tax_behavior: snapshot.price!.tax_behavior as Price['tax_behavior'],
     order: orderSnapshotOf(snapshot),
+    voucher_amount: isRecord(snapshot.voucher) && typeof snapshot.voucher.covered_amount === 'number' ? snapshot.voucher.covered_amount : 0,
   }
 }
 
@@ -211,6 +212,7 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
+    voucher_amount: snapshot.voucher_amount,
     order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
@@ -387,7 +389,7 @@ export async function confirmPayment(db: DbClient, env: CloudflareEnv, organizat
   const attached = typeof current.payment_method === 'string' ? current.payment_method : current.payment_method?.id
   if (current.status !== 'requires_confirmation' || attached !== review.payment_method_id || current.amount !== review.subtotal + review.tax) throw new HTTPError({ statusCode: 409, statusMessage: 'The payment changed since it was reviewed; review it again', data: { code: 'review_required' } })
   if (order?.quote_revision) {
-    const quote = await quoteOrder(db, organizationId, { lines: order.lines, delivery: { method: 'pickup', location_id: order.location_id } })
+    const quote = await quoteOrder(db, organizationId, { lines: order.lines, delivery: { method: order.delivery_method, location_id: order.location_id } })
     if (quote.quote_revision !== order.quote_revision) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Your order has changed. Review the current price and availability before continuing', data: { code: 'ORDER_QUOTE_CHANGED' } })
     }

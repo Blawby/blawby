@@ -7,18 +7,19 @@ import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, bookingOpeningInstant, bookableSessions, resolveCalendarOpening, slotCalendars, slotReadQueries, CapacityUnavailableError, claimSessionCapacity, partyPaysOnline, partySizeRefusal, savedBookingOpeningQuery, type ResolvedBookingSession, type SavedBookingOpening } from '~/server/utils/availability'
 import { cloudflareEnv, cleanString } from '~/server/utils/api-response'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
-import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notifications'
+import { notifyBookingCreated, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
 import { measurementOutcome, readPageEventId, readWebsiteSource, recordOrganizationConversionEvent } from '~/server/utils/organization-conversions'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
 import { toE164 } from '~/utils/phone'
 import { addLocalDays, formatTimestampWithZone } from '~/utils/timezone'
 import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/booking-policy-summary'
+import { quoteVoucherSpend, redeemVoucherQueries, voucherCodeHash, voucherUnavailable, voucherWriteRefused } from '~/server/domain/gift-vouchers'
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
-import { onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
+import { depositTaskQuery, onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -40,7 +41,7 @@ import { paidOnline } from '~/server/domain/payments'
 import { checkoutSellerFromRows, checkoutSellerQuery, prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { isRecord } from '~/server/utils/type-guards'
-import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
+import { createStay, createStayRequest, overbookedStaySql, staySegmentsSql, publicStayHomeFrom, publicStayHomeQueries, publishStayRequest, quoteStayAvailability, stayAccessFor, stayBookingConfigGuard, stayCheckoutPolicy, stayCreationHomeQuery, stayFromCheckoutQueries, stayQuoteNightQueries, type StayCreationHome } from '~/server/domain/stays'
 import { requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
 import { accountActivityPath } from '~/shared/account-activity'
 import { localizeStoredFormQuestions, validateFormAnswers } from '~/server/domain/form-questions'
@@ -375,6 +376,7 @@ export async function createMemberBooking(event: H3Event, input: {
   if (!product?.unit) throw new HTTPError({ statusCode: 404, message: 'Bookable offering not found' })
   const productId = product.id
   if (product.unit === 'nights') {
+    if (body.voucher_code !== undefined) throw new HTTPError({ statusCode: 409, message: 'Apply gift vouchers to stays through the booking checkout.' })
     const access = await stayAccessFor(principal)
     const stay = await createStay(db, env, access, { ...body, product_id: productId, idempotency_key: operator.idempotencyKey }, { home: facts.home })
     return { kind: 'stay' as const, stay, status: 201 as const }
@@ -443,7 +445,8 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   const pageEventId = readPageEventId(body.page_event_id)
 
   const threadId = await timedBookingConversationId(organizationId, idempotencyKey, Boolean(operator))
-  const fingerprint = await hashIdentifier(JSON.stringify({ slug, sessionId, requestedVariantId, partySize, guestName, guestEmail, phone: normalizedGuestPhone, notes, answers: formAnswersFingerprint(body.answers), source: operator?.source ?? 'website', externalReference: operator?.externalReference ?? null, guestAcknowledgement: operator?.guestAcknowledgement ?? true }))
+  const codeHash = await voucherCodeHash(body.voucher_code)
+  const fingerprint = await hashIdentifier(JSON.stringify({ slug, sessionId, requestedVariantId, partySize, guestName, guestEmail, phone: normalizedGuestPhone, notes, answers: formAnswersFingerprint(body.answers), source: operator?.source ?? 'website', externalReference: operator?.externalReference ?? null, guestAcknowledgement: operator?.guestAcknowledgement ?? true, ...(codeHash ? { codeHash } : {}) }))
   const replay = async (fresh = false) => {
     const booking = bookingReplayQuery(bookingParameter(organizationId), threadId)
     const prepared = facts.replay
@@ -521,7 +524,17 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   const session = resolved.session
   const productVariantId = variant.id
   const presentation = resolveBookingPresentation(product.kind, organization.vertical)
-  if (requiresPayment && context.financialWritesAllowed === false) {
+  if (codeHash && (!requiresPayment || !policy.payment)) voucherUnavailable()
+  const charge = policy.payment ? bookingCharge(policy.payment, partySize) : null
+  const voucher = codeHash && charge && policy.payment ? await quoteVoucherSpend(db, {
+    organization_id: organizationId, code_hash: codeHash, product_id: product.id, location_id: session.location_id, currency: price.currency,
+    due_now: charge.due_now_minor, amount_per_unit: policy.payment.basis === 'per_guest' ? price.unit_amount : charge.total_minor,
+  }) : null
+  const dueNow = voucher?.fixed && policy.payment
+    ? voucher.covered_amount + (policy.payment.basis === 'per_guest' && partySize > 1 ? bookingCharge(policy.payment, partySize - 1).due_now_minor : 0)
+    : charge?.due_now_minor
+  const needsCard = requiresPayment && (!voucher || voucher.covered_amount < dueNow!)
+  if (needsCard && context.financialWritesAllowed === false) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'This booking requires online payment. Review the offering in the dashboard and complete its payment workflow before a booking can be created.', data: {
       code: 'financial_action_required', dashboard_url: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(product.id)}/booking`,
     } })
@@ -548,17 +561,17 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     answers, partySize, startsAt: session.starts_at, timezone: session.timezone, placeTitle: resolved.locationTitle }) }
   payload.provenance = { source: operator?.source ?? 'website', external_reference: operator?.externalReference ?? null, actor_user_id: operator?.userId ?? null,
     idempotency_key: idempotencyKey, fingerprint, guest_acknowledgement: operator?.guestAcknowledgement ?? true,
-    creation_kind: requiresPayment ? 'checkout' : 'ordinary', creation_status: config.confirmation_mode === 'review' ? 'pending' : 'confirmed', followups_completed: false }
+    creation_kind: needsCard ? 'checkout' : 'ordinary', creation_status: config.confirmation_mode === 'review' ? 'pending' : 'confirmed', followups_completed: false }
   payload.cancellation = { token_hash: cancellationTokenHash, expires_at: cancellation.expiresAt, used_at: null }
 
-  if (requiresPayment) {
+  if (needsCard) {
     const checkoutKey = idempotencyKey
     // Contact stays on the guest thread. A checkout thread waits on the guest;
     // the payment authorization saves its operational booking and activity.
     const checkout = await createPaymentCheckout(db, env, {
       unit: 'slot', organizationId, buyerUserId: userId, buyer, productId: product.id, variantId: productVariantId,
-      sessionId: session.id, terms: { resolved, price, title: product.name, taxCode: product.tax_code }, answers, requestId: threadId, requestFingerprint: await hashIdentifier(JSON.stringify({ guestName, guestEmail, phone: normalizedGuestPhone, notes })), quantity: partySize, idempotencyKey: checkoutKey,
-      previous: checkoutAttempt, seller: !checkoutAttempt && facts.seller ? checkoutSellerFromRows(facts.seller) : undefined,
+      sessionId: session.id, terms: { resolved, price, title: product.name, taxCode: product.tax_code, ...(voucher && charge ? { voucher_charge: { ...charge, due_now_minor: dueNow! } } : {}) }, answers, requestId: threadId, requestFingerprint: await hashIdentifier(JSON.stringify({ guestName, guestEmail, phone: normalizedGuestPhone, notes })), quantity: partySize, idempotencyKey: checkoutKey,
+      voucher, previous: checkoutAttempt, seller: !checkoutAttempt && facts.seller ? checkoutSellerFromRows(facts.seller) : undefined,
       origin: operator ? null : { request: event.req, pageEventId },
       following: paymentId => requestInsertQueries({
         kind: 'booking', id: threadId, organization_id: organizationId, location_id: session.location_id,
@@ -578,9 +591,11 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
       env,
       organizationId: organization.id, productId: product.id, sessionId: session.id,
       productVariantId, partySize, userId, policyJson: JSON.stringify(policy), answers, resolved,
+      ...(voucher && charge ? { total: { minor: charge.total_minor, currency: price.currency }, prepaid: true } : {}),
       // A guest's booking on the website keeps how they arrived; one a member makes has no source.
       websiteSource: operator ? null : await readWebsiteSource(db, organization.id, event.req, pageEventId),
       following: bookingId => [
+        ...(voucher ? redeemVoucherQueries(organizationId, voucher, price.currency, now, { booking_id: bookingId }) : []),
         ...requestInsertQueries({
           kind: 'booking', id: threadId, organization_id: organization.id,
           location_id: session.location_id, user_id: userId, booking_id: bookingId,
@@ -600,6 +615,7 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     // Nothing to roll back: the batch either applied whole or not at all.
     const existing = await replay(true)
     if (existing) return existing
+    if (voucherWriteRefused(error)) voucherUnavailable()
     if (!(error instanceof CapacityUnavailableError)) throw error
     return creationResult({ error: 'This session just filled up. Please pick another time.', code: 'capacity_unavailable' }, { status: 409 })
   }
@@ -673,13 +689,14 @@ function stayBookingError(statusCode: number, code: string, message: string, fie
 async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClient, context: BookingCreationContext, productId: string, contact: BookingContact, sourceLocale: string) {
   const { organizationId, slug, body } = context
   const { name, email, phone, notes, locale, idempotencyKey } = contact
+  const codeHash = await voucherCodeHash(body.voucher_code)
 
-  type SavedRequest = { id: string; conversation_id: string; user_id: string | null; fingerprint: string; followups_completed: number }
+  type SavedRequest = { id: string; conversation_id: string; user_id: string | null; fingerprint: string; followups_completed: number; voucher_stay: string | null }
   const savedRequestQuery = {
-    query: `SELECT b.id, r.id AS conversation_id, b.user_id, json_extract(r.payload_json, '$.provenance.fingerprint') AS fingerprint,
-             json_extract(r.payload_json, '$.provenance.followups_completed') AS followups_completed
+    query: `SELECT b.id, r.id AS conversation_id, b.user_id, COALESCE(json_extract(r.payload_json, '$.provenance.fingerprint'),json_extract(b.policy_json,'$.voucher_fingerprint')) AS fingerprint,
+             json_extract(r.payload_json, '$.provenance.followups_completed') AS followups_completed, json_type(b.policy_json,'$.voucher_stay') AS voucher_stay
         FROM bookings b JOIN conversations r ON r.booking_id=b.id AND r.organization_id=b.organization_id AND r.kind='booking' AND r.user_id=b.user_id
-       WHERE b.organization_id=? AND b.idempotency_key=? AND json_type(b.policy_json, '$.stay_request')='object'`,
+       WHERE b.organization_id=? AND b.idempotency_key=? AND (json_type(b.policy_json, '$.stay_request')='object' OR json_type(b.policy_json,'$.voucher_stay')='object')`,
     params: [organizationId, idempotencyKey],
   }
   const dates = { check_in_date: body.check_in_date, check_out_date: body.check_out_date }
@@ -689,14 +706,15 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   ], { operation: 'Read stay checkout terms and saved purchase' })
   const home = publicStayHomeFrom(homes!, prices!)
   const request = { product_id: home.product_id, ...dates, adults: body.adults, children: body.children ?? 0, infants: body.infants ?? 0, ...(body.rate === undefined ? {} : { rate: body.rate }) }
-  const fingerprint = await hashIdentifier(JSON.stringify({ slug, ...request, guest: { name, email, phone, notes }, answers: formAnswersFingerprint(body.answers) }))
+  const fingerprint = await hashIdentifier(JSON.stringify({ slug, ...request, guest: { name, email, phone, notes }, answers: formAnswersFingerprint(body.answers), ...(codeHash ? { codeHash } : {}) }))
 
   const requestResult = async (bookingId: string, conversationId: string, followupsCompleted: boolean, replayed: boolean) => {
     const current = await getThreadOperationalRecord(db, conversationId)
-    if (!current || current.organization_id !== organizationId || current.id !== bookingId || !current.respond_by) {
+    if (!current || current.organization_id !== organizationId || current.id !== bookingId) {
       throw new Error('The stay request has no operational receipt')
     }
     const progress = stayRequestProgress(current)
+    if (current.status === 'confirmed' && !current.respond_by) await notifyStayBooked(env, db, organizationId, bookingId)
     if (!followupsCompleted && progress.request_status === 'awaiting_approval') {
       await publishEvent(env, { type: 'booking.created', organization_id: organizationId, conversation_id: conversationId })
     }
@@ -715,7 +733,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     if (!currentUserId || saved.user_id !== currentUserId || saved.fingerprint !== fingerprint) {
       stayBookingError(409, 'IDEMPOTENCY_CONFLICT', 'This request key belongs to a different stay request.', 'idempotency_key')
     }
-    if (!saved.followups_completed) await publishStayRequest(db, env, organizationId, saved.id)
+    if (!saved.followups_completed && saved.voucher_stay !== 'object') await publishStayRequest(db, env, organizationId, saved.id)
     return requestResult(saved.id, saved.conversation_id, saved.followups_completed === 1, true)
   }
   const existing = await replayRequest(saved!.results[0] as SavedRequest | undefined)
@@ -728,6 +746,10 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
   const quote = instant?.confirmation_mode === 'review' && home.confirmation_mode === 'instant' ? quoted(true) : instant
   // A request is a request because of this home or this stay; the guest is shown which before sending it.
   const policy = quote?.confirmation_mode ?? null
+  const voucher = codeHash && quote ? await quoteVoucherSpend(db, {
+    organization_id: organizationId, code_hash: codeHash, product_id: productId, location_id: quote.location_id,
+    currency: quote.currency, due_now: quote.total_minor, amount_per_unit: quote.total_minor,
+  }) : null
   if (policy && (body.confirmation_mode !== undefined || policy === 'review') && body.confirmation_mode !== policy) {
     stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
   }
@@ -750,7 +772,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
       await requireStripeCheckoutAcceptance(db, env, organizationId)
       const stay = await createStayRequest(db, env, {
         organizationId, buyerUserId: buyer.id, key: idempotencyKey, fingerprint,
-        home, quote, policy: stayCheckoutPolicy(home.guestTerms, quote), guest, locale, ipHash: await hashClientIp(getClientIp(event)),
+        home, quote, policy: stayCheckoutPolicy(home.guestTerms, quote), guest, locale, voucherCodeHash: codeHash, ipHash: await hashClientIp(getClientIp(event)),
         websiteSource: await readWebsiteSource(db, organizationId, event.req, readPageEventId(body.page_event_id)),
       })
       return requestResult(stay.id, stay.conversation_id, false, false)
@@ -762,10 +784,34 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     }
     throw error
   }
+  if (voucher && quote && voucher.covered_amount === quote.total_minor) {
+    const now = new Date().toISOString()
+    const stayId = crypto.randomUUID()
+    const policy = JSON.stringify({ ...stayCheckoutPolicy(home.guestTerms, quote), voucher_stay: { nightly: quote.nightly, total_minor: quote.total_minor }, voucher_fingerprint: fingerprint })
+    const writes = stayFromCheckoutQueries({
+      organizationId, stayId, paymentId: null, key: idempotencyKey, buyerUserId: buyer.id, now, stay: { quote, guest }, home, policy,
+      availability: stayBookingConfigGuard(organizationId, home),
+      websiteSource: await readWebsiteSource(db, organizationId, event.req, readPageEventId(body.page_event_id)),
+    })
+    try {
+      await executeBatch(db, [...writes, ...redeemVoucherQueries(organizationId, voucher, quote.currency, now, { booking_id: stayId }),
+        depositTaskQuery(organizationId, { sql: '?', params: [stayId] }, now)
+      ], { operation: 'Reserve stay with gift voucher' })
+    } catch (error) {
+      const raced = await replayRequest(await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params), buyer.id)
+      if (raced) return raced
+      if (voucherWriteRefused(error)) voucherUnavailable()
+      if (bookingBatchWriteRefused(error)) stayBookingError(409, 'STAY_NIGHTS_UNAVAILABLE', 'These nights are no longer available.', 'check_in_date')
+      throw error
+    }
+    const saved = await queryFirst<SavedRequest>(db, savedRequestQuery.query, savedRequestQuery.params)
+    if (!saved || saved.id !== stayId) throw new Error('Gift voucher booking has no stay receipt')
+    return requestResult(stayId, saved.conversation_id, false, false)
+  }
   const stay = quote ?? { product_id: home.product_id, check_in_date: String(request.check_in_date), check_out_date: String(request.check_out_date), adults: Number(request.adults), children: Number(request.children), infants: Number(request.infants) }
   const checkout = await createPaymentCheckout(db, env, {
     unit: 'nights', organizationId, buyerUserId: buyer.id, buyer, requestId: null, requestFingerprint: fingerprint,
-    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, following: () => [assertBookingBatchWrite(stayBookingConfigGuard(organizationId, home))],
+    quantity: stay.adults + stay.children, idempotencyKey, previous: retrying, voucher, following: () => [assertBookingBatchWrite(stayBookingConfigGuard(organizationId, home))],
     origin: { request: event.req, pageEventId: readPageEventId(body.page_event_id) },
     stay, guest, ...(quote ? { terms: { quote, policy: stayCheckoutPolicy(home.guestTerms, quote), taxCode: home.tax_code } } : {}),
   }).catch(error => {

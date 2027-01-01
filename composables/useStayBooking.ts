@@ -416,7 +416,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     try {
       const guest = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null }
       const confirmationMode = quote.value.confirmation_mode
-      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, formQuestions.submission()])
+      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, contact.voucher_code, formQuestions.submission()])
       if (fingerprint !== requestFingerprint) {
         requestKey = crypto.randomUUID()
         requestFingerprint = fingerprint
@@ -429,7 +429,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
           idempotency_key: requestKey, check_in_date: checkIn.value, check_out_date: checkOut.value,
           adults: adults.value, children: children.value, infants: infants.value, rate: rate.value,
           guest_name: guest.name, guest_email: guest.email, guest_phone: guest.phone, notes: guest.notes, ...formQuestions.submission(), locale: locale.value,
-          confirmation_mode: confirmationMode,
+          confirmation_mode: confirmationMode, voucher_code: contact.voucher_code,
           page_event_id: await pageEventId(),
         },
         validate: (value): value is CheckoutResponse => isRecord(value) && value.success === true

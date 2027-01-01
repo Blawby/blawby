@@ -1813,6 +1813,8 @@ export async function sessionClaimQuery(db: DbClient, input: {
   userId?: string | null
   /** Payment being settled and the session facts quoted at checkout. */
   payment?: { id: string; startsAt: string; endsAt: string; locationId: string | null }
+  /** A checkout funded by a voucher confirms the same way as a card payment. */
+  prepaid?: boolean
   /** The terms the guest agreed to (BookingPolicy), frozen on the booking. */
   policyJson: string
   /** A session paid by a deposit (#2179): its whole price, which the balance is measured against. */
@@ -1836,7 +1838,7 @@ export async function sessionClaimQuery(db: DbClient, input: {
       )
       SELECT ?, session.organization_id, session.product_id, session.id, ?, session.location_id, session.starts_at, session.ends_at, session.timezone,
         ?, ?, ?, ?, ?,
-        (SELECT CASE WHEN ? IS NULL AND confirmation_mode = 'review' THEN 'pending' ELSE 'confirmed' END
+        (SELECT CASE WHEN ? = 0 AND confirmation_mode = 'review' THEN 'pending' ELSE 'confirmed' END
           FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id), ?, ?, ?, ?,
         (SELECT deposit_minor FROM product_booking_configs WHERE product_id=session.product_id AND organization_id=session.organization_id), ?, ?
       FROM product_sessions session
@@ -1851,7 +1853,7 @@ export async function sessionClaimQuery(db: DbClient, input: {
     `,
     params: [
       input.bookingId, input.productVariantId, input.userId ?? null, input.partySize, input.partySizeIsMinimum ?? false,
-      JSON.stringify(input.answers ?? []), input.policyJson, payment?.id ?? null,
+      JSON.stringify(input.answers ?? []), input.policyJson, Number(Boolean(payment) || input.prepaid === true),
       input.websiteSource, input.now, input.now, input.now, input.total?.minor ?? null, input.total?.currency ?? null, input.sessionId, input.organizationId, input.productId,
       ...allocation.params!, input.productVariantId,
       ...(payment ? [payment.startsAt, payment.endsAt, payment.locationId, payment.id, input.now, input.productVariantId] : []),
@@ -1879,10 +1881,13 @@ export async function claimSessionCapacity(db: DbClient, input: {
   partySize: number
   /** The Better Auth user the booking belongs to. */
   userId?: string | null
+  /** A checkout funded by a voucher confirms the same way as a card payment. */
+  prepaid?: boolean
   /** The terms the guest agreed to (BookingPolicy), frozen on the booking. */
   policyJson: string
   answers?: FormAnswerSnapshot[]
   partySizeIsMinimum?: boolean
+  total?: { minor: number; currency: string }
   /** How a website guest arrived (bookings.website_source); null for a booking a member makes. */
   websiteSource: string | null
   /**

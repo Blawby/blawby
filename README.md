@@ -56,7 +56,7 @@ Connected assistants such as Claude can read and change data within your permiss
 
 **Payments and refunds**
 
-`cancel_membership`, `cancel_product_booking`, `delete_booking_deposit_entry`, `delete_stay_payment`, `record_booking_deposit`, `record_stay_payment`, `reject_product_booking`, `request_money`, `set_booking_deposit`, `update_product_booking`
+`cancel_membership`, `cancel_product_booking`, `create_product_booking`, `delete_booking_deposit_entry`, `delete_stay_payment`, `record_booking_deposit`, `record_stay_payment`, `reject_product_booking`, `request_money`, `set_booking_deposit`, `start_gift_voucher_checkout`, `update_product_booking`
 
 **Change access**
 

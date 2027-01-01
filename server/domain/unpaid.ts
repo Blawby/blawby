@@ -1,3 +1,4 @@
+import { voucherBookingMoneySql, type VoucherBookingMoney } from '~/server/domain/gift-vouchers'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
@@ -27,7 +28,7 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 */
 
 /** What a stay's money is read from, as `stayMoneyColumns` selects it. */
-export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null }
+export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; voucher_money_json?: string | null }
 
 /** Money requested of the guest rather than one month's rent: its invoice names no month. */
 const MONEY_REQUEST_SQL = "json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL"
@@ -53,6 +54,7 @@ const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) =>
  * where `when` (SQL) does not hold.
  */
 export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyColumns(alias, when)},
+    CASE WHEN ${when} THEN ${voucherBookingMoneySql(`${alias}.organization_id`, `${alias}.id`)} END AS voucher_money_json,
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id LIMIT 1) END AS installments_json,
     CASE WHEN ${when} THEN (SELECT ${onlinePaymentsSql}
       FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
@@ -66,6 +68,7 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
+  'voucher_money_json', ${voucherBookingMoneySql(`${booking}.organization_id`, `${booking}.id`)},
   'rent_due_day', ${booking}.rent_due_day,
   'rent_schedule_json', json(${booking}.rent_schedule_json),
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
@@ -95,6 +98,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
+  const voucher = row.voucher_money_json ? JSON.parse(row.voucher_money_json) as VoucherBookingMoney : null
   const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
   const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null
@@ -104,9 +108,9 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   // A refund first returns what was paid above what was due; only the rest is the host giving money back, and that never
   // reopens what was paid. A stay paid past its total (shortened, not yet refunded) is overpaid.
   const received = payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
-    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0) + (voucher?.paid ?? 0)
   const refunded = online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.refunded_minor, 0)
-    - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)
+    - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0) + (voucher?.refunded ?? 0)
   const paid = received - refunded
   const returnedExcess = ledger ? ledger.returned_excess_minor : Math.min(refunded, Math.max(0, received - stay.total_minor))
   const balance_minor = schedule && installments
@@ -446,7 +450,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user, 'booking')} AS viewer_seated,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
-        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
+        ${voucherBookingMoneySql('b.organization_id','b.id')} AS voucher_money_json, pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
       FROM ${today ? JOINED_VIEWER.join : ''}bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

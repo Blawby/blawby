@@ -1503,6 +1503,17 @@ async function planProduct(
   catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
   const organization = context.organization ?? await organizationProductFacts(db, organizationId)
   requireOfferedKind(organization, kind, context.locale)
+  const voucherProductId = input.details?.eligible_product_id
+  if (input.details?.gift_voucher === true) {
+    if (input.order_url?.trim()) invalid('A gift voucher uses the storefront checkout')
+    if (typeof voucherProductId === 'string') {
+      const target = await queryFirst(db, `SELECT p.id FROM products p JOIN product_booking_configs c
+        ON c.organization_id=p.organization_id AND c.product_id=p.id
+        WHERE p.organization_id=? AND p.id=? AND p.kind IN ('experience','service','table') AND p.removed_at IS NULL`,
+        [organizationId, voucherProductId])
+      if (!target) invalid('Choose a bookable offering from this workspace')
+    }
+  }
   const name = requireTrimmedProductString(input.name, 'name', PRODUCT_LIMITS.name)
   const variants = input.variants === undefined
     ? [{ name, sku: null, active: true, sort_order: 0, ...validateVariantGoods({}, 'variants[0]') } satisfies NormalizedProductVariant]

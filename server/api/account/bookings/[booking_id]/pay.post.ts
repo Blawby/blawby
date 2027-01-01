@@ -2,7 +2,9 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { readApprovedStayCheckout } from '~/server/domain/stays'
+import { quoteVoucherSpend } from '~/server/domain/gift-vouchers'
+import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
+import { confirmGiftCoveredStay, readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
@@ -25,9 +27,22 @@ export default defineHandler(async event => {
   ])
   if (!origin) throw new HTTPError({ statusCode: 409, message: 'This stay’s website is unavailable for payment' })
   const key = `approved-stay:${bookingId}:${approved.version}`
+  const previous = await readCheckoutAttempt(env.DB, organizationId, key)
+  const voucher = !previous && approved.voucherCodeHash ? await quoteVoucherSpend(env.DB, {
+    organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
+    location_id: approved.quote.location_id, currency: approved.quote.currency, due_now: approved.quote.total_minor,
+    amount_per_unit: approved.quote.total_minor,
+  }) : null
+  if (voucher?.covered_amount === approved.quote.total_minor) {
+    await confirmGiftCoveredStay(env.DB, env, { organizationId, bookingId, buyerUserId, approved, voucher })
+    const receipt = new URL('/bookings/stay', origin)
+    receipt.searchParams.set('id', approved.conversationId)
+    receipt.hash = (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, approved.conversationId)).token
+    return jsonResponse({ pay_url: receipt.href }, { headers: { 'cache-control': 'private, no-store' } })
+  }
   const checkout = await createPaymentCheckout(env.DB, env, {
     unit: 'nights', organizationId, buyerUserId, buyer: session.user, requestId: approved.conversationId,
-    requestFingerprint: key, idempotencyKey: key, previous: await readCheckoutAttempt(env.DB, organizationId, key), quantity: 1, following: () => [],
+    requestFingerprint: key, idempotencyKey: key, previous, voucher, quantity: 1, following: () => [],
     origin: { request: event.req, pageEventId: null },
     stay: approved.quote, guest: approved.guest, terms: { quote: approved.quote, policy: approved.policy, taxCode: approved.taxCode },
     approval: { bookingId, buyerUserId, version: approved.version, conversationId: approved.conversationId, expiresAt: approved.expiresAt },

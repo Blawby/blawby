@@ -53,6 +53,7 @@
           <!-- An order names itself and where it goes, as Shopify's review step does. -->
           <div v-if="handoff.order" class="border-t border-default pt-5 text-sm" data-payment-order>
             <h3 class="font-semibold text-highlighted">{{ t('order.number', { number: handoff.order.number }) }}</h3>
+            <p v-if="handoff.order.delivery_method === 'email'" class="mt-1 text-muted">{{ t('gift_vouchers.email_delivery') }}</p>
             <p v-if="shipTo" class="mt-1 whitespace-pre-line text-default"><span class="text-muted">{{ t('order.ship_to') }}</span>{{ '\n' }}{{ shipTo }}</p>
           </div>
           <div v-if="handoff.stay" class="flex items-start justify-between gap-4 border-t border-default pt-5" data-payment-stay>
@@ -90,6 +91,10 @@
               <div v-for="line in priceLines" :key="line.label" class="flex justify-between gap-4">
                 <dt class="text-default">{{ line.label }}</dt>
                 <dd class="tabular-nums text-default">{{ line.amount }}</dd>
+              </div>
+              <div v-if="handoff.voucher_amount" class="flex justify-between gap-4">
+                <dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt>
+                <dd class="tabular-nums">{{ money(-handoff.voucher_amount) }}</dd>
               </div>
               <div v-if="review && review.tax > 0" class="flex justify-between gap-4" data-payment-tax>
                 <dt class="text-default">{{ t('payment.tax') }}</dt>
@@ -374,7 +379,7 @@ const priceLines = computed(() => {
     ...(value.order.delivery_method === 'pickup' ? [{ label: [value.order.pickup_location_title ? t('shop.pickup_free', { place: value.order.pickup_location_title }) : t('shop.pickup'), value.order.pickup_location_address].filter(Boolean).join(' · '), amount: t('shop.free') }] : []),
   ]
   // A deposit is paid toward the whole price, which is what the line shows.
-  const price = value.deposit?.total_minor ?? value.subtotal
+  const price = value.deposit?.total_minor ?? value.subtotal + value.voucher_amount
   if (value.quantity === 1) return [{ label: value.title, amount: money(price) }]
   return [{ label: t('payment.unit_line', { price: money(value.unit_amount), count: guests.value || value.quantity }), amount: money(price) }]
 })

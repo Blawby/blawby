@@ -1289,7 +1289,7 @@
   "cms.return_deposit": "デポジットを返却",
   "cms.to_return": "返却額",
   "cms.deposit_returned": "デポジット返却済み",
-  "cms.held_for_the_guest": "ゲストのために預かるデポジット",
+  "cms.deposit_not_in_total": "デポジット（合計に含まず）",
   "cms.deposit_return_refund": "{amount}は支払いに使われた方法へ返金されます。",
   "cms.deposit_return_refund_until": "{amount}は支払いに使われた方法へ返金されます。{date}まで可能です。",
   "cms.deposit_return_recorded": "このデポジットはBlawby経由で支払われていません。銀行振込または小切手で返却し、ここに記録してください。",

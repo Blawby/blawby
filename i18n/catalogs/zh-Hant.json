@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "退還押金",
   "cms.to_return": "應退還",
   "cms.deposit_returned": "押金已退還",
-  "cms.held_for_the_guest": "為客人保管的押金",
+  "cms.deposit_not_in_total": "押金（不計入總額）",
   "cms.deposit_return_refund": "{amount} 將退回原付款方式。",
   "cms.deposit_return_refund_until": "{amount} 將退回原付款方式，{date}前可操作。",
   "cms.deposit_return_recorded": "此押金未透過 Blawby 支付。請透過銀行轉帳或支票退還，然後在此記錄。",

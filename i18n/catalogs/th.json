@@ -1289,7 +1289,7 @@
   "cms.return_deposit": "คืนเงินประกัน",
   "cms.to_return": "ยอดที่ต้องคืน",
   "cms.deposit_returned": "คืนเงินประกันแล้ว",
-  "cms.held_for_the_guest": "เงินประกันที่เก็บไว้ให้ผู้เข้าพัก",
+  "cms.deposit_not_in_total": "เงินประกัน ไม่รวมในยอด",
   "cms.deposit_return_refund": "{amount} จะคืนไปยังช่องทางที่ใช้ชำระเงิน",
   "cms.deposit_return_refund_until": "{amount} จะคืนไปยังช่องทางที่ใช้ชำระเงิน ทำได้ถึงวันที่ {date}",
   "cms.deposit_return_recorded": "เงินประกันนี้ไม่ได้ชำระผ่าน Blawby โปรดคืนด้วยการโอนเงินหรือเช็ค แล้วบันทึกที่นี่",

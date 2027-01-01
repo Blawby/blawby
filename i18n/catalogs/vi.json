@@ -1289,7 +1289,7 @@
   "cms.return_deposit": "Trả lại tiền cọc",
   "cms.to_return": "Cần trả lại",
   "cms.deposit_returned": "Đã trả lại tiền cọc",
-  "cms.held_for_the_guest": "Tiền cọc giữ cho khách",
+  "cms.deposit_not_in_total": "Tiền cọc, ngoài tổng",
   "cms.deposit_return_refund": "{amount} được hoàn về phương thức đã thanh toán.",
   "cms.deposit_return_refund_until": "{amount} được hoàn về phương thức đã thanh toán. Có thể thực hiện đến {date}.",
   "cms.deposit_return_recorded": "Tiền cọc này không được trả qua Blawby. Hãy trả lại bằng chuyển khoản hoặc séc rồi ghi lại tại đây.",

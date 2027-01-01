@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "보증금 반환",
   "cms.to_return": "반환할 금액",
   "cms.deposit_returned": "보증금 반환됨",
-  "cms.held_for_the_guest": "게스트를 위해 보관 중인 보증금",
+  "cms.deposit_not_in_total": "보증금(합계 제외)",
   "cms.deposit_return_refund": "{amount}이 결제에 사용된 수단으로 환불됩니다.",
   "cms.deposit_return_refund_until": "{amount}이 결제에 사용된 수단으로 환불됩니다. {date}까지 가능합니다.",
   "cms.deposit_return_recorded": "이 보증금은 Blawby로 결제되지 않았습니다. 계좌 이체나 수표로 반환한 뒤 여기에 기록하세요.",

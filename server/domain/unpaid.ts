@@ -429,6 +429,7 @@ const bookingPaymentsSql = (organization: string, bookings: string | undefined, 
 
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
+  deposit_nonrefundable_minor: number | null
   product_id: string; product_name: string; location_id: string | null; location_title: string | null
   currency: string | null; guest_name: string | null; guest_image_url: string | null; conversation_id: string | null
   guest_email: string | null; guest_account_readable: number | null
@@ -455,7 +456,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
   return {
     query: `SELECT b.id, b.status, b.owner, b.channel, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
+        b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor, b.deposit_nonrefundable_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = ${today ? 'r.user_id' : 'b.user_id'}) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
         ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user, 'booking')} AS viewer_seated,` : ''}

@@ -200,7 +200,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const tax = payment.captured_amount - payment.amount - payment.surcharge_amount
     const made = payment.captured_amount && priced.length ? [...priced, ...(tax > 0 ? [line('tax', tx('payment.tax'), tax)] : []), ...(payment.surcharge_amount ? [line('surcharge', tx('payment.surcharge'), payment.surcharge_amount)] : [])] : []
     // Only a refund Stripe has confirmed is taken from the total; one on its way, failed or cancelled is named with its amount alone.
-    // The deposit is the guest's money, so it leaves the total once, and returning it takes nothing more.
+    // A deposit leaves the total once, and returning it takes nothing more: what the business keeps of it is its own line in Transactions.
     const returns = depositMinor ? rest.filter(row => row.value && entry.refunds.some(refund => depositRefunds.has(refund.id) && row.id === `${payment.id}-${refund.id}`)) : []
     const refunds = rest.filter(row => row.value && !returns.includes(row)).map(row => entry.refunds.some(refund => row.id === `${payment.id}-${refund.id}` && refund.status !== 'succeeded') ? row : { ...row, value: `-${row.value}` })
     const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
@@ -210,7 +210,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     // A fee settled in another currency, or billed apart from the payment, is no part of what is received of it, so it follows the total.
     const [own, other] = [fees.filter(fee => fee.currency === payment.currency), fees.filter(fee => fee.currency !== payment.currency)]
       .map(part => part.map(fee => line(`fee-${fee.id}`, fee.label, fee.amount, fee.currency))) as [CatalogRow[], CatalogRow[]]
-    const changes = [...(depositMinor && payment.captured_amount ? [line('deposit-held', t('held_for_the_guest'), -depositMinor)] : []), ...refunds, ...own]
+    const changes = [...(depositMinor && payment.captured_amount ? [line('deposit-held', t('deposit_not_in_total'), -depositMinor)] : []), ...refunds, ...own]
     // The amount alone is already said: by the title of a booking's payment, or by its own line on any other purchase.
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,

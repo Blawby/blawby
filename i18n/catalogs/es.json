@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "Devolver el depósito",
   "cms.to_return": "Por devolver",
   "cms.deposit_returned": "Depósito devuelto",
-  "cms.held_for_the_guest": "Depósito guardado para el huésped",
+  "cms.deposit_not_in_total": "Depósito, no en el total",
   "cms.deposit_return_refund": "{amount} vuelven al método de pago original.",
   "cms.deposit_return_refund_until": "{amount} vuelven al método de pago original. Es posible hasta el {date}.",
   "cms.deposit_return_recorded": "Este depósito no se pagó con Blawby. Devuélvelo por transferencia o cheque y regístralo aquí.",

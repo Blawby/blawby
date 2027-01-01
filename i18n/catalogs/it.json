@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "Restituisci il deposito",
   "cms.to_return": "Da restituire",
   "cms.deposit_returned": "Deposito restituito",
-  "cms.held_for_the_guest": "Deposito custodito per l’ospite",
+  "cms.deposit_not_in_total": "Deposito, non nel totale",
   "cms.deposit_return_refund": "{amount} tornano sul metodo di pagamento usato.",
   "cms.deposit_return_refund_until": "{amount} tornano sul metodo di pagamento usato. È possibile fino al {date}.",
   "cms.deposit_return_recorded": "Questo deposito non è stato pagato tramite Blawby. Restituiscilo con bonifico o assegno, poi registralo qui.",

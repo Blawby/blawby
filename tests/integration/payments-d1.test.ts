@@ -1893,7 +1893,7 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   const page = async () => readRentRequestPage(db, env, bookingId, 'cs_1') as Promise<Exclude<Awaited<ReturnType<typeof readRentRequestPage>>, { status: 'replaced' }>>
   const opened = await page()
   assert.deepEqual([opened.status, opened.pay_url, opened.due_on, opened.total_minor, opened.lines.map(line => [line.amount_minor, line.note])],
-   ['open', 'https://checkout.stripe.com/c/setup/cs_1', day(1), 252500, [[100000, null], [150000, null], [2500, 'One remote']]])
+   ['open', 'https://checkout.stripe.com/c/setup/cs_1', day(1), 252500, [[100000, null], [150000, '$300.00 is nonrefundable'], [2500, 'One remote']]])
   assert.deepEqual(await readRentRequestPage(db, env, bookingId, 'cs_other'), { status: 'replaced' })
   // Authorized today, it is charged only when the stay starts, with the fee on everything but the deposit.
   await authorize('cs_1')

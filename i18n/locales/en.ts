@@ -6028,7 +6028,7 @@ export default {
     "return_deposit": "Return deposit",
     "to_return": "To return",
     "deposit_returned": "Deposit returned",
-    "held_for_the_guest": "Deposit held for the guest",
+    "deposit_not_in_total": "Deposit, not in total",
     "deposit_return_refund": "{amount} goes back to the payment method it was paid with.",
     "deposit_return_refund_until": "{amount} goes back to the payment method it was paid with. This is possible until {date}.",
     "deposit_return_recorded": "This deposit wasn’t paid through Blawby. Return it by bank transfer or check, then record it here.",

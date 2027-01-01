@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "Kaution zurückzahlen",
   "cms.to_return": "Zurückzuzahlen",
   "cms.deposit_returned": "Kaution zurückgezahlt",
-  "cms.held_for_the_guest": "Für den Gast verwahrte Kaution",
+  "cms.deposit_not_in_total": "Kaution, nicht in Summe",
   "cms.deposit_return_refund": "{amount} gehen an die Zahlungsmethode zurück, mit der bezahlt wurde.",
   "cms.deposit_return_refund_until": "{amount} gehen an die Zahlungsmethode zurück, mit der bezahlt wurde. Das ist bis {date} möglich.",
   "cms.deposit_return_recorded": "Diese Kaution wurde nicht über Blawby bezahlt. Zahle sie per Überweisung oder Scheck zurück und erfasse es hier.",

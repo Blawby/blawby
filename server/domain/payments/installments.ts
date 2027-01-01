@@ -987,8 +987,10 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   const fees: Covered = (input.charges ?? []).map(charge => ({ kind: 'fee', period_start: null, ...charge }))
   if (input.deposit && !ask.deposit) throw refused(depositDue(row) ? 'start' : 'paid')
   const deposit = (input.deposit ?? !ask.due.length) ? ask.deposit : null
+  // What the business keeps of this deposit from the day it is paid: the tenant reads it before paying.
+  const kept = Math.max(0, (row.deposit_nonrefundable_minor ?? 0) - row.deposit_received_minor)
   const rent = rentLines(stay, rentMinor, now)
-  const covers: Covered = [...rent.covers, ...(deposit ? [{ kind: 'deposit' as const, period_start: null, label: deposit.label, note: null, amount_minor: deposit.owed_minor }] : []), ...fees]
+  const covers: Covered = [...rent.covers, ...(deposit ? [{ kind: 'deposit' as const, period_start: null, label: deposit.label, note: kept ? `${money(kept)} is nonrefundable` : null, amount_minor: deposit.owed_minor }] : []), ...fees]
   const amountMinor = rentMinor + (deposit?.owed_minor ?? 0) + fees.reduce((sum, line) => sum + line.amount_minor!, 0)
   if (rentMinor < 0) refuse('Request a whole amount.')
   if (amountMinor < ask.minimum_minor) refuse(`Stripe’s minimum charge amount is ${money(ask.minimum_minor)}.`)

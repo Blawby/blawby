@@ -1254,7 +1254,7 @@
   "cms.return_deposit": "Restituer le dépôt",
   "cms.to_return": "À restituer",
   "cms.deposit_returned": "Dépôt restitué",
-  "cms.held_for_the_guest": "Dépôt conservé pour le voyageur",
+  "cms.deposit_not_in_total": "Dépôt, hors total",
   "cms.deposit_return_refund": "{amount} sont renvoyés sur le moyen de paiement utilisé.",
   "cms.deposit_return_refund_until": "{amount} sont renvoyés sur le moyen de paiement utilisé. C’est possible jusqu’au {date}.",
   "cms.deposit_return_recorded": "Ce dépôt n’a pas été payé via Blawby. Restituez-le par virement ou chèque, puis enregistrez-le ici.",

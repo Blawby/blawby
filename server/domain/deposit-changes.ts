@@ -55,7 +55,8 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const booking = await depositBooking(db, actor, bookingId)
   if (depositMinor !== null && booking.status === 'cancelled') fail(409, 'BOOKING_CANCELLED', 'This booking is cancelled, so it asks for no deposit', 'booking_id')
   const now = new Date().toISOString()
-  const closed = before?.required_minor !== depositMinor && await closeDepositRequests(db, env, actor.organizationId, bookingId)
+  // An open request names the deposit and its nonrefundable part, so a change to either replaces it.
+  const closed = ((before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable) && await closeDepositRequests(db, env, actor.organizationId, bookingId)
   await executeBatch(db, [
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
         AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,

@@ -92,7 +92,7 @@ export async function readConditionReports(db: DbClient, organizationId: string,
 }
 
 export function proposedDeductions(report: ConditionReport) {
-  return report.kind === 'move_out' && report.status === 'submitted'
+  return report.kind === 'move_out'
     ? report.items.filter(item => (item.rating === 'cosmetic' || item.rating === 'repair') && item.cost_minor !== null && item.cost_minor > 0)
     : []
 }

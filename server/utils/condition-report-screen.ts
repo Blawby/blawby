@@ -54,7 +54,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     const status = saved?.status === 'submitted' ? 'condition_submitted' : saved ? 'condition_draft' : 'condition_not_started'
     if (!step) {
       const current = !saved ? 'tenants' : !canReview ? 'spaces' : !allRated ? 'items' : 'finish'
-      const rows: CatalogRow[] = !read.tenants && !saved ? [] : STEPS.map(part => {
+      const rows: CatalogRow[] = !read.tenants && !saved ? [] : STEPS.map((part): CatalogRow => {
         const ready = part === 'tenants' || (part === 'spaces' ? Boolean(saved) : part === 'items' ? canReview : allRated)
         const done = part === 'tenants' ? Boolean(saved) : part === 'spaces' ? canReview : part === 'items' ? allRated : saved?.status === 'submitted'
         return { id: part, label: labels[part], badge: { label: t(done ? 'condition_complete' : 'condition_to_review'), tone: done ? 'success' : 'neutral' },

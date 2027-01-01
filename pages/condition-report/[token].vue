@@ -50,10 +50,21 @@ const roomName = (room: ConditionRoom) => {
   const name = stayPhotoRoomTypes(locale.value)[room.type].label
   return room.count > 1 ? `${name} ${room.number}` : name
 }
-const endpoint = `/api/condition-report/${encodeURIComponent(String(route.params.token))}`
+const token = String(route.params.token)
+const endpoint = `/api/condition-report/${encodeURIComponent(token)}`
+const requestEvent = useRequestEvent()
 type Report = Awaited<ReturnType<typeof readTenantConditionReport>>
-const fetchReport = useRequestFetch() as unknown as (path: string, options?: { method: 'POST'; body: { acknowledge: true } }) => Promise<Report>
-const { data: report, pending, error } = await useAsyncData<Report>(endpoint, () => fetchReport(endpoint))
+const fetchReport = $fetch as unknown as (path: string, options?: { method: 'POST'; body: { acknowledge: true } }) => Promise<Report>
+const { data: report, pending, error } = await useAsyncData<Report>(endpoint, async () => {
+  if (import.meta.server) {
+    const [{ cloudflareEnv }, { readTenantConditionReport }] = await Promise.all([
+      import('~/server/utils/api-response'),
+      import('~/server/domain/condition-report-invitations'),
+    ])
+    return readTenantConditionReport(cloudflareEnv(requestEvent!), token)
+  }
+  return fetchReport(endpoint)
+})
 const sending = ref(false)
 const failed = ref(false)
 async function acknowledge() {

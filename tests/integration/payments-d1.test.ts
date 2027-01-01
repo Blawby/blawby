@@ -19,7 +19,7 @@ import publicBookingRoute from '../../server/api/public/products/[slug]/book.pos
 import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
 import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
 import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
-import { projectStripeConnectedAccount, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
+import { projectStripeConnectedAccount, requireStripeCheckoutAcceptance, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
 import { readInsightsPage } from '../../server/domain/insights.ts'
@@ -398,14 +398,23 @@ test('a table deposit is the table price once, only for parties at its threshold
   await db.prepare("UPDATE organization SET subdomain='demo' WHERE id=?").bind(ORG).run()
   await db.prepare("INSERT INTO subscription(id,plan,referenceId,status,seats) VALUES('test-plan','business',?,'active',1)").bind(ORG).run()
   const reserved = await reserveStripeConnectedAccount(db, { organizationId: ORG, livemode: false, feeMode: 'separate' })
-  await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'TH', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
+  await projectStripeConnectedAccount(db, { reservationId: reserved.id, organizationId: ORG, stripeAccountId: 'acct_seller', country: 'US', livemode: false, cardPaymentsStatus: 'active', cardPaymentsResolutions: [], requirements: [], stripeRefreshedAt: new Date().toISOString() })
   const realFetch = globalThis.fetch
   let intents = 0
+  let methodConfigurationActive = true
+  let refusedTaxReads = 0
   t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
    const url = new URL(request instanceof Request ? request.url : String(request))
    if (url.origin !== 'https://api.stripe.com') return realFetch(request, init)
-   if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({ id: 'acct_seller', livemode: false, dashboard: 'express', identity: { country: 'TH' }, defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] } })
-   if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: true }], has_more: false })
+   if (url.pathname === '/v2/core/accounts/acct_seller') return Response.json({ id: 'acct_seller', livemode: false, dashboard: 'express', identity: { country: 'US' }, defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'stripe' } }, configuration: { merchant: { capabilities: { card_payments: { status: 'active', status_details: [] } } } }, requirements: { entries: [] } })
+   if (url.pathname === '/v1/payment_method_configurations') return Response.json({ data: [{ id: 'pmc_child', parent: 'pmc_parent', active: methodConfigurationActive }], has_more: false })
+   if (url.pathname === '/v1/tax/settings') {
+    if (methodConfigurationActive) return Response.json({ status: 'inactive' })
+    refusedTaxReads++
+    return Response.json({ error: { type: 'invalid_request_error', message: 'Tax settings unavailable' } }, { status: 400 })
+   }
+   if (url.pathname === '/v1/tax/registrations') return Response.json({ data: [] })
+   if (url.pathname === '/v1/customers/cus_buyer/payment_methods') return Response.json({ error: { type: 'invalid_request_error', message: 'Saved cards unavailable' } }, { status: 400 })
    assert.equal(`${init?.method} ${url.pathname}`, 'POST /v1/payment_intents')
    assert.equal(new URLSearchParams(String(init?.body)).get('amount'), '10000')
    intents++
@@ -419,6 +428,35 @@ test('a table deposit is the table price once, only for parties at its threshold
   assert(quote.unit === 'slot')
   assert.equal(quote.total_minor, 10_000)
   assert.equal(await db.prepare('SELECT id FROM product_sessions WHERE id=?').bind(session.id).first('id'), null)
+  await t.test('inactive payment methods get the checkout setup action even when Stripe Tax rejects', async () => {
+   methodConfigurationActive = false
+   try {
+    await assert.rejects(requireStripeCheckoutAcceptance(db, env, ORG), {
+     statusCode: 409,
+     statusMessage: 'One active connected payment configuration inheriting the Payments parent is required',
+     data: { code: 'financial_action_required', dashboard_url: '/dashboard/payments/payments', missing: [] },
+    })
+    assert.equal(refusedTaxReads, 1)
+   } finally { methodConfigurationActive = true }
+  })
+  await t.test('a signed-in buyer’s rejected saved-card read writes no checkout hold', async () => {
+   await db.prepare("INSERT INTO stripe_connected_customers(user_id,stripe_account_id,livemode,stripe_customer_id,created_at) VALUES('verified','acct_seller',0,'cus_buyer',?)").bind(NOW).run()
+   const password = 'CheckoutProof123!'
+   await db.prepare("INSERT INTO account(id,accountId,providerId,userId,password) VALUES('checkout-credential','verified','credential','verified',?)").bind(await hashPassword(password)).run()
+   const login = await createAuth(env).api.signInEmail({ body: { email: 'verified@example.com', password }, asResponse: true })
+   assert.equal(login.status, 200)
+   const token = login.headers.get('set-auth-token')
+   assert(token)
+   const request = new H3Event(Object.assign(new Request('https://payments.proof.example/api/public/products/tables/book', {
+    headers: { authorization: `Bearer ${token}` },
+   }), { runtime: { cloudflare: { env } } }))
+   const before = await counts()
+   await assert.rejects(createProductBooking(request, { organizationId: ORG, slug: 'tables',
+    body: { guest_name: 'Verified', guest_email: 'verified@example.com', guest_phone: '+12025550123', product_session_id: session.id, party_size: 6, idempotency_key: 'saved-cards-refused' } }),
+   { message: 'Saved cards unavailable' })
+   assert.deepEqual(await counts(), before)
+   assert.equal(intents, 0)
+  })
   const paidInput = { organizationId: ORG, slug: 'tables',
    operator: { userId: 'host', idempotencyKey: 'six-paid', source: 'operator', externalReference: null, guestAcknowledgement: false },
    body: { guest_name: 'Six', guest_email: 'six@example.com', guest_phone: '+12025550123', product_session_id: session.id, party_size: 6 } }

@@ -34,6 +34,7 @@ import conversationRoute from '../../server/api/messages/[conversation_id].get.t
 import appVersion from '../../server/middleware/00.app-version.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import homesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
 import writeNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import writeHomeNightsRoute from '../../server/api/dashboard/stay-homes/[product_id]/nights.put.ts'
 import { applySchema } from './support/schema.ts'
@@ -132,6 +133,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     calendarApp.use(appVersion)
     calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
     calendarApp.get('/api/dashboard/catalog', catalogRoute)
+    calendarApp.get('/api/dashboard/stay-homes', homesRoute)
     calendarApp.post('/api/dashboard/stay-homes/nights', writeNightsRoute)
     calendarApp.put('/api/dashboard/stay-homes/:product_id/nights', writeHomeNightsRoute)
     const calendarResponse = (query: Record<string, string>, token = sweeperToken, headers: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
@@ -155,6 +157,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       return catalogScreenDocumentSchema.parse(await response.json()).rows
     }
     await setListingAccess(db, env, principal('owner', 'owner'), { listingId: cabin.id, memberId: 'm-sweeper', access: 'tasks' })
+    const releasedHomes = (params: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/stay-homes?${new URLSearchParams({ org: ORG, ...params })}`, {
+      headers: { authorization: `Bearer ${sweeperToken}`, 'x-blawby-app-version': '1.9.8 (76)' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const calendarContext = await releasedHomes({ view: 'calendar' })
+    assert.equal(calendarContext.status, 200, await calendarContext.clone().text())
+    const { calendar, homes, manage } = await calendarContext.json() as { calendar: { default_mode: string }; homes: unknown[]; manage: boolean }
+    assert.deepEqual({ mode: calendar.default_mode, homes, manage }, { mode: 'all_homes', homes: [], manage: false })
+    assert.equal((await releasedHomes()).status, 403)
     // An assigned cleaner can see the home on the cleaning calendar, but cannot close it to guests.
     const night = db.prepare('SELECT closed FROM product_nights WHERE organization_id = ? AND product_id = ? AND date = ?').bind(ORG, cabin.id, day(5))
     assert.equal(await night.first(), null)

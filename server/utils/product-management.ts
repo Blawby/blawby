@@ -750,6 +750,8 @@ export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, 
 
 export function preparePublicProductSelection(organizationId: string | { sql: string }, kind: 'dish' | 'experience' | 'table', publishedOnly: boolean, locationId?: string) {
   const { selection, params } = organizationProductSelection({ organizationId, kind, publishedOnly, locationId })
+  // A table only appears on the reservations page while it is taking bookings.
+  const availability = kind === 'table' ? ' AND p.active = 1' : ''
   const relationships = productHydrationQueries(organizationId, { query: `SELECT id FROM ${MERGED_SET}` }).slice(0, 7)
   // These products cannot carry stay settings.
   const org = typeof organizationId === 'string' ? '?' : organizationId.sql
@@ -757,7 +759,7 @@ export function preparePublicProductSelection(organizationId: string | { sql: st
     WHERE p.organization_id = ${org} AND p.id IN (SELECT id FROM ${MERGED_SET}) ORDER BY p.name, p.id`,
     params: typeof organizationId === 'string' ? [organizationId] : [] }, ...relationships]
   return {
-    queries, ids: { query: `SELECT p.id ${selection}`, params },
+    queries, ids: { query: `SELECT p.id ${selection}${availability}`, params },
     read: ([products, ...rows]: Awaited<ReturnType<typeof executeBatch>>) =>
       hydrateProductRows((products!.results as Row[]).map(mapProductRow), rows, new Map(), new Map()),
   }

@@ -1,5 +1,5 @@
 import { ReadFailure } from '../ReadFailure'
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
@@ -17,7 +17,7 @@ import { DateTimeField } from '../DateTimeField'
 import { alpha, tones, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
-import { SurfaceBack, SurfacePath } from '../SaveBar'
+import { SurfaceHeader, SurfacePath } from '../SaveBar'
 import { useBreakpoints } from '../shell/breakpoints'
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistDetail, ChecklistSheet } from './ThreadChecklist'
@@ -106,7 +106,7 @@ const linkParts = (text: string, links: ConversationMessage['links'] = []) => li
 export function Thread({ doc, host, ink, route, reload }: { doc: CatalogScreenDocument; reload(): Promise<void>; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
   const say = useMessage(undefined, host)
   const data = doc.thread!
-  const back = useContext(SurfaceBack)
+  const header = useContext(SurfaceHeader)!
   const active = useContext(SurfacePath) === data.path
   const compact = !useBreakpoints().md
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
@@ -584,26 +584,28 @@ export function Thread({ doc, host, ink, route, reload }: { doc: CatalogScreenDo
   const sendLabel = requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply')
   const sendDisabled = sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length)
   const closeViewer = () => setViewer(null)
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
-      {back}
-      <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} role="img" accessibilityLabel={person.name}
-          // A ring of the page's ground parts each face from the one it overlaps.
-          style={{ marginLeft: index ? -10 : 0, borderRadius: 16, borderWidth: index ? 2 : 0, borderColor: ink.background }}><Avatar label={person.name} image={person.image} ink={ink} size={28} /></View>)}</View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-          {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
-          {conversation.kind === 'support' && !airbnbSupport ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.support')}</Text> : null}
-        </View>
+  const heading = <>
+    <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} role="img" accessibilityLabel={person.name}
+        // A ring of the page's ground parts each face from the one it overlaps.
+        style={{ marginLeft: index ? -10 : 0, borderRadius: 16, borderWidth: index ? 2 : 0, borderColor: ink.background }}><Avatar label={person.name} image={person.image} ink={ink} size={28} /></View>)}</View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
+        {conversation.kind === 'support' && !airbnbSupport ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.support')}</Text> : null}
       </View>
-      <Pressable accessibilityRole="button" onPress={() => setSheet(true)}
-        style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 20, backgroundColor: ink.card }}>
-        <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{L('cms.details')}</Text>
-      </Pressable>
-      {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
-      {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
+    <Pressable accessibilityRole="button" onPress={() => setSheet(true)}
+      style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 20, backgroundColor: ink.card }}>
+      <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{L('cms.details')}</Text>
+    </Pressable>
+    {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
+    {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
+  </>
+  // The pane's header row draws this beside its Back.
+  useLayoutEffect(() => header.set(heading))
+  useLayoutEffect(() => () => header.set(null), [header])
+  return <View style={{ flex: 1, minHeight: 0 }}>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh('order')} /> : null}
     {refreshFailure ? <ReadFailure message={refreshFailure} retry={() => void refresh()} color={ink.accent} label={L('cms.retry')} /> : null}
     <ScrollView ref={scroller} onLayout={() => {

@@ -24,31 +24,34 @@ function Tool({ ink, icon, label, onPress, filled, pressed, expanded, disabled, 
 }
 
 /** The bar over a screen that is only writing: what leaves it, adds to it, saves it and opens what is about it. */
-export function EditorBar({ ink, bar, commit, back, open, settingsOpen, closeSettings }: { ink: Ink; bar: NonNullable<CatalogScreenDocument['editor_bar']>; commit: FormCommit | undefined
+export function EditorBar({ ink, bar, commit, back, open, settingsOpen, closeSettings }: { ink: Ink; bar: CatalogScreenDocument['editor_bar']; commit: FormCommit | undefined
   back: ReactNode; open(to: string): void; settingsOpen: boolean; closeSettings(): void }) {
   const at = useAt()
   const editor = commit?.editor
   const wide = { display: at('lg', 'none' as const, 'flex' as const) }
   return <View style={{ zIndex: 2, minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, rowGap: 6, padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }}>
     {back}
-    <Tool ink={ink} icon="i-lucide-plus" label={bar.insert_label} testID="editor-insert" filled onPress={editor?.insert} />
-    <View style={{ ...wide, flexDirection: 'row', gap: 6 }}>
-      <Tool ink={ink} icon="i-lucide-undo-2" label={bar.undo_label} testID="editor-undo" onPress={editor?.undo} />
-      <Tool ink={ink} icon="i-lucide-redo-2" label={bar.redo_label} testID="editor-redo" onPress={editor?.redo} />
-    </View>
-    <View aria-hidden style={{ ...wide, flex: 1, minWidth: 0, alignItems: 'center' }}>
-      <View style={{ width: '100%', maxWidth: 400, height: 38, borderRadius: 8, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: ink.muted }}>
-        <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{`${editor?.title.trim() || bar.untitled_label} · ${bar.kind_label}`}</Text>
+    {/* Until the article is read the bar holds its way out alone. */}
+    {bar ? <>
+      <Tool ink={ink} icon="i-lucide-plus" label={bar.insert_label} testID="editor-insert" filled onPress={editor?.insert} />
+      <View style={{ ...wide, flexDirection: 'row', gap: 6 }}>
+        <Tool ink={ink} icon="i-lucide-undo-2" label={bar.undo_label} testID="editor-undo" onPress={editor?.undo} />
+        <Tool ink={ink} icon="i-lucide-redo-2" label={bar.redo_label} testID="editor-redo" onPress={editor?.redo} />
       </View>
-    </View>
-    <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      {commit ? bar.publish ? <View style={{ paddingHorizontal: 8, opacity: commit.disabled || commit.busy ? 0.5 : 1 }}><TextStep testID="catalog-save" ink={ink} label={commit.label} disabled={commit.disabled || commit.busy} onPress={commit.run} /></View>
-        : <Button testID="catalog-save" ink={ink} primary label={commit.label} disabled={commit.disabled} busy={commit.busy} onPress={commit.run} /> : null}
-      {bar.preview ? <View style={wide}><Tool ink={ink} icon="i-lucide-eye" label={bar.preview.label} testID="editor-preview" onPress={() => open(bar.preview!.to)} /></View> : null}
-      <Tool ink={ink} icon="i-lucide-panel-right" label={bar.settings.label} testID="editor-settings" filled={settingsOpen} expanded={settingsOpen} disabled={commit?.busy}
-        onPress={settingsOpen ? closeSettings : editor && (() => editor.open(bar.settings.to))} />
-      {bar.publish ? <Button testID="catalog-publish" ink={ink} primary label={bar.publish.label} disabled={!editor || commit.busy} onPress={() => editor?.open(bar.publish!.to)} /> : null}
-    </View>
+      <View aria-hidden style={{ ...wide, flex: 1, minWidth: 0, alignItems: 'center' }}>
+        <View style={{ width: '100%', maxWidth: 400, height: 38, borderRadius: 8, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: ink.muted }}>
+          <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{`${editor?.title.trim() || bar.untitled_label} · ${bar.kind_label}`}</Text>
+        </View>
+      </View>
+      <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {commit ? bar.publish ? <View style={{ paddingHorizontal: 8, opacity: commit.disabled || commit.busy ? 0.5 : 1 }}><TextStep testID="catalog-save" ink={ink} label={commit.label} disabled={commit.disabled || commit.busy} onPress={commit.run} /></View>
+          : <Button testID="catalog-save" ink={ink} primary label={commit.label} disabled={commit.disabled} busy={commit.busy} onPress={commit.run} /> : null}
+        {bar.preview ? <View style={wide}><Tool ink={ink} icon="i-lucide-eye" label={bar.preview.label} testID="editor-preview" onPress={() => open(bar.preview!.to)} /></View> : null}
+        <Tool ink={ink} icon="i-lucide-panel-right" label={bar.settings.label} testID="editor-settings" filled={settingsOpen} expanded={settingsOpen} disabled={commit?.busy}
+          onPress={settingsOpen ? closeSettings : editor && (() => editor.open(bar.settings.to))} />
+        {bar.publish ? <Button testID="catalog-publish" ink={ink} primary label={bar.publish.label} disabled={!editor || commit.busy} onPress={() => editor?.open(bar.publish!.to)} /> : null}
+      </View>
+    </> : null}
   </View>
 }
 

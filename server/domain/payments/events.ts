@@ -411,9 +411,9 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  if(hold.session_id){
   if(!hold.conversation_id)throw new Error('Visit hold has no guest conversation')
   if(!hold.variant_id)throw new Error('Booking hold has no offering or session')
-  // A session paid by a deposit (#2179) records its whole price; the rest is its balance, due at the session.
-  const charge=isRecord(snapshot.charge)&&isRecord(snapshot.policy.payment)&&isRecord(snapshot.policy.payment.prepayment)?snapshot.charge as {total_minor:number;due_now_minor:number}:null
-  if(charge&&charge.due_now_minor!==paid)throw new Error('Deposit payment does not match its frozen charge')
+  // The booking records the full price when the card amount represents only part of it.
+  const charge=isRecord(snapshot.charge)&&(voucher||(isRecord(snapshot.policy.payment)&&isRecord(snapshot.policy.payment.prepayment)))?snapshot.charge as {total_minor:number;due_now_minor:number}:null
+  if(charge&&charge.due_now_minor!==paid)throw new Error('Session payment does not match its frozen charge')
   const total=charge&&(voucher||charge.due_now_minor<charge.total_minor)?{minor:charge.total_minor,currency:payment.currency}:null
   if(total){
    if(!hold.timezone)throw new Error('Deposit hold has no session timezone')

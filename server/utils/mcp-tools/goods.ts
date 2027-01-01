@@ -1,5 +1,6 @@
 import { HTTPError } from 'nitro'
 import { listGiftVouchers } from '~/server/domain/gift-vouchers'
+import { tokenHash } from '~/server/domain/payments/buyer'
 import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 import { createOrderCheckout, deleteShippingZone, fulfillOrder, listOrders, listShippingZones, markOrderReady, orderReceiptAccess, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
 import { assertRoleAllows, assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -47,7 +48,7 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'start_gift_voucher_checkout', domain: 'goods', minimumRole: 'admin', requiredPermissions: { payments: ['read'] },
     description: 'Prepare a voucher order at the selected location and return its checkout link. The buyer reviews and pays on that page.',
     inputSchema: { product_variant_id: text, location_id: text, quantity: { type: 'integer', minimum: 1, maximum: 99 },
-      guest_name: text, guest_email: text, recipient_email: text, gift_message: text, idempotency_key: text },
+      guest_name: text, guest_email: text, recipient_email: text, gift_message: text, idempotency_key: { ...text, minLength: 1, maxLength: 200 } },
     required: ['product_variant_id', 'location_id', 'quantity', 'guest_name', 'guest_email', 'recipient_email', 'idempotency_key'],
     outputSchema: { type: 'object', properties: { checkout_url: text }, required: ['checkout_url'] } }),
 
@@ -97,12 +98,12 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
       const origin = await resolvePublicTenantOrigin(db, env, organizationId)
       if (!origin) throw new HTTPError({ statusCode: 409, message: 'The business website must be published to sell a gift voucher' })
       const purchase = await createOrderCheckout(db, env, {
-        organizationId, buyerUserId: principal.userId,
+        organizationId, buyerUserId: null,
         lines: [{ product_variant_id: args.product_variant_id, quantity: args.quantity }],
         delivery: { method: 'email', location_id: args.location_id }, shipping_details: null,
         guest: { name: args.guest_name, email: args.guest_email, phone: null },
         recipient_email: args.recipient_email, gift_message: args.gift_message, note: null, origin: null,
-        idempotencyKey: requiredString(args, 'idempotency_key'),
+        idempotencyKey: await tokenHash(JSON.stringify([principal.userId, requiredString(args, 'idempotency_key')])),
       })
       const url = new URL(purchase.pay_path, origin)
       url.hash = purchase.purchase_claim

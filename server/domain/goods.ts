@@ -467,7 +467,7 @@ export function orderSnapshotOf(snapshot: Record<string, unknown>): OrderSnapsho
 }
 
 export interface OrderCheckoutInput {
-  organizationId: string; buyerUserId: string; buyer?: ConnectedBuyer | null
+  organizationId: string; buyerUserId: string | null; buyer?: ConnectedBuyer | null
   lines: unknown; delivery: unknown; shipping_details: unknown; quote_revision?: unknown
   guest: { name: unknown; email: unknown; phone: unknown }; note: unknown
   recipient_email?: unknown; gift_message?: unknown

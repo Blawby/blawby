@@ -3551,7 +3551,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     db.prepare("INSERT INTO business_locations(id,organization_id,slug,title,status,timezone) VALUES('gift-branch',?,'gift-branch','Second studio','active','Asia/Bangkok')").bind(ORG),
     db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,details_json,created_by,updated_by) VALUES('item','gift-item',?,'Studio gift','studio-gift',?,'host','host')").bind(ORG,JSON.stringify({ gift_voucher: true })),
     db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('experience','gift-class',?,'Studio class','studio-class','host','host')").bind(ORG),
-    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,default_capacity,confirmation_mode,online_payment_required,created_by,updated_by) VALUES('gift-class',?,'slot',60,2,'instant',1,'host','host')").bind(ORG),
+    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,default_capacity,confirmation_mode,scheduling_mode,assigned_member_id,online_payment_required,created_by,updated_by) VALUES('gift-class',?,'slot',60,2,'instant','business','host-member',1,'host','host')").bind(ORG),
     ...['gift-item','gift-class'].map(id => db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,?,1,'host','host')").bind(ORG,id)),
     ...[['gift-item','studio',1],['gift-item','gift-branch',0],['gift-class','studio',1]].map(([id,location,active]) =>
      db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES(?,?,?,?,1,'host','host')").bind(ORG,id,location,active)),
@@ -3578,6 +3578,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    await processPaymentEvent(db, getStripe(env), { ...event, id: `${event.id}-duplicate`, type: 'payment_intent.succeeded' }, env)
    const sold = await listGiftVouchers(db, ORG)
    assert.deepEqual(sold.map(voucher => [voucher.amount, voucher.balance]), [[10000,10000],[10000,10000]])
+   await assert.rejects(() => quoteOrder(db, ORG, { lines: [{ product_variant_id: 'gift-value', quantity: 1 }], delivery }), orderError(409, 'OUT_OF_STOCK'))
    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE product_id='gift-class'").first('count'), 0)
    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM tasks WHERE subject_id=?").bind(sold[0]!.order_id).first('count'), 0)
    assert.equal((await readOrder(db, ORG, { orderId: sold[0]!.order_id }))?.delivery_method, 'email')
@@ -3616,7 +3617,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    await processPaymentEvent(db, getStripe(env), authorized(paymentId), env)
    const payment = await requirePayment(db, ORG, paymentId)
    assert.equal(payment.captured_amount, 2000)
-   assert.equal(await db.prepare("SELECT status FROM bookings WHERE id=?").bind(payment.subject_id).first('status'),'confirmed')
+   assert.deepEqual(await db.prepare("SELECT status,total_minor FROM bookings WHERE id=?").bind(payment.subject_id).first(),{status:'confirmed',total_minor:6000})
    await reconcileRefundState(db, getStripe(env), payment, {
     id:'re_gift_split', payment_intent:payment.stripe_payment_intent_id, created:Math.floor(Date.now()/1000), currency:'usd',
     amount:2000, status:'succeeded', reason:'requested_by_customer', metadata:{},
@@ -3630,12 +3631,15 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    const fixedCart = [{ product_variant_id: 'gift-value', quantity: 1 }]
    const fixedQuote = await quoteOrder(db, ORG, { lines: fixedCart, delivery })
    const fixedCheckout = await createOrderCheckout(db, env, {
-    organizationId: ORG, buyerUserId: 'guest', lines: fixedCart, delivery, shipping_details: null, quote_revision: fixedQuote.quote_revision,
+    organizationId: ORG, buyerUserId: null, lines: fixedCart, delivery, shipping_details: null, quote_revision: fixedQuote.quote_revision,
     guest: { name: 'Buyer', email: 'guest@example.com', phone: null }, note: null, recipient_email: 'verified@example.com',
     idempotencyKey: 'fixed-gift-order', origin: null,
    })
    statuses[fixedCheckout.payment_id] = 'requires_capture'
    await processPaymentEvent(db, getStripe(env), authorized(fixedCheckout.payment_id), env)
+   assert.equal((await requirePayment(db, ORG, fixedCheckout.payment_id)).buyer_user_id, null)
+   assert.equal((await returnOrderPayment(fixedCheckout)).kind, 'order')
+   assert.equal((await requirePayment(db, ORG, fixedCheckout.payment_id)).buyer_user_id, 'guest')
    const fixed = (await listGiftVouchers(db, ORG)).find(voucher => voucher.eligible_product_id === 'gift-class')
    assert.ok(fixed)
    const fixedCode = await giftVoucherCode(env, fixed.id)

@@ -357,7 +357,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
   {query:`UPDATE payment_authorizations SET consumed_at=COALESCE(consumed_at,?) WHERE payment_id=? AND approved_at IS NOT NULL AND action='refund' AND EXISTS(SELECT 1 FROM payment_refunds r WHERE r.id=? AND r.payment_id=payment_authorizations.payment_id AND r.idempotency_key='approved:'||payment_authorizations.id AND (payment_authorizations.amount IS NULL OR r.amount=payment_authorizations.amount) AND r.created_by=payment_authorizations.user_id)`,params:[now,payment.id,id]},
   ...owedAgain,
   ...(payment.subject_type==='booking' && payment.subject_id && voluntary ? [returnVoucherQuery(payment.organization_id,payment.subject_id,now,{
-   query:`EXISTS (SELECT 1 FROM payments WHERE id=? AND captured_amount>0 AND captured_amount=refunded_amount)
+   query:`d.payment_id=? AND EXISTS (SELECT 1 FROM payments WHERE id=d.payment_id AND captured_amount>0 AND captured_amount=refunded_amount)
      AND NOT EXISTS (SELECT 1 FROM bookings WHERE id=? AND cancellation_reason='guest_cancelled' AND product_session_id IS NULL)`,
    params:[payment.id,payment.subject_id],
   })] : []),

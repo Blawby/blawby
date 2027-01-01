@@ -649,7 +649,7 @@ export function visibleHomes(access: StayAccess, alias = 'c'): { sql: string; pa
   }
 }
 
-export function canManageStay(access: StayAccess): access is Extract<StayAccess, { manage: true }> {
+export function canManageStay(access: StayAccess): boolean {
   return access.manage && !access.operationalOnly
 }
 

@@ -331,13 +331,45 @@ async function closeRentInvoice(db: DbClient, env: Parameters<typeof paymentsStr
   await forgetRent(db, organizationId, payment)
 }
 
+/**
+ * The payment requests a lease no longer owes once its term ends: each names a month that `owes` does not keep.
+ * They are only read here, and refused while the tenant is paying one. `unpaid` holds the batch that ends the term to
+ * that reading, and `close` withdraws them once it is saved, so a term that could not end keeps every request. `invited`
+ * is an unanswered autopay invitation made for the dates the term no longer has.
+ */
+export async function requestsPastLeaseEnd(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, bookingId: string,
+  invited: RentSettings['autopay'], owes: (periodStart: string | null) => boolean) {
+  const open = await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
+    WHERE organization_id=? AND subject_id=? AND ${openRentLink} ORDER BY created_at, id`, [organizationId, bookingId])
+  const past = open.filter(row => {
+    const { request, installment } = JSON.parse(row.price_snapshot_json) as RentSnapshot
+    return (request?.covers ?? [installment]).some(month => !owes(month.period_start))
+  })
+  if ((await Promise.all(past.map(row => rentAtStripe(env, row)))).some(entry => entry.settling)) {
+    throw new HTTPError({ statusCode: 409, message: 'The tenant’s payment for rent after this date is processing. Wait for it before you change when the lease ends.' })
+  }
+  await pendingEnrollment(env, invited)
+  const ids = JSON.stringify(past.map(row => row.id))
+  return {
+    unpaid: { query: `SELECT CASE WHEN (SELECT COUNT(*) FROM payments WHERE id IN (SELECT value FROM json_each(?)) AND captured_amount=0)=?
+      THEN 1 ELSE json_extract('{}', 'RENT_PAYMENT_CHANGED') END`, params: [ids, past.length] } satisfies BatchQuery,
+    async close() {
+      const closed = await Promise.allSettled([...past.map(row => closeRentInvoice(db, env, organizationId, row, 'close')),
+        ...invited ? [withdrawRentInvitation(db, env, organizationId, bookingId, invited)] : []])
+      const failures = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+      if (failures.length) throw new HTTPError({ statusCode: 502, message: 'The lease was saved, but a request for rent after it ends is still open. Check the lease’s payment requests before the tenant pays it.',
+        cause: new AggregateError(failures, `Requests past the end of lease ${bookingId} are still open`) })
+    },
+  }
+}
+
 /** An invoice Stripe has closed can no longer be paid, so its row goes at once. */
 const forgetRent = (db: DbClient, organizationId: string, payment: OpenRentRow) =>
   execute(db, 'DELETE FROM payments WHERE id=? AND organization_id=? AND captured_amount=0', [payment.id, organizationId])
 
 type OpenRent = { row: OpenRentRow; invoice: Stripe.Invoice }
 
-async function rentAtStripe(env: CloudflareEnv, row: OpenRentRow): Promise<OpenRent & { settling: boolean }> {
+async function rentAtStripe(env: Parameters<typeof paymentsStripe>[0], row: OpenRentRow): Promise<OpenRent & { settling: boolean }> {
   const { invoice_id: invoiceId } = JSON.parse(row.price_snapshot_json) as RentSnapshot
   const invoice = await paymentsStripe(env, Boolean(row.livemode)).invoices.retrieve(invoiceId, { expand: ['payments.data.payment.payment_intent'] }, { stripeAccount: row.stripe_account_id })
   return { row, invoice, settling: invoice.status === 'paid' || Boolean(rentInvoiceProcessing(invoice)) }

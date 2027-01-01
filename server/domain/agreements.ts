@@ -22,6 +22,7 @@ import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { hasLeaseLength } from '~/server/domain/requests'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -45,6 +46,9 @@ export interface AgreementBooking {
   productKind: ProductKind
   status: string
   endsAt: string
+  /** A confirmed direct lease: finalizing it plans its end reminder and, for a first term, offers the move-in report. */
+  lease: boolean
+  moveInReport: boolean
   timezone: string
   /** The account that booked; it signs under the booking's guest name. */
   bookingUserId: string | null
@@ -111,7 +115,7 @@ function listingQuery(target: AgreementTarget): BatchQuery {
 
 function bookingQuery(target: AgreementTarget): BatchQuery {
   return {
-    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.ends_at, b.timezone, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
+    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.owner, b.channel, b.monthly_rate_minor, b.lease_renewal_of, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
         (SELECT name FROM organization WHERE id = b.organization_id) AS organization_name,
         EXISTS (SELECT 1 FROM media_placements tp JOIN media_assets ta ON ta.id = tp.asset_id AND ta.organization_id = tp.organization_id AND ta.status = 'active'
                  WHERE tp.organization_id = b.organization_id AND tp.owner_type = 'product' AND tp.owner_id = b.product_id AND tp.slot = 'agreement_template' AND tp.status = 'active') AS has_template
@@ -133,6 +137,29 @@ function signersQuery(target: AgreementTarget): BatchQuery {
 }
 
 /**
+ * The tenants of the lease this booking renews who are not guests in its conversation yet, as people the business may
+ * invite by email. Only choosing signers reads it: a booking's own screens never pay for it.
+ */
+export function renewalSignersQuery(target: AgreementTarget): BatchQuery {
+  return {
+    query: `SELECT '' AS user_id, NULL AS name, 1 AS anonymous, NULL AS email, json_extract(s.value, '$.name') AS booked_name,
+        lower(CASE WHEN json_extract(s.value, '$.key') LIKE 'email:%' THEN substr(json_extract(s.value, '$.key'), 7) ELSE u.email END) AS booked_email
+      FROM bookings b
+      JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
+      JOIN conversations old ON old.organization_id = b.organization_id AND old.booking_id = b.lease_renewal_of AND old.kind = 'booking'
+      JOIN messages m ON m.id = (SELECT id FROM messages WHERE conversation_id = old.id AND event_name IN ('agreement.sent', 'agreement.stored') ORDER BY sequence DESC LIMIT 1)
+      JOIN json_each(CASE m.event_name WHEN 'agreement.sent' THEN json_extract(m.payload_json, '$.signers')
+        ELSE json_array(json_object('key', 'email:' || json_extract(old.payload_json, '$.guest.email'), 'name', json_extract(old.payload_json, '$.guest.name'), 'role', 'guest')) END) s
+      LEFT JOIN user u ON 'user:' || u.id = json_extract(s.value, '$.key')
+     WHERE b.id = ${target.booking.sql} AND b.organization_id = ${target.organization.sql} AND json_extract(s.value, '$.role') = 'guest'
+       AND NOT EXISTS (SELECT 1 FROM conversation_participants p JOIN user seated ON seated.id = p.user_id WHERE p.conversation_id = c.id AND p.role = 'guest'
+         AND booked_email IN (CASE WHEN seated.emailVerified = 1 THEN lower(seated.email) END, lower(json_extract(c.payload_json, '$.guest.email'))))
+     ORDER BY s.key`,
+    params: [...target.booking.params, ...target.organization.params],
+  }
+}
+
+/**
  * Everything an agreement reads, as statements for one batch: the booking, its
  * conversation's agreement messages with their documents, the listing's
  * agreement and, for the business, the guests it may ask to sign. A reader of
@@ -147,18 +174,20 @@ type SignerRow = { user_id: string; name: string | null; anonymous: number; emai
 
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
-  const [bookingRows, records, listing, deposit, signers] = results
-  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; timezone: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
+  const [bookingRows, records, listing, deposit, signers, renewalSigners] = results
+  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; owner: string; channel: string; monthly_rate_minor: number | null; lease_renewal_of: string | null; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
+  const lease = row.kind === 'stay' && row.status === 'confirmed' && row.owner === 'app' && row.channel === 'direct' && hasLeaseLength(row)
   const booking: AgreementBooking = {
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
     productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
+    lease, moveInReport: lease && row.lease_renewal_of === null,
   }
   return {
     booking,
     records: records!.results as AgreementRecord[],
     listing: (listing!.results[0] as ListingDocument | undefined) ?? null,
-    signerRows: signers ? signers.results as SignerRow[] : null,
+    signerRows: signers ? [...signers.results, ...renewalSigners?.results ?? []] as SignerRow[] : null,
     deposit: presentDeposit(deposit!.results[0], locale),
     hasTemplate: row.has_template === 1,
   }
@@ -171,7 +200,8 @@ function conversationTarget(conversation: Pick<ConversationRow, 'organization_id
 
 /** One D1 round trip for the agreement and its booking, for a write or a document read. */
 async function readAgreement(db: DbClient, conversation: Pick<ConversationRow, 'organization_id' | 'booking_id' | 'kind'>, withSigners = false, locale = 'en') {
-  return agreementFromResults(await executeBatch(db, agreementQueries(conversationTarget(conversation), withSigners), { operation: 'Read booking agreement' }), locale)
+  const target = conversationTarget(conversation)
+  return agreementFromResults(await executeBatch(db, [...agreementQueries(target, withSigners), ...withSigners ? [renewalSignersQuery(target)] : []], { operation: 'Read booking agreement' }), locale)
 }
 
 function payload(record: Pick<MessageRow, 'payload_json'>): unknown {
@@ -266,6 +296,18 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
   }
 }
 
+/** The people named by the finalized lease, before a condition report selects its recipients. */
+export function finalizedLeaseTenants(read: ReturnType<typeof agreementFromResults>) {
+  const { booking, records, listing, signerRows } = read
+  const state = agreementState(records, listing, booking, new Date().toISOString())
+  if (state?.request?.event_name === 'agreement.stored') {
+    const guest = signerRows?.find(row => row.booked_email && row.booked_name)
+    return guest ? [{ key: `email:${guest.booked_email!.toLowerCase()}`, name: guest.booked_name! }] : []
+  }
+  if (!state?.signers.length || state.signers.some(signer => !signer.signature)) return null
+  return state.signers.filter(signer => signer.role === 'guest').map(({ key, name }) => ({ key, name }))
+}
+
 /** The booking's agreement as this viewer reads it, from `agreementFromResults`, or null when it has none. */
 export async function presentBookingAgreement(env: AgreementLinkEnv, read: Pick<ReturnType<typeof agreementFromResults>, 'booking' | 'records' | 'listing' | 'signerRows'>, viewer: AgreementViewer | null, locale = 'en'): Promise<BookingAgreement | null> {
   // A booking's documents are read by its guests and by the business that may change them, not by a member who only works the booking.
@@ -330,9 +372,13 @@ export async function storeAgreement(env: CloudflareEnv, conversation: Conversat
   const { booking } = await readAgreement(env.DB, conversation)
   const pdf = await readUploadedPdf(file)
   const label = agreementLabel(booking.productKind).toLowerCase()
-  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes) } })
+  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), ...booking.moveInReport ? { condition_report: true } : {} } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (booking.lease) {
+    const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
+    await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, writer.id)
+  }
 }
 
 /** A PDF placed on the agreement message written in the same batch: the file, its asset and the message commit together or not at all. */
@@ -498,9 +544,10 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const requestId = state.request?.id ?? null
   const occurredAt = new Date().toISOString()
   const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
+  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
-    payload: signed, occurredAt,
+    payload: { ...signed, ...completes && booking.moveInReport ? { condition_report: true } : {} }, occurredAt,
     dedupeKey: `agreement-signed:${requestId ?? `listing:${booking.bookingId}`}:${signerKey}`,
     // The signature is written only while its request stands: not withdrawn, and nothing sent after it.
     ...(requestId ? { guard: { sql: `NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (
@@ -509,7 +556,6 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   })
   // The last signature completes the document: the signed copy is drawn now and stored with it, so it is
   // the same file every time it is opened. Signing is ordered (guests, then the business), so one signer completes it.
-  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   try {
     if (!completes) {
       await executeBatch(env.DB, writer.queries, { operation: 'Sign agreement' })
@@ -540,6 +586,10 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   }
   if (!await findMessageByDedupeKey(env.DB, writer.dedupeKey)) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (completes && booking.lease) {
+    const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
+    await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, agreement.document_id)
+  }
 }
 
 const SIGNABLE_NAME = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Common}\p{Script=Inherited}]+$/u
@@ -738,15 +788,23 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
   return { bytes: new Uint8Array(await pdf.save({ updateFieldAppearances: false })), fileName: input.fileName.replace(/\.pdf$/i, '') + '-signed.pdf' }
 }
 
+/** Someone without an account in the conversation signs by the email they booked with. */
+function invitedSigner(guest: Pick<SignerRow, 'booked_email' | 'booked_name'>) {
+  const email = guest.booked_email?.trim().toLowerCase()
+  return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
+}
+
+/** `signers` with the renewed lease's tenants from `renewalSignersQuery`, before the business, which signs last. */
+export function withRenewalSigners(signers: ReturnType<typeof availableSigners>, rows: unknown[]): ReturnType<typeof availableSigners> {
+  return [...signers.filter(signer => signer.role === 'guest'), ...(rows as SignerRow[]).flatMap(invitedSigner), ...signers.filter(signer => signer.role === 'host')]
+}
+
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */
 function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
   // A guest with an account signs as it; one who booked without one is invited by the email they booked with.
   return [
     ...guests.flatMap(guest => {
-      if (guest.anonymous) {
-        const email = guest.booked_email?.trim().toLowerCase()
-        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
-      }
+      if (guest.anonymous) return invitedSigner(guest)
       // Whoever booked signs under the guest's name given for the booking, not the account's.
       const name = guest.user_id === booking.bookingUserId ? booking.guestName : guest.name?.trim()
       return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const }] : []

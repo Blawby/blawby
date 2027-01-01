@@ -194,9 +194,12 @@ function presentEntries(
     if (isEventMessage(message)) {
       // Every party to an agreement signs as themselves, so its record names each one.
       const actor = conversationEventActor(message, { userId, primaryGuestId: conversation.user_id, buyer: guestViewer, name, guestName, organizationName: context.organization_name })
+      const conditionReport = guestViewer && (message.event_name === 'agreement.signed' || message.event_name === 'agreement.stored')
+        && parseMessagePayload(message).condition_report === true
       items.push({ type: 'event', id: message.id, sequence: message.sequence, sent_at: message.occurred_at,
         text: conversationEventText(message, actor, guestName, guestViewer, Boolean(airbnb), locale, context.product_kind, context.vertical, context.order_number, mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
-        ...(message.event_name === 'agreement.sent' ? { agreement: true as const } : {}) })
+        ...(message.event_name === 'agreement.sent' ? { agreement: true as const } : {}),
+        ...conditionReport ? { link: { label: platformText(locale, 'cms.condition_move_in'), endpoint: `/api/messages/${encodeURIComponent(conversation.id)}/condition-report` } } : {} })
       continue
     }
     const payload = parseMessagePayload(message)
@@ -252,6 +255,7 @@ function presentEntries(
     const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
     if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
     if (payload.links) projected.links = payload.links as MessageLink[]
+
     if (readers && mine) projected.receipt = teamReceipt(message.sequence, userId, readers, locale)
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null

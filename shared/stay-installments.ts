@@ -122,6 +122,15 @@ export function contractualRentPeriods(stay: { check_in_date: string; check_out_
   return last === null || (periods[0]?.due_on === first && periods.at(-1)?.due_on === last) ? periods : null
 }
 
+/** A signed schedule's due days over a new fixed term: every one that falls in it. Null when none does. */
+export function renewedRentSchedule(schedule: RentSchedule, day: number, term: { check_in_date: string; check_out_date: string }): RentSchedule | null {
+  const { second_due_day, second_amount_minor } = schedule
+  const dues = calendarMonths(term.check_in_date, term.check_out_date)
+    .flatMap(month => [day, ...second_due_day === undefined ? [] : [second_due_day]].map(due => rentDueOn(month.period_start, due)))
+    .filter(due => due >= term.check_in_date && due < term.check_out_date)
+  return dues.length ? { first_due_on: dues[0]!, last_due_on: dues.at(-1)!, ...second_due_day === undefined ? {} : { second_due_day, second_amount_minor } } : null
+}
+
 /** What a stay at a monthly rate costs in all: its months added up. */
 export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number }): number {
   return monthlyRatePeriods(stay).reduce((sum, period) => sum + period.amount_minor, 0)

@@ -22,7 +22,7 @@ export interface DepositTarget {
 
 const ENTRY_PURPOSES = `('deposit', 'deposit_withheld')`
 /** What the business holds of a booking's deposit: received less returned and kept. `organization` and `booking` are SQL terms. */
-const depositHeldSql = (organization: string, booking: string) => `(SELECT COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0)
+export const depositHeldSql = (organization: string, booking: string) => `(SELECT COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0)
   FROM offline_payments WHERE organization_id = ${organization} AND booking_id = ${booking} AND purpose IN ${ENTRY_PURPOSES})`
 const HELD_SQL = depositHeldSql('?', '?')
 /** Everything received toward a booking's deposit, whatever was later returned or kept: what is compared with what was asked for. */
@@ -81,13 +81,19 @@ function fail(statusCode: number, code: string, message: string, field: string):
 
 export interface DepositActor { organizationId: string; actorId: string }
 
+/** A renewed lease's deposit is on its new term, so a write names the booking only while it has none. */
+const renewedSql = (booking: string) => `EXISTS (SELECT 1 FROM bookings renewal WHERE renewal.lease_renewal_of = ${booking} AND renewal.status <> 'cancelled')`
+
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null }>(db,
-    'SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?', [actor.organizationId, bookingId])
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null; renewed: number }>(db,
+    `SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id,
+      ${renewedSql('b.id')} AS renewed
+      FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?`, [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
   if (booking.owner === 'channel') fail(409, 'CHANNEL_OWNED', 'This booking’s deposit is handled by the channel it came from', 'booking_id')
+  if (booking.renewed) fail(409, 'LEASE_RENEWED', 'This lease was renewed, so its deposit is on the new term. Change it there.', 'booking_id')
   if (!booking.currency) fail(409, 'BOOKING_HAS_NO_CURRENCY', 'The business has no currency to hold a deposit in', 'booking_id')
   return booking
 }
@@ -100,12 +106,15 @@ export async function setBookingDeposit(db: DbClient, env: GuestInboxPublication
   const now = new Date().toISOString()
   await executeBatch(db, [
     { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ? AND deposit_minor IS NOT ?
-        AND (? IS NULL OR status <> 'cancelled')`, params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, depositMinor] },
+        AND (? IS NULL OR status <> 'cancelled') AND NOT ${renewedSql('bookings.id')}`, params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, depositMinor] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ], { operation: 'Set booking deposit' })
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
-  if ((saved?.required_minor ?? null) !== depositMinor) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
+  if ((saved?.required_minor ?? null) !== depositMinor) {
+    await depositBooking(db, actor, bookingId)
+    fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
+  }
   // Open dashboards read again what the booking owes.
   await publishBusinessInvalidation(env, actor.organizationId)
   return saved
@@ -164,10 +173,10 @@ export async function recordDepositEntry(db: DbClient, env: GuestInboxPublicatio
     {
       query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, reference, note, purpose, idempotency_key, created_at, created_by)
               SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-               WHERE NOT EXISTS (SELECT 1 FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?)
+               WHERE NOT EXISTS (SELECT 1 FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?) AND NOT ${renewedSql('?')}
                  AND (? = 'received' OR ${HELD_SQL} >= ?)`,
       params: [id, actor.organizationId, bookingId, signed, booking.currency, method, paidOn, reference, note, purpose, key, now, actor.actorId,
-        actor.organizationId, key, kind, actor.organizationId, bookingId, amount],
+        actor.organizationId, key, bookingId, kind, actor.organizationId, bookingId, amount],
     },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_recorded', entityType: 'booking', entityId: bookingId, metadata: { entry_id: id, kind, amount_minor: amount }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
@@ -175,6 +184,7 @@ export async function recordDepositEntry(db: DbClient, env: GuestInboxPublicatio
   if ((inserted?.meta.changes ?? 0) === 0) {
     const concurrent = await replay()
     if (concurrent) return concurrent
+    await depositBooking(db, actor, bookingId)
     fail(409, 'DEPOSIT_INSUFFICIENT', `Only what is held can be ${kind === 'returned' ? 'returned' : 'kept'}`, 'amount_minor')
   }
   const recorded = await replay()
@@ -188,7 +198,7 @@ export async function deleteDepositEntry(db: DbClient, env: GuestInboxPublicatio
   const booking = await depositBooking(db, actor, bookingId)
   const [deleted] = await executeBatch(db, [
     {
-      query: `DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN ${ENTRY_PURPOSES}
+      query: `DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN ${ENTRY_PURPOSES} AND NOT ${renewedSql('offline_payments.booking_id')}
                 AND (purpose <> 'deposit' OR amount_minor < 0 OR ${HELD_SQL} >= amount_minor)`,
       params: [actor.organizationId, bookingId, entryId, actor.organizationId, bookingId],
     },
@@ -197,6 +207,7 @@ export async function deleteDepositEntry(db: DbClient, env: GuestInboxPublicatio
   ], { operation: 'Delete deposit entry' })
   const deposit = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((deleted?.meta.changes ?? 0) === 0) {
+    await depositBooking(db, actor, bookingId)
     if (deposit?.entries.some(entry => entry.id === entryId)) fail(409, 'DEPOSIT_IN_USE', 'Part of this receipt was already returned or kept. Remove those entries first.', 'entry_id')
     fail(404, 'ENTRY_NOT_FOUND', 'That deposit entry is not on this booking', 'entry_id')
   }

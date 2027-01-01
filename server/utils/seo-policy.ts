@@ -89,7 +89,7 @@ export function isPrivateSeoPath(pathname: string, options?: { isPlatform?: bool
 // Account and guest access pages can render viewer language or capability data.
 const UNSHARED_HTML_PREFIXES = [
   '/account', '/admin', '/app/return', '/accept-invitation', '/booking-changes', '/bookings',
-  '/forgot-password', '/login', '/memberships', '/messages/invite', '/newsletter/confirm', '/pay',
+  '/condition-report', '/forgot-password', '/login', '/memberships', '/messages/invite', '/newsletter/confirm', '/pay',
   '/rent-autopay', '/reset-password', '/review-submit', '/signup', '/unsubscribe', '/_nuxt', '/assets', '/_ipx',
 ]
 

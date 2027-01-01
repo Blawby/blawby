@@ -128,7 +128,7 @@ interface ConversationMessageFields {
 export type ConversationEntry =
   | { type: 'day'; id: string; label: string }
   /** `agreement` marks the booking's agreement record, which opens the agreement to read or sign. */
-  | { type: 'event'; id: string; sequence: number; text: string; sent_at: string; agreement?: true }
+  | { type: 'event'; id: string; sequence: number; text: string; sent_at: string; agreement?: true; link?: { label: string; endpoint: string } }
   | ConversationMessage
 
 export interface ConversationParticipant {

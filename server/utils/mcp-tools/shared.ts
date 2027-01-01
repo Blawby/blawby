@@ -190,7 +190,7 @@ export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementO
   const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => !slot.startsWith('parallax_') && isEditableMediaPlacement({ owner_type: ownerType, slot })
     && !options.excludedFixedSlots?.includes(slot))
   const indexedSlots = INDEXED_MEDIA_PLACEMENT_SLOTS.filter(entry => entry.ownerType === ownerType)
-    .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: [entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
+    .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: ['example' in entry ? entry.example : entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
   if (!slots.length && !indexedSlots.length) return null
   const fixedSlots = { type: 'string', enum: slots }
   return indexedSlots.length ? { anyOf: [...(slots.length ? [fixedSlots] : []), ...indexedSlots] } : fixedSlots
@@ -960,6 +960,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Replaces the home's checklist and its reference photos; a new item gets a new id each time.
   set_home_turnover_checklist: { ...D, effects: ['delete'] },
   get_turnover_requirements: R,
+  get_lease_condition_report: R,
+  save_lease_condition_report: { ...send, effects: ['send', 'delete'] },
   list_turnover_submissions: R,
   get_turnover_submission_photos: R,
   get_home_team: R,

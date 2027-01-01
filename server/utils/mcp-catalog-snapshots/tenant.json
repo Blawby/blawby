@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:ac98b044f52073931bca02bc4dcbb8afdc287ff9428c1d47599e4b0897ed1c0e",
+  "documentationFingerprint": "sha256:60fb054630a2322a3d18e3501bf8eaece687683e872fc33c2643d6d57731e7c2",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -40049,6 +40049,103 @@
         }
       ],
       "domain": "goods",
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "get_lease_condition_report",
+      "title": "Get lease condition report",
+      "description": "Read a lease inspection, the available rooms and tenants, and suggested deductions for a move-out report. Compare by room and item with the move_in report.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "move_in",
+              "move_out"
+            ],
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "photo_urls": {
+            "type": "object"
+          },
+          "proposed_deductions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "report": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rooms": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tenants": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "report",
+          "rooms",
+          "tenants",
+          "photo_urls",
+          "proposed_deductions"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get lease condition report"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86927,6 +87024,183 @@
       "uiResourceUri": null
     },
     {
+      "name": "save_lease_condition_report",
+      "title": "Save lease condition report",
+      "description": "Change a lease inspection. Start with select_tenants (version 0 for a new report), confirm_spaces, save_item for each item, then submit to lock the report and email the chosen tenants. Use the version returned by the last read. Use remove_item for an item the room does not have. Removing a room deletes its saved item conditions. Photos must be uploaded in the report screen.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "select_tenants",
+              "confirm_spaces",
+              "save_item",
+              "remove_item",
+              "submit"
+            ],
+            "type": "string"
+          },
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "cost_minor": {
+            "description": "Whole minor units of the organization currency, e.g. cents.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "item": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "move_in",
+              "move_out"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "photo_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "rating": {
+            "enum": [
+              "good",
+              "cosmetic",
+              "repair"
+            ],
+            "type": "string"
+          },
+          "room": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "rooms": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "tenant_keys": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking_id",
+          "kind",
+          "action",
+          "version"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "photo_urls": {
+            "type": "object"
+          },
+          "proposed_deductions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "report": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rooms": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tenants": {
+            "items": {
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "report",
+          "rooms",
+          "tenants",
+          "photo_urls",
+          "proposed_deductions"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Save lease condition report"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "effects": [
+        "send",
+        "delete"
+      ],
+      "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "save_media_attachment",
       "title": "Save media attachment",
       "description": "Save an image, video with poster, PDF or Markdown file, and optionally place it. A PDF in a product’s agreement slot is what guests sign when booking. checklist_product_id stores a private turnover reference photo instead.",
@@ -87079,6 +87353,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
+                        ],
+                        "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                         "type": "string"
                       },
                       {
@@ -87380,6 +87661,13 @@
                               "turnover_checklist.item_1"
                             ],
                             "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                            "type": "string"
+                          },
+                          {
+                            "examples": [
+                              "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
+                            ],
+                            "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                             "type": "string"
                           },
                           {
@@ -90028,6 +90316,13 @@
                       },
                       {
                         "examples": [
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
+                        ],
+                        "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
                           "check_in.upload-item_1"
                         ],
                         "pattern": "^check_in\\.upload-[A-Za-z0-9_-]{1,64}$",
@@ -90485,6 +90780,13 @@
                           "turnover_checklist.item_1"
                         ],
                         "pattern": "^turnover_checklist\\.[A-Za-z0-9_-]{1,64}$",
+                        "type": "string"
+                      },
+                      {
+                        "examples": [
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
+                        ],
+                        "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                         "type": "string"
                       },
                       {
@@ -127013,8 +127315,8 @@
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "save_media_attachment": "sha256:3f9f3f03438a24437f0ffe72b6054ca9c8f9502220d4454777b2dd9d25ad21c3",
-        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b"
+        "save_media_attachment": "sha256:265b1311f4e496d64253e2c0ac03e54c661878078217da568c25c07010c4a137",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a"
       }
     },
     {
@@ -127056,7 +127358,7 @@
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a",
         "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
@@ -127074,8 +127376,8 @@
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "save_media_attachment": "sha256:3f9f3f03438a24437f0ffe72b6054ca9c8f9502220d4454777b2dd9d25ad21c3",
-        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b"
+        "save_media_attachment": "sha256:265b1311f4e496d64253e2c0ac03e54c661878078217da568c25c07010c4a137",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a"
       }
     },
     {
@@ -127135,7 +127437,7 @@
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a",
         "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca",
         "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }

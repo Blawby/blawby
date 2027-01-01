@@ -1,8 +1,10 @@
+import { bookingDay, hasLeaseLength } from '~/server/domain/requests'
+import { bookingEditorPath } from '~/shared/messages-contract'
 import type { MessageLink } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryAll, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { rentSettingQuery, rentSettingRefused, rentState, rentBooking, rentSettings, writeRentSetting } from '~/server/domain/rent-settings'
+import { rentSettingQuery, rentSettingRefused, rentState, rentBooking, rentSettings, writeRentSetting, type RentSettings } from '~/server/domain/rent-settings'
 import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { hmacHex, timingSafeEqual } from '~/server/utils/reply-address'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -53,7 +55,15 @@ export async function unsubscribeRentReminders(db: DbClient, env: CloudflareEnv,
 
 export async function planRentReminders(db: DbClient, organizationId: string, bookingId: string, now = new Date().toISOString()) {
   const state = await rentState(db, organizationId, bookingId, new Date(now))
-  const email = state?.booking.guest_email?.toLowerCase()
+  await executeBatch(db, rentReminderQueries(organizationId, bookingId, state && { ...state, guest_email: state.booking.guest_email }, now), { operation: 'Plan rent reminders' })
+}
+
+/** A booking's reminders as statements, for the batch of the operation that creates its rent. */
+export function rentReminderQueries(organizationId: string, bookingId: string, state: {
+  stay: { product_id: string; timezone: string }; guest_email: string | null; settings: RentSettings
+  periods: readonly { period_start: string; due_on: string; amount_minor: number; paid_minor: number }[]
+} | null, now: string): BatchQuery[] {
+  const email = state?.guest_email?.toLowerCase()
   const enabledAt = state?.settings.reminders_enabled_at
   const periods = state && enabledAt && email && email !== state.settings.reminder_opt_out_email
     ? state.periods.filter(period => period.due_on >= localDateAt(new Date(enabledAt), state.stay.timezone) && period.amount_minor > period.paid_minor)
@@ -64,7 +74,7 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
   })).filter(reminder => reminder.due_at >= enabledAt!)
   // The outbox owns scheduling and delivery history. Keep sent rows and allow a
   // still-future reminder that was disabled to be restored on explicit re-enable.
-  await executeBatch(db, [
+  return [
     { query: `UPDATE scheduled_guest_messages SET status='cancelled', error_code='rent_reminder_not_needed', reason=NULL, updated_at=?
       WHERE organization_id=? AND booking_id=? AND substr(id,1,length(?))=? AND status='pending'
       AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE json_extract(value,'$.id')=scheduled_guest_messages.id
@@ -78,7 +88,7 @@ export async function planRentReminders(db: DbClient, organizationId: string, bo
         WHERE scheduled_guest_messages.status IN ('cancelled','pending')`,
       params: [organizationId, state.stay.product_id, bookingId, TITLE, TITLE, state.stay.timezone, now, now, JSON.stringify(reminders), now],
     }] : []),
-  ], { operation: 'Plan rent reminders' })
+  ]
 }
 
 export async function rentReminderMessage(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, id: string, now: string): Promise<{ body: string; links: MessageLink[] } | null> {
@@ -121,16 +131,31 @@ const onlinePaidIs = (organizationId: string, bookingId: string, payments: reado
   params: [payments.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0), organizationId, bookingId],
 })
 
-/** Prepare the new rent month even when the host collects rent outside Blawby. */
-export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, now: string): Promise<string | null> {
+/**
+ * Prepare the new rent month even when the host collects rent outside Blawby. Each lease is its own work: one that
+ * fails is returned with its reason, and the others are still planned.
+ */
+export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, now: string): Promise<{ next: string | null; failures: Error[] }> {
   const bookings = await queryAll<{ id: string; timezone: string }>(db, `SELECT id,timezone FROM bookings
     WHERE organization_id=? AND status='confirmed' AND owner='app' AND channel='direct' AND product_session_id IS NULL
       AND json_type(rent_settings_json,'$.rent_schedule.last_due_on')='null'
       AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS NULL`, [organizationId])
-  let next: string | null = null
+  const { next: reminder, failures } = await maintainLeaseEndReminders(db, env, organizationId, now)
+  let next = reminder
   for (const { id, timezone } of bookings) {
+    const wake = localDateTimeToInstant(nextRentMonth(localDateAt(new Date(now), timezone)), '00:00', timezone, 'compatible').toISOString()
+    if (next === null || wake < next) next = wake
+    try {
+      await maintainRent(id)
+    } catch (cause) {
+      failures.push(new Error(`Rent of ${id} could not be planned`, { cause }))
+    }
+  }
+  return { next, failures }
+
+  async function maintainRent(id: string) {
     const state = await rentState(db, organizationId, id, new Date(now))
-    if (!state || state.settings.rent_schedule?.last_due_on !== null || state.settings.rent_schedule.stopped_on) continue
+    if (!state || state.settings.rent_schedule?.last_due_on !== null || state.settings.rent_schedule.stopped_on) return
     const online = onlinePaidIs(organizationId, id, state.money.online_payments)
     await executeBatch(db, [
       receiptsAre(organizationId, id, state.money.payments),
@@ -142,10 +167,7 @@ export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, orga
     ], { operation: 'Plan month-to-month rent tasks' })
     if (state.settings.autopay?.activated_at) await refreshRentAutopay(db, env, organizationId, id, null)
     if (state.settings.reminders_enabled_at) await planRentReminders(db, organizationId, id, now)
-    const wake = localDateTimeToInstant(nextRentMonth(localDateAt(new Date(now), timezone)), '00:00', timezone, 'compatible').toISOString()
-    if (next === null || wake < next) next = wake
   }
-  return next
 }
 
 export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string) {
@@ -182,4 +204,71 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   }
   await planRentReminders(db, organizationId, bookingId, now)
   return { stopped_on: stoppedOn }
+}
+
+interface LeaseReminder {
+  id: string; location_id: string | null; starts_at: string; ends_at: string; monthly_rate_minor: number | null; timezone: string; name: string; slug: string; home: string
+}
+
+/** A finalized fixed lease that still needs a decision from its host. */
+const leaseReminderSelect = `SELECT b.id,b.location_id,b.starts_at,b.ends_at,b.monthly_rate_minor,b.timezone,o.name,o.slug,p.name AS home
+  FROM bookings b JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
+  JOIN organization o ON o.id=b.organization_id
+  JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
+  JOIN messages m ON m.id=(SELECT request.id FROM messages request WHERE request.conversation_id=c.id
+    AND (request.event_name IN ('agreement.sent','agreement.stored') OR request.event_name='agreement.signed' AND json_extract(request.payload_json,'$.request_id') IS NULL) ORDER BY request.sequence DESC LIMIT 1)
+  WHERE b.organization_id=? AND b.product_session_id IS NULL AND b.status='confirmed' AND b.owner='app' AND b.channel='direct'
+    AND b.lease_end_confirmed_at IS NULL AND COALESCE(json_type(b.rent_settings_json,'$.rent_schedule.last_due_on'),'missing') <> 'null'
+    AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id=c.id AND x.event_name='agreement.cancelled' AND json_extract(x.payload_json,'$.request_id')=m.id)
+    AND (m.event_name='agreement.stored' OR EXISTS (SELECT 1 FROM messages x JOIN media_placements a ON a.organization_id=b.organization_id
+      AND a.owner_type='message' AND a.owner_id=x.id AND a.slot='agreement' AND a.status='active' WHERE x.conversation_id=c.id
+      AND x.event_name='agreement.signed' AND (x.id=m.id OR json_extract(x.payload_json,'$.request_id')=m.id)))
+    AND NOT EXISTS (SELECT 1 FROM activity_entries a WHERE a.organization_id=b.organization_id AND a.dedupe_key='alert:lease-end:' || b.id || ':' || b.ends_at)`
+
+function leaseReminderDue(lease: LeaseReminder) {
+  const end = bookingDay(lease.ends_at, lease.timezone)
+  return localDateTimeToInstant(addLocalDays(end, -14), '10:00', lease.timezone, 'compatible').toISOString()
+}
+
+export async function planLeaseEndReminder(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string) {
+  const [lease] = await queryAll<LeaseReminder>(db, `${leaseReminderSelect} AND b.id=?`, [organizationId, bookingId])
+  if (lease && hasLeaseLength(lease) && bookingDay(lease.ends_at, lease.timezone) >= localDateAt(new Date(), lease.timezone)) {
+    await scheduleBusinessWake(env, organizationId, 'rent', Math.max(Date.now(), Date.parse(leaseReminderDue(lease))))
+  }
+}
+
+async function maintainLeaseEndReminders(db: DbClient, env: CloudflareEnv, organizationId: string, now: string) {
+  const leases = await queryAll<LeaseReminder>(db, `${leaseReminderSelect} AND substr(b.ends_at,1,10)>=date(?, '-2 days')`, [organizationId, now])
+  let next: string | null = null
+  const failures: Error[] = []
+  for (const lease of leases) {
+    if (!hasLeaseLength(lease)) continue
+    const end = bookingDay(lease.ends_at, lease.timezone)
+    if (end < localDateAt(new Date(now), lease.timezone)) continue
+    const due = leaseReminderDue(lease)
+    if (due > now) {
+      if (next === null || due < next) next = due
+      continue
+    }
+    try {
+      await notifyLeaseEnd(lease, end)
+    } catch (cause) {
+      failures.push(new Error(`The lease-end reminder of ${lease.id} could not be sent`, { cause }))
+    }
+  }
+  return { next, failures }
+
+  async function notifyLeaseEnd(lease: LeaseReminder, end: string) {
+    const { notifyOwner } = await import('~/server/utils/notifications')
+    const path = `${bookingEditorPath(lease.slug, lease.id)}/lease-end`
+    const heading = `Your lease ends ${formatCalendarDate(end, 'en', { dateStyle: 'long' })}`
+    await notifyOwner(env, db, { organizationId, organizationName: lease.name, locationId: lease.location_id,
+      template: 'lease_end', title: heading, payload: { booking_id: lease.id, end_date: end, home: lease.home },
+      idempotencyKey: `lease-end:${lease.id}:${lease.ends_at}`, entity: { type: 'stay', id: lease.id }, surfaceDeliveryFailures: true,
+      message: { title: heading, subject: `${heading} · ${lease.home}`, preheader: lease.home, hero: null, facts: [],
+        category: 'reservations_bookings', emailPurpose: 'transactional', emailReason: `You receive booking notifications for ${lease.name}.`,
+        primaryAction: { label: 'Renew lease', url: new URL(`${path}/renew`, platformOrigin(env)).href },
+        secondaryAction: { label: 'End lease', url: new URL(`${path}/end`, platformOrigin(env)).href } },
+    })
+  }
 }

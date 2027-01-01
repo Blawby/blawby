@@ -28,7 +28,7 @@ import { stayCheckInMethods } from '~/shared/stay-listing'
 import type { pendingStayChangesFromRows } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
-import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { LONG_TERM_STAY_NIGHTS, bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -101,14 +101,21 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
 export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
   const today = `/dashboard/${encodeURIComponent(slug)}`
-  return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
+  if (typeof requested === 'string' && (workspaceTodayBack(slug, requested) || requested.startsWith(today + '/') && !requested.includes('..'))) return requested
+  return bookingEditorPath(slug, bookingId)
+}
+
+export function bookingScreenChild(slug: string, bookingId: string, back: string, leaf: string) {
+  return workspaceTodayBack(slug, back)
+    ? childAddress(bookingEditorPath(slug, bookingId), leaf, { back })
+    : childAddress(back, leaf)
 }
 
 /** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
 const openerOf = (slug: string, base: string) => base === `/dashboard/${encodeURIComponent(slug)}` ? 'today' : base.slice(`/dashboard/${encodeURIComponent(slug)}/`.length)
 
 /** What a screen of a reservation draws from: the staff read of the booking, its Airbnb guest review for whoever writes it, the query of the document path it is drawn at and its own rows. */
-export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; guestReview?: D1Result; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; guestReview?: D1Result; agreementRows: D1Result[]; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
 
 /** What requesting money for a booking is decided from, read in the page's batch: what it owes, and whether the business takes payments. */
 export const moneyRequestQueries = (bookingId: string): BatchQuery[] => [
@@ -155,17 +162,17 @@ export function bookingPane<T>(event: H3Event, slug: string, bookingId: string, 
       if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
       // Whoever may change the booking and open its conversation reviews its guest, as guestReviewQuery decides for the review's own screen.
       const guestReview = viewer.can_open_conversation && (viewer.manages || viewer.assigned || viewer.operates) ? results.guestReview : undefined
-      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ details, guestReview }))
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ details, guestReview, agreementRows: results.agreement }))
       staffReads.set(own[0]!, read)
     }
-    const { details, guestReview } = await read
+    const { details, guestReview, agreementRows } = await read
     // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
     const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
       : new URL(at, 'https://dashboard.local').searchParams
-    return draw({ read: details, guestReview, query, rows: rows.slice(plan.queries.length), member })
+    return draw({ read: details, guestReview, agreementRows, query, rows: rows.slice(plan.queries.length), member })
   } }
 }
-const staffReads = new WeakMap<D1Result, Promise<{ details: BookingDraw['read']; guestReview?: D1Result }>>()
+const staffReads = new WeakMap<D1Result, Promise<{ details: BookingDraw['read']; guestReview?: D1Result; agreementRows: D1Result[] }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
 export const bookingDetailPane = (event: H3Event, slug: string, bookingId: string, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
@@ -414,6 +421,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (conversation && agreement !== undefined && (agreement || (signers && !freeTable))) {
     add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
+  }
+  if (managed?.owner === 'app' && managed.channel === 'direct' && managed.status === 'confirmed'
+    && (managed.monthly_rate_minor != null || managed.lease_end_confirmed_at !== null || calendarDayOffset(managed.check_in_date, managed.check_out_date) >= LONG_TERM_STAY_NIGHTS)
+    && (agreement?.status === 'signed' || agreement?.status === 'stored')) {
+    add({ id: 'condition-move-in', group: 'details', label: t('condition_move_in'), icon: 'i-lucide-clipboard-list', to: bookingScreenChild(slug, bookingId, base, 'condition-reports/move_in') })
+    add({ id: 'lease-end', group: 'details', label: t('lease_end'), icon: 'i-lucide-calendar-days', to: bookingScreenChild(slug, bookingId, base, 'lease-end') })
   }
   const deposit = 'deposit' in record ? record.deposit : null
   if (deposit && isCurrencyCode(deposit.currency)) {

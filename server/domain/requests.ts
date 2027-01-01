@@ -1,3 +1,5 @@
+import { calendarDayOffset } from '~/shared/calendar-date'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { initialConversationParticipants, initialListingParticipants } from '~/server/domain/conversation-participants'
 import { openingMessageQueries } from '~/server/domain/guest-threads/opening'
@@ -167,6 +169,11 @@ export const GUEST_ACCOUNT_READABLE_SQL = `(COALESCE("isAnonymous", 0) = 0 OR EX
 /** The local day a stored booking end falls on, in the booking's timezone. */
 export function bookingDay(value: string, timezone: string): string {
   return isBookingDay(value) ? value : localDateAt(new Date(value), timezone)
+}
+
+export function hasLeaseLength(booking: { starts_at: string; ends_at: string; timezone: string; monthly_rate_minor: number | null }) {
+  const { starts_at, ends_at, timezone, monthly_rate_minor } = booking
+  return monthly_rate_minor !== null || calendarDayOffset(bookingDay(starts_at, timezone), bookingDay(ends_at, timezone)) >= LONG_TERM_STAY_NIGHTS
 }
 
 /** Include every local day in the range, whether stored as a bare date or an instant. */

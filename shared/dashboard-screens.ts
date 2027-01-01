@@ -66,6 +66,18 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement', query: ['intent'] }], ['agreement/sign', 'sign', { component: 'agreement' }],
+  ['condition-reports/:condition_kind', 'condition-:condition_kind', { index: true, validate: { param: 'condition_kind', values: ['move_in', 'move_out'] } }],
+  ['condition-reports/:condition_kind/tenants', 'condition-:condition_kind-tenants'],
+  ['condition-reports/:condition_kind/spaces', 'condition-:condition_kind-spaces'],
+  ['condition-reports/:condition_kind/items', 'condition-:condition_kind-items', { index: true }],
+  ['condition-reports/:condition_kind/items/item', 'condition-:condition_kind-item', { query: ['condition_room', 'condition_item'] }],
+  ['condition-reports/:condition_kind/finish', 'condition-:condition_kind-finish'],
+  ['lease-end', 'lease-end', { index: true }], ['lease-end/end', 'lease-end-end'],
+  ['lease-end/renew', 'lease-end-renew', { index: true }], ['lease-end/renew/current', 'lease-end-current'],
+  ['lease-end/renew/term', 'lease-end-term', { query: ['lease_end_date'] }],
+  ['lease-end/renew/rent', 'lease-end-rent', { index: true, query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
+  ['lease-end/renew/rent/notice', 'lease-end-notice', { index: true, query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
+  ['lease-end/renew/rent/notice/edit', 'lease-end-rent-edit', { query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
   ['cancel', 'cancel'], ['change', 'change', { query: ['change_from'] }], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['extension_from', 'to', 'version'] }],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment', { query: ['period_start', 'rent_action'] }], ['person', 'person'], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
@@ -77,6 +89,7 @@ const bookingScreens = (root: string, detail: Partial<DashboardScreen>): Dashboa
     path: `${root}/${path}`, id: `booking-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra,
     // Preparing an agreement starts from the booking, where there may be no sent document to open beside it.
     ...(leaf === 'prepare' ? { under: root } : {}),
+    ...(['lease-end-notice', 'lease-end-rent-edit'].includes(leaf) ? { under: `${root}/lease-end/renew` } : {}),
   })),
 ]
 const BOOKING_SCREENS: readonly DashboardScreen[] = [

@@ -37,6 +37,7 @@ export const THREAD_LABEL_KEYS = [
   'cms.choose_when_this_message_is_sent',
   'cms.close',
   'cms.close_without_the_checklist',
+  'cms.condition_link_unavailable',
   'cms.confirmed',
   'cms.content_1_manage_value_1',
   'cms.content_1_suggested_replies',

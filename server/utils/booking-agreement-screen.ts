@@ -4,7 +4,8 @@ import { applicationLocale } from '~/server/utils/localization'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
-import { MAX_AGREEMENT_BYTES } from '~/server/domain/agreements'
+import { MAX_AGREEMENT_BYTES, renewalSignersQuery, withRenewalSigners } from '~/server/domain/agreements'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { agreementLabel, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -54,10 +55,11 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
 export function bookingAgreementPane(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown): MemberPane<AgreementScreen> {
   if (mode !== 'prepare' && mode !== 'sign') throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
-  return bookingPane(event, slug, bookingId, ({ read }) => agreementDocument(event, slug, bookingId, mode, intent, read))
+  return bookingPane(event, slug, bookingId, ({ read, rows }) => agreementDocument(event, slug, bookingId, mode, intent, read, rows[0]?.results ?? []),
+    mode === 'prepare' ? [renewalSignersQuery({ booking: { sql: '?', params: [bookingId] }, organization: { sql: BATCH_VIEWER.organization, params: [] } })] : [])
 }
 
-function agreementDocument(event: H3Event, slug: string, bookingId: string, mode: 'prepare' | 'sign', intent: unknown, read: BookingDraw['read']): AgreementScreen {
+function agreementDocument(event: H3Event, slug: string, bookingId: string, mode: 'prepare' | 'sign', intent: unknown, read: BookingDraw['read'], renewalSigners: unknown[]): AgreementScreen {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const record = read.booking
@@ -84,7 +86,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (deposit && !isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
   return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
-    signers, template: 'agreement_template' in record && record.agreement_template === true, term,
+    signers: withRenewalSigners(signers, renewalSigners), template: 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
       ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: childAddress(back, 'deposit') } : null,
     field_sizes: { signature: { width: 0.36, height: 0.05 }, date: { width: 0.18, height: 0.05 } },

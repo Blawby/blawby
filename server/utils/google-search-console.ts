@@ -83,15 +83,13 @@ export async function addSearchConsoleSite(accessToken: string, siteUrl: string)
 /**
  * The whole automated verification, in the order the outside world requires:
  * ask for the token, serve it, have Google look, then add the property.
- * `publish` is what makes the tag reachable — the public cache purge — and is
- * awaited before Google is asked to fetch.
+ * Storing the token records the site change, so the next page load serves the tag.
  */
 export async function verifyAndAddProperty(
   env: CloudflareEnv,
   organizationId: string,
   accountId: string,
   siteUrl: string,
-  publish: () => Promise<void>,
 ): Promise<void> {
   const { accessToken } = await linkedAccountAccessToken(env, accountId)
   const token = await requestVerificationToken(accessToken, siteUrl)
@@ -100,14 +98,12 @@ export async function verifyAndAddProperty(
   const selection = { account_id: accountId, target_id: siteUrl, target_name: siteUrl, verification_token: token }
   const revision = await storeIntegration(env.DB, organizationId, 'google_search_console', { ...selection, verified: false }, { revision: null })
   try {
-    await publish()
     await verifySiteOwnership(accessToken, siteUrl)
     await addSearchConsoleSite(accessToken, siteUrl)
   } catch (error) {
     // A property Google would not verify is not connected: the pending record
     // goes, and the tag stops being served, before the failure is reported.
     await deleteIntegration(env.DB, organizationId, 'google_search_console', { revision })
-    await publish()
     throw error
   }
   // A property Blawby verified keeps its token: Google re-checks the tag and

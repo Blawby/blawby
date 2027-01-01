@@ -5,7 +5,7 @@
        from sm up. -->
   <div class="flex flex-col gap-4 text-xs sm:flex-row sm:items-center sm:justify-between">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <p class="m-0">{{ t('legal.copyright', { year, name }) }}</p>
+      <p class="m-0">{{ t('legal.copyright', { year: organization.copyright_year, name }) }}</p>
       <!-- The accounts the owner connected in Integrations, and only those. -->
       <div v-if="socialProfiles.length" class="flex items-center gap-3">
         <a
@@ -84,7 +84,6 @@ const { social_profiles: socialProfiles, policies } = organization
 // Theme state is read from the one composable that owns it.
 const { value: theme, setPreference } = usePlatformTheme()
 const isDark = computed(() => theme.value === 'dark')
-const year = new Date().getFullYear()
 // Every tenant site credits Blawby, tagged so the platform's own analytics
 // can attribute the visit to the site and theme that sent it.
 const platformOrigin = useRuntimeConfig().public.siteUrl

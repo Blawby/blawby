@@ -6,6 +6,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { setTokenUtil } from 'better-auth/oauth2'
 import { createParser } from 'eventsource-parser'
 import { H3, H3Event } from 'h3'
+import { useStorage } from 'nitro/storage'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -32,6 +33,9 @@ import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } fr
 import type { BusinessToday, TodayCategory, TodayItem, TodayRange } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import messagesRoute from '../../server/api/messages/index.get.ts'
+import { readDashboardAnswer } from '../../server/utils/dashboard-first-paint.ts'
+import { resolveRequestTenant } from '../../server/utils/tenant-resolution.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
@@ -51,9 +55,8 @@ import taskFormRoute from '../../server/api/organizations/[organization_id]/task
 import mcpRoute from '../../server/api/mcp.ts'
 import { publicCacheRevision } from '../../server/utils/edge-cache.ts'
 import { listQa } from '../../server/utils/location-qa.ts'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { readDashboardSource } from '../ios-contract/dashboard-source.ts'
 import { applySchema } from './support/schema.ts'
 
 // Today's cards are the business's own bookings, read from the stored booked
@@ -276,18 +279,12 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
  * use a strict layout schema, including on the links below a filtered list.
  */
 async function releasedTaskSchema(screen: 'form' | 'today'): Promise<{ safeParse(value: unknown): { error?: { issues: unknown[] } } }> {
-  const revision = '684181c5d53d88270f84082b0a2e4607c5f05d01'
-  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
-  if (!existsSync(`${directory}/shared/today-screen.ts`)) {
-    mkdirSync(directory, { recursive: true })
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, stdio: 'pipe' })
-    git('init', '--quiet')
-    git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
-    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts',
-      'shared/today-screen.ts', 'shared/dashboard-layout.ts', 'shared/device-notifications.ts')
-  }
-  if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema
-  return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
+  // ios/dashboard-revision in blawby-ios-app contract/1.9.6-74.
+  const revision = readFileSync(new URL('../ios-contract/dashboard-revision', import.meta.url), 'utf8').trim()
+  return readDashboardSource(revision, async directory => {
+    if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema
+    return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
+  })
 }
 
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
@@ -1065,6 +1062,58 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const closedAt = await db.prepare('SELECT closed_at FROM tasks WHERE id = ?').bind(clean).first('closed_at')
     assert.deepEqual((await answer('today'))?.outcome, { note: 'Left the spare key inside.', photos: [], closed_at: closedAt, closed_by: 'Mia Torres' })
   } finally { await runtime.dispose() }
+})
+
+// D1 refuses a statement whose expressions nest past 100. Every screen's first paint carries the shell's reads, so one at the limit takes down the
+// whole dashboard the next time anything wraps it.
+test('every read of the dashboard first paint and Messages still runs inside 20 more levels of expression', { timeout: 180_000 }, async (t) => {
+  const { runtime, db, env, app, cookie } = await boot()
+  t.after(() => runtime.dispose())
+  const sent = new Map<string, unknown[]>()
+  const prepared = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  const binding = (client: D1Database): D1Database => new Proxy(client, { get(target, key) {
+    if (key === 'withSession') return (...args: Parameters<D1Database['withSession']>) => binding(target.withSession(...args) as unknown as D1Database)
+    if (key === 'batch') return (statements: D1PreparedStatement[]) => target.batch(statements.map(statement => prepared.get(statement) ?? statement))
+    if (key === 'prepare') return (query: string) => {
+      if (!sent.has(query)) sent.set(query, [])
+      const own = target.prepare(query)
+      const statement = new Proxy(own, { get(_, name) {
+        if (name === 'bind') return (...params: unknown[]) => {
+          sent.set(query, params)
+          return own.bind(...params)
+        }
+        const value = Reflect.get(own, name)
+        return typeof value === 'function' ? value.bind(own) : value
+      } })
+      prepared.set(statement, own)
+      return statement
+    }
+    const value = Reflect.get(target, key)
+    return typeof value === 'function' ? value.bind(target) : value
+  } })
+  env.DB = binding(db)
+  // The page's HTML is the web build's, and is not read here.
+  await useStorage('assets:expo-web').setItem('page.json', { html: '<script src="/_expo/static/js/web/entry-0.js" defer></script>' })
+  // A page's reads start where its request is resolved (server/middleware), before its handler.
+  app.get('/dashboard/**', async event => await resolveRequestTenant(event, event.url.pathname) ?? await readDashboardAnswer(event))
+  app.get('/api/messages', messagesRoute)
+  const screens = (Object.keys(ORGS) as Org[]).flatMap(org => ['', '?range=upcoming', '/calendar', '/messages', '/messages?unread=1'].map(path => `/dashboard/${org}${path}`)
+    .concat(`/api/messages?org=${org}&organization_id=${org}`))
+  for (const path of ['/dashboard/account', '/dashboard/account/messages', ...screens]) {
+    const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { cookie, host: 'proof.example', origin: 'https://proof.example' } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const body = await response.text()
+    assert.equal(response.status, 200, `${path}: ${body}`)
+    if (path.startsWith('/dashboard/')) assert.ok('paint' in JSON.parse(body), `${path}: ${body}`)
+  }
+  const reads = [...sent].filter(([query]) => /^\s*(SELECT|WITH)\b/i.test(query))
+  assert.ok(reads.some(([query]) => /has_unread/.test(query)), 'the shell read the unread dot')
+  const refused: string[] = []
+  for (const [query, params] of reads) {
+    await db.prepare(`SELECT 1 WHERE ${'NOT '.repeat(20)}EXISTS (SELECT 1 FROM (${query}))`).bind(...params).all()
+      .catch((error: Error) => refused.push(`${error.message}: ${query.replace(/\s+/g, ' ').slice(0, 300)}`))
+  }
+  assert.deepEqual(refused, [])
 })
 
 test('the dot is on exactly when the member has a task due today or earlier', { timeout: 180_000 }, async () => {

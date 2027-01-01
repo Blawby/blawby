@@ -1031,8 +1031,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
         ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AS assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
           WHERE m.id = ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
-        ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user, 'session')})`} AS session_conversation_id`}${turnover?.sql ?? ''}
+        ${range.guest ? 'NULL' : 'session_conversation.id'} AS session_conversation_id`}${turnover?.sql ?? ''}
       ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
@@ -1040,6 +1039,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
       ${range.timedOnly ? '' : 'LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id'}
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = ${location}
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+      ${range.guest || range.sessionConversations === false ? '' : `LEFT JOIN conversations session_conversation ON session_conversation.organization_id = b.organization_id AND session_conversation.kind = 'session'
+        AND session_conversation.product_session_id = b.product_session_id AND ${conversationMemberSql('session_conversation', viewer.user, 'session')}`}
      ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
        ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}
      ORDER BY ${range.search ? 'b.starts_at DESC, b.id LIMIT ? OFFSET ?' : 'b.starts_at, b.id'}`,

@@ -2,7 +2,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { deleteLocation } from '~/server/utils/location-management'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -17,7 +17,7 @@ export default defineHandler(async (event) => {
   if (result.status >= 400) {
     return jsonResponse(result.data, { status: result.status })
   }
-  await purgePublicResourceCacheNow(env, organizationId)
+  await publishBusinessInvalidation(env, organizationId)
 
   return jsonResponse({
     success: true, message: 'Location deleted successfully', organization_id: organizationId, location_id: locationId, }, { status: result.status })

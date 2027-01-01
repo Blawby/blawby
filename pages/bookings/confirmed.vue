@@ -107,7 +107,8 @@ const receiptTitle = computed(() => {
 })
 const receiptDescription = computed(() => confirmation.value?.status === 'cancelled'
   ? t(`site.${cancelPrefix.value}.cancelled_desc`, { date: when.value.date })
-  : t(confirmation.value?.status === 'pending' ? 'booking.pending_message' : 'booking.confirmed_message'))
+  : t(confirmation.value?.status === 'pending' ? 'booking.pending_message'
+    : cancelPrefix.value === 'consultation_cancel' ? 'booking.consultation_confirmed_message' : 'booking.confirmed_message'))
 
 // The link's fragment is its signature, not an anchor: the router finds nothing to scroll to and would keep the last page's offset.
 onMounted(async () => {

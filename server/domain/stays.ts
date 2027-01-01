@@ -4,6 +4,7 @@ import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmati
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-routes'
+import { createReplayableReservationCancelToken, hashReservationCancelToken, TOKEN_TTL_DAYS } from '~/server/utils/reservation-cancel-token'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
@@ -11,7 +12,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { calendarDayOffset } from '~/shared/calendar-date'
-import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
+import { listingGrantJoin, listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 import { PUBLIC_PROVIDER_JSON_SQL, PUBLISHED_PROFILE_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
@@ -75,7 +76,7 @@ import { CHECK_IN_UPLOAD_SLOT, mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
-import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { requireStays } from '~/server/utils/cms-capabilities'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -591,6 +592,16 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
 /** The homes whose calendar a member reads: the homes they look after or operate, and the homes a cleaner is assigned to. */
 export function homeCalendarMemberScope(alias: string, member: string, role: string) {
   return `(${stayHomeMemberScope(alias, member, role)} OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'cleaning_calendar', role)})`
+}
+
+/** `homeCalendarMemberScope` for a statement that can join what the member holds of each home. */
+export function homeCalendarMemberJoin(alias: string, member: string, role: string) {
+  const grant = (action: 'calendar' | 'cleaning_calendar') => listingGrantJoin(`${alias}.organization_id`, `${alias}.product_id`, member, action, role)
+  return {
+    join: `LEFT JOIN product_booking_configs looked_after ON looked_after.organization_id = ${alias}.organization_id AND looked_after.product_id = ${alias}.product_id
+      ${grant('calendar').join}`,
+    sql: `((${roleMatchesSql(role, assignedOperationsRoles)} AND looked_after.assigned_member_id = ${member}) OR ${grant('calendar').sql} OR ${grant('cleaning_calendar').sql})`,
+  }
 }
 
 /** Checkouts from two days before the request clock's UTC date: wider than any time zone, so the decoder's local check decides. */
@@ -1878,7 +1889,7 @@ export async function updateStayHomePhoto(db: DbClient, env: GuestInboxPublicati
   if (!await updateMediaAssetMetadata(db, photoId, access.organizationId, { alt_text: alt === null ? null : (alt as string).trim() }, placedOn)) {
     fail(409, 'PHOTOS_CHANGED', 'The photo was taken off the home before its description was saved; reload the photos', 'photo_id')
   }
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, productId)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated
@@ -1912,7 +1923,7 @@ export async function removeStayHomePhotos(db: DbClient, env: CloudflareEnv & Gu
 
 
 async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, home: StayHome): Promise<StayHome> {
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, home.product_id)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: home.product_id, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated
@@ -3991,10 +4002,11 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
  */
 export async function cancelStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; reason?: unknown; authorization_id?: string; financial_writes_allowed?: boolean; actorRole: string }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
-  const [currentResult, paymentResult, homeResult] = await executeBatch(db, [
+  const [currentResult, paymentResult, homeResult, checkoutResult] = await executeBatch(db, [
     stayDetailQuery(access, stayId),
     visitRefundPaymentQuery(access.organizationId, stayId),
     stayTurnoverHomesQuery({ query: '?', params: [access.organizationId] }, stayId),
+    stayCheckoutPaymentQuery(access.organizationId, stayId),
   ], { operation: 'Read stay for cancellation' })
   const current = stayDetailFrom(access, currentResult?.results[0])
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -4017,6 +4029,8 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   })
   await stopRentAutopay(db, env, access.organizationId, stayId)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
+  const checkout = checkoutResult!.results[0] as Payment | undefined
+  if (checkout) await cancelStayInstallments(env, checkout, stayId)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
     reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
     guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,
@@ -4034,9 +4048,19 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   return cancelled
 }
 
-/** A cancelled stay paid monthly charges no more months; its checkout payment holds the plan. */
+const stayCheckoutPaymentQuery = (organizationId: string, stayId: string) => ({
+  query: "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? ORDER BY created_at, id LIMIT 1",
+  params: [organizationId, stayId],
+})
+
+/**
+ * A cancelled stay paid monthly charges no more months; its checkout payment holds the plan. A cancellation stops
+ * them before it is saved, so a stay Stripe could still charge stays booked and can be cancelled again, and once
+ * more after, for a month scheduled while it was being saved. Repeating it finds nothing left to remove.
+ */
 async function cancelMonthlyPayments(db: DbClient, env: CloudflareEnv, organizationId: string, stayId: string) {
-  const checkout = await queryFirst<Payment>(db, "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? ORDER BY created_at, id LIMIT 1", [organizationId, stayId])
+  const { query, params } = stayCheckoutPaymentQuery(organizationId, stayId)
+  const checkout = await queryFirst<Payment>(db, query, params)
   if (checkout) await cancelStayInstallments(env, checkout, stayId)
 }
 
@@ -4315,8 +4339,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     const { readiness: _readiness, ...stay } = stayDetailFrom({ organizationId: owned.organization_id, actorId: buyerUserId, manage: true }, detailRows!.results[0])
     if (stay.user_id !== buyerUserId || isChannelManagedStay(stay)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in your account', 'booking_id')
     const confirmed = stay.status === 'confirmed'
-    const showArrival = confirmed && ((stay.ongoing_rent && stay.actual_check_out_date === null) || (isBookingDay(stay.ends_at)
-      ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at)))
+    const showArrival = stayStillAhead(stay, now)
     const { internal_name: _internalName, ...house } = await home.read(env, homeRows, { showLocation: confirmed, showArrival })
     const paidStay = stay.status !== 'cancelled' && owned.paid_online === 1 && house.check_in_time !== null ? paid.read(paidRows) : null
     const missingConfirmation = Boolean(paidStay && (!paidStay.confirmed_at || !isValidInstant(paidStay.confirmed_at)))
@@ -4333,6 +4356,26 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
     ]
     return { organization_id: owned.organization_id, stay: { ...stay, private_notes: null, payments: stay.payments.map(entry => ({ ...entry, reference: null, note: null })), agreement, deposit, available_actions: availableActions }, home: house, cancellation, ...(missingConfirmation ? { cancellation_error: 'confirmation_time' as const } : {}), payment_processing: paymentProcessing }
   }
+}
+
+/**
+ * The stay a guest's emailed link names and signs: theirs as the account that booked it holds it, without that
+ * account's session. Null when the link names no stay.
+ */
+export async function readStayLink(env: CloudflareEnv, organizationId: string, activityId: string, tokenHash: string): Promise<{ userId: string; bookingId: string } | null> {
+  const expected = await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, activityId)
+  if (tokenHash !== await hashReservationCancelToken(expected.token)) return null
+  const owner = await queryFirst<{ id: string; user_id: string | null; created_at: string }>(env.DB, "SELECT b.id, b.user_id, b.created_at FROM conversations c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id WHERE c.organization_id = ? AND c.id = ? AND c.kind = 'booking' AND b.owner = 'app' AND b.product_session_id IS NULL", [organizationId, activityId])
+  if (!owner?.user_id) return null
+  // The link lasts as a booking's does, from when the stay was booked.
+  if (Date.parse(owner.created_at) + TOKEN_TTL_DAYS * 86_400_000 <= Date.now()) throw new HTTPError({ statusCode: 410, statusMessage: 'This link has expired. Your stay is in your Blawby account once you create one with the email you booked with.' })
+  return { userId: owner.user_id, bookingId: owner.id }
+}
+
+/** A confirmed stay the guest has not finished: they can still read its arrival guide, ask for a change or cancel it. */
+function stayStillAhead(stay: Pick<Stay, 'status' | 'ongoing_rent' | 'actual_check_out_date' | 'ends_at' | 'check_out_date' | 'timezone'>, now: Date): boolean {
+  return stay.status === 'confirmed' && ((stay.ongoing_rent && stay.actual_check_out_date === null) || (isBookingDay(stay.ends_at)
+    ? localDateAt(now, stay.timezone) <= stay.check_out_date : now.getTime() < Date.parse(stay.ends_at)))
 }
 
 /** The account's stay by its activity ID, in its own round trip. */
@@ -4364,9 +4407,15 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
   const key = `guest-cancelled-stay:${stayId}`
   if (stay.status !== 'cancelled') {
     if (version !== undefined && stay.version !== version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+    if (!stayStillAhead(stay, new Date(now))) fail(409, 'STAY_NOT_CANCELLABLE', 'This stay can no longer be cancelled online. Contact the host.', 'booking_id')
     const quote = guestStayCancellationQuote(stay, payments, home, confirmed_at, now)
     const next = stay.version + 1
     const shares = guestStayRefundShares(payments, quote.refund_minor)
+    // What the saving below would refuse anyway is refused before Stripe is changed.
+    if (await queryFirst(db, "SELECT 1 FROM payment_refunds WHERE payment_id IN (SELECT value FROM json_each(?)) AND status IN ('queued','creating','pending','requires_action')", [paymentIds])) {
+      fail(409, 'STAY_NOT_CANCELLABLE', 'This stay changed or a refund is already on its way. Reload it and try again.', 'booking_id')
+    }
+    await cancelMonthlyPayments(db, env, organizationId, stayId)
     const cancellation = await stayCancellationQueries(db, organizationId, stay, now, {
       reason: 'guest_cancelled', actorId: buyerUserId, metadata: { by: 'guest', refund_minor: quote.refund_minor },
       guard: { query: `version = ? AND user_id = ? AND owner = 'app' AND channel = 'direct' AND status <> 'cancelled' AND product_session_id IS NULL
@@ -4396,9 +4445,14 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     fail(409, 'STAY_ALREADY_CANCELLED', 'This stay was already cancelled', 'booking_id')
   }
   const saved = stay.status === 'cancelled' ? stay : await storedStay(db, organizationId, stayId)
+  // A refund of everything a payment still holds has no amount until Stripe answers.
+  const refunds = await queryAll<{ payment_id: string; idempotency_key: string; amount: number | null; owed: number }>(db,
+    `SELECT f.payment_id, f.idempotency_key, f.amount, COALESCE(f.amount, p.captured_amount - p.refunded_amount) AS owed FROM payment_refunds f
+     JOIN payments p ON p.id = f.payment_id WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
+  // The stay is cancelled from here: the host, the guest and the channels learn it even if a Stripe call below fails.
+  const owed = refunds.reduce((sum, refund) => sum + refund.owed, 0)
+  await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, owed)
   await cancelMonthlyPayments(db, env, organizationId, stayId)
-  const refunds = await queryAll<{ payment_id: string; idempotency_key: string; amount: number | null }>(db,
-    `SELECT f.payment_id, f.idempotency_key, f.amount FROM payment_refunds f WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
   let refundMinor = 0
   for (const refund of refunds) {
     const refunded = await requirePayment(db, organizationId, refund.payment_id)
@@ -4407,7 +4461,6 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     if (!receipt || !Number.isSafeInteger(receipt.amount) || receipt.amount < 0 || receipt.status !== completed.status || receipt.stripe_refund_id !== completed.stripe_refund_id) throw new Error('The cancelled stay refund could not be verified')
     refundMinor += receipt.amount
   }
-  await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, refundMinor)
   return { stay: saved, refund_minor: refundMinor }
 }
 

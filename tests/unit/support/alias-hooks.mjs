@@ -30,6 +30,7 @@ const BUILD_VIRTUAL_MODULES = {
   '#claimed-public-routes': existsSync(generatedRoutesPath)
     ? '.nuxt-generated/claimed-public-routes.mjs'
     : 'tests/unit/support/claimed-public-routes-unavailable.mjs',
+  '#dashboard-frame-icons': 'tests/unit/support/dashboard-frame-icons.mjs',
   '#nitro/virtual/app': 'tests/unit/support/nitro-virtual-app.mjs',
   '#nitro/virtual/routing': 'tests/unit/support/nitro-virtual-routing.mjs',
 }

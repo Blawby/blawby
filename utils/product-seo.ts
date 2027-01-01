@@ -82,6 +82,8 @@ export interface ProductSeoDescriptionInput {
   locationTitle: string
   /** Which offer to quote, if the page quotes one. */
   priceSelection: PriceSelection
+  /** The language the page renders in. */
+  locale: string
 }
 
 /** Translator shape supplied by the caller's `useI18n()`. */
@@ -127,6 +129,7 @@ export function composeProductSeoDescription(
   // price never disagree.
   const priceLabel = formatProductMoney(
     input.product.variants.flatMap(variant => selectPrice(variant.prices, input.priceSelection) ?? []).at(0) ?? null,
+    input.locale,
   )
   const named = {
     name: input.product.name.trim(),

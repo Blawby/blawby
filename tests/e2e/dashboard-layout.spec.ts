@@ -1,5 +1,5 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -742,6 +742,83 @@ test('each calendar setting of a home opens from its settings list', async ({ pa
   await open(page, `/dashboard/${tenant.slug}/products/${home.id}/cancellation`)
   await expect(page.getByTestId('catalog-additional')).toBeVisible()
   await captureWholePage(page, testInfo.outputPath('calendar-listing-cancellation-policy-375.png'))
+})
+
+test('All Homes keeps its grid and settings while a burst queues one document reread', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.setViewportSize(WIDE)
+  const connected = Promise.withResolvers<WebSocketRoute>()
+  await page.routeWebSocket('**/api/dashboard/guest-inbox/socket?*', socket => {
+    socket.onMessage(message => { if (message === 'ping') socket.send('pong') })
+    connected.resolve(socket)
+  })
+  await open(page, `/dashboard/${tenant.slug}/calendar?view=homes`)
+  const grid = page.getByTestId('all-homes-grid')
+  const settings = page.getByRole('button', { name: 'Calendar settings', exact: true })
+  await expect(grid).toBeVisible()
+  await expect(settings).toBeVisible()
+  const socket = await connected.promise
+  const calendar = '/api/dashboard/bookings/calendar'
+  const screenRead = (url: URL) => url.pathname === calendar && url.searchParams.get('view') === 'screen'
+  const inventoryRead = (url: URL) => url.pathname === calendar && url.searchParams.get('unit') === 'nights'
+  await page.getByTestId('all-homes-date-scroll').hover()
+  const scrolled = page.waitForResponse(response => inventoryRead(new URL(response.url())))
+  await page.mouse.wheel(5_200, 0)
+  expect((await scrolled).status()).toBe(200)
+  const visibleNight = grid.locator('[data-testid^="night-"]:not([aria-disabled="true"])').first()
+  await expect(visibleNight).toBeEnabled()
+  const cell = grid.getByTestId((await visibleNight.getAttribute('data-testid'))!)
+  const windowStarted = Promise.withResolvers<undefined>()
+  const windowRelease = Promise.withResolvers<undefined>()
+  await page.route(inventoryRead, async route => {
+    windowStarted.resolve(undefined)
+    await windowRelease.promise
+    await route.continue()
+  })
+  const started = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()]
+  const release = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()]
+  let reads = 0
+  await page.route(screenRead, async route => {
+    const index = reads++
+    started[index]?.resolve(undefined)
+    await release[index]?.promise
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    const document = catalogScreenDocumentSchema.parse(await response.json())
+    const operation = document.business_calendar?.operation
+    if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document needs an All Homes scope')
+    operation.scope.all_homes.presentation.settings_label = `Calendar settings (read ${index + 1})`
+    await route.fulfill({ response, json: document })
+  })
+  const signal = () => socket.send(JSON.stringify({
+    type: 'business.changed', event_id: crypto.randomUUID(), organization_id: tenant.organizationId, occurred_at: new Date().toISOString(),
+  }))
+  try {
+    signal()
+    await started[0]!.promise
+    for (let i = 0; i < 4; i++) signal()
+    await expect(grid).toBeVisible()
+    await expect(settings).toBeEnabled()
+    expect(reads).toBe(1)
+    release[0]!.resolve(undefined)
+    await started[1]!.promise
+    await windowStarted.promise
+    await expect(grid).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Calendar settings (read 1)', exact: true })).toBeEnabled()
+    await expect(cell).toBeEnabled()
+    windowRelease.resolve(undefined)
+    const settled = page.waitForResponse(response => screenRead(new URL(response.url())))
+    release[1]!.resolve(undefined)
+    expect((await settled).status()).toBe(200)
+    await expect(grid).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Calendar settings (read 2)', exact: true })).toBeEnabled()
+    expect(reads).toBe(2)
+  } finally {
+    windowRelease.resolve(undefined)
+    for (const pending of release) pending.resolve(undefined)
+  }
 })
 
 test('All Homes and selected-night pricing render from the calendar at phone and desktop widths', async ({ page, baseURL }, testInfo) => {
@@ -2383,9 +2460,15 @@ test('Today renders daily cleaning assignments from the workspace document', asy
   }
 })
 
-test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
+test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // Keep the connection alive, but isolate focus-triggered reads from writes in parallel tests.
+  await page.routeWebSocket(url => url.pathname === '/api/dashboard/guest-inbox/socket', socket => {
+    socket.connectToServer().onMessage(message => {
+      if (message === 'pong') socket.send(message)
+    })
+  })
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
   const initialReads: string[] = []
@@ -2413,10 +2496,15 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
   await description.fill('Keep this unsaved task')
+  const reportedRead = (status: number) => page.waitForResponse(response => {
+    if (new URL(response.url()).pathname !== BROWSER_ERROR_PATH) return false
+    const report: ExpoErrorReport = response.request().postDataJSON()
+    return report.context === 'Dashboard background refresh' &&
+      report.error_chain.some(error => error.status === status && error.request_path === '/api/dashboard/today')
+  })
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
   const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
-  const reportedRefresh = page.waitForResponse(response =>
-    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  const reportedRefresh = reportedRead(503)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await refresh
   expect((await reportedRefresh).status()).toBe(200)
@@ -2426,8 +2514,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(description).toHaveValue('Keep this unsaved task')
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, body: 'Gateway throttling diagnostic' }), { times: 1 })
   const throttled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
-  const reportedThrottle = page.waitForResponse(response =>
-    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  const reportedThrottle = reportedRead(429)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await throttled
   expect((await reportedThrottle).status()).toBe(200)
@@ -2436,6 +2523,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
   await expect(description).toHaveValue('Keep this unsaved task')
   const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
+  await task.screenshot({ path: testInfo.outputPath('today-draft-after-failed-refresh.png') })
   const save = task.getByTestId('catalog-save')
   await page.route(url => url.pathname === taskCollectionPath(tenant.organizationId), route => {
     if (route.request().method() !== 'POST') return route.continue()

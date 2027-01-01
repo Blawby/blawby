@@ -267,7 +267,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     subscribeRefresh: listener => {
       const inbox = level.tab === 'messages' && level.screen === 'layout'
       const stop = host.subscribeRefresh(reason => {
-        store.refreshed(documentPath)
+        if (reason !== 'message') store.refreshed(documentPath)
         if (inbox) store.messaged(documentPath)
         listener(reason)
       }, inbox)

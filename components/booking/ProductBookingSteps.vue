@@ -23,6 +23,8 @@
             </div>
           </fieldset>
           <BookingTimezoneSelect v-if="allowTimezoneSelection && bookingTimezone" :model-value="bookingTimezone" :options="timezoneOptions" @update:model-value="guestTimezone = $event" />
+          <!-- At a place the times are its own clock, and say so. -->
+          <p v-else-if="placeZone" class="mb-2 text-sm text-muted">{{ t('cms.times_are_in_value_1', { value_1: placeZone }) }}</p>
           <BookingTimeStep
             v-model="timeSelection"
             :dates="availabilityDates"
@@ -46,7 +48,7 @@
           <BookingRecap
             v-if="timeSelection"
             :main-line="`${timeSelection.label} · ${formatTime(timeSelection.time, locale)}`"
-            :meta-line="[showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : '', allowTimezoneSelection && bookingTimezone ? timezoneLabel(bookingTimezone) : ''].filter(Boolean).join(' · ')"
+            :meta-line="[showPartySize ? `${partySize} ${t(partySize === 1 ? 'site.experience_detail.guest' : 'site.experience_detail.guests')}` : '', allowTimezoneSelection && bookingTimezone ? timezoneLabel(bookingTimezone) : placeZone].filter(Boolean).join(' · ')"
             :edit-label="t('site.experience_detail.change')"
             @edit="bookingStep = 1"
           />
@@ -74,13 +76,15 @@ import BookingContactForm from '~/components/booking/BookingContactForm.vue'
 import BookingTimeStep from '~/components/booking/BookingTimeStep.vue'
 import BookingTimezoneSelect from '~/components/booking/BookingTimezoneSelect.vue'
 import type { SessionBookingController } from '~/composables/useSessionBooking'
-import { formatTime, timezoneLabel } from '~/utils/timezone'
+import { formatTime, timezoneLabel, zoneNameAt } from '~/utils/timezone'
 // A paid booking is not confirmed in the dialog: the guest goes on to pay, so the button says so.
 const props = defineProps<{ controller: SessionBookingController; submitText: string; phoneRequired?: boolean }>()
 const { bookingStep, contactForm, formQuestions, defaultPhoneCountry, sellableVariants, selectedVariantId, variantPriceLabel, depositAmount, productKind, sessionsPending,
-  availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, timeSelection, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, guestsMin, guestsMax, bookingError, bookingTaken, loadSessions, submitting, timedQuote, quotePending, reviewSelection, submitBooking } = props.controller
+  availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, timeSelection, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, guestsMin, guestsMax, bookingError, bookingTaken, sessions, loadSessions, submitting, timedQuote, quotePending, reviewSelection, submitBooking } = props.controller
 const { t, locale } = useI18n()
 const variantGroup = useId()
+const placeZone = computed(() => !allowTimezoneSelection.value && bookingTimezone.value && sessions.value[0]
+  ? zoneNameAt(sessions.value[0].starts_at, locale.value, bookingTimezone.value) : '')
 function chooseAgain() {
   bookingTaken.value = false
   timeSelection.value = null

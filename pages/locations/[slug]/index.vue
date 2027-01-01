@@ -430,9 +430,9 @@ const collectionProductGroups = computed(() => {
         name: product.name,
         category: entry.collectionName,
         description: product.description,
-        price: formatProductMoney(offer),
+        price: formatProductMoney(offer, locale.value),
         compareAtPrice: offer?.compare_at_unit_amount
-          ? formatProductMoney({ ...offer, unit_amount: offer.compare_at_unit_amount, compare_at_unit_amount: null })
+          ? formatProductMoney({ ...offer, unit_amount: offer.compare_at_unit_amount, compare_at_unit_amount: null }, locale.value)
           : null,
         // A card draws a still, so a video cover is shown as its own poster.
         image: resolveSocialImageUrl(product.image),

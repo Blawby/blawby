@@ -112,6 +112,8 @@ export interface LevelFlags {
   beside?: true
   /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
   pane?: DashboardPaneKind
+  /** A guided setup: its header row holds Save & exit alone, from its first frame. */
+  guided?: true
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
   tabs?: false
   /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
@@ -322,8 +324,9 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const id = 'product'
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
-    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
-    return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
+    const guided = kind === 'stay' && context.query.setup === 'guided'
+    const documentPath = guided ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
+    return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true, ...guided && { guided } } }
   }
   // A location's one address editor, opened from the offering being created or from a listing's Location, and returning there.
   const address = /^(\/location)?\/address\/([^/]+)$/.exec(rest)
@@ -376,7 +379,7 @@ export function openedFrom(slug: string, from: string | undefined): string | und
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
-  const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
+  const { tab, back, dashboardFrame, thirdPane, tabs, guided } = entry.meta ?? {}
   const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
   // Guest forms, task details and posts opened from Today return there while keeping their parent pane; beside a new post that pane is the
   // list of posts, whose Back is the one the reader has.
@@ -385,7 +388,7 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   // Profile & availability opened from a workspace's calendar settings returns there (its document's `back_to`), so Account settings is not beside it.
   const calendarOpened = slug === null && entry.under === 'profile' && context.query.calendar_return !== undefined && context.path.startsWith('/dashboard/account/profile/calendar/')
   const under = calendarOpened ? null : entry.under
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...under !== undefined && { under }, ...over !== undefined && { over } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...guided && { guided }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...under !== undefined && { under }, ...over !== undefined && { over } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {

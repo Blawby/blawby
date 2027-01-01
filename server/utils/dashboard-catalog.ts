@@ -277,9 +277,9 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     })
     const scopes = locationId ? [locationId] : [null, ...locations.map(place => place.id)]
     const prices = summarizeProductPrices(product.variants, scopes.map(location_id => ({ currency, location_id })))
-    // A table held for nothing is listed with no price, rather than as costing $0.00.
+    // A table held for nothing is listed with no price, rather than as free.
     const freeTable = product.kind === 'table' && prices.highest?.unit_amount === 0
-    const price = formatProductPriceRange(prices)
+    const price = formatProductPriceRange(prices, locale)
     const note = product.details[PRICING_NOTE_HANDLE]
     return {
       id: product.id, label: internalName ?? product.stay?.internal_name ?? product.name,

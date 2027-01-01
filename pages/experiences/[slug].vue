@@ -16,7 +16,7 @@ const resolved = await usePublicProductDetail('experiences')
 const organizationId = resolved.organizationId
 const detail = computed(() => resolved.detail.value)
 const presentation = EXPERIENCE_PRESENTATION
-const { t } = useI18n()
+const { locale, t } = useI18n()
 /** The offer context this page quotes: the branch that runs it, the site currency, now. */
 const priceSelection = computed(() => ({
   currency: detail.value.currency,
@@ -32,6 +32,7 @@ useSocialMetadata(() => ({
     product: detail.value.product,
     locationTitle: detail.value.location?.title ?? detail.value.organization_name,
     priceSelection: priceSelection.value,
+    locale: locale.value,
   }, t),
   socialImage: detail.value.product.social_image,
   breadcrumbs: detail.value.location ? [

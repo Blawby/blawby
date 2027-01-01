@@ -207,7 +207,7 @@
                the booking card instead, as Airbnb's do. -->
           <section v-if="privateExperiencePreview && upcomingSessions.length" class="border-t border-default pt-8">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.upcoming_availability') }}</h2>
-            <p v-if="priceLabel" class="mt-2 text-muted lg:hidden">{{ priceLabel }} {{ t('site.experience_detail.per_person') }}</p>
+            <p v-if="priceLabel" class="mt-2 text-muted lg:hidden">{{ [priceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
             <UpcomingSessions class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" show-remaining />
           </section>
           <section v-else-if="canBook && !enquiryOnly && !isStay" class="border-t border-default pt-8 lg:hidden">
@@ -326,10 +326,10 @@
                 </template>
                 <template v-else>
                   <span class="tenant-display text-2xl font-bold tabular-nums text-default">
-                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : enquiryOnly || (product.kind !== 'experience' && sellableVariants.length === 1) ? priceLabel : t('site.experience_detail.from_price', { price: priceLabel }) }}
+                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : enquiryOnly || free || (product.kind !== 'experience' && sellableVariants.length === 1) ? priceLabel : t('site.experience_detail.from_price', { price: priceLabel }) }}
                   </span>
                 </template>
-                <p v-if="!enquiryOnly && product.kind === 'experience'" class="mt-1 text-sm text-muted">{{ t('site.experience_detail.per_person') }}</p>
+                <p v-if="priceUnit" class="mt-1 text-sm text-muted">{{ priceUnit }}</p>
               </div>
               <div v-if="isStay && averageRating" class="flex items-center gap-1 text-xs font-semibold text-default">
                 <TenantIcon name="star" solid class="size-3.5" />
@@ -462,7 +462,7 @@
               </div>
               <p class="mt-3 font-medium leading-snug">{{ sibling.name }}</p>
               <p v-if="sibling.price" class="mt-0.5 text-sm text-muted">
-                {{ isStay ? t('stay.price_per_night', { price: formatProductMoney(sibling.price, locale) }) : t('site.experience_detail.from_price', { price: formatProductMoney(sibling.price, locale) }) }}
+                {{ isStay ? t('stay.price_per_night', { price: formatProductMoney(sibling.price, locale) }) : sibling.price.unit_amount === 0 ? formatProductMoney(sibling.price, locale) : t('site.experience_detail.from_price', { price: formatProductMoney(sibling.price, locale) }) }}
               </p>
             </NuxtLink>
           </li>
@@ -712,14 +712,18 @@ const offer = computed<Price | null>(() => {
   const offers = (chosen ? [chosen] : sellableVariants.value).flatMap(variant => selectPrice(variant.prices, selection) ?? [])
   return offers.reduce<Price | null>((lowest, candidate) => (!lowest || candidate.unit_amount < lowest.unit_amount ? candidate : lowest), null)
 })
+const free = computed(() => offer.value?.unit_amount === 0)
+/** What an experience's price is charged for, as its booking stores it. A free one charges nothing. */
+const priceUnit = computed(() => props.product.kind === 'experience' && props.booking && offer.value && !free.value
+  ? t(props.booking.payment_basis === 'per_booking' ? 'site.experience_detail.per_booking' : 'site.experience_detail.per_person')
+  : null)
 /**
- * The amount, or the merchant's own words when the product is priced in words
- * instead. Neither one means this page shows no price — never a zero, a
- * "Free", or a "Market price" nobody wrote.
+ * The amount (a stored zero reads as free), or the merchant's own words when the
+ * product is priced in words instead. Neither one means this page shows no price,
+ * never a "Market price" nobody wrote.
  */
 const priceLabel = computed(() => {
-  if (props.vertical === 'service' && sellableVariants.value.length === 1 && offer.value?.unit_amount === 0) return 'Free'
-  const amount = formatProductMoney(offer.value)
+  const amount = formatProductMoney(offer.value, locale.value)
   if (amount) return amount
   const note = props.product.details[PRICING_NOTE_HANDLE]
   return typeof note === 'string' && note.trim() ? note : null
@@ -736,7 +740,7 @@ const enquiryPath = computed(() => `${localePath('/contact')}?about=${encodeURIC
 const compareAtLabel = computed(() => {
   const price = offer.value
   if (!price || price.compare_at_unit_amount === null) return null
-  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount })
+  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount }, locale.value)
 })
 
 /**

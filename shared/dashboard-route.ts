@@ -302,8 +302,8 @@ function stayNightsEndpoint(slug: string, query: Record<string, string | undefin
     ...Object.fromEntries(['product_ids', 'from', 'to', 'ranges', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
 }
 
-/** The calendar's own query while selected nights are open beside it: their `from` and `ranges` are the selection's nights, not where the grid starts. */
-const besideNights = ({ from: _selection, ranges: _ranges, ...query }: Record<string, string | undefined>) => query
+/** The booking window on a selected-nights address belongs to the selection. */
+const besideNights = ({ from: _from, to: _to, ranges: _ranges, ...query }: Record<string, string | undefined>) => query
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 

@@ -398,11 +398,12 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
-  // A leaf with an explicit opener has a Back link. Sheets, asides and forms with their own steps still Close.
-  const openerBack = leaf && level.over !== undefined && !level.sheet && !aside && !head?.in_steps ? back : null
-  const closeControl = !openerBack && (sheetable || aside || leaf && head?.in_steps) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
-  // A panel and a form in steps close at every width; any other leaf only where it is a sheet.
-  const closeShown = aside || head?.in_steps ? 'flex' : sheet
+  const closesForm = head?.in_steps || (leaf && level.over !== undefined && head?.single_step_form)
+  // A leaf with an explicit opener has a Back link. Sheets, asides and editors keep Close.
+  const openerBack = leaf && level.over !== undefined && !level.sheet && !aside && !closesForm ? back : null
+  const closeControl = !openerBack && (sheetable || aside || leaf && closesForm) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  // Panels and forms with their own dismissal close at every width.
+  const closeShown = aside || closesForm ? 'flex' : sheet
   const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.

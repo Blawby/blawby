@@ -1,21 +1,23 @@
 <template>
   <section
-    v-if="items.length"
+    v-if="items.length || embedded"
     :id="isPlatform ? undefined : 'faq'"
     class="kc-faq"
-    :class="{ 'kc-faq--cards': cards, 'kc-faq--platform': isPlatform, 'kc-faq--pricing': isPlatform && page.path === '/pricing', 'kc-faq--tenant': !isPlatform }"
+    :class="{ 'kc-faq--cards': cards, 'kc-faq--platform': isPlatform, 'kc-faq--pricing': isPlatform && page.path === '/pricing', 'kc-faq--tenant': !isPlatform, 'kc-faq--embedded': embedded }"
     :aria-label="heading"
     :data-parity-section="isPlatform ? 'faq' : 'qa'"
   >
-    <div class="kc-faq__inner" :class="{ 'tenant-container': cards }">
-      <header class="kc-faq__heading">
-        <template v-if="isPlatform">
+    <div class="kc-faq__inner" :class="{ 'tenant-container': cards && !embedded }">
+      <header class="kc-faq__heading" :class="{ 'group-data-[enhanced=true]/block-tabs:sr-only': embedded }">
+        <h2 v-if="embedded" class="text-lg font-semibold">{{ heading }}</h2>
+        <template v-else-if="isPlatform">
           <p v-if="eyebrow" class="kc-faq__eyebrow">{{ eyebrow }}</p>
           <h2>{{ heading }}</h2>
         </template>
         <TenantSectionHeading v-else :title="heading" accent="questions" :eyebrow="eyebrow" />
       </header>
-      <ul v-if="cards" class="kc-faq__columns" role="list">
+      <p v-if="!items.length" class="text-sm text-muted">{{ $t('site.qa_page.no_questions_title') }}</p>
+      <ul v-else-if="cards" class="kc-faq__columns" role="list">
         <li v-for="(column, columnIndex) in columns" :key="columnIndex">
           <ul class="kc-faq__column" role="list">
             <li v-for="item in column" :key="item.id">
@@ -46,7 +48,7 @@ import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockTextOrNull, blockRecords } from '~/utils/tenant-page-block-data'
 
-const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
+const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage; embedded?: boolean }>()
 const { organization } = useTenantOrganization()
 
 const isPlatform = computed(() => organization.site.slug === 'platform')
@@ -94,6 +96,10 @@ const columns = computed(() => {
 .kc-faq__card-answer { margin-top: 1rem; border-left: 2px solid var(--tenant-accent-strong, var(--ui-primary)); padding-left: 1.5rem; color: var(--ui-text-highlighted); font-size: .875rem; }
 .kc-faq__card-answer :deep(p), .kc-faq__card-answer :deep(ul) { margin-block: .25rem; }
 .kc-faq--pricing { background: #f9f8f4; --ui-text-highlighted: #252b43; --ui-text-muted: #646878; --ui-border: #d6d8de; }
+.kc-faq.kc-faq--embedded { background: transparent; padding: 0 0 1rem; }
+.kc-faq--embedded .kc-faq__heading { margin-bottom: 1rem; }
+.kc-faq--embedded .kc-faq__columns { grid-template-columns: 1fr; }
+.kc-faq--embedded summary { min-height: 0; padding: 1rem 0; font-size: .875rem; }
 @media (max-width: 640px) {
   .kc-faq { padding-inline: 1.25rem; }
   .kc-faq summary { gap: 1rem; }

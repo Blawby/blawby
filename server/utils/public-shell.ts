@@ -59,7 +59,7 @@ export async function loadPublicShellSource(
   // The language is awaited for its answer: a language the site has not published is not found.
   const [
     ,
-    { results: shellResults, indexes: shellIndexes, experiences },
+    { results: shellResults, indexes: shellIndexes, experiences: sourceExperiences },
     { consultation: sourceConsultation, can_schedule },
     sourceCompliance,
     localizedRows,
@@ -82,6 +82,9 @@ export async function loadPublicShellSource(
   ])
   options.signal?.throwIfAborted()
 
+  const experiences = locale && locale !== sourceLocale
+    ? sourceExperiences.filter(product => localizedRows.some(row => row.resource_type === 'product' && row.resource_id === product.id))
+    : sourceExperiences
   const publishedPages = shellResults[shellIndexes.pageLinks!]!.results as { id: string; path: string; title: string }[]
   const page_links = publishedPages
     .filter(page => page.path !== '/blog' && (page.path !== '/schedule' || can_schedule))

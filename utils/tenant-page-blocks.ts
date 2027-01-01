@@ -1194,7 +1194,7 @@ function blankTenantPageTranslationBlock(block: TenantPageBlock, id: string = cr
 }
 
 export function createTenantPageTranslationBlocks(blocks: readonly TenantPageBlock[]): TenantPageBlock[] {
-  return blocks.map((block, position) => ({ ...blankTenantPageTranslationBlock(block), position }))
+  return alignTenantPageTranslationBlocks(blocks, [])
 }
 
 export function alignTenantPageTranslationBlocks(
@@ -1210,7 +1210,7 @@ export function alignTenantPageTranslationBlocks(
     translatedBySourceId.set(sourceBlockId, block)
   }
 
-  return sourceBlocks.map((source, position) => {
+  const alignedBlocks = sourceBlocks.map((source, position) => {
     const translated = translatedBySourceId.get(source.id)
     if (!translated) return { ...blankTenantPageTranslationBlock(source), position }
     if (translated.type !== source.type) {
@@ -1226,6 +1226,14 @@ export function alignTenantPageTranslationBlocks(
     }
     return { ...aligned, position }
   })
+  const alignedBySourceId = new Map(alignedBlocks.map(block => [block.source_block_id, block.id]))
+  for (const block of alignedBlocks) {
+    if (!block.parent_block_id) continue
+    const parent = alignedBySourceId.get(block.parent_block_id)
+    if (!parent) throw new Error('A translated page block is missing its parent block.')
+    block.parent_block_id = parent
+  }
+  return alignedBlocks
 }
 
 export function normalizeTenantPageBlocks(value: unknown, page?: TenantPageFieldContext): TenantPageBlock[] {

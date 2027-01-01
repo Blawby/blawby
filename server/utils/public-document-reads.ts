@@ -1,5 +1,6 @@
-import type { BatchQuery } from '~/server/db'
+import { withCte, type BatchQuery } from '~/server/db'
 import { careerJobsQuery, publishedCareerJobQuery } from '~/server/domain/career-jobs'
+import { publicHtmlEdgesQuery } from '~/server/utils/edge-cache'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
 import { documentOfRootSql } from '~/server/utils/content/documents'
 import { configuredPageLocaleQuery, pageRepresentationQuery, type PublicPageIdentity } from '~/server/utils/content/pages'
@@ -76,7 +77,7 @@ function parsePublicDocumentPath(path: string) {
 export function publicDocumentTargetQuery(organization: string, path: string, pagePath: string | null, requestedLocale: string | null): BatchQuery {
   const route = parsePublicDocumentPath(path)
   const locale = requestedLocale ? { sql: '?', params: [requestedLocale] } : { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization} AND is_source = 1)`, params: [] }
-  const page = pagePath ? pageRepresentationQuery({ path: pagePath, locale, preview: false }, { sql: organization }) : null
+  const page = pagePath ? pageRepresentationQuery({ path: pagePath, locale, preview: false }, { sql: organization }, 'identity') : null
   const published = (product: string) => `EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id = ${organization} AND pub.product_id = ${product} AND pub.published = 1)`
   type Part = [name: keyof PublicDocumentTarget, sql: string, params: unknown[]]
   const parts: Part[] = [
@@ -200,4 +201,36 @@ export function publicDocumentQueries(request: PublicDocumentRequest): BatchQuer
     ] : [],
     ...presentation ? [publicVerticalQuery(organizationId), ...preparePublicProductCollection(organizationId, presentation.locationCollectionSegment).queries] : [],
   ]
+}
+
+/** A home address names its page and language inside the tenant's batch. */
+export function preparePublicHomeReads(viewer: BatchQuery, now: Date, { locale: requestedLocale, keepHtml }: {
+  locale: string | null
+  keepHtml: boolean
+}) {
+  const organization = { sql: '(SELECT id FROM viewer)' }
+  const locale = { sql: '(SELECT locale FROM viewer)' }
+  const consultation = { sql: "(SELECT id FROM viewer WHERE trim(lower(vertical)) = 'service')" }
+  const native = { sql: "(SELECT id FROM viewer WHERE trim(lower(vertical)) = 'service' AND consultation_mode = 'native')" }
+  const compliance = { sql: '(SELECT id FROM viewer WHERE has_compliance = 1)' }
+  const page = preparePublicAuthoredPage(organization, '/', locale, false, null, true)
+  const shell = (site: string | { sql: string }, language: string | { sql: string }) =>
+    preparePublicShellRows(site, language, { previewMenu: false, includeReviews: false, homeExperiences: true }).queries
+  return {
+    queries: [...page.queries, ...shell(organization, locale),
+      publicConsultationSettingsQuery(consultation), ...bookableConsultationQueries(native),
+      ...publicComplianceQueries(compliance), ...keepHtml ? [publicHtmlEdgesQuery(organization, now)] : [],
+      ...requestedLocale ? [organizationLanguageQuery(organization, requestedLocale), publicLocalizationsQuery(organization, requestedLocale)] : [],
+    ].map(query => withCte('viewer', viewer, query, true)),
+    read(rows: D1Result[], organizationId: string, renderedLocale: string, home: NonNullable<Parameters<typeof page.read>[1]>) {
+      const record = page.read(rows.slice(0, page.queries.length), home)
+      const readers = [
+        ...shell(organizationId, renderedLocale),
+        publicConsultationSettingsQuery(organizationId), ...bookableConsultationQueries(organizationId),
+        ...publicComplianceQueries(organizationId), ...keepHtml ? [publicHtmlEdgesQuery(organizationId, now)] : [],
+        ...requestedLocale ? [organizationLanguageQuery(organizationId, requestedLocale), publicLocalizationsQuery(organizationId, requestedLocale)] : [],
+      ]
+      return { record, known: readers.map((query, index) => ({ ...query, rows: rows[page.queries.length + index]!.results })) }
+    },
+  }
 }

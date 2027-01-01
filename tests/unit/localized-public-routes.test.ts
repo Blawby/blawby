@@ -43,6 +43,19 @@ test('aligning page translations retains authored second-button and list copy wh
   })
 })
 
+test('translated tabs attach to the translated Wide image block', () => {
+  const opening = createTenantPageBlock('media_text', { layout: 'wide_image', title: 'Visit us' })
+  const faq = { ...createTenantPageBlock('faq', { source: 'page_qa', title: 'FAQ' }), parent_block_id: opening.id }
+  const source = [opening, faq]
+  const draft = createTenantPageTranslationBlocks(source)
+  assert.equal(draft[1]!.parent_block_id, draft[0]!.id)
+
+  const [translatedOpening, translatedFaq] = alignTenantPageTranslationBlocks(source, [draft[0]!])
+  assert.equal(translatedOpening!.id, draft[0]!.id)
+  assert.equal(translatedFaq!.source_block_id, faq.id)
+  assert.equal(translatedFaq!.parent_block_id, translatedOpening!.id)
+})
+
 test('catch-all locale classification uses the tenant published-locale set', () => {
   assert.deepEqual(resolveTenantLocalePath('/th/contact', ['th']), {
     localeSegment: 'th',

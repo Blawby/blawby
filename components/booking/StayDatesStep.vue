@@ -148,13 +148,12 @@ defineEmits<{ done: [] }>()
 const { calendar, calendarPending, calendarError, checkIn, checkOut, dateField, quote, quotePending, bookingError,
   nightCount, rangeLabel, canCheckIn, canCheckOut, checkInHint, checkOutHint, firstCheckIn, earliestCheckOut, night, selectDay, setCheckIn, setCheckOut, clearDates, clearCheckOut, nightsLabel, enquiryPath } = props.controller
 const { t, locale } = useI18n()
-// The nights are read once the calendar is on screen: inline on the page, and in the dialog however it opened, including a press made before hydration.
-onMounted(() => { if (!calendar.value && !calendarPending.value) void props.controller.openCalendar() })
-
 const desktop = useMediaQuery('(min-width: 768px)')
 const wideInline = useMediaQuery('(min-width: 1024px)')
 const vertical = computed(() => !props.inline && !desktop.value)
 const monthCount = computed(() => props.inline && !wideInline.value ? 1 : 2)
+// The nights are read once the calendar is on screen: inline on the page, and in the dialog however it opened, including a press made before hydration.
+onMounted(() => { if (!calendar.value && !calendarPending.value) void props.controller.openCalendar(monthCount.value) })
 const today = computed(() => calendar.value?.home.today)
 const calendarPlaceholder = shallowRef<DateValue>()
 watch(calendar, (value) => {

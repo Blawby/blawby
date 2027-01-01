@@ -128,9 +128,9 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={{ flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+        style={{ flex: 1, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
           ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }}>
-        <Text style={{ color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const }}>{filter.label}</Text></Pressable>
+        <Text style={{ color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, fontWeight: '600' as const, textAlign: 'center' }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }

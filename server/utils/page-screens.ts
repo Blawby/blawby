@@ -348,7 +348,8 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: `${recordBase}?editMode=preview&previewViewport=desktop` }] : [],
       ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: base,
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
-        requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
+        requests: [patch(blocks.filter(candidate => candidate.id !== block.id).map(candidate =>
+          candidate.parent_block_id === block.id ? { ...candidate, parent_block_id: block.parent_block_id ?? null } : candidate))] } }]],
     save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
       ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }

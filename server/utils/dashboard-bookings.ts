@@ -223,7 +223,10 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
  */
 export function prepareDashboardBookingRead(bookingId: string, now: string, surface: 'api' | 'document' | 'change') {
   const timed = prepareStaffBookingDetails(now, surface !== 'document')
-  const home = surface === 'change' ? undefined : prepareStayReservationHome({ organizationId: { sql: 'booked.organization_id' }, productId: { sql: 'booked.product_id' } })
+  // The reservation document links to the arrival guide. Its private photos and instructions belong to the preview it opens.
+  const home = surface === 'change' ? undefined : prepareStayReservationHome({
+    organizationId: { sql: 'booked.organization_id' }, productId: { sql: 'booked.product_id' }, includeArrival: surface === 'api',
+  })
   const organizationId = { sql: 'booked.organization_id' }
   const conversationId = { sql: 'booked.conversation_id' }
   const stay = home ? [

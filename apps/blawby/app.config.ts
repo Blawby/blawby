@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { ExpoConfig } from 'expo/config'
 import english from '../../i18n/locales/en.ts'
 import { withEarlierAppScenes } from './plugins/earlier-app-scenes.ts'
+import { withAndroidActivity } from './plugins/android-activity.ts'
 
 // The stores read the OS permission explanations from the app bundle, so they are the one wording the app carries itself, in every catalog language.
 const catalogs = path.join(__dirname, '../../i18n/catalogs')
@@ -35,7 +36,7 @@ function linkedData(type: string, ...purposes: string[]) {
   }
 }
 
-export default (): ExpoConfig => withEarlierAppScenes({
+export default (): ExpoConfig => withAndroidActivity(withEarlierAppScenes({
   name: 'Blawby',
   slug: 'blawby',
   owner: 'blawby',
@@ -105,4 +106,4 @@ export default (): ExpoConfig => withEarlierAppScenes({
   experiments: { typedRoutes: true, chunking: { mode: 'granular' } },
   extra: { eas: { projectId: '7c7e4a1f-4222-4958-92a8-845936964210' } },
   web: { output: 'single', bundler: 'metro' },
-})
+}))

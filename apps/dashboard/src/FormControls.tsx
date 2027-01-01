@@ -76,7 +76,8 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   const box: TextStyle | null | undefined = grow ? StyleSheet.flatten([framed ? { borderWidth: 0 } : fieldFrame(ink), !framed && plain, style]) : undefined
   const borderHeight = (box?.borderTopWidth ?? box?.borderWidth ?? 0) + (box?.borderBottomWidth ?? box?.borderWidth ?? 0)
   const minimum = rows * 20 + 24
-  // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted.
+  // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted. iOS and
+  // Android measure it from its text as they lay it out.
   // The browser's text area is measured itself before it is painted: let its height go, read the height its text needs, and keep that.
   const area = useRef<HTMLTextAreaElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -91,10 +92,6 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
     node.style.height = `${node.scrollHeight + borderHeight}px`
     for (const [scroller, top] of kept) scroller.scrollTop = top
   }, [grow, web, props.value, width, borderHeight])
-  // iOS and Android report the content size with its padding (RCTUITextView's contentSize includes textContainerInset; Android's watcher adds the
-  // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
-  const [contentHeight, setContentHeight] = useState(0)
-  const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(box?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
   // In the apps the field's own scroll keeps a caret above the keyboard and the foot's bar: the text up to the caret, laid out unseen in the field's
   // type and width, is as tall as the caret is low.
   const follow = useCaretFollow()
@@ -109,10 +106,12 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
     onSelectionChange={event => { if (mirrored) setCaretEnd(event.nativeEvent.selection.end); props.onSelectionChange?.(event) }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
-    onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+    placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); if (mirrored) follow?.(null); trackFocus?.(false); onBlur?.(event) }}
-    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
-      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
+    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
+      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style,
+        // Android reads a colour with no alpha as no colour and draws the value black under the figure, so the hidden value is one step above that.
+        formatted && { color: '#00000001' }]} />
   const field = framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
     {prefix ? <Text aria-hidden style={{ color: props.editable === false ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20 }}>{prefix}</Text> : null}
     {input}{suffix ? <Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text> : null}</View>

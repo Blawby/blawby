@@ -434,7 +434,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     )`, params: [...scope.listed.params, beside, ...scope.params, (opts.offset ?? 0) + 1, (opts.offset ?? 0) + limit] }
   const statement = withClock(now, { query: `
     WITH ${page.query}
-    SELECT gt.*, page.placed_at, page.viewer_archived_at, page.viewer_muted_at, ${beside === undefined ? '' : 'page.off_page, '}
+    SELECT gt.id, gt.organization_id, gt.kind, gt.user_id, gt.name, gt.payload_json, gt.location_id, gt.booking_id, gt.blocked_at,
+      gt.created_at, gt.last_message_at, page.placed_at, page.viewer_archived_at, page.viewer_muted_at, ${beside === undefined ? '' : 'page.off_page, '}
       COALESCE(CASE channel.provider WHEN 'channex' THEN 'airbnb' ELSE channel.provider END,
         CASE WHEN op.owner = 'channel' THEN 'airbnb' ELSE 'email' END) AS reply_channel,
       ${AIRBNB_SUPPORT_CONVERSATION_SQL('gt')} AS support, ${HELP_FORM_CASE_SQL('gt')} AS help_case,
@@ -453,7 +454,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
         : conversationBookingDetailsSql('op', 'm.id', 'm.role')} THEN op.id END AS readable_booking_id,` : ''}
       op.status AS record_status,
       -- A class date's row says how many are booked on it, as its roster counts them.
-      CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END AS session_booked,
+      ${opts.buyerAudience ? 'NULL' : "CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END"} AS session_booked,
       -- The work the viewer owes in this conversation, which takes its row as Airbnb's Priority does.
       ${opts.buyerAudience ? 'NULL' : `(SELECT json_array(t.kind, t.starts_at) FROM tasks t WHERE t.organization_id = gt.organization_id AND t.status = 'open' AND ${owedTaskSql('gt', 'ord.id')}
         AND ${joinedTaskScopeSql('t', PRIORITY_TASK_KINDS)} ORDER BY ${OWED_FIRST_SQL}, t.id LIMIT 1)`} AS owed_task,
@@ -512,6 +513,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {
   const locale = opts.locale ?? 'en'
+  const dayWords = messageDayWords(locale)
   return rows.map(row => {
     if (row.latest_message_id && (row.latest_author_kind === null || row.latest_occurred_at === null)) throw new Error(`The latest message of conversation ${row.id} could not be read`)
     const line = row.latest_payload_json === null ? undefined : (JSON.parse(row.latest_payload_json) as { line?: JobLine }).line
@@ -552,7 +554,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       : standing ? `${calendarDate(start.day, locale)}, ${clockTime(start.at, start.zone, locale)}` : visitWhen(start.at, start.day, now, start.zone, locale)
     const when = dated && [standing, dated].filter(Boolean).join(' · ')
     const sentAt = message ? message.sentAt : row.created_at
-    const sent = { time: messageTimes(row.time_zone, now, locale, messageDayWords(locale)).list(new Date(sentAt)), ...opts.includeSentAt && { sent_at: sentAt } }
+    const sent = { time: messageTimes(row.time_zone, now, locale, dayWords).list(new Date(sentAt)), ...opts.includeSentAt && { sent_at: sentAt } }
     // Blawby's own notice: an event it recorded, or a team post it wrote with no event (a job). An opening, a scheduled message or a mirrored one is someone's words.
     const notice = Boolean(message && (isEventMessage({ author_kind: message.authorKind, event_name: message.eventName }) || isPlatformMessageAuthor(message.authorKind) && message.eventName === null))
     if (row.kind === 'team') {

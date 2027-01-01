@@ -44,6 +44,7 @@ export function richTextLabels(locale: string) {
 
 export interface EditorBlock {
   id?: string
+  parent_block_id?: string | null
   type: string
   level?: number | null
   data: Record<string, unknown>

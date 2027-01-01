@@ -214,7 +214,7 @@ export const ORGANIZATIONS_TOOLS: McpToolDefinition[] = [
     outputSchema: websiteDraftOutputSchema,
   })),
   globalTool(withToolAnnotations({
-    name: 'publish_website', description: 'Publish a website draft and select it as your workspace. Fill any missing fields it returns, then retry.',
+    name: 'publish_website', description: 'Publish a website draft, email the owner a welcome message and select the site as your workspace. Fill any missing fields it returns, then retry.',
     domain: 'organizations', minimumRole: 'admin',
     inputSchema: { type: 'object', properties: { draft_id: { type: 'string', minLength: 1 }, updated_at: { type: 'string', format: 'date-time' } }, required: ['draft_id', 'updated_at'], additionalProperties: false },
     outputSchema: { type: 'object', properties: {

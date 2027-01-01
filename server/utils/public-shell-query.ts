@@ -13,7 +13,7 @@ import { PUBLIC_LOCATION_SECTIONS, PUBLIC_SITE_SECTIONS, type PublicLocationSect
 import { listOrganizationProducts, prepareCollectionList, preparePublicProductSelection, preparePublicExperiences, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { productSurfaceOf } from '~/utils/product-presentation'
+import { productSurfaceOf, resolveProductPresentation } from '~/utils/product-presentation'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -23,6 +23,7 @@ import { publicLocationSocialMediaFromPlacements, type PublicMediaPlacement } fr
 import { publicSocialMediaFromPlacements } from '~/utils/social-metadata'
 import type { PublicConsultationSettings, PublicCompliance, PublicPageLink } from '~/types/public-site'
 import { publishedTenantPagePathsQuery } from '~/server/utils/content/pages'
+import type { PublicAuthoredPageRecord } from '~/server/utils/public-tenant-pages'
 
 type BatchResult = { results?: unknown[] }
 
@@ -48,7 +49,7 @@ export function locationTakesTablesSql(location: string): string {
 export interface PublicShellQueryIndexes {
   locations: number
   config: number
-  content: Record<PublicContentSection, number>
+  content: number
   catalog: number
   media: number
   pageLinks?: number
@@ -58,10 +59,8 @@ export interface PublicShellQueryIndexes {
 }
 
 /**
- * Which content sections have something on them: one statement per section,
- * because D1 refuses a compound SELECT of more than five terms. Each binds the
- * organization id once and answers the rows its section's pages read, by
- * location; `site` is 1 where a row also counts for the site-wide page.
+ * Which content sections have something on them. Each names the rows its
+ * section's pages read by location. `site` is 1 when a row counts for the site-wide page.
  */
 export const PUBLIC_CONTENT_SECTION_QUERIES = {
   reviews: `SELECT DISTINCT location_id, 1 AS site FROM reviews WHERE organization_id = ? AND status = 'approved'`,
@@ -113,6 +112,16 @@ export function productCatalogRows(products: readonly Product[]): PublicCatalogR
   ])
 }
 
+/** Experiences that the site-wide collection can list. Branch visibility is independent of booking readiness. */
+export function publicSiteExperiences(vertical: string | null, products: readonly Product[], locations: readonly { id: string }[]): Product[] {
+  if (!resolveProductPresentation(vertical)) return []
+  const publicLocations = new Set(locations.map(location => location.id))
+  return products.filter(product => product.kind === 'experience' && (
+    product.order_url || product.booking?.held_online
+    || product.locations.some(binding => binding.published && publicLocations.has(binding.location_id))
+  ))
+}
+
 /**
  * The site's sections and each location's, from its published catalog and its
  * content rows. Navigation, sitemap and pages all read these flags.
@@ -151,12 +160,16 @@ export async function publicLocationOffersSection(env: CloudflareEnv, db: DbClie
 
 function appendPublicShellQueries(
   queries: BatchQuery[],
-  organizationId: string,
+  organizationId: string | { sql: string },
   previewMenu = false,
 ): PublicShellQueryIndexes {
   const push = (query: string, params: unknown[]) => {
     return queries.push({ query, params }) - 1
   }
+
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const params = (count = 1) => typeof organizationId === 'string' ? Array<string>(count).fill(organizationId) : []
+  const catalog = PUBLIC_CATALOG_SECTIONS_SQL.replace('?', org)
 
   return {
     locations: push(`SELECT bl.id, bl.slug, bl.title, bl.address, bl.phone, bl.email,
@@ -167,31 +180,33 @@ function appendPublicShellQueries(
                      bl.canonical_url,
                      ${locationTakesTablesSql('bl')} AS has_reservations
                 FROM business_locations bl
-               WHERE bl.organization_id = ? AND ${publicLocationSql('bl')}
-               ORDER BY bl.title ASC`, [organizationId]),
+               WHERE bl.organization_id = ${org} AND ${publicLocationSql('bl')}
+               ORDER BY bl.title ASC`, params()),
     config: push(`SELECT setting.key, setting.value
                 FROM organization s, json_each(s.settings_json, '$.config') setting
-               WHERE s.id = ?
+               WHERE s.id = ${org}
                  AND setting.key IN ('press_email', 'partnerships_email', 'catering_email', 'careers_email', 'navigation')
-              `, [organizationId]),
-    catalog: push(previewMenu ? `${PUBLIC_CATALOG_SECTIONS_SQL}
+              `, params()),
+    catalog: push(previewMenu ? `${catalog}
       UNION SELECT DISTINCT p.kind, pl.location_id FROM products p
       JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id
-      WHERE p.organization_id = ? AND p.kind = 'dish'` : PUBLIC_CATALOG_SECTIONS_SQL,
-    previewMenu ? [organizationId, organizationId] : [organizationId]),
-    content: Object.fromEntries(PUBLIC_CONTENT_SECTIONS.map(section => [section, push(PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])])) as Record<PublicContentSection, number>,
-    careerJobs: push(`SELECT 1 FROM career_jobs WHERE organization_id = ? AND status = 'published' LIMIT 1`, [organizationId]),
+      WHERE p.organization_id = ${org} AND p.kind = 'dish'` : catalog,
+    params(previewMenu ? 2 : 1)),
+    content: push(PUBLIC_CONTENT_SECTIONS.map(section =>
+      `SELECT '${section}' AS section, location_id, site FROM (${PUBLIC_CONTENT_SECTION_QUERIES[section].replace('?', org)})`
+    ).join(' UNION ALL '), params(PUBLIC_CONTENT_SECTIONS.length)),
+    careerJobs: push(`SELECT 1 FROM career_jobs WHERE organization_id = ${org} AND status = 'published' LIMIT 1`, params()),
     // The organization's own placements and its locations' heroes and cards,
     // in one read: the shell's logo and favicon, and each location's og:image.
     media: push(`SELECT mp.owner_type, mp.owner_id, mp.slot, ma.id AS asset_id,
                         ma.public_url, ma.thumbnail_url, ma.kind, ma.mime_type, ma.width, ma.height
                    FROM media_placements mp
                    JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
-                  WHERE +mp.organization_id = ? AND mp.status = 'active'
-                    AND ((mp.owner_type = 'organization' AND mp.owner_id = ?)
+                  WHERE +mp.organization_id = ${org} AND mp.status = 'active'
+                    AND ((mp.owner_type = 'organization' AND mp.owner_id = ${org})
                       OR (mp.owner_type = 'business_location' AND mp.slot IN ('hero', 'social_card')
-                        AND mp.owner_id IN (SELECT id FROM business_locations WHERE organization_id = ?)))
-                  ORDER BY mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.id`, [organizationId, organizationId, organizationId]),
+                        AND mp.owner_id IN (SELECT id FROM business_locations WHERE organization_id = ${org})))
+                  ORDER BY mp.owner_type, mp.owner_id, mp.slot, mp.sort_order, mp.id`, params(3)),
   }
 }
 
@@ -206,37 +221,51 @@ export function readPublicShellRows(
 ) {
   const organizationId = organization.id
   return oncePerRequest(event, `public-shell-rows:${organizationId}:${locale}:${previewMenu}:${includeReviews}:${collectionKind}`, async () => {
-    const plan = preparePublicShellRows(organizationId, locale, { previewMenu, includeReviews, collectionKind })
-    return plan.read(db, cloudflareEnv(event), organization, await executeBatch(db, plan.queries, {
+    const env = cloudflareEnv(event)
+    const home = event.context.publicHomePage as PublicAuthoredPageRecord | undefined
+    const homeCatalog = home?.page.organization_id === organizationId && home.page.locale === locale ? home.catalog : undefined
+    const plan = preparePublicShellRows(organizationId, locale, { previewMenu, includeReviews, collectionKind, homeExperiences: Boolean(homeCatalog) })
+    return plan.read(db, env, organization, await executeBatch(db, plan.queries, {
       operation: includeReviews ? 'Read public shell and reviews' : 'Read public shell',
-    }))
+    }), homeCatalog && (async () => (await homeCatalog({ db, env, localizations: null })).experiences))
   })
 }
 
 export function preparePublicShellRows(
-  organizationId: string, locale: string,
-  { previewMenu, includeReviews, collectionKind }: { previewMenu: boolean; includeReviews: boolean; collectionKind?: PublicDocumentCollectionKind },
+  organizationId: string | { sql: string }, locale: string | { sql: string },
+  { previewMenu, includeReviews, collectionKind, homeExperiences = false }: {
+    previewMenu: boolean
+    includeReviews: boolean
+    collectionKind?: PublicDocumentCollectionKind
+    homeExperiences?: boolean
+  },
 ) {
   const queries: BatchQuery[] = []
   const indexes = appendPublicShellQueries(queries, organizationId, previewMenu)
   indexes.pageLinks = queries.push(publishedTenantPagePathsQuery(organizationId, locale)) - 1
-  if (includeReviews) {
-    indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
-    indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery('organization_id = ?', [organizationId])) - 1
+  // Only routes identified after resolving the tenant carry a collection or reviews.
+  if (includeReviews || collectionKind) {
+    if (typeof organizationId !== 'string') throw new Error('A collection requires a resolved organization')
+    if (includeReviews) {
+      indexes.reviews = queries.push(publicReviewListQuery(organizationId)) - 1
+      indexes.reviewsAggregate = queries.push(publicReviewAggregateQuery('organization_id = ?', [organizationId])) - 1
+    }
   }
-  const collection = collectionKind ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
-  const experiences = preparePublicExperiences(organizationId)
+  const collection = collectionKind && typeof organizationId === 'string' ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
+  const experiences = homeExperiences ? null : preparePublicExperiences(organizationId)
   const shellLength = queries.length
   const experienceStart = shellLength + (collection?.queries.length ?? 0)
   return {
     indexes,
-    queries: [...queries, ...collection?.queries ?? [], ...experiences.queries],
-    async read(db: DbClient, env: CloudflareEnv, organization: PublicBase['organization'], results: D1Result[]) {
+    queries: [...queries, ...collection?.queries ?? [], ...experiences?.queries ?? []],
+    async read(db: DbClient, env: CloudflareEnv, organization: PublicBase['organization'], results: D1Result[], readHomeExperiences?: () => Promise<Product[]>) {
+      const products = readHomeExperiences ? await readHomeExperiences()
+        : await experiences!.read(results.slice(experienceStart), db, env, organization.id, organization.default_currency)
       return {
         indexes,
         results: results.slice(0, shellLength),
         collection: collection?.read(results.slice(shellLength, experienceStart)),
-        experiences: await experiences.read(results.slice(experienceStart), db, env, organization.id, organization.default_currency),
+        experiences: publicSiteExperiences(organization.vertical, products, results[indexes.locations]!.results as { id: string }[]),
       }
     },
   }
@@ -296,9 +325,11 @@ export function buildPublicShellPayload(
   const organizationSocialMedia = publicSocialMediaFromPlacements('organization', organizationMedia, organizationMedia)
   // The catalog sections follow the published catalog the section pages list,
   // through the same call, so the navigation cannot offer an empty page.
+  const content = Map.groupBy((results[indexes.content]?.results ?? []) as (PublicContentSectionRow & { section: PublicContentSection })[],
+    row => row.section)
   const sections = publicSections(organization.vertical,
     [...(results[indexes.catalog]?.results ?? []) as PublicCatalogRow[], ...productCatalogRows(experiences)],
-    publicContentSectionRows(section => (results[indexes.content[section]]?.results ?? []) as PublicContentSectionRow[]),
+    publicContentSectionRows(section => content.get(section) ?? []),
     rawLocations.some(location => Number(location.has_reservations) === 1),
     Boolean(results[indexes.careerJobs]?.results?.length))
   const sourceLocations = rawLocations.map(location => {

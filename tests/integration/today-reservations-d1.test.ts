@@ -34,6 +34,7 @@ import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import messagesRoute from '../../server/api/messages/index.get.ts'
 import { readDashboardAnswer } from '../../server/utils/dashboard-first-paint.ts'
+import { resolveRequestTenant } from '../../server/utils/tenant-resolution.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
@@ -1091,7 +1092,8 @@ test('every read of the dashboard first paint and Messages still runs inside 20 
     return typeof value === 'function' ? value.bind(target) : value
   } })
   env.DB = binding(db)
-  app.get('/dashboard/**', readDashboardAnswer)
+  // A page's reads start where its request is resolved (server/middleware), before its handler.
+  app.get('/dashboard/**', async event => await resolveRequestTenant(event, event.url.pathname) ?? await readDashboardAnswer(event))
   app.get('/api/messages', messagesRoute)
   const screens = (Object.keys(ORGS) as Org[]).flatMap(org => ['', '?range=upcoming', '/calendar', '/messages', '/messages?unread=1'].map(path => `/dashboard/${org}${path}`)
     .concat(`/api/messages?org=${org}&organization_id=${org}`))

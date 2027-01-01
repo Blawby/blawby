@@ -57,7 +57,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
       const rows: CatalogRow[] = !read.tenants && !saved ? [] : STEPS.map((part): CatalogRow => {
         const ready = part === 'tenants' || (part === 'spaces' ? Boolean(saved) : part === 'items' ? canReview : allRated)
         const done = part === 'tenants' ? Boolean(saved) : part === 'spaces' ? canReview : part === 'items' ? allRated : saved?.status === 'submitted'
-        return { id: part, label: labels[part], badge: { label: t(done ? 'condition_complete' : 'condition_to_review'), tone: done ? 'success' : 'neutral' },
+        return { id: part, label: labels[part], note: { label: t(done ? 'condition_complete' : 'condition_to_review'), status: done ? 'success' : 'neutral' },
           ...(ready && (draft || !saved || part === 'items' || part === 'finish') ? { to: address(part) } : {}) }
       })
       return { ...page, back_to: base, lead: t(!read.tenants && !saved ? 'condition_finalize_lease_first' : status), rows,
@@ -119,9 +119,9 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     if (step !== 'finish' || !allRated) throw missingReport()
     const deductions = proposedDeductions(saved)
     const rows: CatalogRow[] = [
-      ...saved.tenant_keys.map((tenant): CatalogRow => ({ id: tenant.key, group: 'tenants', label: tenant.name, badge: {
+      ...saved.tenant_keys.map((tenant): CatalogRow => ({ id: tenant.key, group: 'tenants', label: tenant.name, note: {
         label: t(saved.acknowledgements[tenant.key] ? 'condition_acknowledged' : saved.submitted_at ? 'condition_awaiting_acknowledgement' : 'condition_to_receive'),
-        tone: saved.acknowledgements[tenant.key] ? 'success' : 'neutral',
+        status: saved.acknowledgements[tenant.key] ? 'success' : 'neutral',
       } })),
       ...deductions.map(item => ({ id: `deduction-${item.room}-${item.item}`, group: 'deductions', label: itemLabel(item), summary: item.note ?? rating(item.rating), value: money(item.cost_minor) })),
     ]

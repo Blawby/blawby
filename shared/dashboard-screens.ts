@@ -89,6 +89,7 @@ const bookingScreens = (root: string, detail: Partial<DashboardScreen>): Dashboa
     path: `${root}/${path}`, id: `booking-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra,
     // Preparing an agreement starts from the booking, where there may be no sent document to open beside it.
     ...(leaf === 'prepare' ? { under: root } : {}),
+    ...(['lease-end-notice', 'lease-end-rent-edit'].includes(leaf) ? { under: `${root}/lease-end/renew` } : {}),
   })),
 ]
 const BOOKING_SCREENS: readonly DashboardScreen[] = [

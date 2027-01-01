@@ -9,14 +9,17 @@ import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
 import { Said } from '../catalog/ink'
+import { AGREEMENT_FIELD_KINDS } from '../../../../shared/agreements'
+import { LeaseRequestSheet, type LeaseRequest } from './LeaseRequestSheet'
 import { isEmailAddress } from '../../../../shared/email-address'
+import { isProtectedPdf } from '../../../../shared/pdf'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
 
-type Signer = { key: string; name: string; role: 'guest' | 'host' }
+export type Signer = NonNullable<AgreementScreen['prepare']>['signers'][number]
 type Field = AgreementPlacedField & { id: number }
-const KINDS = ['signature', 'date'] as const
+const FIELD_LABEL = { signature: 'signature', date: 'date', name: 'lease_name_field', email: 'email', initial: 'lease_initials' } as const
 
 /** A booking's document being prepared for signing, or a signed copy being added: the checklist and the full-screen workspace for marking where everyone signs. */
 export function AgreementPrepareScreen({ host, documentPath, colorScheme }: DashboardProps) {
@@ -61,12 +64,13 @@ function Prepare({ host, screen, ink }: Parts) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'template' | 'store' | 'send' | undefined>()
   const [workspace, setWorkspace] = useState(false)
+  const [requestOpen, setRequestOpen] = useState(false)
   const [signersOpen, setSignersOpen] = useState(false)
   const filled = useRef(false)
   const next = useRef(0)
   const chosen = useMemo(() => [...signers.filter(signer => signer.role === 'guest'), ...signers.filter(signer => signer.role === 'host')], [signers])
   const hasGuest = chosen.some(signer => signer.role === 'guest')
-  const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => signer.role === 'host' ? t('agreement_host_last', { name: signer.name }) : signer.name))
+  const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => signer.role === 'host' && signer.key.startsWith('user:') ? t('agreement_host_last', { name: signer.name }) : signer.name))
   const fail = useCallback((cause: unknown) => setError(say(cause)), [])
 
   const choose = async () => {
@@ -75,6 +79,7 @@ function Prepare({ host, screen, ink }: Parts) {
       if (!host.pdf) throw new Said(t('the_pages_could_not_be_shown'))
       const picked = await host.pdf.pick(screen)
       if (!picked) return
+      if (isProtectedPdf(picked.bytes)) throw new Said(t('this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here'))
       filled.current = false
       setFile(picked)
       setFields([])
@@ -106,14 +111,17 @@ function Prepare({ host, screen, ink }: Parts) {
     // A document filled from the template was not chosen: leaving its workspace leaves nothing behind.
     if (filled.current && busy !== 'send') { filled.current = false; setFile(undefined); setFields([]) }
   }
-  const send = async () => {
+  const send = async (leaseRequest?: LeaseRequest) => {
     if (!file || !host.pdf) return
     setBusy('send')
     setError('')
     try {
-      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field) }) })
-      await leave(host, screen.back_to)
-    } catch (cause) { fail(cause) } finally { setBusy(undefined) }
+      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field), lease_request: leaseRequest }) })
+      await leave(host, prepare.request?.after_send_to ?? screen.back_to)
+    } catch (cause) {
+      const deliveryFailed = prepare.request && (cause as { code?: unknown } | null)?.code === 'DELIVERY_INCOMPLETE'
+      setError(say(cause, 'write', t(deliveryFailed ? 'lease_invitation_delivery_failed' : 'the_document_could_not_be_sent')))
+    } finally { setBusy(undefined) }
   }
 
   return <>
@@ -133,14 +141,17 @@ function Prepare({ host, screen, ink }: Parts) {
       {!file || !hasGuest ? <Text style={{ color: ink.secondary, fontSize: 14, textAlign: 'center' }}>{file ? t('choose_at_least_one_guest_to_sign') : t('choose_the_pdf_to_sign_0bc2b4')}</Text> : null}
       <Button ink={ink} testID="booking-agreement-store" label={busy === 'store' ? t('uploading') : t('add_a_copy_that_was_already_signed')} busy={busy === 'store'} disabled={busy !== undefined} onPress={() => void storeCopy()} />
     </ScrollView>
-    <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} close={() => setSignersOpen(false)}
+    <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} lease={Boolean(prepare.request)} close={() => setSignersOpen(false)}
       save={next => { setSigners(next); setFields(current => current.filter(field => next.some(signer => signer.key === field.signer_key))); setSignersOpen(false) }} />
-    {workspace && file ? <Workspace reportError={host.reportError} ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={setError} /> : null}
+    {workspace && file ? <Workspace reportError={host.reportError} ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => prepare.request ? setRequestOpen(true) : void send()} fail={setError}
+      request={requestOpen ? <LeaseRequestSheet screen={screen} ink={ink} signers={chosen} busy={busy === 'send'} error={error}
+        close={() => { setRequestOpen(false); setError('') }} send={request => void send(request)} /> : null}
+      backFromRequest={() => { setRequestOpen(false); setError('') }} /> : null}
   </>
 }
 
 /** Who signs: the booking's guests, the business last, and anyone else by email. */
-function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: Ink; t: ReturnType<typeof words>; open: boolean; available: Signer[]; chosen: Signer[]; close(): void; save(signers: Signer[]): void }) {
+function SignersDialog({ ink, t, open, available, chosen, lease, close, save }: { ink: Ink; t: ReturnType<typeof words>; open: boolean; available: Signer[]; chosen: Signer[]; lease: boolean; close(): void; save(signers: Signer[]): void }) {
   const [entries, setEntries] = useState<(Signer & { on: boolean })[]>([])
   const [invite, setInvite] = useState({ name: '', email: '' })
   const [error, setError] = useState('')
@@ -151,11 +162,11 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setEntries([...available, ...invited].map(signer => ({ ...signer, on: chosen.some(entry => entry.key === signer.key) })))
     setError('')
   } else if (!open) opened.current = false
-  const add = () => {
+  const add = (role: Signer['role']) => {
     const email = invite.email.trim().toLowerCase()
     if (entries.some(entry => entry.key === `email:${email}`)) { setError(t('value_1_is_already_on_the_list', { value_1: email })); return }
     const host = entries.findIndex(entry => entry.role === 'host')
-    const entry = { key: `email:${email}`, name: invite.name.trim(), role: 'guest' as const, on: true }
+    const entry = { key: `email:${email}`, name: invite.name.trim(), email, role, on: true }
     setEntries(host < 0 ? [...entries, entry] : [...entries.slice(0, host), entry, ...entries.slice(host)])
     setInvite({ name: '', email: '' })
     setError('')
@@ -163,53 +174,75 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
   return <PageSheet visible={open} title={t('signers')} ink={ink} close={close}>
     <FieldScroll style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('each_guest_is_emailed_a_link_to_sign_you_sign_last')}</Text>
-      {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={entry.role === 'host' ? t('value_1_you', { value_1: entry.name }) : entry.name}
-        description={entry.key.startsWith('email:') ? entry.key.slice(6) : undefined} setChecked={on => setEntries(entries.map(other => other === entry ? { ...entry, on } : other))} />)}
+      {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={entry.role === 'host' && entry.key.startsWith('user:') ? t('value_1_you', { value_1: entry.name }) : entry.name}
+        description={entry.email} disabled={entry.role === 'host' && entry.key.startsWith('user:')} setChecked={on => setEntries(entries.map(other => other === entry ? { ...entry, on } : other))} />)}
       <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600', marginTop: 8 }}>{t('someone_else_by_email')}</Text>
       <TextField testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" ink={ink} />
       <TextField testID="invite-email" value={invite.email} onChangeText={email => setInvite({ ...invite, email })} placeholder={t('email')} placeholderTextColor={ink.secondary} keyboardType="email-address" autoCapitalize="none" autoComplete="off" ink={ink} />
-      <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !isEmailAddress(invite.email.trim())} onPress={add} />
+      <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !isEmailAddress(invite.email.trim())} onPress={() => add('guest')} />
+      {lease ? <Button ink={ink} label={t('lease_add_coowner')} disabled={!invite.name.trim() || !isEmailAddress(invite.email.trim())} onPress={() => add('host')} /> : null}
       {error ? <Failure ink={ink} message={error} /> : null}
-      <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role }) => ({ key, name, role })))} />
+      <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role, email }) => ({ key, name, role, email })))} />
     </FieldScroll>
   </PageSheet>
 }
 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
-function Workspace({ reportError, ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
+function Workspace({ reportError, ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail, request, backFromRequest }: {
   reportError: DashboardProps['host']['reportError']; ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
-  next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(label: string): void
+  next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(label: string): void; request: React.ReactNode; backFromRequest(): void
 }) {
   const { width } = useWindowDimensions()
   const [page, setPage] = useState(0)
-  const [pages, setPages] = useState(1)
+  const [pages, setPages] = useState(0)
+  const [pdfFailure, setPdfFailure] = useState(false)
   const [zoom, setZoom] = useState(1)
+  const pageOverlay = useRef<React.ComponentRef<typeof View>>(null)
   const source = useMemo(() => ({ bytes: file.bytes }), [file])
   const sizes = screen.prepare!.field_sizes
-  const first = (signer: Signer) => signer.role === 'host' ? t('you_08b041') : signer.name.split(' ')[0]!
-  const kindLabel = (kind: Field['kind']) => kind === 'signature' ? t('signature') : t('date')
+  const first = (signer: Signer) => signer.role === 'host' && signer.key.startsWith('user:') ? t('you_08b041') : signer.name.split(' ')[0]!
+  const kindLabel = (kind: Field['kind']) => t(FIELD_LABEL[kind])
   const fieldLabel = (field: Field) => { const signer = signers.find(entry => entry.key === field.signer_key); return `${signer ? first(signer) : t('removed_signer')} · ${kindLabel(field.kind)}` }
-  const place = (signerKey: string, kind: Field['kind']) => {
-    const size = sizes[kind]
+  const place = (signerKey: string, kind: Field['kind'], position?: { x: number; y: number }) => {
+    const size = sizes[kind]!
     const id = next.current++
-    // Each new field lands a little below the last so none hides another.
-    setFields(current => [...current, { id, signer_key: signerKey, kind, page: page || pages, x: kind === 'signature' ? 0.08 : 0.56, y: Math.min(0.6 + (id % 6) * 0.06, 1 - size.height), ...size }])
+    const x = position ? fitOnPage(position.x - size.width / 2, size.width) : id % 2 ? 0.56 : 0.08
+    const y = position ? fitOnPage(position.y - size.height / 2, size.height) : Math.min(0.6 + (id % 6) * 0.06, 1 - size.height)
+    setFields(current => [...current, { id, signer_key: signerKey, kind, page: shown, x, y, ...size }])
+  }
+  const placeFromPalette = (signerKey: string, kind: Field['kind'], x: number, y: number) => {
+    pageOverlay.current?.measureInWindow((left, top, pageWidth, pageHeight) => {
+      if (x >= left && x <= left + pageWidth && y >= top && y <= top + pageHeight) {
+        place(signerKey, kind, { x: (x - left) / pageWidth, y: (y - top) / pageHeight })
+      }
+    })
   }
   const unplaced = signers.find(signer => !fields.some(field => field.signer_key === signer.key && field.kind === 'signature'))
   const readiness = unplaced ? unplaced.role === 'host' ? t('agreement_add_own_signature') : t('agreement_add_signature', { name: unplaced.name }) : t('agreement_signatures_placed')
-  const shown = page || pages
+  const failedPdf = useCallback((label: string) => { setPdfFailure(true); fail(label) }, [fail])
+  const shown = page || 1
   const base = Math.min(width - 32, 800)
   const round = (value: number) => Math.round(value * 10) / 10
   const control = (label: string, onPress: () => void, disabled: boolean, glyph: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
     <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
-  return <PageSheet title={screen.title} ink={ink} busy={sending} close={close}>
-    <View testID="fullscreen-field-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
-      <Text style={{ color: ink.secondary, fontSize: 13, paddingHorizontal: 16, paddingTop: 8 }}>{t('add_each_signer_s_signature_and_date_then_drag_them_onto_the')}</Text>
+  return <PageSheet title={request ? t('request_signatures') : screen.title} ink={ink} busy={sending} close={request ? backFromRequest : close}>
+    {request}
+    <View testID="fullscreen-field-workspace" style={{ display: request ? 'none' : 'flex', flex: 1, backgroundColor: ink.background }}>
+      <Text style={{ color: ink.secondary, fontSize: 13, paddingHorizontal: 16, paddingTop: 8 }}>{t(screen.prepare!.request ? 'lease_field_instructions' : 'add_each_signer_s_signature_and_date_then_drag_them_onto_the')}</Text>
       <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
-        {signers.flatMap(signer => KINDS.map(kind => <Pressable key={`${signer.key}:${kind}`} testID={`place-${kind}`} accessibilityRole="button" onPress={() => place(signer.key, kind)}
-          style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
-          <Text style={{ color: ink.text, fontSize: 14 }}>{signer.role === 'host' ? t('your_fields') : t('value_1_s_fields', { value_1: first(signer) })} · {kindLabel(kind)}</Text></Pressable>))}
+        {signers.map(signer => {
+          const label = signer.role === 'host' && signer.key.startsWith('user:') ? t('your_fields') : t('value_1_s_fields', { value_1: signer.name })
+          const kinds = screen.prepare!.request ? ['name', 'email', 'signature', 'initial', 'date'] as const : AGREEMENT_FIELD_KINDS
+          return <View key={signer.key} style={{ gap: 6, paddingRight: 12, borderRightWidth: 1, borderRightColor: ink.border }}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {kinds.filter(kind => Boolean(sizes[kind])).map(kind => <FieldPreset key={kind} ink={ink} kind={kind} label={kindLabel(kind)}
+                accessibilityLabel={`${label} · ${kindLabel(kind)}`} disabled={!pages}
+                place={() => place(signer.key, kind)} drop={(x, y) => placeFromPalette(signer.key, kind, x, y)} />)}
+            </View>
+          </View>
+        })}
       </ScrollView>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         {/* On a wide screen the pages are a rail of thumbnails beside the page, as Vue's: the open one ringed, any one opened by a tap. */}
@@ -227,9 +260,11 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
         <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
           <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
             <View style={{ width: base * zoom }}>
-              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
-                overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
-                  move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
+              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={setPages} onError={failedPdf}
+                overlay={current => <View ref={pageOverlay} collapsable={false} pointerEvents="box-none" style={{ flex: 1 }}>
+                  {fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
+                    move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)}
+                </View>} /></Suspense>
             </View>
           </ScrollView>
         </ScrollView>
@@ -245,11 +280,34 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
         <Text accessibilityRole="alert" style={{ color: error ? ink.accent : ink.secondary, fontSize: 14 }}>{error || readiness}</Text>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}><Button ink={ink} label={t('back')} disabled={sending} onPress={close} /></View>
-          <View style={{ flex: 2 }}><Button ink={ink} primary testID="request-signatures-button" label={t('request_signatures')} busy={sending} disabled={Boolean(unplaced)} onPress={send} /></View>
+          <View style={{ flex: 2 }}><Button ink={ink} primary testID="request-signatures-button" label={t('request_signatures')} busy={sending} disabled={!pages || pdfFailure || Boolean(unplaced)} onPress={send} /></View>
         </View>
       </View>
     </View>
   </PageSheet>
+}
+
+function fitOnPage(value: number, size: number) {
+  return Math.min(Math.max(value, 0), 1 - size)
+}
+
+/** A preset can be tapped using a keyboard or dragged from the palette to the page. */
+function FieldPreset({ ink, kind, label, accessibilityLabel, disabled, place, drop }: {
+  ink: Ink; kind: Field['kind']; label: string; accessibilityLabel: string; disabled: boolean; place(): void; drop(x: number, y: number): void
+}) {
+  const latest = useRef({ disabled, drop })
+  latest.current = { disabled, drop }
+  const responder = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_event, gesture) => !latest.current.disabled && gesture.dy > 6 && gesture.dy > Math.abs(gesture.dx),
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_event, gesture) => latest.current.drop(gesture.moveX, gesture.moveY),
+  })).current
+  return <View {...responder.panHandlers}>
+    <Pressable testID={`place-${kind}`} accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled} onPress={place}
+      style={{ paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
+      <Text style={{ color: ink.text, fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  </View>
 }
 
 /** One placed field, dragged by its body within the page it sits on, removed by its ×. */
@@ -258,14 +316,13 @@ function FieldBox({ field, label, remove, move, drop }: { field: Field; label: s
   const start = useRef({ x: 0, y: 0 })
   const latest = useRef({ field, move })
   latest.current = { field, move }
-  const clamp = (value: number, size: number) => Math.min(Math.max(value, 0), 1 - size)
   const responder = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => { start.current = { x: latest.current.field.x, y: latest.current.field.y } },
     onPanResponderMove: (_event, gesture) => latest.current.move(
-      clamp(start.current.x + gesture.dx / page.current.width, latest.current.field.width),
-      clamp(start.current.y + gesture.dy / page.current.height, latest.current.field.height)),
+      fitOnPage(start.current.x + gesture.dx / page.current.width, latest.current.field.width),
+      fitOnPage(start.current.y + gesture.dy / page.current.height, latest.current.field.height)),
   })).current
   return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} onLayout={event => { page.current = event.nativeEvent.layout }}>
     <View testID="placed-field" {...responder.panHandlers}

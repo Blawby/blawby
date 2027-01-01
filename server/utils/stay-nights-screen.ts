@@ -17,7 +17,7 @@ import { changeNightPrice, formatMinorAmount, minorAmountToMajor } from '~/share
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
-import { opensSeasonalRules } from '~/server/utils/app-version'
+import { hasCurrentScreens } from '~/server/utils/app-version'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { resolveDashboardRoute } from '~/shared/dashboard-route'
 import { platformText } from '~/shared/platform-locales'
@@ -283,7 +283,7 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
     const { booked: _booked, ...every } = base
     const add = { id: 'add', label: t('add_seasonal_rule'), icon: 'i-lucide-plus', ...calendarSettingsLink(slug, {}, '/seasonal-rules/new') }
     return finishCatalogDocument(event, {
-      ...page, title: t('seasonal_rule'), lead: t(rules.length ? 'seasonal_rule_replaces' : 'seasonal_rules_lead'), back_to: screen('custom'), rows: opensSeasonalRules(event) ? [add] : [], require_valid_save: true, allow_unchanged: false,
+      ...page, title: t('seasonal_rule'), lead: t(rules.length ? 'seasonal_rule_replaces' : 'seasonal_rules_lead'), back_to: screen('custom'), rows: hasCurrentScreens(event) ? [add] : [], require_valid_save: true, allow_unchanged: false,
       fields: rules.length ? [{ key: 'seasonal_rule_id', label: t('seasonal_rule'), hide_label: true, kind: 'radio', choice_layout: 'cards', value: season === undefined ? '' : season ?? 'none',
         choices: [...rules.map(rule => ({ value: rule.id, label: rule.name, description: seasonalRuleSummary(rule, locale), body: { seasonal_rule_id: rule.id } })),
           { value: 'none', label: t('no_seasonal_rule'), body: { seasonal_rule_id: null } }] }] : [],
@@ -296,7 +296,7 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
     const policy = selectedPolicy()
     const policyLabel = policy === undefined ? t('mixed') : policy === null ? t('not_set') : bookedPolicyTerms(policy, 'host', locale).label
     return finishCatalogDocument(event, { ...page, title: t('custom_settings'), lead: undefined, fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
-      ...(prices && (rules.length || opensSeasonalRules(event)) ? [{ id: 'seasonal', label: t('seasonal_rule'), value: season === undefined ? t('mixed') : rules.find(rule => rule.id === season)?.name ?? t('not_set'), to: screen('seasonal') }] : []),
+      ...(prices && (rules.length || hasCurrentScreens(event)) ? [{ id: 'seasonal', label: t('seasonal_rule'), value: season === undefined ? t('mixed') : rules.find(rule => rule.id === season)?.name ?? t('not_set'), to: screen('seasonal') }] : []),
       ...(free.length ? [{ id: 'minimum', label: t('minimum_nights'), value: minimumLabel, to: screen('minimum') }] : []),
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },

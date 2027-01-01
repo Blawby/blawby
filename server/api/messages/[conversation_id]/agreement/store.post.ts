@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { storeAgreement } from '~/server/domain/agreements'
 import { jsonResponse } from '~/server/utils/api-response'
@@ -11,6 +12,6 @@ export default defineHandler(async event => {
   requireAgreementManager(viewer)
   const file = (await event.req.formData()).get('file')
   if (!(file instanceof File)) throw new HTTPError({ statusCode: 400, message: 'Choose a PDF', data: { code: 'FILE_REQUIRED', field: 'file' } })
-  await storeAgreement(env, conversation, actor, file)
+  await storeAgreement(env, conversation, actor, file, applicationLocale(event))
   return jsonResponse({ stored: true }, { status: 201 })
 })

@@ -57,6 +57,8 @@ export interface ConversationLeave extends DashboardInvalidationBase {
   type: 'CONVERSATION_LEAVE'
   conversation_id: string
   user_id: string
+  /** The lease they were invited to sign was canceled: the conversation's address says so. */
+  lease_cancelled?: true
 }
 
 /** A content-free prompt to re-read the caller's current authorized scope. */

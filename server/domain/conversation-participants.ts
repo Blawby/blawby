@@ -183,7 +183,7 @@ export async function planListingAccess(db: DbClient, principal: MemberAccessPri
 }
 
 /** The booking account and current staff with conversation access can manage companions. */
-function bookingGuestManagerSql(actor: string) {
+export function bookingGuestManagerSql(actor: string) {
   return `(${conversationMemberSql('c', actor)} OR EXISTS (SELECT 1 FROM conversation_participants seat
     WHERE seat.conversation_id = c.id AND seat.organization_id = c.organization_id
       AND seat.user_id = ${actor} AND seat.user_id = c.user_id AND seat.role = 'guest' AND ${CURRENT_GUEST_SQL('c')}
@@ -191,20 +191,37 @@ function bookingGuestManagerSql(actor: string) {
 }
 
 export async function createConversationGuestInvite(db: DbClient, principal: Pick<MemberAccessPrincipal, 'organizationId' | 'userId'>, input: { conversationId: string; email: string }) {
-  const email = input.email.trim().toLowerCase()
-  if (email.length > 254 || !isEmailAddress(email)) throw new HTTPError({ statusCode: 422, message: 'A valid invite email is required' })
-  const token = crypto.randomUUID() + crypto.randomUUID()
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-  const tokenHash = await hashIdentifier(token)
-  const [result] = await executeBatch(db, [{
-    query: `INSERT INTO conversation_guest_invites (id, organization_id, conversation_id, email, token_hash, inviter_id, expires_at)
-      SELECT ?, c.organization_id, c.id, ?, ?, ?, ? FROM conversations c
-      WHERE c.id = ? AND c.organization_id = ? AND c.kind = 'booking' AND c.booking_id IS NOT NULL AND c.blocked_at IS NULL AND ${bookingGuestManagerSql('?')}`,
-    params: [crypto.randomUUID(), email, tokenHash, principal.userId, expiresAt, input.conversationId, principal.organizationId, principal.userId, principal.userId],
-  }], { operation: 'Invite traveler to a conversation' })
+  const { query, token, expiresAt } = await planConversationGuestInvite(principal, input)
+  const [result] = await executeBatch(db, [query], { operation: 'Invite traveler to a conversation' })
   if (result?.meta.changes !== 1) throw new HTTPError({ statusCode: 404, message: 'Booking conversation not found' })
   return { token, expires_at: expiresAt, conversation_id: input.conversationId, organization_id: principal.organizationId }
 }
+
+/** A new invitation link: the token the person holds, and what the invitation stores of it. */
+export async function conversationInviteToken() {
+  const token = crypto.randomUUID() + crypto.randomUUID()
+  return { token, tokenHash: await hashIdentifier(token), expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }
+}
+
+/** The same conversation invitation, for operations that issue it with another write. */
+export async function planConversationGuestInvite(principal: Pick<MemberAccessPrincipal, 'organizationId' | 'userId'>, input: { conversationId: string; email: string }) {
+  const email = input.email.trim().toLowerCase()
+  if (email.length > 254 || !isEmailAddress(email)) throw new HTTPError({ statusCode: 422, message: 'A valid invite email is required' })
+  const id = crypto.randomUUID()
+  const { token, tokenHash, expiresAt } = await conversationInviteToken()
+  const query: BatchQuery = {
+    query: `INSERT INTO conversation_guest_invites (id, organization_id, conversation_id, email, token_hash, inviter_id, expires_at)
+      SELECT ?, c.organization_id, c.id, ?, ?, ?, ? FROM conversations c
+      WHERE c.id = ? AND c.organization_id = ? AND c.kind = 'booking' AND c.booking_id IS NOT NULL AND c.blocked_at IS NULL AND ${bookingGuestManagerSql('?')}`,
+    params: [id, email, tokenHash, principal.userId, expiresAt, input.conversationId, principal.organizationId, principal.userId, principal.userId],
+  }
+  return { id, token, expiresAt, query }
+}
+
+// Lease invitations have their own eligibility rules, even for verified accounts.
+export const leaseInviteRequestSql = `SELECT m.id FROM messages m, json_each(m.payload_json, '$.signers') signer
+  WHERE m.conversation_id = i.conversation_id AND m.organization_id = i.organization_id
+    AND m.event_name = 'agreement.sent' AND json_extract(signer.value, '$.invite_id') = i.id`
 
 export async function acceptConversationGuestInvite(db: DbClient, env: GuestInboxPublicationEnv, input: { token: string; user: { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null } }) {
   if (!input.user.emailVerified || input.user.isAnonymous) throw new HTTPError({ statusCode: 403, message: 'Verify your email to join this conversation' })
@@ -216,6 +233,7 @@ export async function acceptConversationGuestInvite(db: DbClient, env: GuestInbo
   await executeBatch(db, [{
     query: `UPDATE conversation_guest_invites AS i SET accepted_at = ?, accepted_user_id = ?
       WHERE i.token_hash = ? AND i.expires_at > ? AND i.accepted_at IS NULL
+        AND NOT EXISTS (${leaseInviteRequestSql})
         AND EXISTS (SELECT 1 FROM user u WHERE u.id = ? AND u.emailVerified = 1 AND u.isAnonymous IS NOT 1 AND lower(u.email) = i.email)
         AND EXISTS (SELECT 1 FROM conversations c
           WHERE c.id = i.conversation_id AND c.organization_id = i.organization_id AND c.kind = 'booking' AND c.booking_id IS NOT NULL AND c.blocked_at IS NULL
@@ -232,7 +250,8 @@ export async function acceptConversationGuestInvite(db: DbClient, env: GuestInbo
   }], { operation: 'Accept traveler conversation invitation' })
   const invite = await queryFirst<{ conversation_id: string; organization_id: string }>(db, `SELECT i.conversation_id, i.organization_id FROM conversation_guest_invites i
     JOIN conversation_participants p ON p.conversation_id = i.conversation_id AND p.organization_id = i.organization_id AND p.user_id = i.accepted_user_id AND p.role = 'guest'
-    WHERE i.token_hash = ? AND i.accepted_user_id = ? AND i.accepted_at IS NOT NULL AND i.expires_at > ?`, [hash, userId, now])
+    WHERE i.token_hash = ? AND i.accepted_user_id = ? AND i.accepted_at IS NOT NULL AND i.expires_at > ?
+      AND NOT EXISTS (${leaseInviteRequestSql})`, [hash, userId, now])
   if (!invite) throw new HTTPError({ statusCode: 404, message: 'Conversation invitation not found' })
   await publishConversationEvent(env, db, { conversationId: invite.conversation_id, type: 'MESSAGE_UPDATE' })
   return invite

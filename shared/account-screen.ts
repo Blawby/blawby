@@ -79,6 +79,7 @@ export type AccountScreenView =
   | `purchase:${string}`
   | `booking:${string}`
   | `booking-sign:${string}`
+  | `conversation-agreement:${string}`
 const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
   [ACCOUNT_SETTINGS_DESTINATION.to]: 'account',
   [ACCOUNT_MENU_PATH]: 'account-menu',
@@ -101,6 +102,8 @@ export function accountScreenView(path: string): AccountScreenView | undefined {
   if (availability && availabilitySections.some(section => section === (availability[2] ?? ''))) return `availability:${availability[1]}${availability[2] ?? ''}`
   const payment = PURCHASE_PATH.exec(path)?.[1]
   if (payment) return `purchase:${payment}`
+  const conversation = /^\/dashboard\/account\/messages\/([^/]+)\/agreement$/.exec(path)
+  if (conversation) return `conversation-agreement:${decodeURIComponent(conversation[1]!)}`
   const booking = BOOKING_PATH.exec(path)
   if (booking) return booking[2] ? `booking-sign:${booking[1]}` : `booking:${booking[1]}`
   const id = WORKSPACE_DELETION_PATH.exec(path)?.[1]

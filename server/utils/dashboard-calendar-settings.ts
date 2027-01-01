@@ -8,7 +8,7 @@ import { changeNightPrice, formatMinorAmount, stayWeekendPrice } from '~/shared/
 import { prepareStayHomeCore, prepareStayHomeNames, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './catalog-document'
 import { DURATION_DISCOUNTS, restrictedWeekdayFields, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
-import { opensSeasonalRules } from '~/server/utils/app-version'
+import { hasCurrentScreens } from '~/server/utils/app-version'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -102,7 +102,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
           ...homes.map(home => ({ id: home.product_id, label: home.internal_name, image: home.photo?.url ?? null, image_fit: 'cover' as const, icon: 'i-lucide-house', symbol: 'house',
             ...home.name !== home.internal_name ? { summary: home.name } : {},
             ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
-          ...opensSeasonalRules(event) ? [{ id: 'seasonal-rules', label: text('seasonal_rules'), icon: 'i-lucide-snowflake', symbol: 'snowflake', ...link('/seasonal-rules') }] : [],
+          ...hasCurrentScreens(event) ? [{ id: 'seasonal-rules', label: text('seasonal_rules'), icon: 'i-lucide-snowflake', symbol: 'snowflake', ...link('/seasonal-rules') }] : [],
           workspace,
         ]), image_size: 48, back_to, back_label: text('done') }
       },

@@ -35,8 +35,11 @@ export function releasedAndroidApp(event: H3Event) {
   return appUsesBearerSession(event) && !event.req.headers.has('x-blawby-app-platform') && !releasedApp(event)
 }
 
-/** An app opens only the routes its build was compiled with. 2.0.0 (83) and 2.0.1 have none for a seasonal rule; 2.0.2 is the first that does. */
-export function opensSeasonalRules(event: H3Event): boolean {
+/**
+ * An app opens only the routes and controls its build was compiled with. 2.0.0 (83) and 2.0.1 have no route for a seasonal rule, and their
+ * agreement screens know only signature and date fields; 2.0.2 is the first with both.
+ */
+export function hasCurrentScreens(event: H3Event): boolean {
   if (releasedAndroidApp(event)) return false
   const installed = event.req.headers.get('x-blawby-app-version')
   if (installed === null) return true

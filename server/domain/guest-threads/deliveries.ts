@@ -513,15 +513,34 @@ async function emailReplyAttempt(db: DbClient, original: GuestThreadDeliveryRow,
   if (!resend || current.status !== 'failed') return current
   const sameAddress = current.email_json === null || readEmailSnapshot(current.email_json).message.to.trim().toLowerCase() === to.trim().toLowerCase()
   if (current.provider_message_id === null && sameAddress) return current
+  return newEmailAttempt(db, original, current)
+}
+
+/** One more attempt at a recipient's email, written with what its content needs; a second request for the same attempt writes nothing. */
+async function newEmailAttempt(db: DbClient, original: GuestThreadDeliveryRow, current: GuestThreadDeliveryRow, writes: (attempt: string) => BatchQuery[] = () => []) {
   const now = new Date().toISOString()
   const id = `${original.id}:again:${crypto.randomUUID()}`
   const latest = latestAttemptQuery(original)
-  const created = await execute(db, `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, error, created_at, updated_at)
-    SELECT ?, message_id, channel, provider, purpose, 'pending', error, ?, ? FROM (${latest.query}) WHERE id = ? AND status = 'failed'`, [id, now, now, ...latest.params ?? [], current.id])
-  if (created.meta.changes !== 1) throw new DeliveryAlreadyResentError()
+  const [created] = await executeBatch(db, [{
+    query: `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, error, created_at, updated_at)
+      SELECT ?, message_id, channel, provider, purpose, 'pending', error, ?, ? FROM (${latest.query}) WHERE id = ? AND status = ?`,
+    params: [id, now, now, ...latest.params ?? [], current.id, current.status],
+  }, ...writes(id)], { operation: 'Send an email again' })
+  if (created!.meta.changes !== 1) throw new DeliveryAlreadyResentError()
   const delivery = await getDeliveryById(db, id)
   if (!delivery) throw new Error('The new email attempt could not be read')
   return delivery
+}
+
+/**
+ * The attempt that sends an unsent email again with newly written content, such as a link that has since expired, or the attempt that
+ * already went out. Resend accepts one body per idempotency key, so new content is always a new attempt.
+ */
+export async function rewrittenEmailAttempt(db: DbClient, original: GuestThreadDeliveryRow, writes?: (attempt: string) => BatchQuery[]) {
+  const current = await latestEmailAttempt(db, original)
+  if (isDeliverySent(current)) return current
+  if (current.status === 'pending' && current.error) throw new DeliveryAlreadyResentError()
+  return newEmailAttempt(db, original, current, writes)
 }
 
 /**

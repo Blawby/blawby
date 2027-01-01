@@ -1,3 +1,4 @@
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler } from 'nitro'
 import { signAgreement } from '~/server/domain/agreements'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
@@ -8,9 +9,9 @@ import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-br
 export default defineHandler(async event => {
   requireFinancialBrowserOrAppRequest(event)
   const { env, conversation, viewer } = await agreementRequest(event)
-  const body = await readStrictBody<{ typed_name?: string; consent?: boolean; document_id?: string }>(event, { typed_name: 'string', consent: 'boolean', document_id: 'string' })
+  const body = await readStrictBody<{ typed_name?: string; initials?: string; consent?: boolean; document_id?: string }>(event, { typed_name: 'string', initials: 'string', consent: 'boolean', document_id: 'string' })
   await signAgreement(env, conversation, viewer, {
-    documentId: body.document_id ?? '', typedName: body.typed_name ?? '', consent: body.consent === true,
+    documentId: body.document_id ?? '', signer: event.url.searchParams.get('signer') ?? undefined, typedName: body.typed_name ?? '', initials: body.initials, locale: applicationLocale(event), consent: body.consent === true,
     ip: event.req.headers.get('cf-connecting-ip'), userAgent: event.req.headers.get('user-agent'),
   })
   return jsonResponse({ signed: true }, { status: 201 })

@@ -757,6 +757,14 @@ export async function assertAssignedBookingAccess(db: DbClient, input: MemberAcc
   if (!assigned) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
 }
 
+/** Whether this member may change the booking, and so its documents. */
+export async function canUpdateBooking(db: DbClient, input: MemberAccessPrincipal & { bookingId: string }): Promise<boolean> {
+  return assertAssignedBookingAccess(db, { ...input, action: 'update' }).then(() => true, (error: unknown) => {
+    if (error instanceof HTTPError && error.statusCode === 404) return false
+    throw error
+  })
+}
+
 /** The location must belong to the tenant the caller authorized against; reaching it is an org-wide role or handling a product offered there. */
 export async function assertLocationAccess(db: DbClient, input: MemberAccessPrincipal & { locationId: string; patch?: Record<string, unknown> }): Promise<void> {
   if (await roleAllows({ ...input, permissions: { locations: ['update'] } })) {

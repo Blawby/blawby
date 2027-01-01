@@ -495,7 +495,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
-    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
+    <Thread doc={raw} host={host} ink={ink} route={route} reload={reload} /></View></LinkOrigin.Provider>
   const render = (doc: CatalogScreenDocument, ink: CatalogInk) => (form?: React.ReactNode, footer?: React.ReactNode) => <>
     {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
       : <FieldScroll ref={scroller} refreshControl={sheeted || doc.fields.length ? undefined : pull.control} keyboardShouldPersistTaps="handled" style={[fitted?.scroll, (doc.floating_action || doc.pinned_action) && { flex: 1, minHeight: 0 }]}

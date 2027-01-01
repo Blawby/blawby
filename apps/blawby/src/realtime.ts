@@ -411,9 +411,14 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
         if (signal.kind !== 'event' || signal.event.type !== 'CONVERSATION_LEAVE' || signal.event.user_id !== userId) return
         // The open conversation and the mailbox list it was opened from are levels of the route table, whichever mailbox that is.
         const open = levels.findIndex(level => level.id === CONVERSATION_LEVEL_ID || level.id === 'account-message')
-        if (open > 0 && decodeURIComponent(levels[open]!.path.split('/').at(-1)!) === signal.event.conversation_id) {
-          dismiss(levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : ''))
+        if (open <= 0 || decodeURIComponent(levels[open]!.path.split('/').at(-1)!) !== signal.event.conversation_id) return
+        // A canceled lease's conversation stays on screen for its signer: its document now says the request was canceled.
+        if (signal.event.lease_cancelled && levels[open]!.id === 'account-message') {
+          changeDocuments({ documents: levels.slice(open - 1).map(level => level.documentPath) })
+          if (levels.length > open + 1) dismiss(levels[open]!.path)
+          return
         }
+        dismiss(levels[open - 1]!.path + (url.includes('?') ? url.slice(url.indexOf('?')) : ''))
       }), [url, levels, userId, covered, dismiss])
     },
   }

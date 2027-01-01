@@ -1,4 +1,4 @@
-import { bookingGuestSeat, linkGuestConversationSeats } from '~/server/domain/conversation-participants'
+import { bookingGuestSeat, leaseInviteRequestSql, linkGuestConversationSeats } from '~/server/domain/conversation-participants'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 
 /**
@@ -35,6 +35,16 @@ export function anonymousLinkQueries(from: string, to: string, now: string): Bat
     // both identities read one conversation, the account keeps its own position.
     { query: 'UPDATE messages SET author_user_id = ? WHERE author_user_id = ?', params: [to, from] },
     ...linkGuestConversationSeats(from, to),
+    // A browser several signers used has one session, and an account is one signer of a lease: the one with its email, the one it already was,
+    // or the one whose link was opened last. The others' links can be opened again.
+    { query: `UPDATE conversation_guest_invites AS i SET accepted_user_id = NULL, accepted_at = NULL WHERE i.accepted_user_id IN (?, ?)
+        AND i.id <> (SELECT own.id FROM messages lease, json_each(lease.payload_json, '$.signers') signer
+          JOIN conversation_guest_invites own ON own.id = json_extract(signer.value, '$.invite_id') AND own.accepted_user_id IN (?, ?)
+          WHERE lease.id = (${leaseInviteRequestSql})
+          ORDER BY own.email = (SELECT lower(email) FROM user WHERE id = ? AND emailVerified = 1) DESC, own.accepted_user_id = ? DESC, own.accepted_at DESC LIMIT 1)`,
+    params: [from, to, from, to, to, to] },
+    // The invitation goes where its seat goes, so the signer keeps their place and canceling the lease still ends that seat.
+    { query: 'UPDATE conversation_guest_invites SET accepted_user_id = ? WHERE accepted_user_id = ?', params: [to, from] },
     { query: 'UPDATE media_assets SET created_by_user_id = ? WHERE created_by_user_id = ?', params: [to, from] },
   ]
 }

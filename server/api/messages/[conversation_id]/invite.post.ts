@@ -12,6 +12,7 @@ export default defineHandler(async event => {
   if (!email) throw new HTTPError({ statusCode: 422, message: 'Enter the invited traveler’s email', data: { code: 'INVALID_INVITE_EMAIL', field: 'email' } })
   const invite = await createConversationGuestInvite(db, { organizationId: conversation.organization_id, userId: user.id }, { conversationId: conversation.id, email })
   const url = new URL('/messages/invite', platformOrigin(env))
-  url.searchParams.set('token', invite.token)
+  url.searchParams.set('invite', '1')
+  url.hash = invite.token
   return jsonResponse({ url: url.href, expires_at: invite.expires_at }, { status: 201, headers: { 'cache-control': 'no-store' } })
 })

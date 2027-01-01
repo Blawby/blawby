@@ -58,7 +58,7 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   const queries = (user: BatchQuery) => plan.queries.map(statement => withViewer({query: `SELECT (${user.query}) AS user_id`, params: user.params}, statement))
   const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
   const session = await getAuthSession(event, env, { document: auth })
-  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
+  if (!session) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
   const inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
   const page = guestThreadListPage(inbox, request.parsed)
   return { screen: inboxScreen(null, request.values, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }

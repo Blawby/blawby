@@ -598,7 +598,7 @@ const threadSchema = z.object({
   /** What the business calls the people it serves: invitations and reports name them. */
   party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
   message_id: z.optional(z.string()),
-  labels: z.record(z.string(), z.string()), scheduled_to: z.optional(z.string()), quick_replies_to: z.optional(z.string()), reservation_to: z.optional(z.string()),
+  labels: z.record(z.string(), z.string()), scheduled_to: z.optional(z.string()), quick_replies_to: z.optional(z.string()), reservation_to: z.optional(z.string()), agreement_to: z.optional(z.string()),
   page: z.custom<ConversationPage>(value => typeof value === 'object' && value !== null && 'conversation' in value && 'entries' in value),
 })
 export type ThreadScreen = z.infer<typeof threadSchema>

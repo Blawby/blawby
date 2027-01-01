@@ -398,7 +398,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
-  const closesForm = head?.in_steps || (leaf && level.over !== undefined && head?.single_step_form)
+  const closesForm = formCloses(level, head, leaf)
   // A leaf with an explicit opener has a Back link. Sheets, asides and editors keep Close.
   const openerBack = leaf && level.over !== undefined && !level.sheet && !aside && !closesForm ? back : null
   const closeControl = !openerBack && (sheetable || aside || leaf && closesForm) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
@@ -532,6 +532,8 @@ const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin
 /** The step a sheet or panel goes back to before it closes, when its document names a step distinct from the exit. */
 const stepOf = (head: Head | undefined, exit: string | null) =>
   !head?.stale && head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
+const formCloses = (level: DashboardLevel | undefined, head: Head | undefined, leaf: boolean) =>
+  head?.in_steps || (leaf && level?.over !== undefined && head?.single_step_form)
 
 
 /**
@@ -733,10 +735,11 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   useLayoutEffect(() => { retained.current = mounted }, [mounted])
 
   const exit = lastLeaf ? exitOf(end) : null
+  const explicitOverlay = last?.sheet || last?.aside
+  const step = stepOf(sheetHead, exit)
+  const sheetStep = explicitOverlay || (dialog && formCloses(last, sheetHead, lastLeaf)) ? step : null
   const hardwareBack = native && !hidden
-    ? last?.sheet || last?.aside
-      ? stepOf(sheetHead, exit) ?? last.over ?? exit
-      : last?.over ?? (dialog || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
+    ? sheetStep ?? last?.over ?? (explicitOverlay || dialog || native.initial ? step ?? exit : null)
     : null
   useEffect(() => {
     // A linked conversation or sheet can name a return address different from the preceding visit.

@@ -1149,11 +1149,11 @@ test('every workspace adds and retypes only the kinds its vertical sells, and an
     for (const kind of sold) await expect(page.getByRole('radio', { name: labels[kind], exact: true })).toBeVisible()
     await expect(page.getByRole('radio')).toHaveCount(sold.length)
   }
-  // Add offers the vertical's kinds; a product's Type offers the same, a place to stay keeping its kind and nothing else becoming one.
+  // Add offers the vertical's kinds. Legal vouchers and places to stay are created through their own choices.
   const workspaces = [
     { key: 'lodging', sold: ['stay', 'experience', 'item'], retyped: 'item', typeOffers: ['experience', 'item'] },
     { key: 'experience', sold: ['experience', 'item'], retyped: 'experience', typeOffers: ['experience', 'item'] },
-    { key: 'legal', sold: ['service'], retyped: 'service', typeOffers: ['service'] },
+    { key: 'legal', sold: ['service', 'item'], retyped: 'service', typeOffers: ['service'] },
   ] as const
   for (const { key, sold, retyped, typeOffers } of workspaces) {
     const tenant = seededTenant(key)
@@ -1161,6 +1161,7 @@ test('every workspace adds and retypes only the kinds its vertical sells, and an
     await page.goto(`/dashboard/${tenant.slug}/products/new`)
     await expect(page.getByTestId(`catalog-${sold[0]}`)).toBeVisible()
     await offers(sold)
+    if (key === 'legal') await expect(page.getByTestId('catalog-item')).toContainText('Gift voucher')
     await wholePicture(page, info, `offering-add-${key}`)
     // The lodging fixture holds only homes, so its other kind is added here and removed after.
     const api = `/api/editor/organizations/${tenant.organizationId}/products`

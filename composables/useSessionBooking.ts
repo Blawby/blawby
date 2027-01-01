@@ -6,7 +6,7 @@ import type { PublicProductLocation, PublicProductSession } from '~/server/utils
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice } from '~/shared/prices'
 import { formatProductMoney } from '~/utils/product-money'
-import { addLocalDays, isValidInstant, isValidTimezone, localDateAt, localPartsAt } from '~/utils/timezone'
+import { addLocalDays, dateTimeFormat, isValidInstant, isValidTimezone, localDateAt, localPartsAt } from '~/utils/timezone'
 import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { getErrorMessage } from '~/utils/errors'
 import { getPhoneCountry } from '~/utils/phone'
@@ -288,10 +288,10 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   })
 
   function sessionDayLabel(session: PublicProductSession): string {
-    return new Intl.DateTimeFormat(locale.value, { weekday: 'short', day: 'numeric', month: 'short', timeZone: allowTimezoneSelection.value ? bookingTimezone.value! : session.timezone }).format(new Date(session.starts_at))
+    return dateTimeFormat(locale.value, { weekday: 'short', day: 'numeric', month: 'short', timeZone: allowTimezoneSelection.value ? bookingTimezone.value! : session.timezone }).format(new Date(session.starts_at))
   }
   function sessionTimeLabel(session: PublicProductSession): string {
-    const format = new Intl.DateTimeFormat(locale.value, { hour: 'numeric', minute: '2-digit', timeZone: allowTimezoneSelection.value ? bookingTimezone.value! : session.timezone })
+    const format = dateTimeFormat(locale.value, { hour: 'numeric', minute: '2-digit', timeZone: allowTimezoneSelection.value ? bookingTimezone.value! : session.timezone })
     return `${format.format(new Date(session.starts_at))} – ${format.format(new Date(session.ends_at))}`
   }
 

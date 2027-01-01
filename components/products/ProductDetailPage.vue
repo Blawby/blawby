@@ -9,6 +9,7 @@
          resolve the same booking, so the page never shows two of them. -->
     <div
       v-if="canBook || canOrderExternally || canEnquire"
+      ref="bookingBar"
       class="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-4 border-t border-default bg-default/95 px-5 py-4 shadow-lg backdrop-blur-sm" :class="isStay ? 'md:hidden' : 'lg:hidden'"
     >
       <div v-if="priceLabel" class="min-w-0 text-left">
@@ -511,7 +512,7 @@
 
 <script setup lang="ts">
 import ProductBuyPanel from '~/components/products/ProductBuyPanel.vue'
-import { useMounted } from '@vueuse/core'
+import { useElementSize, useMounted } from '@vueuse/core'
 import { formatPhone } from '~/utils/phone'
 import WhoYouMeet from '~/components/booking/WhoYouMeet.vue'
 import DepositTerms from '~/components/booking/DepositTerms.vue'
@@ -566,6 +567,9 @@ import { isMembershipProduct } from '~/shared/memberships'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 const { locale: registryLocale } = useI18n()
+const bookingBar = useTemplateRef<HTMLElement>('bookingBar')
+const { height: bookingBarHeight } = useElementSize(bookingBar, undefined, { box: 'border-box' })
+useHead(() => ({ htmlAttrs: { style: { '--booking-bar-height': `${bookingBarHeight.value}px` } } }))
 
 
 const props = defineProps<{

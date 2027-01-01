@@ -230,7 +230,8 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     // The terms the guest booked under are frozen with the purchase, as a session booking's are.
     policy = input.terms.policy
   }
-  const acceptance = previous ? null : await requireStripeCheckoutAcceptance(db, env, input.organizationId, input.seller)
+  const checkoutBuyer = input.buyer ?? input.buyerUserId
+  const acceptance = previous ? null : await requireStripeCheckoutAcceptance(db, env, input.organizationId, input.seller, checkoutBuyer)
   if (acceptance) {
     connected = acceptance.connected
     methodConfigurationId = acceptance.methodConfigurationId
@@ -258,6 +259,10 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   }
   const stripe = acceptance?.stripe ?? paymentsStripe(env, connected.livemode)
   const surcharge = acceptance ? acceptance.surchargeBasisPoints : validatedSurchargeBasisPoints(previous!.surcharge_basis_points)
+  const customer = acceptance ? acceptance.customer
+    : checkoutBuyer ? await connectedBuyerCustomer(db, stripe, checkoutBuyer, connected.stripe_account_id, connected.livemode) : null
+  const monthly = installments !== null
+  if (monthly && !customer) throw new Error('A stay paid monthly has no guest Customer to keep its card on')
   if (!previous) {
     const billingFx = connected.fee_mode === 'separate' ? await quotePaymentsBillingFx(stripe, price.currency) : undefined
     let hold: BatchQuery
@@ -293,7 +298,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   }
   const savedCards = await openPaymentIntent(db, stripe, {
     paymentId: id, organizationId: input.organizationId, idempotencyKey: key, retry: Boolean(previous), amount, currency: price.currency,
-    connected, methodConfigurationId, surcharge, description: projectionTitle, buyerUserId: input.buyerUserId, buyer: input.buyer ?? null, saveCard: installments !== null,
+    connected, methodConfigurationId, surcharge, description: projectionTitle, customer, saveCard: monthly,
   })
   await publishCheckout(savedCards)
   return handoff(id)
@@ -309,18 +314,13 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
 export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
   paymentId: string; organizationId: string; idempotencyKey: string; retry: boolean; amount: number; currency: string
   connected: Pick<StripeConnectedAccount, 'stripe_account_id' | 'livemode' | 'fee_mode'>; methodConfigurationId: string; surcharge: number | null
-  description: string; buyerUserId: string | null; buyer: ConnectedBuyer | null
+  description: string; customer: Awaited<ReturnType<typeof connectedBuyerCustomer>>
   /** A long stay's later months are charged to the card saved with its first, on the guest's Customer at this business. */
   saveCard: boolean
 }): Promise<number> {
-  const { connected, paymentId: id } = input
+  const { connected, customer, paymentId: id } = input
   if (!connected.stripe_account_id) throw new Error('Checkout has no connected account')
-  // A signed-in buyer's Customer at this business: the Payment Element offers, saves and removes their cards here only.
-  const customer = input.buyerUserId ? await connectedBuyerCustomer(db, stripe, input.buyer ?? input.buyerUserId, connected.stripe_account_id, connected.livemode) : null
   const stripeAccount = connected.stripe_account_id
-  // The card a long stay's later months are charged to is saved with the first, on the guest's Customer at this business.
-  const monthly = input.saveCard
-  if (monthly && !customer) throw new Error('A stay paid monthly has no guest Customer to keep its card on')
   try {
     const intent = await stripe.paymentIntents.create({
       amount: input.amount, currency: input.currency.toLowerCase(),
@@ -330,7 +330,7 @@ export async function openPaymentIntent(db: DbClient, stripe: Stripe, input: {
       automatic_payment_methods: { enabled: true, allow_redirects: 'always' },
       // Cards and Link are authorized before the purchase is saved. ACH clears asynchronously.
       payment_method_options: { card: { capture_method: 'manual' }, link: { capture_method: 'manual' } },
-      ...(monthly ? { setup_future_usage: 'off_session' } : {}),
+      ...(input.saveCard ? { setup_future_usage: 'off_session' } : {}),
       application_fee_amount: paymentApplicationFee(connected.fee_mode, input.amount),
       description: input.description,
       metadata: { [STRIPE_METADATA_KEY.payment]: id },

@@ -51,6 +51,7 @@ import { platformText } from '~/shared/platform-locales'
 import { isMembershipProduct, membershipPrice } from '~/shared/memberships'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { isLegalPractice } from '~/utils/site-routing'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
 import { allProductDetailFields, assertProductKind, productKindLabels, patchProductDetails, validateProductDetails, validateStayAlarmDetails, ProductDetailError, PRICING_NOTE_HANDLE, type ProductDetailValue, type ProductKind } from '~/shared/product-details'
@@ -1123,13 +1124,14 @@ export async function organizationDefaultCurrency(db: DbClient, organizationId: 
 }
 
 /** What every product of an organization is planned against: the currency its prices default to and the kinds of offering its vertical sells. */
-export interface OrganizationProductFacts { currency: CurrencyCode; kinds: readonly ProductKind[] }
+export interface OrganizationProductFacts { currency: CurrencyCode; vertical: OrganizationVertical; kinds: readonly ProductKind[] }
 
 export const ORGANIZATION_PRODUCT_FACTS_SQL = 'SELECT default_currency, vertical FROM organization WHERE id = ?'
 
 export function organizationProductFactsFrom(organizationId: string, row: { default_currency: string | null; vertical: string } | undefined): OrganizationProductFacts {
   if (!row) notFound('Organization not found')
-  return { currency: checkedOrganizationCurrency(organizationId, row.default_currency), kinds: VERTICAL_PRODUCT_KINDS[normalizeVertical(row.vertical) as OrganizationVertical] }
+  const vertical = normalizeVertical(row.vertical) as OrganizationVertical
+  return { currency: checkedOrganizationCurrency(organizationId, row.default_currency), vertical, kinds: VERTICAL_PRODUCT_KINDS[vertical] }
 }
 
 /** A business offers the kinds its vertical sells: a restaurant has no practice areas, a law firm no dishes. */
@@ -1503,6 +1505,9 @@ async function planProduct(
   catch (error) { if (!(error instanceof ProductDetailError)) throw error; invalid(error.message) }
   const organization = context.organization ?? await organizationProductFacts(db, organizationId)
   requireOfferedKind(organization, kind, context.locale)
+  if (kind === 'item' && isLegalPractice(organization.vertical) && input.details?.gift_voucher !== true) {
+    invalid('Legal practices can add items as digital gift vouchers.')
+  }
   const voucherProductId = input.details?.eligible_product_id
   if (input.details?.gift_voucher === true) {
     if (input.order_url?.trim()) invalid('A gift voucher uses the storefront checkout')

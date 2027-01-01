@@ -10,7 +10,14 @@ import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, 
 export function editableProductKinds(kind: ProductKind, offered: readonly ProductKind[]) {
   return offered.filter(value => (value === 'stay') === (kind === 'stay'))
 }
-export const productKindLabels = memoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
+export const productKindLabels = memoize((locale: string = 'en', voucherItems = false) => ({
+  dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'),
+  experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'),
+  service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'),
+  stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'),
+  table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'),
+  item: platformText(locale, voucherItems ? 'gift_vouchers.singular' : 'cms_metadata.registry.physical_item_9768ab'),
+} as const), { getKey: (locale: string = 'en', voucherItems = false) => `${locale}:${voucherItems}` })
 export type ProductKind = typeof PRODUCT_KINDS[number]
 /** The recognizable kind choices used by the CMS. */
 export const PRODUCT_KIND_ICONS = {

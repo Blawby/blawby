@@ -10,6 +10,7 @@ import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
+import { UPCOMING_RESERVATION_DAYS } from '~/shared/dashboard-today'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { matchesSearch } from '~/shared/search'
@@ -158,10 +159,14 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const yearView = !offeringId && !day && requestedView === 'year'
   const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, q: params.q }) : null
   const pending = params.status === 'pending'
-  const dateRange = !day && params.status === 'confirmed' && (params.date || params.to)
-    ? { from: params.to ? addLocalDays(params.from!, 1) : params.date!, to: params.to ?? params.date! } : undefined
+  // Today anchors the view in the workspace but counts bookings on each booking's own local day.
+  const reservationRange = !day && params.status === 'confirmed' && (params.date || params.to)
+    ? { range: params.to ? 'upcoming' : 'today', now } as const : undefined
+  const reservationEnd = reservationRange?.range === 'upcoming' ? addLocalDays(utcDate, UPCOMING_RESERVATION_DAYS + 1) : utcDate
   const agenda = !yearView && !offeringId && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
-    from: day ?? dateRange?.from ?? (pending ? params.date : undefined) ?? first, to: day ?? dateRange?.to ?? last,
+    from: day ?? (reservationRange ? utcDate : pending ? params.date ?? first : first),
+    to: day ?? (reservationRange ? reservationEnd : last),
+    reservationRange,
     ...params.status && { bookingStatus: pending ? 'pending' as const : 'confirmed' as const },
     ...pending && { reviewAt: now },
     organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds: pending ? ['booking'] : kinds ?? CALENDAR_KINDS,
@@ -562,7 +567,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     }
   } else if ((payload || sessions) && !operation && (day || view === 'list')) {
     if (day) screen.row_style = 'cards'
-    const visible = [...byDay].filter(([key]) => day ? key === day : params.status === 'pending' || params.to || key.startsWith(month))
+    const visible = [...byDay].filter(([key]) => day ? key === day : params.status === 'pending' || params.status === 'confirmed' && params.date || params.to || key.startsWith(month))
     for (const [key, values] of visible) {
       // A day's own title is its date, unless it is an offering's, titled with the offering's name.
       groups.push({ id: key, label: day && !product ? '' : formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })

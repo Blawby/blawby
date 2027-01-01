@@ -17,6 +17,7 @@ import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contr
 import { agreementLabel } from '~/shared/agreements'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { isLegalPractice } from '~/utils/site-routing'
 import { HTTPError } from 'nitro'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -123,10 +124,12 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: { counted: true, ...airbnbMapped ? { counter_limit: 50 } : {} } }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
     const details = productDetailFields(product.kind, locale)
+    const legal = isLegalPractice(organization.vertical)
     const gift = product.details.gift_voucher === true
     const eligible = rows[collectionEnd + 2]!.results as Array<{ value: string; label: string }>
     const amountLabel = platformText(locale, 'gift_vouchers.amount_only')
     const definitions = details.filter(definition => definition.key !== 'pricing_note' && !isStayFocusedDetail(definition.key)
+      && (definition.key !== 'gift_voucher' || !legal)
       && (definition.key !== 'eligible_product_id' || gift))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
@@ -208,6 +211,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     // Each other type says before Save what it would remove (details it has no field for), or why it cannot be chosen.
     const detailNames = new Map(productDetailFields(product.kind, locale).map(field => [field.key, field.name]))
     const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
+    const label = productKindLabels(locale, legal || gift)
+    const kindOptions = editableProductKinds(product.kind, offered)
+      .filter(value => value !== 'item' || !legal || item)
+      .map(value => ({ value, label: label[value] }))
     const kindChoice = (value: Product['kind']) => {
       const block = productKindChangeBlock(product, value)
       if (block) return { disabled: true as const, description: t(block === 'bookings' ? 'kind_unavailable_with_bookings' : 'kind_unavailable_with_goods') }
@@ -215,7 +222,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       return removed.length ? { description: t('kind_change_removes_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(removed) }) } : {}
     }
     if (manages) field_documents.kind = form(t('type'), [{ key: 'kind', label: t('type'), kind: 'radio', value: product.kind,
-      choices: editableProductKinds(product.kind, offered).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value], ...kindChoice(value) })),
+      choices: kindOptions.map(option => ({ ...option, icon: PRODUCT_KIND_ICONS[option.value], ...kindChoice(option.value) })),
     }])
     const canPublish = wide && manages
     const acceptsBookings = Boolean(booking) || experience || product.kind === 'table'
@@ -359,10 +366,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', ') || t(service ? 'no_offices_set' : 'no_locations_set'))] : []),
       { ...leaf('order-url', orderUrlLabel, product.order_url ?? undefined), ...(product.order_url ? {} : { optional_detail: true }) },
-      ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
+      ...(manages ? [leaf('kind', t('type'), label[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', t('team'))] : []),
     ] }
-    return { locations, collections, offering, field_documents, collectionEditor, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind, offered).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
+    return { locations, collections, offering, field_documents, collectionEditor, assigned_member_name: assigned, pricing, kind_options: manages ? kindOptions : [] }
   } }
 }

@@ -14,7 +14,7 @@ import { addBusinessDays, countryCodeSchema, madeToOrderQuantity, postalAddressT
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { requireStripeCheckoutAcceptance, paymentsStripe, validatedSurchargeBasisPoints } from '~/server/utils/stripe-connect'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
-import type { ConnectedBuyer } from '~/server/utils/billing-customer'
+import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { conversionOriginSnapshotQuery } from '~/server/utils/organization-conversions'
 import { quotePaymentsBillingFx } from '~/server/domain/payments/fx'
 import { paymentFeeMode } from '~/server/domain/payments/fee-treatment'
@@ -506,6 +506,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   const parsedDetails = shipped ? shippingDetailsSchema.safeParse(input.shipping_details) : null
   if (parsedDetails && !parsedDetails.success) fail(400, 'VALIDATION_ERROR', 'A shipping name and address are required', 'shipping_details')
   const shippingDetails: ShippingDetails | null = parsedDetails?.success ? parsedDetails.data : null
+  const checkoutBuyer = input.buyer ?? input.buyerUserId
   // The request as the buyer made it: a retry with the same key reopens its checkout without repricing it.
   const fingerprint = await tokenHash(JSON.stringify({ lines: input.lines, delivery: input.delivery, shippingDetails, guest, note, ...(recipient ? { recipient } : {}), quote_revision: input.quote_revision }))
   const previous = await readCheckoutAttempt(db, input.organizationId, key)
@@ -518,10 +519,12 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     if (previous.stripe_payment_intent_id) return handoff
     // The saved purchase is reopened at the amount and currency it was saved with.
     const connected = { stripe_account_id: previous.stripe_account_id, livemode: previous.livemode === 1, fee_mode: paymentFeeMode(frozen) }
-    const savedCards = await openPaymentIntent(db, paymentsStripe(env, connected.livemode), {
+    const stripe = paymentsStripe(env, connected.livemode)
+    const customer = checkoutBuyer ? await connectedBuyerCustomer(db, stripe, checkoutBuyer, connected.stripe_account_id, connected.livemode) : null
+    const savedCards = await openPaymentIntent(db, stripe, {
       paymentId: previous.id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: true, amount: previous.amount, currency: previous.currency,
       connected, methodConfigurationId: frozen.method_configuration_id, surcharge: validatedSurchargeBasisPoints(previous.surcharge_basis_points), description: frozen.title,
-      buyerUserId: input.buyerUserId, buyer: input.buyer ?? null, saveCard: false,
+      customer, saveCard: false,
     })
     await publishEvent(env, { type: 'payment.checkout_started', organization_id: input.organizationId, payment_id: previous.id, saved_cards_offered: savedCards })
     return handoff
@@ -541,8 +544,8 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     shipping = { rate_id: rate.id, name: rate.name, amount: rate.amount }
   }
   const now = new Date().toISOString()
-  const acceptance = await requireStripeCheckoutAcceptance(db, env, input.organizationId, input.seller)
-  const { connected, stripe, methodConfigurationId } = acceptance
+  const acceptance = await requireStripeCheckoutAcceptance(db, env, input.organizationId, input.seller, checkoutBuyer)
+  const { connected, stripe, methodConfigurationId, customer } = acceptance
   if (!connected.stripe_account_id) throw new Error('Checkout has no connected account')
   const total = quote.subtotal + (shipping?.amount ?? 0)
   const id = crypto.randomUUID()
@@ -597,7 +600,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
   }
   const savedCards = await openPaymentIntent(db, stripe, {
     paymentId: id, organizationId: input.organizationId, idempotencyKey: `checkout:${input.organizationId}:${key}`, retry: false, amount: total, currency: quote.currency,
-    connected, methodConfigurationId, surcharge: acceptance.surchargeBasisPoints, description: title, buyerUserId: input.buyerUserId, buyer: input.buyer ?? null, saveCard: false,
+    connected, methodConfigurationId, surcharge: acceptance.surchargeBasisPoints, description: title, customer, saveCard: false,
   })
   await publishEvent(env, { type: 'payment.checkout_started', organization_id: input.organizationId, payment_id: id, saved_cards_offered: savedCards })
   return handoff

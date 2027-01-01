@@ -398,9 +398,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
-  const closeControl = (sheetable || aside || leaf && (head?.in_steps || level.over)) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  // A leaf with an explicit opener has a Back link. Sheets, asides and forms with their own steps still Close.
+  const openerBack = leaf && level.over !== undefined && !level.sheet && !aside && !head?.in_steps ? back : null
+  const closeControl = !openerBack && (sheetable || aside || leaf && head?.in_steps) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // A panel and a form in steps close at every width; any other leaf only where it is a sheet.
-  const closeShown = aside || head?.in_steps || level.over ? 'flex' : sheet
+  const closeShown = aside || head?.in_steps ? 'flex' : sheet
   const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
@@ -423,7 +425,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   </View> : writing ? writing : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
       {head.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={pill}>{pillText}</Pressable> : <View style={pill}>{pillText}</View>}
       {headerActions(false)}
-      {close}
+      {openerBack ?? close}
     </View>
     : ownsHeader ? <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
     // A sheet over the screen it was opened from: its way out and its actions on one row, over its title in large type. An artwork panel carries the title itself.
@@ -437,11 +439,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     </View>
     : leaf ? <View style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 8, paddingHorizontal: gutter, ...(head?.compact_sheet
       ? { columnGap: 8, paddingTop: 4, paddingBottom: 4 } : { columnGap: 12, paddingTop: gutter, paddingBottom: 8 }) }, columnTitle]}>
-      <SheetTitle ink={ink} title={head?.heading_in_content ? '' : head?.title ?? ''} leave={stepBack ?? close} compact={head?.compact_sheet} heading={{ ...titleProps, 'aria-hidden': head?.heading_in_content }} />
+      <SheetTitle ink={ink} title={head?.heading_in_content ? '' : head?.title ?? ''} leave={openerBack ?? stepBack ?? close} compact={head?.compact_sheet} heading={{ ...titleProps, 'aria-hidden': head?.heading_in_content }} />
       {head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
         ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
-        : translateButton ?? (stepBack ? close : close ? <View style={{ width: 40, display: closeShown }} /> : null)}
+        : translateButton ?? (stepBack ? close : openerBack || close ? <View style={{ width: 40, display: openerBack ? 'flex' : closeShown }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.

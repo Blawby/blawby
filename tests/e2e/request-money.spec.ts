@@ -230,9 +230,9 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await picture('today-after')
     await card.click()
     await expectPaymentHistory()
-    const closeHistory = page.locator('#dashboard-panel-booking-payment').getByTestId('dashboard-navbar-close').filter({ visible: true })
-    await expect(closeHistory).toHaveAttribute('href', dashboard)
-    await closeHistory.click()
+    const backFromHistory = page.locator('#dashboard-panel-booking-payment').getByRole('link', { name: 'Back', exact: true })
+    await expect(backFromHistory).toHaveAttribute('href', dashboard)
+    await backFromHistory.click()
     await expect(page).toHaveURL(url => url.pathname + url.search === dashboard)
     await expect(card).toBeInViewport()
 

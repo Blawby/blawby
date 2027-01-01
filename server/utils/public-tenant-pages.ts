@@ -29,11 +29,11 @@ import { hasSiteProductPage, presentationForProduct, publicLocationPath } from '
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { projectPublicLocation, type PublicLocationPrivacySource } from '~/shared/location-sharing'
 import { publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
-import { formatMinorAmount, selectPrice } from '~/shared/prices'
+import { selectPrice } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { preparePublishedOfferingGrid, publicProduct } from '~/server/utils/product-management'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
-import { summarizeProductPrices } from '~/utils/product-money'
+import { summarizeProductPrices, formatProductMoney } from '~/utils/product-money'
 import { isMembershipProduct } from '~/shared/memberships'
 import { cartLinesSchema, purchasableQuantity } from '~/shared/goods'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
@@ -256,6 +256,7 @@ function tenantPageProductRows(
 }
 
 export function tenantProductGridItem(product: PublicTenantPageProductRow, locale: string) {
+  const money = (unit_amount: number) => formatProductMoney({ unit_amount, currency: product.currency as CurrencyCode }, locale)!
   return {
     id: product.id,
     title: product.name,
@@ -268,11 +269,11 @@ export function tenantProductGridItem(product: PublicTenantPageProductRow, local
     value: product.unit_amount === null || !product.currency
       ? product.pricing_note ?? undefined
       : product.max_unit_amount !== null && product.max_unit_amount !== product.unit_amount
-        ? `${formatMinorAmount(product.unit_amount, product.currency as CurrencyCode, locale)} – ${formatMinorAmount(product.max_unit_amount, product.currency as CurrencyCode, locale)}`
-        : formatMinorAmount(product.unit_amount, product.currency as CurrencyCode, locale),
+        ? `${money(product.unit_amount)} – ${money(product.max_unit_amount)}`
+        : money(product.unit_amount),
     compare_at: product.compare_at_unit_amount === null || !product.currency
       ? undefined
-      : formatMinorAmount(product.compare_at_unit_amount, product.currency as CurrencyCode, locale),
+      : money(product.compare_at_unit_amount),
     labelKey: 'site.posts.cta_default',
     // The product's cover, or its first gallery item when there is no cover.
     media: product.media.filter(item => item.slot === 'image').length

@@ -70,7 +70,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   })
   function variantPriceLabel(variant: PublicProduct['variants'][number]) {
     const price = variantPrice(variant)
-    return !showPartySize.value && price?.unit_amount === 0 ? t('booking.free') : formatProductMoney(price)
+    return formatProductMoney(price, locale.value)
   }
   /** The refundable deposit each booking asks for, which the guest pays the business apart from the price. */
   const depositAmount = computed(() => {

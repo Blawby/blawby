@@ -17,22 +17,34 @@
               <TenantIcon name="calendar-days" class="size-10" />
             </div>
           </div>
-          <h2 v-if="!cancellationClosed" class="tenant-display tenant-italic text-3xl">{{ copy('cancel_visit') }}</h2>
+          <h2 v-if="cancellable" class="tenant-display tenant-italic text-3xl">{{ heading }}</h2>
           <div class="mt-6 space-y-2 border-y border-default py-6 text-sm">
-            <p><strong>{{ copy(isTable ? 'reservation_for' : 'booking_for') }}</strong> {{ booking.name }}</p>
+            <p><strong>{{ copy(isReservation ? 'reservation_for' : 'booking_for') }}</strong> {{ booking.name }}</p>
             <p v-if="booking.product_name"><strong>{{ booking.product_name }}</strong></p>
-            <p><strong>{{ copy('date') }}</strong> {{ when.date }}</p>
-            <p class="whitespace-pre-line"><strong>{{ copy('time') }}</strong> {{ when.time }}</p>
+            <template v-if="stay">
+              <p><strong>{{ t('stay.check_in') }}:</strong> {{ stayDay(stay.check_in_date, stay.check_in_time) }}</p>
+              <p><strong>{{ t('stay.check_out') }}:</strong> {{ stayDay(stay.check_out_date, stay.check_out_time) }}</p>
+            </template>
+            <template v-else>
+              <p><strong>{{ copy('date') }}</strong> {{ when.date }}</p>
+              <p class="whitespace-pre-line"><strong>{{ copy('time') }}</strong> {{ when.time }}</p>
+            </template>
             <p v-if="!isLegalPractice(organization.vertical)"><strong>{{ copy('guests') }}</strong> {{ booking.guests }}</p>
             <p v-for="row in moneyRows" :key="row.label"><strong>{{ row.label }}:</strong> {{ row.value }}</p>
           </div>
-          <p v-if="cancellationClosed" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_closed', { window: noticeDuration(booking.advance_notice_minutes!, locale) }) }}</p>
-          <p v-else-if="booking.paid && booking.deposit_kept" class="mt-4 text-sm text-default">{{ t('booking_policy.cancel_deposit_kept', { amount: formatMinorAmount(booking.paid.amount, booking.paid.currency, locale) }) }}</p>
-          <p v-else-if="booking.paid && booking.paid.amount > 0" class="mt-4 text-sm text-default">{{ t(booking.refund_on_cancel ? 'booking_policy.cancel_refund' : 'booking_policy.cancel_no_refund', { amount: formatMinorAmount(booking.paid.amount, booking.paid.currency, locale), window: noticeDuration(freeCancellationNoticeMinutes(booking.advance_notice_minutes), locale) }) }}</p>
+          <template v-if="stay">
+            <p v-if="refundSentence" class="mt-4 text-sm text-default">{{ refundSentence }}</p>
+            <p v-else-if="!stay.action" class="mt-4 text-sm text-default">{{ t('cms.contact_your_host_to_cancel_this_reservation') }}</p>
+          </template>
+          <template v-else-if="visit">
+            <p v-if="!cancellable" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_closed', { window: noticeDuration(visit.advance_notice_minutes!, locale) }) }}</p>
+            <p v-else-if="visit.paid && visit.deposit_kept" class="mt-4 text-sm text-default">{{ t('booking_policy.cancel_deposit_kept', { amount: formatMinorAmount(visit.paid.amount, visit.paid.currency, locale) }) }}</p>
+            <p v-else-if="visit.paid && visit.paid.amount > 0" class="mt-4 text-sm text-default">{{ t(visit.refund_on_cancel ? 'booking_policy.cancel_refund' : 'booking_policy.cancel_no_refund', { amount: formatMinorAmount(visit.paid.amount, visit.paid.currency, locale), window: noticeDuration(freeCancellationNoticeMinutes(visit.advance_notice_minutes), locale) }) }}</p>
+          </template>
           <p v-if="cancelError" class="mt-4 text-sm text-error">{{ cancelError }}</p>
           <div class="mt-6 flex flex-col gap-3">
-            <TenantButton v-if="!cancellationClosed" color="error" size="lg" block :loading="loading" @click="handleCancel">
-              {{ copy('confirm') }}
+            <TenantButton v-if="cancellable" color="error" size="lg" block :loading="loading" @click="handleCancel">
+              {{ stay?.action === 'withdraw' ? t('stay.withdraw_request') : copy('confirm') }}
             </TenantButton>
             <TenantButton :to="localePath('/')" variant="ghost" size="lg" block>{{ copy('keep') }}</TenantButton>
           </div>
@@ -45,13 +57,13 @@
             </div>
           </div>
           <h2 class="tenant-display tenant-italic text-3xl">{{ copy('cancelled_title') }}</h2>
-          <p class="mt-4 text-muted">{{ t(`site.${keyPrefix}.cancelled_desc`, { date: when.date }) }}</p>
+          <p class="mt-4 text-muted">{{ t(`site.${keyPrefix}.cancelled_desc`, { date: stay ? stayDay(stay.check_in_date, null) : when.date }) }}</p>
           <div v-if="moneyRows.length" class="mt-6 space-y-2 border-y border-default py-4 text-sm">
             <p v-for="row in moneyRows" :key="row.label"><strong>{{ row.label }}:</strong> {{ row.value }}</p>
           </div>
           <p v-if="cancelError" class="mt-4 text-sm text-error">{{ cancelError }}</p>
           <div class="mt-10">
-            <TenantButton v-if="booking.can_retry_cancellation" class="mb-3" size="lg" block :loading="loading" @click="handleCancel">{{ copy('retry_refund') }}</TenantButton>
+            <TenantButton v-if="booking.can_retry_cancellation" class="mb-3" size="lg" block :loading="loading" @click="handleCancel">{{ t(`site.${refundPrefix}.retry_refund`) }}</TenantButton>
             <TenantButton :to="localePath('/')" variant="soft">{{ copy('back_home') }}</TenantButton>
           </div>
         </div>
@@ -72,15 +84,17 @@ import { $fetch } from 'ofetch'
 import { appointmentTime, bookingMoneyRows, cancelCopyPrefix } from '~/utils/booking-receipt'
 import { isLegalPractice } from '~/utils/site-routing'
 import { readGuestTimezone } from '~/composables/useBookingHandoff'
-import type { GuestBookingReceipt } from '~/server/utils/guest-booking-receipt'
+import type { GuestBookingReceipt, GuestStayReceipt } from '~/server/utils/guest-booking-receipt'
 import { presentationForProduct } from '~/utils/product-presentation'
 import { freeCancellationNoticeMinutes, noticeDuration, outsideNotice } from '~/shared/availability-settings'
 import { ApiClientError } from '~/utils/api-clients'
 import { formatMinorAmount } from '~/shared/prices'
+import { stayRefundSentence } from '~/shared/stay-cancellation'
+import { formatCalendarDate, formatTime } from '~/utils/timezone'
 
 /**
  * The page a guest's cancellation link opens. Every booking is cancelled by
- * the same act through the same endpoint; a table's is worded as a reservation.
+ * the same act through the same endpoint; a table's and a stay's are worded as a reservation.
  */
 const { locale, localePath, t } = useI18n()
 const route = useRoute()
@@ -88,7 +102,7 @@ const route = useRoute()
 const requestId = computed(() => typeof route.query.id === 'string' ? route.query.id : '')
 const token = computed(() => route.hash ? route.hash.slice(1) : '')
 
-const { data, pending, refresh } = await useAsyncData<{ success: true; booking: GuestBookingReceipt }>(
+const { data, pending, refresh } = await useAsyncData<{ success: true; booking: GuestBookingReceipt | GuestStayReceipt }>(
   computed(() => `guest-cancel-${requestId.value}-${locale.value}`),
   () => $fetch(`/api/public/booking-requests/${requestId.value}`, {
     query: { locale: locale.value },
@@ -98,7 +112,10 @@ const { data, pending, refresh } = await useAsyncData<{ success: true; booking: 
 )
 
 const booking = computed(() => data.value?.booking ?? null)
-const isTable = computed(() => booking.value?.product_kind === 'table')
+const visit = computed(() => booking.value?.kind === 'booking' ? booking.value : null)
+const stay = computed(() => booking.value?.kind === 'stay' ? booking.value : null)
+const isTable = computed(() => visit.value?.product_kind === 'table')
+const isReservation = computed(() => isTable.value || Boolean(stay.value))
 const { organization } = useTenantOrganization()
 const keyPrefix = computed(() => cancelCopyPrefix(booking.value?.product_kind, organization.vertical))
 const copy = (key: string) => t(`site.${keyPrefix.value}.${key}`)
@@ -112,10 +129,18 @@ useSocialMetadata(() => ({
 
 const presentation = computed(() => booking.value?.product_kind ? presentationForProduct({ kind: booking.value.product_kind }) : null)
 // At a place the guest reads its clock; online, their own first.
-const when = computed(() => booking.value
-  ? appointmentTime({ startsAt: booking.value.starts_at, timezone: booking.value.timezone, locale: locale.value, businessName: organization.name,
-      guestTimezone: booking.value.location_id || !import.meta.client ? null : readGuestTimezone() })
+const when = computed(() => visit.value
+  ? appointmentTime({ startsAt: visit.value.starts_at, timezone: visit.value.timezone, locale: locale.value, businessName: organization.name,
+      guestTimezone: visit.value.location_id || !import.meta.client ? null : readGuestTimezone() })
   : { date: '', time: '' })
+const stayDay = (date: string, time: string | null) => [formatCalendarDate(date, locale.value, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), time ? formatTime(time, locale.value) : null].filter(Boolean).join(' · ')
+const refundSentence = computed(() => {
+  const value = stay.value
+  if (value?.action !== 'cancel' || !value.quote) return null
+  const { currency } = value.quote
+  const sentence = stayRefundSentence(value.quote, value.quote.policy, locale.value, minor => formatMinorAmount(minor, currency as never, locale.value))
+  return t(`cms.${sentence.key}`, sentence.values)
+})
 const moneyRows = computed(() => bookingMoneyRows(booking.value?.paid, t, locale.value))
 // Where a guest goes to start over: the catalogue they booked from, or the
 // reservations page for a table. A site whose vertical presents no catalogue
@@ -125,7 +150,11 @@ const startOverHref = computed(() => localePath(isTable.value ? '/reservations' 
 // The offering's advance notice closes the guest's own cancellation, as the cancel route refuses it.
 // A page left open past the cutoff learns it from the server's refusal.
 const closedByServer = ref(false)
-const cancellationClosed = computed(() => closedByServer.value || Boolean(booking.value && booking.value.advance_notice_minutes !== null && !outsideNotice(booking.value.starts_at, booking.value.advance_notice_minutes)))
+const cancellationClosed = computed(() => closedByServer.value || Boolean(visit.value && visit.value.advance_notice_minutes !== null && !outsideNotice(visit.value.starts_at, visit.value.advance_notice_minutes)))
+const cancellable = computed(() => stay.value ? stay.value.action !== null : !cancellationClosed.value)
+const heading = computed(() => !stay.value ? copy('cancel_visit') : stay.value.action === 'withdraw' ? t('stay.withdraw_request_title') : t('cms.cancel_your_stay'))
+// A table's retry names its deposit; a stay's refund is not one.
+const refundPrefix = computed(() => stay.value ? 'experience_cancel' : keyPrefix.value)
 const cancelled = computed(() => booking.value?.status === 'cancelled')
 const loading = ref(false)
 const cancelError = ref('')
@@ -150,11 +179,10 @@ async function handleCancel() {
     // A cancellation can stand while its refund fails, or the business may have cancelled first.
     await refresh()
     if (booking.value?.status === 'cancelled') {
-      if (booking.value.can_retry_cancellation) cancelError.value = copy('toast_refund_failed')
+      if (booking.value.can_retry_cancellation) cancelError.value = t(`site.${refundPrefix.value}.toast_refund_failed`)
       return
     }
-    const message = (err as { data?: { error?: string } })?.data?.error
-    cancelError.value = message || copy('toast_cancel_failed')
+    cancelError.value = copy('toast_cancel_failed')
   } finally {
     loading.value = false
   }

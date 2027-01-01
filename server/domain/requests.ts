@@ -517,7 +517,16 @@ export async function cancelGuestBooking(db: DbClient, input: GuestCancellation 
       return { kind: 'stay', refund_minor }
     }
     target = { id: owned.conversation_id, organizationId: owned.organization_id, buyerUserId: input.buyerUserId, version: input.version, now: input.now, env: input.env, kind: 'booking' }
-  } else target = { ...input, kind: 'booking' }
+  } else {
+    // A stay's link signs the stay itself; the guest it names cancels it as their account would.
+    const { cancelStayAsGuest, readStayLink } = await import('~/server/domain/stays')
+    const stay = await readStayLink(input.env, input.organizationId, input.id, input.tokenHash)
+    if (stay) {
+      const { refund_minor } = await cancelStayAsGuest(db, input.env, input.organizationId, stay.bookingId, stay.userId, input.now)
+      return { kind: 'stay', refund_minor }
+    }
+    target = { ...input, kind: 'booking' }
+  }
   const cancelled = await cancelBookingRequest(db, target)
   if (!cancelled) return null
   const { notifyGuestCancellation } = await import('~/server/utils/notifications')

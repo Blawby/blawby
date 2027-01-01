@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { executeBatch } from '~/server/db'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { conversationIdParam } from '~/server/utils/conversation-request'
-import { prepareGuestBookingReceipt, type GuestReceiptRead } from '~/server/utils/guest-booking-receipt'
+import { prepareGuestBookingReceipt, readGuestStayReceipt, type GuestReceiptRead } from '~/server/utils/guest-booking-receipt'
 import { assertExactCanonicalLocale, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import { readBearerToken } from '~/server/utils/reservation-cancel-token'
 
@@ -24,7 +24,9 @@ export default defineHandler(async (event) => {
   const prepared = preloaded?.requestId === requestId && (preloaded.locale === localized || language.source) ? preloaded : undefined
   const plan = prepared?.plan ?? await prepareGuestBookingReceipt({ query: '?', params: [organizationId] }, requestId, token, localized)
   const rows = prepared?.rows ?? await executeBatch(env.DB, plan.queries, { operation: 'Read guest booking receipt' })
+  // The plan reads a timed booking; the same link on a stay reads the stay.
   const booking = await plan.read(env.DB, env, organizationId, language.locale, language.source, rows)
+    ?? await readGuestStayReceipt(env, organizationId, requestId, token)
   if (!booking) return jsonResponse({ error: 'Booking not found' }, { status: 404 })
   return jsonResponse({ success: true, booking }, { headers: { 'cache-control': 'private, no-store' } })
 })

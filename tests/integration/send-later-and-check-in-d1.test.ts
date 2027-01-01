@@ -37,7 +37,9 @@ const outbox = async (db: Parameters<typeof listScheduledGuestMessages>[0], prin
 const ownReplies = async (db: Parameters<typeof listScheduledGuestMessages>[0], principal: MemberAccessPrincipal, threadId: string | null) =>
   (await outbox(db, principal, threadId)).filter(message => message.author_user_id === principal.userId)
 
-test('check-in instructions reach every confirmed stay, and send-later replies go out as their author', async () => {
+test('check-in instructions reach every confirmed stay, and send-later replies go out as their author', async t => {
+  // One instant for the whole test: every day it names is counted from the same today.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-10T12:00:00.000Z') })
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'send-later-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -100,10 +102,9 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     await queue.drain(env, 'stay.guide_changed')
     assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.body], ['pending', 'The lockbox code is 4821.'])
 
-    // Booked after that time, Bo is sent them at once: arriving today before
-    // 16:00 in Denver, or tomorrow once today's 10:00 there has passed.
-    const boArrives = new Date().getUTCHours() < 21 ? 0 : 1
-    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(boArrives), check_out_date: day(boArrives + 1), adults: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
+    // Booked after that time, Bo is sent them at once: arriving today, before
+    // 16:00 in Denver.
+    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(0), check_out_date: day(1), adults: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
     await queue.drain(env, 'stay.changed')
     const boPlan = (await checkIn(bo.id))!
     assert.equal(boPlan.status, 'pending')

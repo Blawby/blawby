@@ -1,0 +1,38 @@
+diff --git a/dist/crypto.mjs b/dist/crypto.mjs
+--- a/dist/crypto.mjs
++++ b/dist/crypto.mjs
+@@ -4,9 +4,14 @@
+ 	name: "HMAC",
+ 	hash: "SHA-256"
+ };
++// Remember the imported key for the current configured string secret, not any cookie verification result.
++let importedCookieKey;
+ const getCryptoKey = async (secret) => {
++	if (typeof secret === "string" && importedCookieKey?.secret === secret) return importedCookieKey.key;
+ 	const secretBuf = typeof secret === "string" ? new TextEncoder().encode(secret) : secret;
+-	return await getWebcryptoSubtle().importKey("raw", secretBuf, algorithm, false, ["sign", "verify"]);
++	const key = await getWebcryptoSubtle().importKey("raw", secretBuf, algorithm, false, ["sign", "verify"]);
++	if (typeof secret === "string") importedCookieKey = { secret, key };
++	return key;
+ };
+ const verifySignature = async (base64Signature, value, secret) => {
+ 	try {
+diff --git a/dist/crypto.cjs b/dist/crypto.cjs
+--- a/dist/crypto.cjs
++++ b/dist/crypto.cjs
+@@ -4,9 +4,14 @@
+ 	name: "HMAC",
+ 	hash: "SHA-256"
+ };
++// Remember the imported key for the current configured string secret, not any cookie verification result.
++let importedCookieKey;
+ const getCryptoKey = async (secret) => {
++	if (typeof secret === "string" && importedCookieKey?.secret === secret) return importedCookieKey.key;
+ 	const secretBuf = typeof secret === "string" ? new TextEncoder().encode(secret) : secret;
+-	return await (0, _better_auth_utils.getWebcryptoSubtle)().importKey("raw", secretBuf, algorithm, false, ["sign", "verify"]);
++	const key = await (0, _better_auth_utils.getWebcryptoSubtle)().importKey("raw", secretBuf, algorithm, false, ["sign", "verify"]);
++	if (typeof secret === "string") importedCookieKey = { secret, key };
++	return key;
+ };
+ const verifySignature = async (base64Signature, value, secret) => {
+ 	try {

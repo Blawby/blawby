@@ -11,12 +11,12 @@ import { TENANT_TYPES } from '~/server/utils/tenant-routing'
 
 export default defineHandler((event) => {
   const { tenantType, canonicalDomain, tenantHost } = event.context
-  const { pathname, search } = event.url
   if (tenantType === TENANT_TYPES.PLATFORM) {
-    if (isTenantOnlySeoPath(pathname)) throw new HTTPError({ statusCode: 404, statusMessage: 'Page not found' })
+    if (isTenantOnlySeoPath(event.url.pathname)) throw new HTTPError({ statusCode: 404, statusMessage: 'Page not found' })
     return
   }
   if (tenantType !== TENANT_TYPES.TENANT) return
+  const { pathname, search } = event.url
   const organization = event.context.organization as { vertical?: string | null } | undefined
   const { sourcePath } = splitLocalePrefix(pathname)
   if (!hasPublicLocationPages(organization?.vertical)

@@ -46,7 +46,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await picture('today-set-up-payments')
     // It opens the introduction to payments, which closes back to Today.
     await card.click()
-    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
+    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?${new URLSearchParams({ from: 'today', back: `/dashboard/${tenant.slug}` })}`)
     await expect(page.getByRole('heading', { name: 'Blawby Payments', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Set up payments', exact: true })).toBeVisible()
     await picture('set-up-payments')
@@ -80,7 +80,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await expect(card).toContainText('Continue setup')
     await captureWholePage(page, info.outputPath('today-payments-unfinished-375.png'))
     await card.click()
-    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?from=today`)
+    await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === `/dashboard/${tenant.slug}/billing/payments?${new URLSearchParams({ from: 'today', back: `/dashboard/${tenant.slug}` })}`)
     await expect(page.getByRole('link', { name: 'Continue setup', exact: true })).toBeVisible()
 
     const dashboard = `/dashboard/${tenant.slug}`
@@ -225,7 +225,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     const answer = await sent
     expect(answer.status(), await answer.text()).toBe(200)
-    const history = `${bookingEditorPath(tenant.slug, bookingId)}/payment?rent_action=history`
+    const history = `${bookingEditorPath(tenant.slug, bookingId)}/payment?${new URLSearchParams({ rent_action: 'history', back: dashboard })}`
     const changeAmount = page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true })
     const expectPaymentHistory = async () => {
       await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === history)
@@ -247,6 +247,11 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await picture('today-after')
     await card.click()
     await expectPaymentHistory()
+    const backFromHistory = page.locator('#dashboard-panel-booking-payment').getByRole('link', { name: 'Back', exact: true })
+    await expect(backFromHistory).toHaveAttribute('href', dashboard)
+    await backFromHistory.click()
+    await expect(page).toHaveURL(url => url.pathname + url.search === dashboard)
+    await expect(card).toBeInViewport()
 
     // The guest opens the link of the message they were sent.
     const booked = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })

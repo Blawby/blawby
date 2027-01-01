@@ -855,7 +855,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   { from: string; to: string; search?: undefined; includeStayTurnover?: 'before' | 'both' }
   | { search: BookingSearch; from?: undefined; to?: undefined; includeStayTurnover?: never }
 ) & {
-  pending?: boolean; cancelled?: boolean; guest?: boolean;
+  pending?: boolean; cancelled?: boolean; guest?: boolean; status?: 'pending' | 'confirmed'; bookingFilter?: BatchQuery;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includeCleaningCalendar?: boolean; includeOverbooking?: boolean;
   /** Include amounts paid and the ledger. Workspace summaries omit agenda and calendar metadata. The timed summary reads money only for non-pending timed bookings. Only the full read includes deposit dues inputs. */
   includePayments?: boolean | 'summary' | 'timed-summary';
@@ -994,6 +994,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
           LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
           ${range.guest ? "JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'" : ''}
          WHERE ${whose} ${range.cancelled ? '' : "AND b.status <> 'cancelled'"}
+           ${range.status ? 'AND b.status = ?' : ''}
+           ${range.bookingFilter ? 'AND ' + range.bookingFilter.query : ''}
            AND ${range.search ? 'b.rowid = found.id' : when.sql}
            ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
              -- A guest moved off one of these homes partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
@@ -1004,7 +1006,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
            ${range.assignedMemberId ? `AND b.product_session_id IS NOT NULL AND ${assignee} = ?` : ''}
          LIMIT -1) k
       CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
-  const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
+  const recordParams = [...range.status ? [range.status] : [], ...range.bookingFilter?.params ?? [], ...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
   const days = range.days
   if (days) {
     if (!range.from || !range.to || range.guest) throw new Error('Booked days are read for a host over a date range')

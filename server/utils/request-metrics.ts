@@ -379,7 +379,7 @@ function serverTiming(metrics: RequestDataMetrics, totalDuration: number) {
   ].join(', ')
 }
 
-export async function flushRequestMetrics(event: HTTPEvent, response: Response) {
+export function flushRequestMetrics(event: HTTPEvent, response: Response) {
   const metrics = metricsByRequest.get(requestOf(event))
   if (!metrics) return
   markTranscriptHandlerEntry(event)
@@ -440,4 +440,6 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     status,
     errorCode,
   }))
+  // A write names the events it announced so the tab can recognize its own echo.
+  if (metrics.announced.length) response.headers.set('x-announced-events', metrics.announced.join(','))
 }

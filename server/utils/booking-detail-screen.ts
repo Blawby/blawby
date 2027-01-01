@@ -18,7 +18,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type StaffStayDetail, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { childAddress } from '~/shared/dashboard-route'
+import { workspaceTodayBack, childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
@@ -127,10 +127,15 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
   const asked = row ? moneyRequested(row, requestNow(event)) : null
   const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
-  const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
+  const today = workspaceTodayBack(slug, base)
+  const booking = today ? bookingEditorPath(slug, bookingId) : base
+  const opens = (leaf: string, query: Record<string, string> = {}) => {
+    const scope = today ? { ...query, back: today } : query
+    return { to: childAddress(booking, leaf, scope), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, scope) } }
+  }
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, openerOf(slug, base)) } : null
+      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, today ? 'today' : openerOf(slug, base)) } : null
   return { row, ask, asked, refusal, action }
 }
 

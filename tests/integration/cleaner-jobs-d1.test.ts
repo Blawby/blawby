@@ -10,7 +10,7 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities, withViewer } from '../../server/utils/member-access.ts'
 import { applyChannelBooking, cancelFailedCheckoutStay, cancelStay, createStay, getStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
-import { loadConversationPage } from '../../server/domain/conversation-history.ts'
+import { loadConversationPage, prepareConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
 import { acceptTask, closeTask, createTask, declineTask, executeTurnoverBatch, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, parseTaskListQuery, prepareTask, reopenTask, taskViewer, turnoverTaskIdsQuery, turnoverTaskQueries, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
@@ -590,7 +590,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const card = fixerToday.cards.find(item => item.id === `task:${ac.id}`)
     const repairBack = `/dashboard/${ORG}`
     assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path],
-      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
+      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack, message_id: post.id })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
     const sections = fixerToday.document?.screen.layout.body.children
     assert.equal(sections?.find(node => node.id === 'today-title')?.text, 'You have 1 task')
     const cards = sections?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
@@ -817,6 +817,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const reopened = await reopenTask(db, ownerViewer, annTurnover.id, { version: (await taskRow(`turnover:${ann.id}`))!.version })
     const closedWithoutChecklist = await closeTask(db, ownerViewer, annTurnover.id, { status: 'done', env })
     assert.equal(await db.prepare('SELECT body FROM messages WHERE dedupe_key = ?').bind(`task-closed:${annTurnover.id}:${reopened.version + 1}`).first<string>('body'), 'Done without the checklist')
+    const focusedSubmission = prepareConversationPage({ conversationId: annThread.id, userId: owner.userId, organizationId: ORG },
+      { before: null, limit: 1 }, undefined, submitted[0]!.id)
+    const focusedRows = await db.batch(focusedSubmission.queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+    const focusedPage = await focusedSubmission.read(db, env, focusedRows, owner.userId)
+    const focusedCard = focusedPage.entries.find(entry => entry.id === submitted[0]!.id)
+    assert.ok(focusedCard?.type === 'message' && focusedCard.checklist)
+    assert.ok(focusedCard.sequence < focusedPage.page.before!)
+    assert.equal(focusedCard.checklist.items.find(item => item.id === bed)!.reference_photo?.id, reference)
     const closedDetail = resolveDashboardRoute(`/dashboard/${ORG}/tasks/${annTurnover.id}`)
     assert.ok(closedDetail?.id === 'organization-task')
     assert.equal((await readTaskDetail(closedDetail.documentPath)).find(row => row.id === 'conversation')?.to,

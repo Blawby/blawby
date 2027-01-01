@@ -220,7 +220,8 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
       }
     }
     destinations.push({ id: 'schedule', group: 'publish', label: t('schedule_publication'),
-      ...(scheduled ? { value: t(scheduled.status), summary: formatTimestampWithZone(scheduled.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) } : {}),
+      // One line, so the row says when: a row shows its value in place of its summary.
+      ...(scheduled ? { summary: `${t(scheduled.status)} · ${formatTimestampWithZone(scheduled.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` } : {}),
       to: `${list}/${encodeURIComponent(post.id)}/schedule` })
     if (pending && scheduled.targets?.length) destinations.push({ id: 'publish-now', group: 'publish', label: t('publish_now'),
       needs_saved: t('save_changes'), action: publish(t('publish_now'), scheduled.targets) })

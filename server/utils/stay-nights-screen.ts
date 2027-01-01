@@ -144,7 +144,7 @@ async function stayNightsDocument(event: H3Event, locale: string, chosenNights: 
   }
   const price = same(night => night.price_minor)
   const digits = currencyFractionDigits(currency)
-  const priceText = (minor: number | null | undefined) => minor === undefined ? t('mixed_prices') : minor === null ? t('no_price_set') : formatMinorAmount(minor, currency, locale, 'compact')
+  const priceText = (minor: number | null | undefined) => minor === undefined ? t('mixed_prices') : minor === null ? t('no_price_set') : formatMinorAmount(minor, currency, locale, 'omit_whole_fraction')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   // Each range's `to` is the exclusive end: its last night is the day before it.

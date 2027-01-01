@@ -3832,7 +3832,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
     const nightsEndpoint = '/api/dashboard/stay-homes/nights'
     const savedMinor = price * 10 ** digits
-    const savedPrice = formatMinorAmount(savedMinor, home.currency, 'en', 'compact')
+    const savedPrice = formatMinorAmount(savedMinor, home.currency, 'en', 'omit_whole_fraction')
     const refreshPath = `${summaryDocument}&include_calendar=true`
     const requests: string[] = []
     const seen = (request: import('@playwright/test').Request) => {

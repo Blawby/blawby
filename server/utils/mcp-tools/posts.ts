@@ -118,7 +118,7 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_posts',
-    description: 'List short website posts, newest change first. Live social posts are in list_channel_posts.',
+    description: 'List short website posts: scheduled by soonest, then published newest first, then drafts by last edit. Live social posts are in list_channel_posts.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {

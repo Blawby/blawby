@@ -149,7 +149,8 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({ name: 'set_booking_deposit', domain: 'bookings', minimumRole: 'admin',
     description: 'Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.',
-    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' } },
+    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' },
+      lease_version: { type: 'integer', minimum: 1, description: 'Send the current get_lease_setup version to confirm this as the deposit in the lease.' } },
     required: ['booking_id', 'deposit_minor'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'record_booking_deposit', domain: 'bookings', minimumRole: 'admin',
@@ -296,7 +297,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     await assertRoleAllows({ ...principal, permissions: { payments: ['refund'] } })
     const id = requiredString(args, 'booking_id')
     const actor = { organizationId, actorId: organization.userId }
-    if (toolName === 'set_booking_deposit') return { deposit: await setBookingDeposit(db, env, actor, id, args.deposit_minor ?? null) }
+    if (toolName === 'set_booking_deposit') return { deposit: await setBookingDeposit(db, env, actor, id, args.deposit_minor ?? null, args.lease_version as number | undefined) }
     if (toolName === 'record_booking_deposit') return await recordDepositEntry(db, env, actor, id, args)
     return { deposit: await deleteDepositEntry(db, env, actor, id, requiredString(args, 'entry_id')) }
   }

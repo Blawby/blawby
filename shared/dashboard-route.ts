@@ -411,7 +411,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const fromToday = params.conversation_id ? undefined : workspaceTodayBack(slug!, query.get('back'))
     const back = fromToday ?? screenAddress(reservation, query, [...entry.query ?? [], 'back'])
     if (entry.component === 'agreement') {
-      return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
+      return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, context.query.intent, context.query.phase, context.query.review) }
     }
     // The address and its Calendar can each name a start day; the booking API still accepts `from` for the form's start.
     const { change_from, extension_from, ...scope } = context.query

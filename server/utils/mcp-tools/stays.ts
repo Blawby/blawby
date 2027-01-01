@@ -16,7 +16,8 @@ import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { deleteSeasonalRule, listSeasonalRules, saveSeasonalRule } from '~/server/domain/seasonal-rules'
-import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
+import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, requireManager, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
+import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } from '~/server/domain/lease-setup'
 import { MAX_STAY_NIGHTS, SEASONAL_PRICE_CHANGE, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, AIRBNB_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
@@ -283,7 +284,34 @@ export function nightBookingMutation(stay: StayDetail, extension?: StayExtension
     ...extension && { extension, total_minor: stay.total_minor, monthly_rate_minor: stay.monthly_rate_minor } }
 }
 
+const leasePerson = { type: 'object', properties: { name: { type: 'string', maxLength: 120 }, email: { type: 'string', format: 'email' } }, required: ['name', 'email'], additionalProperties: false }
+const leaseFee = { type: 'object', properties: { note: { type: 'string', maxLength: 45 }, amount_minor: { type: 'integer', minimum: 1 } }, required: ['note', 'amount_minor'], additionalProperties: false }
+const leaseAmount = { type: ['integer', 'null'] }
+const leaseVersion = { type: 'integer', minimum: 1, description: 'The current version from get_lease_setup.' }
+const leaseTerm = { type: 'string', enum: ['fixed', 'monthly'] }
+
 export const STAYS_TOOLS: McpToolDefinition[] = [
+  organizationTool({ name: 'get_lease_setup', domain: 'stays', minimumRole: 'admin', description: 'Read lease dates, tenant and host setup, rent terms, move-in costs, and which sections are ready to review. Upload documents and send signatures from the dashboard.',
+    inputSchema: { booking_id: stayId }, required: ['booking_id'], outputSchema: { type: 'object', properties: {
+      version: leaseVersion, check_in_date: day, check_out_date: day, guest_name: nullableText, guest_email: nullableText, currency: text, term: leaseTerm,
+      additional_tenants: { type: 'array', items: leasePerson }, co_owner: { anyOf: [leasePerson, { type: 'null' }] },
+      monthly_rate_minor: leaseAmount, rent_due_day: { type: 'integer' }, first_period: { type: 'string', enum: ['prorate', 'full'] }, deposit_minor: leaseAmount,
+      move_in_costs: { type: 'object', properties: { rent: leaseAmount, deposit: leaseAmount, fees: { type: 'array', items: leaseFee }, total: leaseAmount }, required: ['rent', 'deposit', 'fees', 'total'] },
+      complete: { type: 'object', additionalProperties: { type: 'boolean' } },
+    }, required: ['version', 'check_in_date', 'check_out_date', 'currency', 'move_in_costs', 'complete'] } }),
+  organizationTool({ name: 'save_lease_setup', domain: 'stays', minimumRole: 'admin', description: 'Save one lease setup section. Date changes can update availability on connected channels. Rent, date or tenant changes can close a payment request. For the deposit use set_booking_deposit.',
+    inputSchema: { booking_id: stayId, version: leaseVersion, step: { type: 'string', enum: ['term', 'tenants', 'host', 'rent', 'move-in'] },
+      term: leaseTerm, check_in_date: day, check_out_date: day, one_year: { type: 'boolean' }, guest_name: text, guest_email: { type: 'string', format: 'email' },
+      additional_tenants: { type: 'array', items: leasePerson, maxItems: 9 }, co_owner: { anyOf: [leasePerson, { type: 'null' }] }, monthly_rate_minor: { type: 'integer', minimum: 1 },
+      rent_due_day: { type: 'integer', minimum: 1, maximum: 31 }, first_period: { type: 'string', enum: ['prorate', 'full'] }, move_in_fees: { type: 'array', items: leaseFee, maxItems: 10 },
+      oneOf: [
+        { properties: { step: { const: 'term' } }, required: ['term', 'check_in_date'] },
+        { properties: { step: { const: 'tenants' } }, required: ['guest_name', 'guest_email', 'additional_tenants'] },
+        { properties: { step: { const: 'host' } }, required: ['co_owner'] },
+        { properties: { step: { const: 'rent' } }, required: ['monthly_rate_minor', 'rent_due_day', 'first_period'] },
+        { properties: { step: { const: 'move-in' } }, required: ['move_in_fees'] },
+      ],
+    }, required: ['booking_id', 'version', 'step'], outputSchema: { type: 'object', properties: { booking_id: stayId, version: leaseVersion }, required: ['booking_id', 'version'] } }),
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
   organizationTool({ name: 'record_stay_payment', title: 'Record an offline payment or refund', domain: 'stays', minimumRole: 'admin', description: 'Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.',
@@ -330,6 +358,15 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     tool: toolName, oauth_client_id: organization.oauthClientId ?? null,
   }
   switch (toolName) {
+    case 'get_lease_setup': {
+      requireManager(access)
+      const facts = await readLeaseSetup(db, organization.organizationId, requiredString(args, 'booking_id'))
+      const { version, check_in_date, check_out_date, guest_name, guest_email, currency, monthly_rate_minor, rent_due_day, rent_schedule, deposit_minor, lease_setup } = facts
+      return { version, check_in_date, check_out_date, guest_name, guest_email, currency, monthly_rate_minor, rent_due_day, deposit_minor,
+        term: lease_setup.term, additional_tenants: lease_setup.additional_tenants, co_owner: lease_setup.co_owner, first_period: rent_schedule?.first_period,
+        move_in_costs: leaseMoveIn(facts), complete: leaseSetupCompletion(facts) }
+    }
+    case 'save_lease_setup': return saveLeaseSetup(db, env, access, requiredString(args, 'booking_id'), args, ctx.event ? applicationLocale(ctx.event) : 'en')
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
     case 'update_home_rooms': {
       const home = await saveStayPhotoRooms(db, env, access, requiredString(args, 'product_id'), { rooms: args.rooms, removed_room_ids: args.removed_room_ids })

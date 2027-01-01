@@ -64,7 +64,7 @@ export function PinnedAction({ item, ink, busy, go, press }: { item: CatalogRow;
   const inset = useContext(SurfaceInset)
   return <View style={{ flexShrink: 0, backgroundColor: ink.background }}>
     {item.summary ? <Text style={{ color: ink.secondary, fontSize: 13, lineHeight: 18, paddingHorizontal: inset, paddingVertical: 12 }}>{item.summary}</Text> : null}
-    <View style={{ paddingHorizontal: inset }}><SaveBar ink={ink} fullWidth save={<Button testID={`catalog-${item.id}`} ink={ink} primary commit label={item.label} busy={busy} to={item.to} onPress={() => item.to ? go(item.to) : press(item)} />} /></View>
+    <View style={{ paddingHorizontal: inset }}><SaveBar ink={ink} fullWidth save={<Button testID={`catalog-${item.id}`} ink={ink} primary commit label={item.label} busy={busy} disabled={item.disabled} to={item.to} onPress={() => item.to ? go(item.to) : press(item)} />} /></View>
   </View>
 }
 

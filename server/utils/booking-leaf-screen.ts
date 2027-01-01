@@ -26,7 +26,8 @@ import { getVerticalCopy } from '~/utils/vertical-copy'
 import { paymentHistoryMoney, paymentMoney } from '~/shared/payment-display'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
-import { agreementStatusLine } from '~/shared/agreements'
+import { agreementStatusLine, isLeaseStay } from '~/shared/agreements'
+import { leaseEntryDocument, leaseSetupPane } from '~/server/utils/lease-setup-screen'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
@@ -47,6 +48,7 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  * First paint shares its reservation read with the visible detail pane. Standalone date and time forms read only their own fields.
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
+  if (leaf.startsWith('lease-setup-')) return leaseSetupPane(event, slug, bookingId, leaf.slice('lease-setup-'.length))
   if (leaf === 'guest-review') return bookingGuestReviewPane(event, slug, bookingId)
   if (leaf === 'person') return bookingPersonPane(event, slug, bookingId)
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
@@ -445,9 +447,14 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   }
 
   // The agreement the booking carries now: its file, who signed and what the viewer can do with it. Preparing one is its own screen.
-  if (leaf === 'agreement') {
+  if (leaf === 'agreement' || leaf === 'agreement-start') {
     const agreement = 'agreement' in record ? record.agreement : undefined
     const conversation = 'conversation_id' in record ? record.conversation_id : null
+    const lease = night && night.status === 'confirmed' && night.channel === 'direct' && !isChannelManagedStay(night) && isLeaseStay(night)
+    const canPrepareLease = lease && 'agreement_signers' in record && record.agreement_signers !== undefined
+    const reservation = workspaceTodayBack(slug, requestedBack) ? bookingEditorPath(slug, bookingId) : back
+    if (canPrepareLease && (!agreement || leaf === 'agreement-start')) return leaseEntryDocument(reservation, t, leaf === 'agreement-start')
+    if (leaf === 'agreement-start') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
     // A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file.
@@ -460,8 +467,9 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       ...(signer.signed_at ? { status: 'success' as const } : {}) })
     if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: childAddress(back, 'agreement/sign') })
     if (agreement.can_manage && agreement.status !== 'signed') {
-      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: childAddress(back, 'agreement/prepare') },
-        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: childAddress(back, 'agreement/prepare', { intent: 'store' }) })
+      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send',
+        to: childAddress(reservation, canPrepareLease ? 'agreement/start' : 'agreement/prepare') })
+      if (!canPrepareLease) rows.push({ id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: childAddress(back, 'agreement/prepare', { intent: 'store' }) })
       if (agreement.source === 'booking') {
         const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
         rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',
@@ -645,6 +653,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
   // A stay added from the Calendar opens under it once saved; its Back follows its route, to the Calendar or to Today.
   const root = query.from === 'calendar' ? `/dashboard/${encodeURIComponent(slug)}/calendar/reservation` : `/dashboard/${encodeURIComponent(slug)}/bookings`
+  const leaseIntent = query.lease === 'send' || query.lease === 'store' ? query.lease : null
   if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
   if (!homes.length) throw notFound(t('add_a_home_in_catalog_before_recording_a_stay'))
   const chosen = homes.find(home => home.product_id === supplied) ?? homes[0]!
@@ -668,11 +677,12 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
     visible_when: [{ field: 'product_id', values: homes.filter(home => home.max_guests === max).map(home => home.product_id) }],
   }))
   return {
-    title: t('new_stay'), presentation: dashboardPresentation, rows: [], save_label: t('create_stay'), cancel_label: t('cancel'), require_valid_save: true,
+    title: t(leaseIntent ? 'add_a_lease' : 'new_stay'), presentation: dashboardPresentation, rows: [], save_label: t(leaseIntent ? 'next' : 'create_stay'), cancel_label: t('cancel'), require_valid_save: true,
+    ...(leaseIntent && supplied && { back_to: `/dashboard/${encodeURIComponent(slug)}/stay-next/${encodeURIComponent(supplied)}/lease` }),
     // Dates, then the home and the guest, then what the stay costs; a payment already received comes last.
     fields: [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), section_heading: t('dates'), ...homeDay },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: 1 }, ...homeDay },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: leaseIntent ? LONG_TERM_STAY_NIGHTS : 1 }, ...homeDay },
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true, placeholder: t('at_check_in') },
       supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: chosen.internal_name }
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
@@ -694,7 +704,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
     ],
     // A home the link supplied is shown, not edited, so the write carries it.
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', ...(supplied ? { base: { product_id: supplied } } : {}), idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
-      return_to: `${root}/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
+      return_to: leaseIntent ? `${root}/{id}/agreement/prepare?phase=document&intent=${leaseIntent}` : `${root}/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
   }
 }
 

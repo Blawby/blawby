@@ -29,6 +29,8 @@ export const agreementScreenSchema = z.object({
   /** The largest PDF the server takes. */
   ...uploadLimit,
   endpoints: z.object({ generate: z.string(), send: z.string(), sign: z.string(), store: z.string() }),
+  lease_upload: z.optional(z.object({ path: z.string(), next_to: z.string(), max_files: z.int().check(z.positive()), version: z.int().check(z.positive()) })),
+  lease_fields: z.optional(z.object({ packet_path: z.nullable(z.string()), file_name: z.nullable(z.string()), summary_to: z.string(), version: z.int().check(z.positive()) })),
   prepare: z.optional(z.object({
     signers: z.array(signerSchema), template: z.boolean(),
     term: z.array(z.object({ label: z.string(), value: z.string(), detail: z.nullable(z.string()) })),

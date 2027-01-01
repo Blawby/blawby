@@ -49,13 +49,14 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
  * and an extension's question names the nights `from` to `to` that the dates save of `version` added.
  */
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from', 'to', 'version', 'period_start', 'rent_action'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from', 'to', 'version', 'period_start', 'rent_action', 'review'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 
 /** One reservation's agreement screen; `back` is the reservation it was opened from, where it closes and its deposit opens. */
-export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], back: string, intent?: unknown) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, back, ...(intent === 'store' ? { intent } : {}) })
+export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], back: string, intent?: unknown, phase?: unknown, review?: unknown) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, back, ...(intent === 'store' ? { intent } : {}),
+    ...(phase === 'document' || phase === 'fields' ? { phase } : {}), ...(review === 'true' ? { review } : {}) })
 }
 
 /** A purchase the business received (a payment's page): its detail, or one of its small forms. */

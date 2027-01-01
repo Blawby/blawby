@@ -20,8 +20,8 @@ export default defineHandler(async event => {
   } catch (cause) {
     throw new HTTPError({ statusCode: 400, message: 'Signers and fields are not valid JSON', data: { code: 'VALIDATION_ERROR', field: 'details' }, cause })
   }
-  const { signers, fields } = (parsed ?? {}) as { signers?: unknown; fields?: unknown }
+  const { signers, fields, lease_version } = (parsed ?? {}) as { signers?: unknown; fields?: unknown; lease_version?: number }
   if (!Array.isArray(signers) || !Array.isArray(fields)) throw new HTTPError({ statusCode: 422, message: 'Signers and fields are required', data: { code: 'VALIDATION_ERROR', field: 'details' } })
-  await sendAgreement(env, conversation, actor, { file, signers, fields })
+  await sendAgreement(env, conversation, actor, { file, signers, fields, lease_version })
   return jsonResponse({ sent: true }, { status: 201 })
 })

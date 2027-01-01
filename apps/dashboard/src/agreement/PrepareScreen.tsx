@@ -10,6 +10,7 @@ import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
 import { Said } from '../catalog/ink'
 import { isEmailAddress } from '../../../../shared/email-address'
+import { LeasePacketScreen } from './LeasePacketScreen'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -17,6 +18,7 @@ const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: modu
 type Signer = { key: string; name: string; role: 'guest' | 'host' }
 type Field = AgreementPlacedField & { id: number }
 const KINDS = ['signature', 'date'] as const
+const isMemberSigner = (signer: Signer) => signer.role === 'host' && signer.key.startsWith('user:')
 
 /** A booking's document being prepared for signing, or a signed copy being added: the checklist and the full-screen workspace for marking where everyone signs. */
 export function AgreementPrepareScreen({ host, documentPath, colorScheme }: DashboardProps) {
@@ -24,6 +26,7 @@ export function AgreementPrepareScreen({ host, documentPath, colorScheme }: Dash
   const { screen, failure } = useAgreementScreen(host, documentPath, 'prepare')
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
   if (!screen?.prepare) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
+  if (screen.lease_upload) return <LeasePacketScreen host={host} screen={screen} ink={ink} upload={screen.lease_upload} />
   return screen.intent === 'store' ? <StoreCopy host={host} screen={screen} ink={ink} /> : <Prepare host={host} screen={screen} ink={ink} />
 }
 
@@ -59,14 +62,14 @@ function Prepare({ host, screen, ink }: Parts) {
   const [signers, setSigners] = useState<Signer[]>(() => prepare.signers.map(signer => ({ ...signer })))
   const [fields, setFields] = useState<Field[]>([])
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<'template' | 'store' | 'send' | undefined>()
+  const [busy, setBusy] = useState<'template' | 'store' | 'send' | 'packet' | undefined>()
   const [workspace, setWorkspace] = useState(false)
   const [signersOpen, setSignersOpen] = useState(false)
   const filled = useRef(false)
   const next = useRef(0)
   const chosen = useMemo(() => [...signers.filter(signer => signer.role === 'guest'), ...signers.filter(signer => signer.role === 'host')], [signers])
   const hasGuest = chosen.some(signer => signer.role === 'guest')
-  const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => signer.role === 'host' ? t('agreement_host_last', { name: signer.name }) : signer.name))
+  const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => isMemberSigner(signer) ? t('agreement_host_last', { name: signer.name }) : signer.name))
   const fail = useCallback((cause: unknown) => setError(say(cause)), [])
 
   const choose = async () => {
@@ -93,6 +96,20 @@ function Prepare({ host, screen, ink }: Parts) {
       setWorkspace(true)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }
+  const markFields = async () => {
+    if (file) { setWorkspace(true); return }
+    if (!screen.lease_fields?.packet_path) return
+    setBusy('packet')
+    setError('')
+    try {
+      const packet = await host.request(screen.lease_fields.packet_path) as { file_name?: unknown; pdf_base64?: unknown }
+      if (typeof packet.file_name !== 'string' || typeof packet.pdf_base64 !== 'string') throw new Said(t('lease_packet_could_not_be_opened'))
+      filled.current = false
+      setFile({ name: packet.file_name, bytes: bytesFromBase64(packet.pdf_base64) })
+      setFields([])
+      setWorkspace(true)
+    } catch (cause) { fail(cause) } finally { setBusy(undefined) }
+  }
   const storeCopy = async () => {
     setBusy('store')
     setError('')
@@ -111,7 +128,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setBusy('send')
     setError('')
     try {
-      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field) }) })
+      await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field), lease_version: screen.lease_fields?.version }) })
       await leave(host, screen.back_to)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }
@@ -122,16 +139,18 @@ function Prepare({ host, screen, ink }: Parts) {
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('agreement_sign_last')}</Text>
       {error && !workspace ? <Failure ink={ink} message={error} dismiss={() => setError('')} label={t('close')} /> : null}
       {prepare.template ? <Card ink={ink} testID="card-template" title={screen.title} summary={t('from_your_template_filled_in_from_this_booking')} action={busy === 'template' ? t('filling') : t('review')} disabled={busy !== undefined} onPress={() => void template()} /> : null}
-      <Card ink={ink} testID="card-document" title={prepare.template ? t('or_upload_a_pdf') : screen.title} summary={file?.name ?? t('choose_the_pdf_to_sign')} action={file ? t('replace') : t('choose')} onPress={() => void choose()} />
-      <Card ink={ink} testID="card-signers" title={t('signers')} summary={chosen.length ? summary : t('choose_who_signs')} action={t('edit')} onPress={() => setSignersOpen(true)} />
-      {prepare.term.length ? <View testID="card-term" style={{ padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, gap: 8 }}>
+      {screen.lease_fields ? screen.lease_fields.file_name ? <Card ink={ink} testID="card-document" title={t('lease_documents')} summary={screen.lease_fields.file_name} /> : null
+        : <Card ink={ink} testID="card-document" title={prepare.template ? t('or_upload_a_pdf') : screen.title} summary={file?.name ?? t('choose_the_pdf_to_sign')} action={file ? t('replace') : t('choose')} onPress={() => void choose()} />}
+      <Card ink={ink} testID="card-signers" title={t('signers')} summary={chosen.length ? summary : t('choose_who_signs')} {...(!screen.lease_fields && { action: t('edit'), onPress: () => setSignersOpen(true) })} />
+      {!screen.lease_fields && prepare.term.length ? <View testID="card-term" style={{ padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, gap: 8 }}>
         <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600' }}>{t('term')}</Text>
         {prepare.term.map(row => <View key={row.label}><Text style={{ color: ink.secondary, fontSize: 14 }}>{row.label}</Text><Text style={{ color: ink.text, fontSize: 14 }}>{row.detail ? `${row.value} · ${row.detail}` : row.value}</Text></View>)}
       </View> : null}
-      {prepare.deposit ? <Card ink={ink} testID="card-deposit" title={prepare.deposit.label} summary={prepare.deposit.line} action={t('edit')} onPress={() => void host.openRoute({ to: prepare.deposit!.to, presentation: 'page' }).catch(fail)} /> : null}
-      <Button ink={ink} primary testID="booking-agreement-prepare" label={t('next_mark_where_everyone_signs')} disabled={!file || !hasGuest || busy !== undefined} onPress={() => setWorkspace(true)} />
-      {!file || !hasGuest ? <Text style={{ color: ink.secondary, fontSize: 14, textAlign: 'center' }}>{file ? t('choose_at_least_one_guest_to_sign') : t('choose_the_pdf_to_sign_0bc2b4')}</Text> : null}
-      <Button ink={ink} testID="booking-agreement-store" label={busy === 'store' ? t('uploading') : t('add_a_copy_that_was_already_signed')} busy={busy === 'store'} disabled={busy !== undefined} onPress={() => void storeCopy()} />
+      {!screen.lease_fields && prepare.deposit ? <Card ink={ink} testID="card-deposit" title={prepare.deposit.label} summary={prepare.deposit.line} action={t('edit')} onPress={() => void host.openRoute({ to: prepare.deposit!.to, presentation: 'page' }).catch(fail)} /> : null}
+      {(!screen.lease_fields || screen.lease_fields.packet_path) && <Button ink={ink} primary testID="booking-agreement-prepare" label={t('next_mark_where_everyone_signs')} disabled={!(screen.lease_fields?.packet_path || file) || !hasGuest || busy !== undefined} busy={busy === 'packet'} onPress={() => void markFields()} />}
+      {!screen.lease_fields && (!file || !hasGuest) ? <Text style={{ color: ink.secondary, fontSize: 14, textAlign: 'center' }}>{file ? t('choose_at_least_one_guest_to_sign') : t('choose_the_pdf_to_sign_0bc2b4')}</Text> : null}
+      {screen.lease_fields ? <Button ink={ink} label={t('back')} onPress={() => void host.openRoute({ to: screen.lease_fields!.summary_to, presentation: 'page' }).catch(fail)} />
+        : <Button ink={ink} testID="booking-agreement-store" label={busy === 'store' ? t('uploading') : t('add_a_copy_that_was_already_signed')} busy={busy === 'store'} disabled={busy !== undefined} onPress={() => void storeCopy()} />}
     </ScrollView>
     <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} close={() => setSignersOpen(false)}
       save={next => { setSigners(next); setFields(current => current.filter(field => next.some(signer => signer.key === field.signer_key))); setSignersOpen(false) }} />
@@ -163,7 +182,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
   return <PageSheet visible={open} title={t('signers')} ink={ink} close={close}>
     <FieldScroll style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('each_guest_is_emailed_a_link_to_sign_you_sign_last')}</Text>
-      {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={entry.role === 'host' ? t('value_1_you', { value_1: entry.name }) : entry.name}
+      {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={isMemberSigner(entry) ? t('value_1_you', { value_1: entry.name }) : entry.name}
         description={entry.key.startsWith('email:') ? entry.key.slice(6) : undefined} setChecked={on => setEntries(entries.map(other => other === entry ? { ...entry, on } : other))} />)}
       <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600', marginTop: 8 }}>{t('someone_else_by_email')}</Text>
       <TextField testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" ink={ink} />
@@ -186,7 +205,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
   const [zoom, setZoom] = useState(1)
   const source = useMemo(() => ({ bytes: file.bytes }), [file])
   const sizes = screen.prepare!.field_sizes
-  const first = (signer: Signer) => signer.role === 'host' ? t('you_08b041') : signer.name.split(' ')[0]!
+  const first = (signer: Signer) => isMemberSigner(signer) ? t('you_08b041') : signer.name.split(' ')[0]!
   const kindLabel = (kind: Field['kind']) => kind === 'signature' ? t('signature') : t('date')
   const fieldLabel = (field: Field) => { const signer = signers.find(entry => entry.key === field.signer_key); return `${signer ? first(signer) : t('removed_signer')} · ${kindLabel(field.kind)}` }
   const place = (signerKey: string, kind: Field['kind']) => {
@@ -196,7 +215,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
     setFields(current => [...current, { id, signer_key: signerKey, kind, page: page || pages, x: kind === 'signature' ? 0.08 : 0.56, y: Math.min(0.6 + (id % 6) * 0.06, 1 - size.height), ...size }])
   }
   const unplaced = signers.find(signer => !fields.some(field => field.signer_key === signer.key && field.kind === 'signature'))
-  const readiness = unplaced ? unplaced.role === 'host' ? t('agreement_add_own_signature') : t('agreement_add_signature', { name: unplaced.name }) : t('agreement_signatures_placed')
+  const readiness = unplaced ? isMemberSigner(unplaced) ? t('agreement_add_own_signature') : t('agreement_add_signature', { name: unplaced.name }) : t('agreement_signatures_placed')
   const shown = page || pages
   const base = Math.min(width - 32, 800)
   const round = (value: number) => Math.round(value * 10) / 10
@@ -209,7 +228,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
       <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, padding: 12 }}>
         {signers.flatMap(signer => KINDS.map(kind => <Pressable key={`${signer.key}:${kind}`} testID={`place-${kind}`} accessibilityRole="button" onPress={() => place(signer.key, kind)}
           style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
-          <Text style={{ color: ink.text, fontSize: 14 }}>{signer.role === 'host' ? t('your_fields') : t('value_1_s_fields', { value_1: first(signer) })} · {kindLabel(kind)}</Text></Pressable>))}
+          <Text style={{ color: ink.text, fontSize: 14 }}>{isMemberSigner(signer) ? t('your_fields') : t('value_1_s_fields', { value_1: first(signer) })} · {kindLabel(kind)}</Text></Pressable>))}
       </ScrollView>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         {/* On a wide screen the pages are a rail of thumbnails beside the page, as Vue's: the open one ringed, any one opened by a tap. */}

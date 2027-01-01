@@ -440,12 +440,14 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
         const file = one(await platform.pick('pdf', limit))
         return file && { name: file.name, bytes: await file.bytes() }
       },
-      post(path, file, fields) {
+      post(path, files, fields) {
         const body = form(fields)
         // Expo's native multipart encoder takes the filename from the part. Browsers use the third argument.
-        const pdf = Object.assign(new ExpoBlob([file.bytes], { type: 'application/pdf' }), { name: file.name })
-        // Expo declares bytes() with ArrayBufferLike even though it returns a copy backed by ArrayBuffer.
-        body.append('file', pdf as Blob, file.name)
+        for (const file of 'bytes' in files ? [files] : files) {
+          const pdf = Object.assign(new ExpoBlob([file.bytes], { type: 'application/pdf' }), { name: file.name })
+          // Expo declares bytes() with ArrayBufferLike even though it returns a copy backed by ArrayBuffer.
+          body.append('file', pdf as Blob, file.name)
+        }
         return send(path, 'POST', body, false)
       },
     },

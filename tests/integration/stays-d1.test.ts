@@ -20,7 +20,9 @@ import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/ho
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
-import { readBookingAgreement } from '../../server/domain/agreements.ts'
+import { readBookingAgreement, readLeasePacket, saveLeasePacket } from '../../server/domain/agreements.ts'
+import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } from '../../server/domain/lease-setup.ts'
+import { PDFDocument } from 'pdf-lib'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
@@ -763,6 +765,53 @@ test('editing and cancelling a stay move and free exactly its nights, under its 
     ])
     const audit = await db.prepare("SELECT event_name FROM activity_entries WHERE organization_id = ? AND event_name LIKE 'stay.%' ORDER BY occurred_at, event_name").bind(ORG).all<{ event_name: string }>()
     assert.deepEqual(audit.results.map(row => row.event_name).sort(), ['stay.cancelled', 'stay.created', 'stay.created', 'stay.updated', 'stay.updated'])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('lease setup keeps packet page order, calendar days, signers and move-in costs on the same stay', async () => {
+  const { db, env, runtime } = await boot()
+  try {
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const month = nextRentMonth(localDateAt(new Date(), 'America/Denver'))
+    const nextMonth = nextRentMonth(month)
+    const monthLength = Number(addLocalDays(nextMonth, -1).slice(-2))
+    const start = addLocalDays(month, 15)
+    const stay = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'guided-lease', check_in_date: month, check_out_date: nextRentMonth(nextMonth) })
+    const files = await Promise.all([300, 500].map(async width => {
+      const pdf = await PDFDocument.create()
+      pdf.addPage([width, 700])
+      return new File([new Uint8Array(await pdf.save())], `${width}.pdf`, { type: 'application/pdf' })
+    }))
+    let { version } = await saveLeasePacket(env, ORG, stay.id, stay.version, { intent: 'send', files, template: false })
+    let facts = await readLeaseSetup(db, ORG, stay.id)
+    assert.deepEqual(leaseSetupCompletion(facts), { term: false, tenants: false, host: false, rent: false, deposit: false, 'move-in': false, document: true })
+    const save = async (step: string, data: Record<string, unknown>) => {
+      ({ version } = await saveLeaseSetup(db, env, manager, stay.id, { step, version, ...data }))
+    }
+    await save('term', { term: 'fixed', check_in_date: start, one_year: true })
+    await save('tenants', { guest_name: 'Primary Tenant', guest_email: guest.guest_email, additional_tenants: [{ name: 'Other Tenant', email: 'other-tenant@example.test' }] })
+    await save('host', { co_owner: { name: 'Co-owner', email: 'co-owner@example.test' } })
+    await save('rent', { monthly_rate_minor: monthLength * 100, rent_due_day: 5, first_period: 'prorate' })
+    await setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 4000, version)
+    version = (await getStay(db, manager, stay.id)).version
+    await save('move-in', { move_in_fees: [{ note: 'Parking', amount_minor: 600 }] })
+    const saved = await getStay(db, manager, stay.id)
+    assert.equal(saved.check_in_date, start)
+    assert.equal(saved.check_out_date, `${Number(start.slice(0, 4)) + 1}${start.slice(4)}`)
+    assert.equal(saved.guest_name, 'Primary Tenant')
+    assert.equal(saved.guest_email, guest.guest_email)
+    assert.equal(saved.monthly_rate_minor, monthLength * 100)
+    assert.deepEqual(saved.installments?.slice(0, 2).map(period => [period.due_on, period.amount_minor]), [[start, (monthLength - 15) * 100], [addLocalDays(nextMonth, 4), monthLength * 100]])
+    facts = await readLeaseSetup(db, ORG, stay.id)
+    assert.deepEqual(facts.lease_setup.additional_tenants, [{ name: 'Other Tenant', email: 'other-tenant@example.test' }])
+    assert.deepEqual(facts.lease_setup.co_owner, { name: 'Co-owner', email: 'co-owner@example.test' })
+    assert.equal((await readBookingDeposit(db, ORG, stay.id))?.required_minor, 4000)
+    assert.deepEqual(leaseMoveIn(facts), { rent: (monthLength - 15) * 100, deposit: 4000, fees: [{ note: 'Parking', amount_minor: 600 }], total: (monthLength - 15) * 100 + 4600 })
+    assert.equal(Object.values(leaseSetupCompletion(facts)).every(Boolean), true)
+    const { bytes } = await readLeasePacket(env, ORG, stay.id, 'send')
+    assert.deepEqual((await PDFDocument.load(bytes)).getPages().map(page => page.getWidth()), [300, 500])
   } finally {
     await runtime.dispose()
   }

@@ -20,7 +20,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { workspaceTodayBack, childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
-import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
+import { agreementLabel, agreementStatusLine, isLeaseStay } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
@@ -412,8 +412,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   // A free table reservation has a contract only where its offering has the business's own agreement; other bookings offer one to prepare.
   const freeTable = timed?.product_kind === 'table' && timed.free_of_charge && !('agreement_template' in record && record.agreement_template)
   if (conversation && agreement !== undefined && (agreement || (signers && !freeTable))) {
-    add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
-      value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
+    const lease = managed !== null && managed.status === 'confirmed' && managed.channel === 'direct' && !isChannelManagedStay(managed) && isLeaseStay(managed)
+    add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, lease, locale), icon: 'i-lucide-file-text',
+      value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement || lease ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }
   const deposit = 'deposit' in record ? record.deposit : null
   if (deposit && isCurrencyCode(deposit.currency)) {

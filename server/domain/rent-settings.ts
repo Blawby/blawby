@@ -5,7 +5,22 @@ import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
+const leasePerson = z.object({ name: z.string().trim().min(1).max(120), email: z.email().trim().toLowerCase() })
+export const leaseSetupSchema = z.object({
+  term: z.enum(['fixed', 'monthly']).optional(),
+  additional_tenants: z.array(leasePerson).max(9).optional(),
+  co_owner: leasePerson.nullable().optional(),
+  deposit_confirmed: z.literal(true).optional(),
+  move_in_fees: z.array(z.object({ note: z.string().trim().min(1).max(45), amount_minor: z.number().int().positive().max(99_999_999) })).max(10).optional(),
+  document: z.discriminatedUnion('source', [
+    z.object({ source: z.literal('template'), intent: z.literal('send') }),
+    z.object({ source: z.literal('uploaded'), intent: z.enum(['send', 'store']), r2_key: z.string(), file_name: z.string() }),
+  ]).optional(),
+})
+export type LeaseSetup = z.infer<typeof leaseSetupSchema>
+
 export const rentSettingsSchema = z.object({
+  lease_setup: leaseSetupSchema.optional(),
   rent_due_day: z.number().int().min(1).max(31).optional(),
   rent_schedule: rentScheduleSchema.optional(),
   collection_start: z.string().optional(),

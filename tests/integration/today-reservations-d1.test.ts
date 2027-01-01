@@ -6,6 +6,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { setTokenUtil } from 'better-auth/oauth2'
 import { createParser } from 'eventsource-parser'
 import { H3, H3Event } from 'h3'
+import { useStorage } from 'nitro/storage'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -1092,6 +1093,8 @@ test('every read of the dashboard first paint and Messages still runs inside 20 
     return typeof value === 'function' ? value.bind(target) : value
   } })
   env.DB = binding(db)
+  // The page's HTML is the web build's, and is not read here.
+  await useStorage('assets:expo-web').setItem('page.json', { html: '<script src="/_expo/static/js/web/entry-0.js" defer></script>' })
   // A page's reads start where its request is resolved (server/middleware), before its handler.
   app.get('/dashboard/**', async event => await resolveRequestTenant(event, event.url.pathname) ?? await readDashboardAnswer(event))
   app.get('/api/messages', messagesRoute)

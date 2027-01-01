@@ -5,7 +5,7 @@ import { staffListingsQuery } from '~/server/domain/listing-access'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { HTTPError, type H3Event } from 'nitro'
 import type { BatchQuery } from '~/server/db'
-import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, withViewer } from '~/server/utils/member-access'
+import { assertRoleAllows, roleAllows, BATCH_VIEWER, JOINED_VIEWER, joinedMemberPrincipal, membershipBySlugQuery, mergeViewerStatements, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { addEmailTitle, plannedMessageName, changeProposal, changeTitle, prepareTaskList, prepareTodayWork, isTodaysWork, workDay, openWorkQuery, paymentWorkQuery, taskNextStep, taskUpdatePath, taskAssignees, taskAssigneesQuery, taskClaimRoleChoices, taskListIdsQuery, taskViewer, turnoverCarryover, turnoverWindow, type OpenWorkRow, type PaymentWorkRow, type TaskListQuery, type TaskSection } from '~/server/domain/tasks'
 import { announcementQuery, announcementView, bookingWelcomesQuery, bookingWelcomeViews, publishedFirstOfferingQuery, setupQueries, setupViews } from '~/server/domain/opportunities'
@@ -117,37 +117,46 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ${isToday ? `UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL` : ''}`, params: [wideTo, wideFrom] } }),
   ]
-  const queries = [
-    membership,
+  const welcomes = bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })
+  const statements = [
     // Read the full Calendar's capability with the matched bookings, in the same statement.
-    withViewer(membership, calendar ? {
+    calendar ? {
       query: `SELECT booked.*, (${calendar.query.query}) AS calendar_json FROM (${booked.query}) booked`,
       params: [...calendar.query.params ?? [], ...booked.params ?? []],
-    } : booked),
-    withViewer(membership, openWorkQuery(JOINED_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString())),
-    withViewer(membership, todayWork ? todayWork.query : paymentWorkQuery(JOINED_VIEWER, wideTo)),
-    withViewer(membership, {
+    } : booked,
+    openWorkQuery(JOINED_VIEWER, isToday ? { wideTo } : { wideFrom, wideTo }, now.toISOString()),
+    todayWork ? todayWork.query : paymentWorkQuery(JOINED_VIEWER, wideTo),
+    {
       query: `${pictures.map(placements => `SELECT owner_type, owner_id, slot, sort_order, presentation_json, id, kind, public_url, thumbnail_url, status
         FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,
       params: pictures.flatMap(placements => placements.params ?? []),
-    }),
-    withViewer(membership, bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })),
+    },
+    welcomes,
     ...(input.document
-      ? (isToday ? [withViewer(membership, publishedFirstOfferingQuery(management)), withViewer(membership, bookingGuestReviewQuery(now)), withViewer(membership, guestReviewFeedbackQuery(now)),
-        withViewer(membership, announcementQuery(management, now))] : [])
+      ? (isToday ? [publishedFirstOfferingQuery(management), bookingGuestReviewQuery(now), guestReviewFeedbackQuery(now),
+        announcementQuery(management, now)] : [])
       : [
-          ...setupQueries(management, { now }).map(query => withViewer(membership, query)),
-          withViewer(membership, taskAssigneesQuery(managed)),
-          ...(staffAccessWrites ? [withViewer(membership, staffListingsQuery(managed.sql, '(SELECT vertical FROM viewer)'))] : []),
+          ...setupQueries(management, { now }),
+          taskAssigneesQuery(managed),
+          ...(staffAccessWrites ? [staffListingsQuery(managed.sql, '(SELECT vertical FROM viewer)')] : []),
         ]),
   ]
-  const count = queries.length
+  // The short reads a page adds to its bookings, open work and owed money are one statement. The three long ones cost D1 no less together.
+  // Welcomes repeat a home's whole manual for every booking, so they stay rows: one row holding them all could pass D1's 2,000,000-byte limit.
+  const together = input.document ? [...statements.slice(2).filter(statement => statement !== welcomes), ...paymentQueries.slice(1), ...(homePresence ? [homePresence] : [])] : []
+  // Rows are read by place: the membership's come first.
+  const count = 1 + statements.length
   const paymentsEnd = count + paymentQueries.length
   const tasksEnd = paymentsEnd + (tasks?.queries.length ?? 0)
-  queries.push(...[...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...((homes ?? editorHomes)?.queries ?? [])].map(query => withViewer(membership, query)))
-  const taskMatchIndex = queries.length
-  if (taskMatches) queries.push(withViewer(membership, taskMatches))
-  return { queries, read: (results: D1Result[]) => {
+  statements.push(...paymentQueries, ...(tasks?.queries ?? []), ...(homePresence ? [homePresence] : []), ...((homes ?? editorHomes)?.queries ?? []))
+  const taskMatchIndex = 1 + statements.length
+  if (taskMatches) statements.push(taskMatches)
+  const alone = statements.filter(statement => !together.includes(statement))
+  const merged = together.length ? mergeViewerStatements(membership, together) : null
+  return { queries: [membership, ...alone.map(statement => withViewer(membership, statement)), ...(merged ? [merged.query] : [])], read: ([viewerResult, ...rows]: D1Result[]) => {
+    if (!viewerResult!.results[0]) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+    const joined = merged ? merged.read(rows.pop()!) : []
+    const results = [viewerResult!, ...statements.map(statement => together.includes(statement) ? joined[together.indexOf(statement)]! : rows[alone.indexOf(statement)]!)]
     const homeRows = results.slice(tasksEnd, taskMatchIndex)
     const listingHomes = homePresence && isToday
       ? (homeRows[0]!.results as Array<{ product_id: string; name: string; timezone: string; website: number; listing_channels: string | null }>)
@@ -182,8 +191,7 @@ async function presentToday(
 ) {
   const { range, now, native, staffAccessWrites = true, locale = 'en' } = input
   const viewer = viewerResult!.results[0] as { organization_id: string; member_id: string; user_id: string; slug: string; vertical: string | null; role: string;
-    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null; timezone: string } | undefined
-  if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'org' } })
+    organization_wide: number; status: string; onboarding_status: string; subdomain: string | null; public_url: string | null; timezone: string }
   await assertRoleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { task: ['read'] } })
   const manage = viewer.organization_wide === 1
   const administration = viewer.role.split(',').some(value => workspaceManagementRoles.some(role => role === value.trim()))

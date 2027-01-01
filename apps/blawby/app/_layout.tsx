@@ -16,7 +16,7 @@ import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { readWorkspaces } from '../src/workspace'
 import { isUnreachable } from '@blawby/dashboard/host'
-import { OfflineScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
+import { OfflineScreen, RouteFailureScreen, UpdateRequiredScreen } from '../src/AppStateScreen'
 import { dashboardPageUnavailable } from '../src/web/dashboard-page'
 
 export { DashboardFailureScreen as ErrorBoundary } from '../src/AppStateScreen'
@@ -47,7 +47,9 @@ export default function Layout() {
   if (session.error && !isUnreachable(session.error)) throw session.error
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.
   if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
-  if (web) return <Slot />
+  // A route whose code fails to load has no boundary of its own. Caught above the navigator, it would unmount it, and the router would then
+  // rewrite the address to `/`: it is caught inside, for this slot's screens and the ones nested in them.
+  if (web) return <Slot unstable_screenErrorBoundary={RouteFailureScreen} />
   return <NativeStack signedIn={signedIn} dark={dark} sessionId={session.data?.session.id} userId={session.data?.user.id} />
 }
 

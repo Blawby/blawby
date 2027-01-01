@@ -22,14 +22,14 @@ export async function conditionReportToken(env: CloudflareEnv, read: ConditionRe
   return `${identity}.${await signLink(env, identity, 'link')}`
 }
 
-/** Agreement finalization offers the lease's tenants a link before the host finishes the inspection. */
+/** Agreement finalization offers the lease's tenants a link before the host finishes the inspection. A renewal keeps the tenancy's first report. */
 export async function inviteTenantsToConditionReport(env: CloudflareEnv, organizationId: string, bookingId: string, leaseDocumentId: string) {
   const rows = await executeBatch(env.DB, conditionReportQueries({ organization: { sql: '?', params: [organizationId] }, booking: { sql: '?', params: [bookingId] } }), { operation: 'Read lease tenants for move-in' })
   if (!rows[0]?.results.length) return
   const read = conditionReportFromRows(rows)
   const { planLeaseEndReminder } = await import('~/server/domain/rent-reminders')
   await planLeaseEndReminder(env.DB, env, organizationId, bookingId)
-  if (read.tenants?.length) await sendConditionReportLinks(env, read, 'move_in', leaseDocumentId)
+  if (read.tenants?.length && read.booking.first_term_id === bookingId) await sendConditionReportLinks(env, read, 'move_in', leaseDocumentId)
 }
 
 export async function sendConditionReportLinks(env: CloudflareEnv, read: ConditionRead, kind: ConditionKind, deliveryId: string) {
@@ -96,7 +96,7 @@ export async function acknowledgeConditionReport(env: CloudflareEnv, token: stri
 
 /** Dashboard and MCP submit the same report and notify the same selected tenants. */
 export async function saveConditionReport(env: CloudflareEnv, organizationId: string, actorId: string, bookingId: string, kind: ConditionKind, input: unknown) {
-  const read = await changeConditionReport(env.DB, organizationId, actorId, bookingId, kind, input)
+  const read = await changeConditionReport(env, organizationId, actorId, bookingId, kind, input)
   const report = read.reports.find(report => report.kind === kind)!
   if (report.status === 'submitted') await sendConditionReportLinks(env, read, kind, report.id)
   return read

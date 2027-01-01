@@ -46,6 +46,8 @@ export interface AgreementBooking {
   productKind: ProductKind
   status: string
   endsAt: string
+  /** A confirmed direct lease: finalizing it plans its end reminder and, for a first term, offers the move-in report. */
+  lease: boolean
   moveInReport: boolean
   timezone: string
   /** The account that booked; it signs under the booking's guest name. */
@@ -113,7 +115,7 @@ function listingQuery(target: AgreementTarget): BatchQuery {
 
 function bookingQuery(target: AgreementTarget): BatchQuery {
   return {
-    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.owner, b.channel, b.monthly_rate_minor, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
+    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.owner, b.channel, b.monthly_rate_minor, b.lease_renewal_of, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
         (SELECT name FROM organization WHERE id = b.organization_id) AS organization_name,
         EXISTS (SELECT 1 FROM media_placements tp JOIN media_assets ta ON ta.id = tp.asset_id AND ta.organization_id = tp.organization_id AND ta.status = 'active'
                  WHERE tp.organization_id = b.organization_id AND tp.owner_type = 'product' AND tp.owner_id = b.product_id AND tp.slot = 'agreement_template' AND tp.status = 'active') AS has_template
@@ -173,13 +175,13 @@ type SignerRow = { user_id: string; name: string | null; anonymous: number; emai
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
   const [bookingRows, records, listing, deposit, signers, renewalSigners] = results
-  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; owner: string; channel: string; monthly_rate_minor: number | null; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
+  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; owner: string; channel: string; monthly_rate_minor: number | null; lease_renewal_of: string | null; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
+  const lease = row.kind === 'stay' && row.status === 'confirmed' && row.owner === 'app' && row.channel === 'direct' && hasLeaseLength(row)
   const booking: AgreementBooking = {
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
     productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
-    moveInReport: row.kind === 'stay' && row.status === 'confirmed' && row.owner === 'app' && row.channel === 'direct'
-      && hasLeaseLength(row),
+    lease, moveInReport: lease && row.lease_renewal_of === null,
   }
   return {
     booking,
@@ -373,7 +375,7 @@ export async function storeAgreement(env: CloudflareEnv, conversation: Conversat
   const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), ...booking.moveInReport ? { condition_report: true } : {} } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  if (booking.moveInReport) {
+  if (booking.lease) {
     const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
     await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, writer.id)
   }
@@ -584,7 +586,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   }
   if (!await findMessageByDedupeKey(env.DB, writer.dedupeKey)) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  if (completes && booking.moveInReport) {
+  if (completes && booking.lease) {
     const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
     await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, agreement.document_id)
   }

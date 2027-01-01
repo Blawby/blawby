@@ -3637,8 +3637,8 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
     const token = await conditionReportToken(env, initial, 'move_in', tenantKey)
     assert.equal((await readTenantConditionReport(env, token)).report, null)
     const review = async (kind: 'move_in' | 'move_out', damaged: boolean) => {
-      await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'select_tenants', version: 0, tenant_keys: [tenantKey] })
-      const chosen = await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'confirm_spaces', version: 1, rooms: [room.id] })
+      await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'select_tenants', version: 0, tenant_keys: [tenantKey] })
+      const chosen = await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'confirm_spaces', version: 1, rooms: [room.id] })
       const draft = chosen.reports.find(report => report.kind === kind)!
       assert.ok(draft.items.some(item => item.item === 'walls'))
       const pixels = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#f0a' } }).avif().toBuffer()
@@ -3647,17 +3647,21 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
       if (damaged) {
         // A draft's photo can go: the report simply no longer shows it.
         const spare = await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'spare.avif', { type: 'image/avif' }))
-        await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: 'walls', rating: 'good', photo_ids: [spare.asset_id] })
+        await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: 'walls', rating: 'good', photo_ids: [spare.asset_id] })
         await deleteMediaAsset(db, env, spare.asset_id, ORG, OWNER)
         const walls = (await readConditionReports(db, ORG, stay.id)).reports.find(report => report.kind === kind)!.items.find(item => item.item === 'walls')
         assert.deepEqual(walls?.photo_ids, [])
+        // One the host takes off an item has no other use, so its file goes with it.
+        const removed = await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'removed.avif', { type: 'image/avif' }))
+        for (const photo_ids of [[removed.asset_id], []]) await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: 'walls', rating: 'good', photo_ids })
+        assert.equal(await db.prepare('SELECT status FROM media_assets WHERE id=?').bind(removed.asset_id).first('status'), 'deleted')
       }
       for (const item of draft.items) {
         const damage = damaged && item.item === 'walls'
-        await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: item.item,
+        await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: item.item,
           rating: damage ? 'repair' : 'good', ...(damage ? { cost_minor: 3500, note: 'Repaint the wall', photo_ids: [photo!.asset_id] } : {}) })
       }
-      await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'submit', version })
+      await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'submit', version })
     }
     await review('move_in', false)
     assert.equal((await readTenantConditionReport(env, token)).report?.items.find(item => item.item === 'walls')?.rating, 'good')
@@ -3676,8 +3680,21 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
     const outToken = await conditionReportToken(env, read, 'move_out', tenantKey)
     assert.equal((await readTenantConditionReport(env, outToken)).report?.items.find(item => item.item === 'walls')?.photos.length, 1)
     assert.equal(await db.prepare('SELECT status FROM media_assets WHERE id=?').bind(evidence).first('status'), 'active')
-    await assert.rejects(changeConditionReport(db, ORG, OWNER, stay.id, 'move_in', { action: 'select_tenants', version: 1, tenant_keys: [tenantKey] }), /already submitted/)
+    await assert.rejects(changeConditionReport(env, ORG, OWNER, stay.id, 'move_in', { action: 'select_tenants', version: 1, tenant_keys: [tenantKey] }), /already submitted/)
     await assert.rejects(readTenantConditionReport(env, token.slice(0, -64) + 'a'.repeat(64)), /Condition report not found/)
+    // A renewal is the same tenancy: it compares with the first term's move-in report and asks for no other.
+    const renewed = await finishLease(env, manager, stay.id, { version: stay.version, operation: 'renew', check_out_date: '2027-02-01', next_check_out_date: '2027-05-01', monthly_rate_minor: 120_000 }, 'en')
+    const seat = await db.prepare("SELECT id FROM conversations WHERE booking_id = ? AND kind = 'booking'").bind(renewed.id).first<{ id: string }>()
+    const pdf = await PDFDocument.create()
+    pdf.addPage()
+    await storeAgreement(env, (await readConversation(db, ORG, seat!.id))!, { userId: OWNER, name: 'Host' }, new File([new Uint8Array(await pdf.save())], 'renewal.pdf', { type: 'application/pdf' }))
+    assert.equal(await db.prepare("SELECT json_extract(payload_json,'$.condition_report') AS asked FROM messages WHERE conversation_id=? AND event_name='agreement.stored'").bind(seat!.id).first('asked'), null)
+    const term = await readConditionReports(db, ORG, renewed.id)
+    assert.deepEqual(term.reports.map(report => [report.kind, report.booking_id]), [['move_in', stay.id]])
+    await changeConditionReport(env, ORG, OWNER, renewed.id, 'move_out', { action: 'select_tenants', version: 0, tenant_keys: [tenantKey] })
+    const compared = await changeConditionReport(env, ORG, OWNER, renewed.id, 'move_out', { action: 'confirm_spaces', version: 1, rooms: [room.id] })
+    const items = (kind: string) => compared.reports.find(report => report.kind === kind)!.items.map(item => item.item).sort()
+    assert.deepEqual(items('move_out'), items('move_in'))
   } finally {
     await runtime.dispose()
   }
@@ -3700,7 +3717,11 @@ test('a renewal ends the old term and keeps its signed PDF while reserving the n
     await assert.rejects(finishLease(env, manager, stay.id, input, 'en'), /notified the tenant/)
     assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
     await createStay(db, env, manager, { ...guest, product_id: product.id, idempotency_key: 'occupied', check_in_date: '2027-04-02', check_out_date: '2027-04-05' })
-    await assert.rejects(finishLease(env, manager, stay.id, { ...input, tenant_notified: true }, 'en'), code('STAY_OVERLAP'))
+    await assert.rejects(finishLease(env, manager, stay.id, { ...input, tenant_notified: true }, 'en'), (error: { data?: { code?: string; conflicts?: { check_in_date: string }[] } }) => {
+      // The lease being renewed is not its own conflict.
+      assert.deepEqual([error.data?.code, error.data?.conflicts?.map(conflict => conflict.check_in_date)], ['STAY_OVERLAP', ['2027-04-02']])
+      return true
+    })
     assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
     const next = await finishLease(env, manager, stay.id, { ...input, next_check_out_date: '2027-03-15', tenant_notified: true }, 'en')
     assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-01-15')
@@ -3709,6 +3730,19 @@ test('a renewal ends the old term and keeps its signed PDF while reserving the n
     assert.equal((await readBookingAgreement(env, conversation, reader, actor)).agreement?.document_id, before.document_id)
     const ended = await getStay(db, manager, stay.id)
     await assert.rejects(finishLease(env, manager, stay.id, { ...input, version: ended.version, tenant_notified: true }, 'en'), /renewal already exists/)
+    await cancelStay(db, env, manager, next.id, { version: next.version, actorRole: 'owner' })
+    // Month-to-month rent stops for the renewal and runs again once it is cancelled, with the dates, nights and dues it had.
+    await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify({ rent_due_day: 5, rent_schedule: { first_due_on: '2026-11-05', last_due_on: null } }), stay.id).run()
+    const term = () => db.prepare(`SELECT ends_at, total_minor, deposit_minor, lease_end_confirmed_at, rent_settings_json,
+      (SELECT COUNT(*) FROM stay_nights WHERE booking_id=bookings.id) AS nights FROM bookings WHERE id=?`).bind(stay.id).first<Record<string, unknown>>()
+      .then(row => ({ ...row, rent_settings_json: JSON.parse(String(row?.rent_settings_json)) as { rent_schedule: { stopped_on?: string } } }) as Record<string, unknown> & { rent_settings_json: { rent_schedule: { stopped_on?: string } } })
+    const original = await term()
+    assert.deepEqual([original.nights, original.lease_end_confirmed_at], [92, null])
+    const again = await finishLease(env, manager, stay.id, { ...input, next_check_out_date: '2027-03-15', version: (await getStay(db, manager, stay.id)).version, tenant_notified: true }, 'en')
+    assert.equal((await term()).rent_settings_json.rent_schedule.stopped_on, '2027-01-14')
+    await cancelStay(db, env, manager, again.id, { version: again.version, actorRole: 'owner' })
+    assert.deepEqual(await term(), original)
+    assert.equal((await getStay(db, manager, again.id)).status, 'cancelled')
   } finally {
     await runtime.dispose()
   }
@@ -3744,7 +3778,12 @@ test('a deposit follows the tenancy through a renewal, its cancellation and anot
     // Cancelled, the renewal leaves the deposit with the signed lease, and the host can renew again.
     await cancelStay(db, env, manager, first.id, { version: first.version, actorRole: 'owner' })
     assert.deepEqual([await deposit(stay.id), await deposit(first.id)], [[50_000, 50_000], [null, 0]])
-    const second = await renew()
+    // A receipt sent while the lease was being renewed is refused, not left on the ended term.
+    const racing = new Proxy(db, { get: (target, key) => key === 'batch'
+      ? async (statements: D1PreparedStatement[]) => { await renew(); return target.batch(statements) }
+      : typeof target[key as keyof D1Database] === 'function' ? (target[key as keyof D1Database] as () => unknown).bind(target) : target[key as keyof D1Database] })
+    await assert.rejects(recordDepositEntry(racing, env, actor, stay.id, { kind: 'received', amount_minor: 1_000, method: 'cash', paid_on: NOW.slice(0, 10), idempotency_key: 'late' }), code('LEASE_RENEWED'))
+    const second = (await db.prepare("SELECT id FROM bookings WHERE lease_renewal_of=? AND status<>'cancelled'").bind(stay.id).first<{ id: string }>())!
     assert.notEqual(second.id, first.id)
     assert.deepEqual([await deposit(stay.id), await deposit(second.id)], [[null, 0], [50_000, 50_000]])
     const linked = await db.prepare("SELECT id FROM bookings WHERE lease_renewal_of=? AND status<>'cancelled'").bind(stay.id).all()

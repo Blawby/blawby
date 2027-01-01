@@ -3,6 +3,7 @@ import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementFromResults, agreementQueries, finalizedLeaseTenants, type AgreementTarget } from '~/server/domain/agreements'
 import { mediaLinks, type MediaLinkEnv } from '~/server/utils/private-media'
 import { storePrivateHomePhoto } from '~/server/domain/home-checklists'
+import { deleteMediaAsset } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename } from '~/server/utils/media-upload'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
@@ -16,7 +17,7 @@ type Tenant = { key: string; name: string }
 type ReportRow = { id: string; booking_id: string; kind: ConditionKind; status: 'draft' | 'submitted'; version: number; submitted_at: string | null; submitted_by: string | null; tenant_keys: string; acknowledgements: string; rooms: string }
 type ItemRow = { id: string; report_id: string; room: string; item: string; name: string | null; rating: ConditionRating | null; note: string | null; cost_minor: number | null; photo_ids: string }
 type PhotoRow = Parameters<typeof mediaLinks>[1] & { slot: string }
-type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null; bedrooms: number | null; bathrooms: number | null; starts_at: string; ends_at: string; timezone: string; monthly_rate_minor: number | null; lease_end_confirmed_at: string | null }
+type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null; bedrooms: number | null; bathrooms: number | null; starts_at: string; ends_at: string; timezone: string; monthly_rate_minor: number | null; lease_end_confirmed_at: string | null; first_term_id: string }
 
 export const missingReport = () => new HTTPError({ statusCode: 404, message: 'Condition report not found' })
 const refuse = (message: string, field: string, statusCode = 422): never => {
@@ -26,30 +27,35 @@ const refuse = (message: string, field: string, statusCode = 422): never => {
 export function conditionReportQueries(target: AgreementTarget, withAgreement = true): BatchQuery[] {
   const scope = `organization_id = ${target.organization.sql} AND booking_id = ${target.booking.sql}`
   const params = [...target.organization.params, ...target.booking.params]
+  // A renewal continues the tenancy, so its move-in report is the one kept on the first term.
+  const firstTerm = `(WITH RECURSIVE term(id, previous) AS (SELECT id, lease_renewal_of FROM bookings WHERE organization_id = ${target.organization.sql} AND id = ${target.booking.sql}
+    UNION ALL SELECT earlier.id, earlier.lease_renewal_of FROM term JOIN bookings earlier ON earlier.id = term.previous) SELECT id FROM term WHERE previous IS NULL)`
+  const reports = `r.organization_id = ${target.organization.sql} AND (r.booking_id, r.kind) IN (VALUES (${target.booking.sql}, 'move_out'), (${firstTerm}, 'move_in'))`
+  const reportParams = [...params, ...params]
   return [{
     query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.currency, c.id AS conversation_id,
         json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.guest.email') AS guest_email,
-        h.bedrooms, h.bathrooms, b.starts_at, b.ends_at, b.timezone, b.monthly_rate_minor, b.lease_end_confirmed_at
+        h.bedrooms, h.bathrooms, b.starts_at, b.ends_at, b.timezone, b.monthly_rate_minor, b.lease_end_confirmed_at, ${firstTerm} AS first_term_id
       FROM (SELECT organization_id, id AS booking_id, id, product_id, currency, status, product_session_id, owner, channel, starts_at, ends_at, timezone, monthly_rate_minor, lease_end_confirmed_at FROM bookings WHERE ${scope}) b
       JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
       JOIN product_stay_configs h ON h.organization_id=b.organization_id AND h.product_id=b.product_id
-      WHERE b.owner = 'app' AND b.channel = 'direct' AND b.status = 'confirmed' AND b.product_session_id IS NULL`, params,
+      WHERE b.owner = 'app' AND b.channel = 'direct' AND b.status = 'confirmed' AND b.product_session_id IS NULL`, params: [...params, ...params],
   }, {
     query: `SELECT r.id, r.type, ROW_NUMBER() OVER (PARTITION BY r.type ORDER BY r.sort_order) AS number,
         COUNT(*) OVER (PARTITION BY r.type) AS count FROM product_stay_photo_rooms r
       JOIN (SELECT organization_id, id AS booking_id, product_id FROM bookings WHERE ${scope}) b
         ON b.organization_id = r.organization_id AND b.product_id = r.product_id ORDER BY r.sort_order`, params,
   }, {
-    query: `SELECT id, booking_id, kind, status, version, submitted_at, submitted_by, tenant_keys, acknowledgements, rooms FROM condition_reports WHERE ${scope}`, params,
+    query: `SELECT r.id, r.booking_id, r.kind, r.status, r.version, r.submitted_at, r.submitted_by, r.tenant_keys, r.acknowledgements, r.rooms FROM condition_reports r WHERE ${reports}`, params: reportParams,
   }, {
-    query: `SELECT i.id, i.report_id, i.room, i.item, i.name, i.rating, i.note, i.cost_minor, i.photo_ids FROM condition_report_items i JOIN (SELECT id FROM condition_reports WHERE ${scope}) r ON r.id = i.report_id ORDER BY i.rowid`, params,
+    query: `SELECT i.id, i.report_id, i.room, i.item, i.name, i.rating, i.note, i.cost_minor, i.photo_ids FROM condition_report_items i JOIN condition_reports r ON r.id = i.report_id WHERE ${reports} ORDER BY i.rowid`, params: reportParams,
   }, {
     query: `SELECT a.id, a.kind, a.provider, a.r2_key, a.cloudflare_image_id, a.public_url, a.thumbnail_url, p.slot
       FROM condition_reports r JOIN condition_report_items i ON i.report_id = r.id JOIN json_each(i.photo_ids) ids
       JOIN media_assets a ON a.organization_id = r.organization_id AND a.id = ids.value AND a.status = 'active'
       JOIN media_placements p ON p.asset_id = a.id AND p.organization_id = a.organization_id AND p.owner_type = 'product'
         AND instr(p.slot, 'condition_report.' || r.id || '.') = 1 AND p.status = 'active'
-      WHERE ${scope.replace('organization_id', 'r.organization_id').replace('booking_id', 'r.booking_id')}`, params,
+      WHERE ${reports}`, params: reportParams,
   }, ...withAgreement ? agreementQueries(target, true) : []]
 }
 
@@ -100,10 +106,11 @@ export async function conditionPhotoLinks(env: MediaLinkEnv, photos: PhotoRow[])
   return Object.fromEntries(await Promise.all(photos.map(async photo => [photo.id, (await mediaLinks(env, photo, { owner_type: 'product', slot: photo.slot })).url])))
 }
 
-export async function changeConditionReport(db: DbClient, organizationId: string, actorId: string, bookingId: string, kind: ConditionKind, input: unknown) {
+export async function changeConditionReport(env: CloudflareEnv, organizationId: string, actorId: string, bookingId: string, kind: ConditionKind, input: unknown) {
   const parsed = conditionReportCommand.safeParse(input)
   if (!parsed.success) return refuse('Check the report details and try again.', String(parsed.error.issues[0]?.path[0] ?? 'report'))
   const command = parsed.data
+  const db = env.DB
   const read = await readConditionReports(db, organizationId, bookingId)
   const current = read.reports.find(report => report.kind === kind)
   if (!read.tenants && !current) return refuse('Finalize the lease before starting a condition report.', 'booking_id', 409)
@@ -124,7 +131,7 @@ export async function changeConditionReport(db: DbClient, organizationId: string
         const [saved] = await executeBatch(db, [{ query: `INSERT INTO condition_reports
           (id, organization_id, booking_id, kind, status, tenant_keys, rooms, acknowledgements, version)
           VALUES (?, ?, ?, ?, 'draft', ?, '[]', '{}', 1) ON CONFLICT(organization_id, booking_id, kind) DO NOTHING RETURNING id`,
-        params: [reportId, organizationId, bookingId, kind, next.tenant_keys] }], { operation: 'Start a condition report' })
+        params: [reportId, organizationId, kind === 'move_in' ? read.booking.first_term_id : bookingId, kind, next.tenant_keys] }], { operation: 'Start a condition report' })
         if (!saved?.results.length) return refuse('This report changed. Reopen it and try again.', 'version', 409)
         return readConditionReports(db, organizationId, bookingId)
       }
@@ -178,7 +185,11 @@ export async function changeConditionReport(db: DbClient, organizationId: string
     if (error instanceof Error && error.message.includes('NOT NULL constraint failed: condition_report_items.photo_ids')) return refuse('Use photos uploaded for this report.', 'photo_ids')
     throw error
   })
-  return readConditionReports(db, organizationId, bookingId)
+  const saved = await readConditionReports(db, organizationId, bookingId)
+  const kept = new Set(saved.reports.flatMap(report => report.items.flatMap(item => item.photo_ids)))
+  const removed = new Set(current?.items.flatMap(item => item.photo_ids).filter(id => !kept.has(id)))
+  await Promise.all([...removed].map(id => deleteMediaAsset(db, env, id, organizationId, actorId)))
+  return saved
 }
 
 export function conditionRooms(read: ConditionRead, kind: ConditionKind) {

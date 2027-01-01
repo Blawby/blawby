@@ -91,5 +91,5 @@ export async function finishLease(env: CloudflareEnv, access: StayAccess, bookin
   return createStay(env.DB, env, access, { product_id: stay.product_id, idempotency_key: `lease-renewal:${bookingId}:${term.version}`, check_in_date: dates.next_check_in_date,
     check_out_date: dates.next_check_out_date, monthly_rate_minor: rate, adults: stay.adults, children: stay.children, infants: stay.infants,
     guest_name: stay.guest_name, guest_email: stay.guest_email, guest_phone: stay.guest_phone, answers: stay.answers },
-  { renewal: { bookingId, version: term.version, endDate, depositMinor: term.deposit_minor, settings: renewedSettings(term.settings, dates, rate), locale } })
+  { renewal: { bookingId, version: term.version, endDate, renewed: { check_out_date: term.ends, deposit_minor: term.deposit_minor, lease_end_confirmed_at: term.lease_end_confirmed_at, rent_schedule: term.settings.rent_schedule ?? null }, settings: renewedSettings(term.settings, dates, rate), locale } })
 }

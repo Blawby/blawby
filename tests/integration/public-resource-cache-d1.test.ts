@@ -244,6 +244,9 @@ test('a page kept for a day ends at the next price, session or local day, and ne
   await db.prepare("INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, capacity, created_by, updated_by) VALUES ('session', 'org', 'class', 'UTC', '2026-06-10T12:00:00.000Z', '2026-06-10T12:30:00.000Z', 8, 'actor', 'actor')").run()
   assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T11:00:00.000Z')
   assert.equal(await kept('2026-06-10T11:30:00.000Z'), '2026-06-10T17:00:00.000Z')
+  // A session is bookable once it is within 500 days.
+  await db.prepare("INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, capacity, created_by, updated_by) VALUES ('far', 'org', 'class', 'UTC', '2027-10-23T13:00:00.000Z', '2027-10-23T13:30:00.000Z', 8, 'actor', 'actor')").run()
+  assert.equal(await kept('2026-06-10T11:30:00.000Z'), '2026-06-10T13:00:00.000Z')
   await db.prepare("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('seat', 'org', 'class', 'Seat', 'actor', 'actor')").run()
   await db.prepare("INSERT INTO prices (id, organization_id, product_variant_id, currency, unit_amount, valid_from_at, valid_until_at, created_by, updated_by) VALUES ('sale', 'org', 'seat', 'USD', 900, '2026-06-10T04:00:00.000Z', '2026-06-10T05:00:00.000Z', 'actor', 'actor')").run()
   assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T04:00:00.000Z')

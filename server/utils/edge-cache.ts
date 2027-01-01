@@ -10,6 +10,7 @@ import { hostnameOf, isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { isNonIndexableHost, isUnsharedHtmlPath } from '~/server/utils/seo-policy'
 import { PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
+import { BOOKING_HORIZON_DAYS } from '~/shared/bookings'
 import { addLocalDays } from '~/shared/calendar-date'
 import { ATTRIBUTION_KEYS } from '~/utils/analytics-attribution'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -36,7 +37,8 @@ const DAY_MS = 86_400_000
 const LINK_PARAMETERS = new Set<string>([...ATTRIBUTION_KEYS, 'gad_source', 'gad_campaignid'])
 
 /**
- * The instants at which a site's pages change with no write: a price or session begins or ends, the business's plan
+ * The instants at which a site's pages change with no write: a price or session begins or ends, a
+ * session comes within the booking horizon, the business's plan
  * lapses, and a new day at a location, whose footer names today's hours and whose dated hours are read by UTC day.
  * A home's prices are by night, so a site with homes has no such instant to name.
  */
@@ -49,13 +51,16 @@ export function publicHtmlEdgesQuery(organizationId: string, now: Date): BatchQu
         UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MIN(s.starts_at) FROM product_sessions s WHERE s.product_id = c.product_id AND s.status = 'scheduled'
             AND s.starts_at > strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('+%d minutes', COALESCE(c.advance_notice_minutes, 0)))), printf('-%d minutes', COALESCE(c.advance_notice_minutes, 0)))
           FROM product_booking_configs c WHERE c.organization_id = ?
+        UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MIN(s.starts_at) FROM product_sessions s WHERE s.product_id = c.product_id AND s.status = 'scheduled'
+            AND s.starts_at > strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+${BOOKING_HORIZON_DAYS} days')), '-${BOOKING_HORIZON_DAYS} days')
+          FROM product_booking_configs c WHERE c.organization_id = ?
         UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', periodEnd, 'unixepoch') FROM subscription WHERE referenceId = ? AND periodEnd > unixepoch(?)
       ) WHERE at IS NOT NULL) END AS instants,
       (SELECT json_group_array(zone) FROM (
         SELECT timezone AS zone FROM business_locations WHERE organization_id = ? AND status = 'active' AND timezone IS NOT NULL AND (opening_hours IS NOT NULL OR special_hours IS NOT NULL)
         UNION SELECT 'UTC' FROM business_locations WHERE organization_id = ? AND status = 'active' AND special_hours IS NOT NULL)) AS timezones
     FROM site`,
-    params: [organizationId, at, at, organizationId, at, organizationId, organizationId, at, organizationId, organizationId] }
+    params: [organizationId, at, at, organizationId, at, organizationId, at, organizationId, organizationId, at, organizationId, organizationId] }
 }
 
 /** Keeps a page for up to a day when its every fact is in its cache key, in the committed site changes, or ends at a named instant. */

@@ -913,6 +913,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         return {
           date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
           home: await staticHome.innerText(), stay: await staticStay.innerText(),
+          todayBox: await box(firstFrame.locator('.cf-date-controls:visible').getByText('Today', { exact: true })),
           row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
         }
       } finally {
@@ -927,7 +928,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     for (const [before, after] of [[first.heading, liveDate], [first.night, liveNight], [first.home, liveHome], [first.stay, compact]] as const) {
       expect((await after.innerText()).replace(/\s/g, '')).toBe(before.replace(/\s/g, ''))
     }
-    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
+    const liveToday = page.getByRole('button', { name: 'Today', exact: true })
+    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)], [first.todayBox, await box(liveToday)]]) {
       for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
     }
     expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)
@@ -1378,6 +1380,55 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await open(page, reservationPath)
   await page.setViewportSize({ width: 1200, height: 900 })
   await expectPanes(page, ['organization-messages-thread', 'booking-details'])
+})
+
+test('Today and Upcoming keep their range controls and card presentation when Expo mounts', async ({ page, baseURL }) => {
+  test.setTimeout(60_000)
+  const tenant = seededTenant('lodging')
+  const root = `/dashboard/${tenant.slug}`
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const entry = /\/_expo\/static\/js\/web\/entry-[a-f0-9]+\.js$/
+  const appearance = (element: Element) => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const { borderRadius, backgroundColor, boxShadow } = getComputedStyle(element)
+    return { x, y, width, height, borderRadius, backgroundColor, boxShadow }
+  }
+  for (const viewport of [PHONE, WIDE]) {
+    await page.setViewportSize(viewport)
+    for (const range of ['today', 'upcoming'] as const) {
+      const scripts = Promise.withResolvers<undefined>()
+      await page.route(entry, async route => { await scripts.promise; await route.continue() })
+      const first = page.locator('#dashboard-static-frame')
+      const ranges = ['today-range-today', 'today-range-upcoming', 'today-tasks']
+      let firstControls: Awaited<ReturnType<typeof appearance>>[]
+      let firstCard: Awaited<ReturnType<typeof appearance>>
+      let cardId: string
+      try {
+        const response = await page.goto(root + (range === 'today' ? '' : '?range=upcoming'), { waitUntil: 'commit' })
+        expect(response?.status()).toBe(200)
+        const controls = ranges.map(id => first.locator(`[data-first-part="${id}"]`))
+        for (const control of controls) await expect(control).toBeVisible()
+        await expect(first.locator(`[data-first-part="today-range-${range}"]`)).toHaveAttribute('aria-current', 'page')
+        const card = first.locator('[data-first-card]').first()
+        await expect(card.locator('svg')).toBeVisible()
+        await expect(first.locator('[data-first-part="today-title"] a').first()).toHaveCSS('text-decoration-line', 'underline')
+        await page.evaluate(() => document.fonts.ready)
+        firstControls = await Promise.all(controls.map(control => control.evaluate(appearance)))
+        cardId = (await card.getAttribute('data-first-card'))!
+        firstCard = await card.evaluate(appearance)
+      } finally {
+        scripts.resolve(undefined)
+        await page.unrouteAll({ behavior: 'wait' })
+      }
+      const live = page.locator('#root')
+      await expect(first).toHaveCount(0)
+      const controls = ranges.map(id => live.getByTestId(id))
+      for (const control of controls) await expect(control).toBeVisible()
+      const liveCard = live.getByTestId(cardId).locator('xpath=ancestor-or-self::*[@role="listitem"][1]')
+      expect(await Promise.all(controls.map(control => control.evaluate(appearance)))).toEqual(firstControls)
+      expect(await liveCard.evaluate(appearance)).toEqual(firstCard)
+    }
+  }
 })
 
 test('Today shows a mid-stay reservation and the host and guest see their own sections', async ({ page, browser, baseURL }, testInfo) => {
@@ -2551,6 +2602,8 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
   const fonts = '**/*.woff2'
   const download = Promise.withResolvers<undefined>()
   let requestedFont = false
+  const chip = page.getByTestId('today-range-upcoming')
+  let initialChip: Awaited<ReturnType<Locator['boundingBox']>>
   await page.route(fonts, async route => {
     requestedFont = true
     await download.promise
@@ -2562,11 +2615,14 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
     await expect(page.getByTestId('today-schedule').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
     await expect.poll(() => requestedFont).toBe(true)
     expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+    await expect(chip).toBeVisible()
+    initialChip = await chip.boundingBox()
   } finally {
     download.resolve(undefined)
     await page.unrouteAll({ behavior: 'wait' })
   }
   await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded')
+  expect(await chip.boundingBox()).toEqual(initialChip)
 })
 
 test('Today that cannot draw fails in its pane, with the tabs, Try again and Back', async ({ page, baseURL }) => {

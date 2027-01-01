@@ -15,17 +15,19 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     const dashboard = /^\/dashboard(?:\/|$)/.test(route.path)
     const application = dashboard || route.meta.layout === 'access'
     const selected = application ? dashboardLanguage.value ?? negotiatePlatformLocale(acceptLanguage) : locale
-    if (!platformLocale(selected)) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
+    const catalog = platformLocale(selected)
+    if (!catalog) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
     // Shared wording reads the language's catalog, so it is loaded before the language is shown.
     await loadPlatformLocale(selected)
-    i18n.global.setLocaleMessage(selected, { ...platformLocale(selected)!.messages })
-    i18n.global.locale.value = selected
+    if (i18n.global.locale.value !== selected) {
+      i18n.global.setLocaleMessage(selected, catalog.messages)
+      i18n.global.locale.value = selected
+    }
     // The page's HTML names the catalog's chunk so the browser loads it beside the entry (server/plugins/catalog-preload.ts).
     if (event) event.context.application_locale = selected
   }
 
   await setAppLocale(publicLocale.value)
-  watch([publicLocale, dashboardLanguage, () => route.path], ([locale]) => setAppLocale(locale))
 
   const setDashboardLocale = async (locale: string) => {
     if (!platformLocale(locale)) throw createError({ statusCode: 422, statusMessage: 'Application language is unsupported' })
@@ -34,15 +36,18 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     await setAppLocale(publicLocale.value)
   }
 
-  useRouter().beforeEach((to, from) => {
-    if (to.meta.layout === 'access' && from.matched.length
-      && from.meta.layout !== 'access' && !/^\/dashboard(?:\/|$)/.test(from.path)) {
-      const prefix = splitLocalePrefix(from.path).localeSegment
-      const language = prefix && platformLocale(prefix) ? prefix : sourceLocale.value
-      if (!language || !platformLocale(language)) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
-      dashboardLanguage.value = language
-    }
-  })
+  if (import.meta.client) {
+    watch([publicLocale, dashboardLanguage, () => route.path], ([locale]) => setAppLocale(locale))
+    useRouter().beforeEach((to, from) => {
+      if (to.meta.layout === 'access' && from.matched.length
+        && from.meta.layout !== 'access' && !/^\/dashboard(?:\/|$)/.test(from.path)) {
+        const prefix = splitLocalePrefix(from.path).localeSegment
+        const language = prefix && platformLocale(prefix) ? prefix : sourceLocale.value
+        if (!language || !platformLocale(language)) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
+        dashboardLanguage.value = language
+      }
+    })
+  }
 
   nuxtApp.vueApp.use(i18n)
   return { provide: { appLocale: i18n.global.locale, setAppLocale, setDashboardLocale } }

@@ -12,5 +12,5 @@ export default defineHandler(async (event) => {
   if (!await hasOrganizationEntitlement(env, organization.id, 'channel_sync')) {
     return jsonResponse({ entitled: false, homes: [] })
   }
-  return jsonResponse({ entitled: true, homes: await vrboHomes(db, env, organization.id) })
+  return jsonResponse({ entitled: true, homes: await vrboHomes(db, organization.id) })
 })

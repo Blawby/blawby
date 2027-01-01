@@ -6,6 +6,7 @@ import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct } from '../../server/utils/product-management.ts'
 import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
+import { recordChannelWebhook } from '../../server/integrations/channex/channel-observations.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
 import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
@@ -339,6 +340,12 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
   const realFetch = globalThis.fetch
   let tokenRequests = 0
   let active = false
+  let propertyIds = ['prop-1']
+  let channelReads = 0
+  const vrboChannel = () => ({ id: 'vrbo-channel', type: 'channel', attributes: {
+    channel: 'VRBO', settings: {}, properties: propertyIds, is_active: active,
+    rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
+  } })
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.pathname === '/api/v1/auth/one_time_token') {
@@ -350,10 +357,12 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     if (url.pathname === '/api/v1/channels') {
       assert.equal(url.searchParams.get('filter[property_id]'), 'prop-1')
       assert.equal(url.searchParams.get('filter[channel]'), 'VRBO')
-      return Response.json({ data: [{ id: 'vrbo-channel', type: 'channel', attributes: {
-        channel: 'VRBO', settings: {}, properties: ['prop-1'], is_active: active,
-        rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
-      } }], meta: { total: 1 } })
+      channelReads += 1
+      return Response.json({ data: [vrboChannel()], meta: { total: 1 } })
+    }
+    if (url.pathname === '/api/v1/channels/vrbo-channel') {
+      channelReads += 1
+      return Response.json({ data: vrboChannel() })
     }
     return await channex.fetch(input, init)
   }) as typeof fetch
@@ -367,9 +376,14 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     assert.equal(setup.searchParams.get('oauth_session_key'), 'channex-test-token')
     assert.equal(setup.searchParams.get('channels'), 'VRB')
     assert.equal(setup.searchParams.get('property_id'), 'prop-1')
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'needs_review' }])
+    const connection = new ChannexConnection(db, env, ORG, OWNER)
+    assert.equal(await connection.finishHostedProperty(productId, 'VRBO'), false)
     active = true
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'connected' }])
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'needs_review' }])
+    assert.equal(channelReads, 1)
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', { channel_id: 'vrbo-channel' }), { status: 'recorded' })
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'connected' }])
+    assert.equal(channelReads, 2)
     channex.revise('vrbo-revision', {
       id: 'vrbo-booking', property_id: 'prop-1', ota_name: 'VRBO', status: 'new',
       arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: 'vrbo-revision',
@@ -386,6 +400,10 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     })
     await queue.drain(env, 'stay.changed')
     assert.deepEqual(channex.availability.map(value => [value.date_from, value.date_to, value.availability]), [['2027-01-10', '2027-01-12', 0], ['2027-02-01', '2027-02-02', 0]])
+    propertyIds = ['different-property']
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', { channel_id: 'vrbo-channel' }), { status: 'recorded' })
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
+    assert.equal(channelReads, 3)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
@@ -463,7 +481,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
     assert.deepEqual(await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner'), { preparing: true })
     confirmInventory = true
     const ready = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')

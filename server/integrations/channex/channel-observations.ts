@@ -11,7 +11,7 @@ import { ChannexDataError, object, string, type Resource } from './data'
  * an Airbnb connection's `is_active`, `settings.token_invalid` and mapped
  * `rate_plans` on channex_connections, each Airbnb listing's `has_availability`
  * and `synchronization_category`, and the other channels of the home's property
- * on product_channel_mappings.hosted_channels. A 404 is stored as `not_found_at`.
+ * on product_channel_mappings.hosted_channels. A missing channel or one no longer on that property is recorded as `not_found_at`.
  * Written only by Channex's channel webhooks and by its answers to what the host does (connect, activate, list, set up Vrbo);
  * nothing re-reads them on a schedule. listing-status.ts turns these into Listed or Unlisted.
  */
@@ -101,8 +101,11 @@ function channelQueries(home: Home, reads: Read[], at: string): BatchQuery[] {
     if (read.channel === 'AirBNB') return [airbnbConnectionQuery(home.organization_id, read, at)]
     // A channel Blawby takes no bookings from is not one the home is supposed to be on.
     if (!(read.channel in CHANNEX_ADAPTERS)) return []
+    if (!read.properties.includes(home.property_id)) {
+      return [hostedEntryQuery(home, read.channel_id, { not_found_at: at, checked_at: at }, at, false)]
+    }
     return [hostedEntryQuery(home, read.channel_id, { channel_id: read.channel_id, channel: read.channel, is_active: read.is_active, token_invalid: read.token_invalid,
-      rate_plan_ids: read.rate_plans.map(rate => rate.rate_plan_id), checked_at: at, not_found_at: null }, at, read.properties.includes(home.property_id))]
+      rate_plan_ids: read.rate_plans.map(rate => rate.rate_plan_id), checked_at: at, not_found_at: null }, at, true)]
   })
 }
 

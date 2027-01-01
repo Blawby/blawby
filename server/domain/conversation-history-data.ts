@@ -1,7 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
-import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { queryAll, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, parseMessagePayload, type ConversationWindow, type MessageRow } from './conversations'
-import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
+import { groupMessageFiles, groupMessagePhotos, messageAttachmentRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, HISTORY_DELIVERY_STATE, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
 import type { ConversationMessage, InboxFile } from '~/shared/messages-contract'
@@ -56,10 +56,9 @@ export function conversationMessage(input: {
   }
 }
 
-export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversation_id' | 'sequence' | 'author_user_id' | 'author_kind' | 'event_name' | 'occurred_at' | 'body' | 'payload_json'> & {
+export type HistoryRow = Pick<MessageRow, 'id' | 'sequence' | 'author_user_id' | 'author_kind' | 'event_name' | 'occurred_at' | 'body' | 'payload_json'> & {
   author_name: string | null
-  photo_rows: string
-  file_rows: string | null
+  attachment_rows: string
   delivery_rows: string | null
   /** The turnover's timezone at submission, when the stored records establish it. */
   checklist_timezone: string | null
@@ -84,8 +83,7 @@ export function conversationHistorySql(
 ): BatchQuery {
   const authorized = conversation !== undefined
   const visibleAuthors = authorized ? "AND (m.viewer_role = 'member' OR m.author_kind = 'guest')" : ''
-  const photos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id", '', ', ma.mime_type')
-  const files = messageFileRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
+  const attachments = rowsJson({ query: messageAttachmentRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id") })
   const receipts = authorized ? `CASE WHEN m.enrich AND m.viewer_role = 'member'
       AND (m.kind = 'team' OR m.event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')) THEN (
     SELECT json_group_array(json_object(${receiptFields}))
@@ -97,15 +95,10 @@ export function conversationHistorySql(
   ) END` : 'NULL'
   return { query: `
     -- An anonymous author on a conversation is its guest, named by what they typed (the guest snapshot), not the "Anonymous" Better Auth names the account.
-    SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id, m.event_name, m.occurred_at, m.body,
-      m.payload_json, m.dedupe_key${authorized ? ', m.viewer_role, m.kind' : ''}, m.enrich,
-      CASE WHEN a."isAnonymous" = 1 THEN COALESCE((SELECT c.payload_json ->> '$.guest.name' FROM conversations c WHERE c.id = m.conversation_id), a.name) ELSE a.name END AS author_name,
-      CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', p.owner_id, 'id', p.id, 'kind', p.kind, 'provider', p.provider,
-        'cloudflare_image_id', p.cloudflare_image_id, 'public_url', p.public_url, 'thumbnail_url', p.thumbnail_url, 'alt_text', p.alt_text,
-        'width', p.width, 'height', p.height, 'mime_type', p.mime_type)) FROM (${photos}) p) END AS photo_rows,
-      CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', f.owner_id, 'id', f.id, 'kind', f.kind, 'provider', f.provider,
-        'cloudflare_image_id', f.cloudflare_image_id, 'public_url', f.public_url, 'thumbnail_url', f.thumbnail_url, 'file_name', f.file_name,
-        'file_size', f.file_size)) FROM (${files}) f) END AS file_rows,
+    SELECT m.id, m.sequence, m.author_kind, m.author_user_id, m.event_name, m.occurred_at, m.body, m.payload_json,
+      CASE WHEN a."isAnonymous" = 1 THEN COALESCE(${authorized ? `${conversation}.payload_json ->> '$.guest.name'`
+        : "(SELECT c.payload_json ->> '$.guest.name' FROM conversations c WHERE c.id = m.conversation_id)"}, a.name) ELSE a.name END AS author_name,
+      CASE WHEN m.enrich THEN (${attachments}) END AS attachment_rows,
       ${receipts} AS delivery_rows,
       -- Older submissions can use the exact close version or a move-out task, whose timezone is fixed at creation.
       COALESCE(json_extract(m.payload_json, '$.timezone'), CASE
@@ -120,29 +113,26 @@ export function conversationHistorySql(
         WHERE submitted.organizationId = m.organization_id AND submitted.userId = m.author_user_id
       ) END AS assigned_user_id,
       CASE WHEN m.enrich THEN ${referenceAssetsSql('m')} END AS reference_assets,
-      CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
-        THEN (SELECT t.status FROM tasks t WHERE t.organization_id = m.organization_id
-          AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))
-        END AS job_status,
+      job.status AS job_status,
       -- An open clean: whether its cleaner has accepted it (#2091). The home's host has nothing to accept.
-      CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
-        THEN (SELECT CASE WHEN t.kind <> 'turnover' OR t.status <> 'open' OR ${hostHoldsCleanSql('t')} THEN NULL
-            WHEN t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id THEN 'confirmed' ELSE 'not_confirmed' END
-          FROM tasks t WHERE t.organization_id = m.organization_id
-          AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))
-        END AS job_confirmation
+      CASE WHEN job.kind = 'turnover' AND job.status = 'open' THEN
+        CASE WHEN ${hostHoldsCleanSql('job')} THEN NULL
+          WHEN job.accepted_member_id IS NOT NULL AND job.accepted_member_id = job.assigned_member_id THEN 'confirmed' ELSE 'not_confirmed' END
+      END AS job_confirmation
     FROM (
-      SELECT page.*, sequence <> min(sequence) OVER () OR count(*) OVER () <= ? AS enrich FROM (
-        SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
-          m.event_name, m.occurred_at, m.body, m.payload_json, m.dedupe_key${authorized ? `, ${conversation}.viewer_role, ${conversation}.kind` : ''}
-        FROM messages m WHERE ${authorized ? `m.conversation_id = ${conversation}.id AND ` : ''}${scope.query}
-          ${window.before === null ? '' : 'AND m.sequence < ?'}
-        ORDER BY m.sequence DESC LIMIT ?
-      ) page
+      SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
+        m.event_name, m.occurred_at, m.body, m.payload_json, m.dedupe_key${authorized ? `, ${conversation}.viewer_role, ${conversation}.kind` : ''},
+        row_number() OVER (ORDER BY m.sequence DESC) <= ? AS enrich
+      FROM messages m WHERE ${authorized ? `m.conversation_id = ${conversation}.id AND ` : ''}${scope.query}
+        ${window.before === null ? '' : 'AND m.sequence < ?'}
+      ORDER BY m.sequence DESC LIMIT ?
     ) m
     LEFT JOIN user a ON m.enrich AND a.id = m.author_user_id ${visibleAuthors}
     LEFT JOIN tasks checklist_task ON m.enrich AND checklist_task.organization_id = m.organization_id
       AND checklist_task.id = json_extract(m.payload_json, '$.checklist.task_id')
+    LEFT JOIN tasks job ON m.enrich AND job.organization_id = m.organization_id
+      AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
+      AND job.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1)
     ORDER BY m.sequence`,
   params: [window.limit, ...(scope.params ?? []), ...(window.before === null ? [] : [window.before]), window.limit + 1] }
 }
@@ -153,9 +143,10 @@ export async function readConversationHistory(db: DbClient, env: MediaLinkEnv, c
   return await projectConversationHistory(env, await queryAll<HistoryRow>(db, query, params), window.limit)
 }
 
-export async function projectConversationHistory(env: MediaLinkEnv, rows: HistoryRow[], limit: number) {
+export async function projectConversationHistory(env: MediaLinkEnv, rows: HistoryRow[], limit: number, focus?: HistoryRow) {
   const hasOlder = rows.length > limit
-  const entries = hasOlder ? rows.slice(1) : rows
+  const window = hasOlder ? rows.slice(1) : rows
+  const entries = focus && !window.some(row => row.id === focus.id) ? [focus, ...window] : window
   const actors = new Map<string, string>()
   const messagePhotos: MessagePhotoRow[] = []
   const taskOutcomes = new Set<string>()
@@ -163,10 +154,16 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
   const deliveries: HistoryDelivery[] = []
   for (const row of entries) {
     if (row.author_user_id && row.author_name !== null) actors.set(row.author_user_id, row.author_name)
-    const photos = JSON.parse(row.photo_rows) as MessagePhotoRow[]
-    if (photos.length && parseMessagePayload(row).task_outcome === true) taskOutcomes.add(row.id)
-    messagePhotos.push(...photos)
-    if (row.file_rows !== null) for (const file of JSON.parse(row.file_rows) as MessageFileRow[]) messageFiles.push(file)
+    const attachments = JSON.parse(row.attachment_rows) as Array<MessagePhotoRow & MessageFileRow>
+    let hasPhoto = false
+    for (const attachment of attachments) {
+      if (attachment.kind === 'file') messageFiles.push(attachment)
+      else {
+        messagePhotos.push(attachment)
+        hasPhoto = true
+      }
+    }
+    if (hasPhoto && parseMessagePayload(row).task_outcome === true) taskOutcomes.add(row.id)
     if (row.delivery_rows !== null) {
       for (const receipt of JSON.parse(row.delivery_rows) as HistoryDelivery[]) deliveries.push(receipt)
     }
@@ -178,9 +175,9 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
     actors,
     deliveriesByMessage: groupMessageDeliveries(deliveries),
     page: {
-      before: hasOlder ? entries[0]!.sequence : null,
-      oldest: entries[0]?.sequence ?? null,
-      newest: entries.at(-1)?.sequence ?? null,
+      before: hasOlder ? window[0]!.sequence : null,
+      oldest: window[0]?.sequence ?? null,
+      newest: window.at(-1)?.sequence ?? null,
     },
   }
 }

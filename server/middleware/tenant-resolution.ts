@@ -1,14 +1,16 @@
-import { defineHandler, HTTPError } from 'nitro'
+import { defineHandler, HTTPError, type H3Event } from 'nitro'
 import { isInternalSelfFetch } from '~/server/utils/api-response'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
+import { installPublicResourceProvider } from '~/server/utils/public-resource-provider'
 import { normalizedPath } from '~/server/utils/tenant-routing'
+import { isDashboardPath } from '~/utils/dashboard-path'
 
 // Tenant resolution middleware: every host, Blawby's own included, resolves
 // to an organization. The organization's site decides whether it renders as
 // the platform (marketing, docs, blog) or as a customer site.
 const SESSION_SCOPED_API_PREFIXES = ["/api/billing", "/api/account", "/api/dashboard", "/api/organizations", "/api/editor/organizations", "/api/messages", "/api/mcp", "/api/integrations/channex"] as const;
 
-export default defineHandler(async (event) => {
+export default defineHandler((event) => {
   // Nested self-fetches (i18n/icon/internal API calls during SSR) never carry
   // tenant context downstream handlers rely on — the real inbound request
   // already resolved tenant type/host before triggering these. Skip the DB
@@ -43,6 +45,10 @@ export default defineHandler(async (event) => {
   // with one tenant's id on another tenant's domain. The id is gone and the
   // host is the only answer, so the public API resolves here like everything
   // else and reads `event.context.organizationId`.
+  return resolveSiteOrDashboard(event, tenantPath)
+});
+
+async function resolveSiteOrDashboard(event: H3Event, tenantPath: string) {
   const { resolveRequestTenant } = await import('~/server/utils/tenant-resolution')
   const response = await resolveRequestTenant(event, tenantPath)
   if (response) return response
@@ -56,4 +62,7 @@ export default defineHandler(async (event) => {
     if (refused === '500') error.stack = 'E2E private failure stack'
     throw error
   }
-});
+  if (event.context.organization && !isDashboardPath(tenantPath) && tenantPath !== '/api' && !tenantPath.startsWith('/api/')) {
+    installPublicResourceProvider(event)
+  }
+}

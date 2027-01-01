@@ -216,7 +216,7 @@ test('public discovery resolves translations through current publication owners'
     for (const path of ['/locations/hidden', '/locations/foreign', '/locations/missing']) {
       assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...officeInput, pagePath: path }), null, path)
     }
-    for (const path of ['/th/menu', '/th/experiences', '/th/contact']) {
+    for (const path of ['/th/menu', '/th/experiences', '/th/contact', '/th/qa']) {
       const identity = await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, pagePath: path })
       assert(identity, path)
       assert.deepEqual(identity, { publicPath: path, sourcePath: path.slice(3), locale: 'th',

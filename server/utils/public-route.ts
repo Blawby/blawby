@@ -177,9 +177,10 @@ export async function readPublicRoute(
   if (blogSlug && !article && !language.source) throw new HTTPError({ statusCode: 404, statusMessage: 'Localized blog post was not found' })
 
   const active = new Set(locations.map(row => row.id))
-  const sourceProducts = (catalog?.products ?? []).filter(product => product.locations.some(binding =>
-    (binding.published || (previewMenu && page === 'menu')) && active.has(binding.location_id) && (!location || location.id === binding.location_id))
-    || (!location && (product.kind === 'stay' || Boolean(product.order_url || product.booking?.held_online))))
+  const sourceProducts = !location && page === 'experiences' ? catalog?.products ?? []
+    : (catalog?.products ?? []).filter(product => product.locations.some(binding =>
+      (binding.published || (previewMenu && page === 'menu')) && active.has(binding.location_id) && (!location || location.id === binding.location_id))
+      || (!location && (product.kind === 'stay' || Boolean(product.order_url || product.booking?.held_online))))
   const byProduct = new Map<string, MediaRow[]>()
   for (const row of (catalog?.media ?? []) as MediaRow[]) {
     const rows = byProduct.get(row.product_id) ?? []

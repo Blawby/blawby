@@ -3,7 +3,7 @@ import { addLocalDays, isValidCalendarDate } from './calendar-date.ts'
 import { localDateAt } from '../utils/timezone.ts'
 
 export const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
-export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'location_id', 'product_id', 'kinds',
+export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'to', 'status', 'location_id', 'product_id', 'kinds',
   'assigned_member_id', 'q', 'offset', 'schedule', 'weekday'] as const
 
 /** A location filter is usable only where the offering is held. */

@@ -1,9 +1,7 @@
-import { HTTPError, defineHandler } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import type { PublicResourceProvider } from '~/utils/public-resource-provider'
 
-// Every request runs this middleware, so its readers load when a public page first asks for one rather than in the
-// Worker's startup, where they would pull the whole publishing graph into the isolate's module initialization.
-export default defineHandler((event) => {
+export function installPublicResourceProvider(event: H3Event) {
   const provider: PublicResourceProvider = async (options) => {
     options.signal?.throwIfAborted()
     const { finalizeRequestMetrics } = await import('~/server/utils/request-metrics')
@@ -50,4 +48,4 @@ export default defineHandler((event) => {
     return finalizeRequestMetrics(event, 'public-page-ssr', payload)
   }
   event.context.publicResourceProvider = provider
-})
+}

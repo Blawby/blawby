@@ -228,9 +228,10 @@ sends. Those two values become the production Worker's `CHANNEX_API_KEY` and
 every delivery from Channex production would fail with 401. If the route copy
 is lost, read the secret from the `x-channex-webhook-secret` header of
 production's webhook in Channex production. `GET /webhooks` returns each
-webhook's `headers`. Issue a new API key in Channex production's web app.
-Never choose a new secret during the cutover: Channex does not retry a 401.
-The route copy also identifies the inquiries and prepared imports to reconcile.
+webhook's `headers`. Use the working production API key already on hand, or
+issue one in Channex production's web app if needed. Never choose a new secret
+during the cutover: Channex does not retry a 401. The route copy also identifies
+the inquiries and prepared imports to reconcile and is required for rollback.
 
 Set up a Bash shell once. Keep the operator's route copy in a private
 `route.json`. `chall` lists paginated Channex collections with the Worker's
@@ -317,7 +318,8 @@ jq -n --slurpfile c d1-connections.json --slurpfile g d1-groups.json --slurpfile
 - A row in `missing-groups.json` is a business whose group is in Channex
   staging. With no enabled mapping, step 3 deletes the row, and the
   business's next connection creates its group in Channex production. A
-  business with an enabled mapping in a missing group stops the cutover.
+  business with an enabled mapping in a missing group must be reconciled in
+  step 3 before staging the secrets.
 - A `connected` row in `missing-channels.json` stops the cutover. Any
   other connection row there is an expired or unfinished sign-in in Channex
   staging, and step 3 deletes it. Its admin starts the sign-in again. An
@@ -368,6 +370,18 @@ move that business's properties into it in Channex's web app, and confirm
 the retained channel belongs to that same group. If the channel still names
 the old group, have Channex move it before changing `channex_groups.group_id`.
 Repeat the group and channel comparisons afterwards.
+
+If the stored group is missing but one existing production group already
+contains all of the business's retained properties and channels, and contains
+no property or channel from another business, use that existing group. Confirm
+the ownership from the property and channel IDs in step 2 and confirm that no
+other business records the destination group. Leave the homes and channels in
+place. Read back the business's group and rerun the comparisons after the update.
+
+```sql
+UPDATE channex_groups SET group_id = '<verified production group>'
+  WHERE organization_id = '<org>' AND group_id = '<missing group>';
+```
 
 A prepared import whose listing has no `product_airbnb_listings` row must not
 stay in the group. The released code adopts an unrecorded property only when
@@ -434,10 +448,11 @@ channel and group rows as directed above. No group may be shared or list an
 unrecorded property, every retained channel must match its business's group,
 and every open inquiry must have a verified destination before staging the secrets.
 
-Rollback: the Worker that is still running reads these rows the same way.
-A released home is reconnected by its host. A deleted group is created again in
-Channex staging on the next connection. A readdressed inquiry is one the
-route's bridge would have readdressed itself.
+Rollback: before taking away the pause, confirm that the old route recognizes
+the new stored group as its production group. Restore the former stored group
+if it does not. A released home is reconnected by its host. A deleted group
+is created again in Channex staging on the next connection. A readdressed
+inquiry is one the route's bridge would have readdressed itself.
 
 ### 4. Stage the production account (not deployed)
 

@@ -20,7 +20,7 @@ import { cimd } from '@better-auth/cimd'
 import { expo } from '@better-auth/expo'
 import { fetchCimdMetadataResource } from '~/server/utils/cimd-metadata-fetch'
 import type { GenericEndpointContext } from '@better-auth/core'
-import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, queueAfterTransactionHook, runWithAdapter } from '@better-auth/core/context'
+import { defineRequestState, getCurrentAuthEndpointContext, hasRequestState, queueAfterTransactionHook } from '@better-auth/core/context'
 import { setCookieCache } from 'better-auth/cookies'
 import { HTTPError, type H3Event } from 'nitro';
 import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -500,7 +500,7 @@ export function dashboardSessionUserQuery(token: string): BatchQuery {
   return { query: '(SELECT "userId" FROM session WHERE token = ? AND "expiresAt" >= unixepoch())', params: [token] }
 }
 
-const dashboardAuthRead = new AsyncLocalStorage<DashboardAuthRead>()
+const dashboardAuthRead = new AsyncLocalStorage<{ document: DashboardAuthRead; db: D1Database }>()
 /** What the session lookup joins. */
 const SESSION_SCHEMA = { session: schema.session, user: schema.user, sessionRelations: schema.sessionRelations }
 
@@ -557,7 +557,14 @@ function buildAuth(env: CloudflareEnv) {
   const baseAdapter = drizzleAdapter(drizzle(d1, { schema }), { provider: 'sqlite', schema })
   const database: typeof baseAdapter = (options) => {
     const adapter = baseAdapter(options)
-    const withDeparture: typeof adapter = { ...adapter, transaction: callback => adapter.transaction(() => callback(withDeparture)), delete: async (input) => {
+    const applicationAdapter: typeof adapter = { ...adapter, transaction: callback => adapter.transaction(() => callback(applicationAdapter)), findOne(input) {
+      const read = dashboardAuthRead.getStore()
+      const credential = input.where[0]
+      if (!read || input.model !== 'session' || input.where.length !== 1 || credential?.field !== 'token'
+        || typeof credential.value !== 'string' || input.join?.user !== true) return adapter.findOne(input)
+      const sessionDb = drizzle(dashboardSessionDatabase(read.db, read.document, credential.value), { schema: SESSION_SCHEMA })
+      return drizzleAdapter(sessionDb, { provider: 'sqlite', schema })(options).findOne(input)
+    }, delete: async (input) => {
       const { model, where } = input
       if (model !== 'member' && model !== 'user') return adapter.delete(input)
       const context = getCurrentAuthEndpointContext()
@@ -651,7 +658,7 @@ function buildAuth(env: CloudflareEnv) {
         }
       })
     } }
-    return withDeparture
+    return applicationAdapter
   }
   // Better Auth hands update.before the patch and update.after the row, with
   // the same endpoint context object; a context is marked when its patch
@@ -764,6 +771,126 @@ function buildAuth(env: CloudflareEnv) {
   const signInCode = defineRequestState(() => ({ recovery: false, deliveryFailed: false }))
   const upgradeBilling = defineRequestState<{ items?: ReadonlySet<string>; separate: boolean } | undefined>(() => undefined)
 
+  const applicationHooks = {
+    id: 'blawby',
+    hooks: {
+      before: [{
+        matcher: ({ path }) => typeof path === 'string' && (
+          path === '/organization/remove-member' || path === '/email-otp/send-verification-otp' || path === '/sign-in/email-otp'
+          || path === '/expo-authorization-proxy' || path === '/phone-number/verify' || path === '/subscription/upgrade'
+          || path === '/admin/stop-impersonating' || Object.hasOwn(NEW_PASSWORD_FIELD, path)
+        ),
+        handler: createAuthMiddleware(async (ctx) => {
+          if (ctx.path === '/organization/remove-member') {
+            const chosen = (ctx.body as Record<string, unknown> | undefined)?.assigned_member_id
+            if (chosen !== undefined && (typeof chosen !== 'string' || !chosen.trim())) throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member to take these bookings' })
+            await removalHandover.set({ to: typeof chosen === 'string' ? chosen : undefined })
+          }
+          if (ctx.path === '/email-otp/send-verification-otp' || ctx.path === '/sign-in/email-otp') {
+            ctx.setHeader('cache-control', 'no-store')
+            const sending = ctx.path === '/email-otp/send-verification-otp'
+            const recovery = Object.hasOwn(ctx.body ?? {}, 'delivery_ref')
+            const reference = recovery ? 'delivery_ref' : 'invitation_id'
+            const fields = sending ? [reference] : [reference, 'otp']
+            if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
+              throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
+            }
+            const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
+              : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
+            const email = recipient?.email
+            if (!email) {
+              if (!recovery) throw new APIError('NOT_FOUND', { code: 'INVITATION_UNAVAILABLE', message: 'Invitation unavailable' })
+              if (sending) return ctx.json({ success: true })
+              throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
+            }
+            if (sending) {
+              await signInCode.set({ recovery, deliveryFailed: false })
+              return { context: { body: { email, type: 'sign-in' } } }
+            }
+            // The address comes from the invitation or delivery. Better Auth signs in
+            // that mailbox owner and replaces the current session cookie on success.
+            return { context: { body: { email } } }
+          }
+          // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
+          // The app opens only its own providers' authorization endpoints.
+          if (ctx.path === '/expo-authorization-proxy') {
+            const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
+            if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
+              throw new APIError('BAD_REQUEST', { message: 'Sign in or connect through Google, Apple, Facebook, Discord or Instagram.' })
+            }
+          }
+          if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
+            throw new APIError('BAD_REQUEST', { message: 'A phone number is verified from your account profile, not used to sign in.' })
+          }
+          // A plan is one flat price at quantity 1, and only the current offers
+          // are sold; retired plans stay configured so Better Auth keeps
+          // processing the contracts already on them.
+          if (ctx.path === '/subscription/upgrade') {
+            if (!isNewSalePlan(normalizeBillingPlanId(ctx.body?.plan))) {
+              throw new APIError('BAD_REQUEST', { message: 'This plan is no longer available. Choose Growth or Business.' })
+            }
+            if (ctx.body?.seats !== undefined && ctx.body.seats !== 1) {
+              throw new APIError('BAD_REQUEST', { message: 'A plan is billed once; homes are billed by what you use.' })
+            }
+          }
+          // Better Auth restores the administrator from the signed admin_session
+          // cookie impersonate-user set, and answers a bare 500 without it. A
+          // bearer client that did not send the cookie back is told so.
+          if (ctx.path === '/admin/stop-impersonating' && !await ctx.getSignedCookie(ctx.context.createAuthCookie('admin_session').name, ctx.context.secret)) {
+            throw APIError.from('UNAUTHORIZED', { code: 'ADMIN_SESSION_REQUIRED', message: 'Send back the admin_session cookie impersonate-user returned, with an Origin header.' })
+          }
+          // The policy applies where a password is chosen. It is not part of
+          // password.hash: Better Auth also hashes on sign-in for an email with
+          // no password, and a policy error there tells the caller so.
+          const field = NEW_PASSWORD_FIELD[ctx.path]
+          const chosen = field ? ctx.body?.[field] : undefined
+          if (typeof chosen === 'string') {
+            const locale = applicationLocale({ req: new Request('https://blawby.com', { headers: ctx.headers }) })
+            const passwordError = validatePassword(chosen, (key, values) => platformText(locale, key, values), locale)
+            if (passwordError) throw APIError.from('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: passwordError })
+          }
+        }),
+      }],
+      after: [{
+        matcher: ({ path }) => path === '/email-otp/send-verification-otp' || path === '/callback/:id'
+          || path === '/get-session' && dashboardAuthRead.getStore()?.document.results !== undefined,
+        handler: createAuthMiddleware(async (ctx) => {
+          if (ctx.path === '/email-otp/send-verification-otp' && (await signInCode.get()).deliveryFailed) {
+            return Response.json({ code: 'CODE_DELIVERY_FAILED', message: 'The code could not be sent. Try again.' }, { status: 502 })
+          }
+          if (ctx.path === '/get-session' && ctx.context.session
+            && ctx.context.returned && !(ctx.context.returned instanceof Error)
+            && await ctx.getSignedCookie(ctx.context.authCookies.dontRememberToken.name, ctx.context.secret)) {
+            // Keep the provider's session-only cookie after an authoritative read.
+            // This does not renew the session or make the login persistent.
+            await setCookieCache(ctx, ctx.context.session, true)
+            return
+          }
+          if (ctx.path !== '/callback/:id') return
+          const state = await getOAuthState()
+          const location = ctx.context.responseHeaders?.get('location')
+          if (!state?.link || !location) return
+          const callback = new URL(state.callbackURL, authBaseUrl)
+          // Only a successful integration link continues to resource selection.
+          if (new URL(location, authBaseUrl).href !== callback.href) return
+          const nativeIntegration = NATIVE_RETURN_SCHEMES.includes(callback.protocol) && callback.host === 'connections'
+            ? callback.pathname.match(/^\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube|personal-calendar)$/)?.[1]
+            : undefined
+          const integration = nativeIntegration ?? callback.pathname.match(/^\/dashboard\/[^/]+\/integrations\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube)$/)?.[1]
+            ?? (/^\/dashboard\/[^/]+\/calendar\/settings\/availability\/google-calendar$/.test(callback.pathname) || /^\/dashboard\/account\/profile\/calendar\/[^/]+\/google-calendar$/.test(callback.pathname) ? 'google-calendar' : undefined)
+          if (!integration) return
+          const provider = (integration.startsWith('google-') || integration === 'personal-calendar' || integration === 'youtube') ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
+          if (ctx.params?.id !== provider) return
+          const accountId = (ctx.context as IntegrationCallbackContext).integrationAccountId
+          if (accountId) callback.searchParams.set('account_id', accountId)
+          else callback.searchParams.set('error', 'unable_to_link_account')
+          // No account list, timestamp guess, credential copy or custom OAuth state.
+          throw ctx.redirect(callback.href)
+        }),
+      }],
+    },
+  } satisfies BetterAuthPlugin
+
   const instance = betterAuth({
     baseURL: authBaseUrl,
     onAPIError: { errorURL: `${authBaseUrl}/oauth/error` },
@@ -785,121 +912,8 @@ function buildAuth(env: CloudflareEnv) {
       '/email-otp/check-verification-otp', '/email-otp/verify-email', '/email-otp/request-password-reset',
       '/forget-password/email-otp', '/email-otp/reset-password', '/email-otp/request-email-change', '/email-otp/change-email',
     ],
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === '/organization/remove-member') {
-          const chosen = (ctx.body as Record<string, unknown> | undefined)?.assigned_member_id
-          if (chosen !== undefined && (typeof chosen !== 'string' || !chosen.trim())) throw new APIError('BAD_REQUEST', { code: 'INVALID_RESPONSIBILITY', message: 'Choose a current member to take these bookings' })
-          await removalHandover.set({ to: typeof chosen === 'string' ? chosen : undefined })
-        }
-        if (ctx.path === '/email-otp/send-verification-otp' || ctx.path === '/sign-in/email-otp') {
-          ctx.setHeader('cache-control', 'no-store')
-          const sending = ctx.path === '/email-otp/send-verification-otp'
-          const recovery = Object.hasOwn(ctx.body ?? {}, 'delivery_ref')
-          const reference = recovery ? 'delivery_ref' : 'invitation_id'
-          const fields = sending ? [reference] : [reference, 'otp']
-          if (Object.keys(ctx.body ?? {}).some(field => !fields.includes(field))) {
-            throw new APIError('BAD_REQUEST', { code: 'INVALID_LINK_VERIFICATION', message: 'Open the link from your email to request a code.' })
-          }
-          const recipient = recovery ? await teamNotificationRecipient(db, ctx.body?.delivery_ref, env.BETTER_AUTH_SECRET)
-            : await pendingInvitationRecipient(getOrgAdapter(ctx.context, configuredOrganizationOptions), ctx.body?.invitation_id)
-          const email = recipient?.email
-          if (!email) {
-            if (!recovery) throw new APIError('NOT_FOUND', { code: 'INVITATION_UNAVAILABLE', message: 'Invitation unavailable' })
-            if (sending) return ctx.json({ success: true })
-            throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid OTP' })
-          }
-          if (sending) {
-            await signInCode.set({ recovery, deliveryFailed: false })
-            return { context: { body: { email, type: 'sign-in' } } }
-          }
-          // The address comes from the invitation or delivery. Better Auth signs in
-          // that mailbox owner and replaces the current session cookie on success.
-          return { context: { body: { email } } }
-        }
-        // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
-        // The app opens only its own providers' authorization endpoints.
-        if (ctx.path === '/expo-authorization-proxy') {
-          const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
-          if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
-            throw new APIError('BAD_REQUEST', { message: 'Sign in or connect through Google, Apple, Facebook, Discord or Instagram.' })
-          }
-        }
-        if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
-          throw new APIError('BAD_REQUEST', { message: 'A phone number is verified from your account profile, not used to sign in.' })
-        }
-        // A plan is one flat price at quantity 1, and only the current offers
-        // are sold; retired plans stay configured so Better Auth keeps
-        // processing the contracts already on them.
-        if (ctx.path === '/subscription/upgrade') {
-          if (!isNewSalePlan(normalizeBillingPlanId(ctx.body?.plan))) {
-            throw new APIError('BAD_REQUEST', { message: 'This plan is no longer available. Choose Growth or Business.' })
-          }
-          if (ctx.body?.seats !== undefined && ctx.body.seats !== 1) {
-            throw new APIError('BAD_REQUEST', { message: 'A plan is billed once; homes are billed by what you use.' })
-          }
-        }
-        // Better Auth restores the administrator from the signed admin_session
-        // cookie impersonate-user set, and answers a bare 500 without it. A
-        // bearer client that did not send the cookie back is told so.
-        if (ctx.path === '/admin/stop-impersonating' && !await ctx.getSignedCookie(ctx.context.createAuthCookie('admin_session').name, ctx.context.secret)) {
-          throw APIError.from('UNAUTHORIZED', { code: 'ADMIN_SESSION_REQUIRED', message: 'Send back the admin_session cookie impersonate-user returned, with an Origin header.' })
-        }
-        // The policy applies where a password is chosen. It is not part of
-        // password.hash: Better Auth also hashes on sign-in for an email with
-        // no password, and a policy error there tells the caller so.
-        const field = NEW_PASSWORD_FIELD[ctx.path]
-        const chosen = field ? ctx.body?.[field] : undefined
-        if (typeof chosen === 'string') {
-          const locale = applicationLocale({ req: new Request('https://blawby.com', { headers: ctx.headers }) })
-          const passwordError = validatePassword(chosen, (key, values) => platformText(locale, key, values), locale)
-          if (passwordError) throw APIError.from('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: passwordError })
-        }
-      }),
-      after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === '/email-otp/send-verification-otp' && (await signInCode.get()).deliveryFailed) {
-          return Response.json({ code: 'CODE_DELIVERY_FAILED', message: 'The code could not be sent. Try again.' }, { status: 502 })
-        }
-        if (ctx.path === '/get-session' && dashboardAuthRead.getStore()?.results && ctx.context.session
-          && ctx.context.returned && !(ctx.context.returned instanceof Error)
-          && await ctx.getSignedCookie(ctx.context.authCookies.dontRememberToken.name, ctx.context.secret)) {
-          // Keep the provider's session-only cookie after an authoritative read.
-          // This does not renew the session or make the login persistent.
-          await setCookieCache(ctx, ctx.context.session, true)
-          return
-        }
-        if (ctx.path !== '/callback/:id') return
-        const state = await getOAuthState()
-        const location = ctx.context.responseHeaders?.get('location')
-        if (!state?.link || !location) return
-        const callback = new URL(state.callbackURL, authBaseUrl)
-        // Only a successful integration link continues to resource selection.
-        if (new URL(location, authBaseUrl).href !== callback.href) return
-        const nativeIntegration = NATIVE_RETURN_SCHEMES.includes(callback.protocol) && callback.host === 'connections'
-          ? callback.pathname.match(/^\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube|personal-calendar)$/)?.[1]
-          : undefined
-        const integration = nativeIntegration ?? callback.pathname.match(/^\/dashboard\/[^/]+\/integrations\/(facebook|instagram|discord|google-analytics|google-search-console|google-calendar|google-ads|meta-ads|youtube)$/)?.[1]
-          ?? (/^\/dashboard\/[^/]+\/calendar\/settings\/availability\/google-calendar$/.test(callback.pathname) || /^\/dashboard\/account\/profile\/calendar\/[^/]+\/google-calendar$/.test(callback.pathname) ? 'google-calendar' : undefined)
-        if (!integration) return
-        const provider = (integration.startsWith('google-') || integration === 'personal-calendar' || integration === 'youtube') ? 'google' : integration === 'meta-ads' ? 'facebook' : integration
-        if (ctx.params?.id !== provider) return
-        const accountId = (ctx.context as IntegrationCallbackContext).integrationAccountId
-        if (accountId) callback.searchParams.set('account_id', accountId)
-        else callback.searchParams.set('error', 'unable_to_link_account')
-        // No account list, timestamp guess, credential copy or custom OAuth state.
-        throw ctx.redirect(callback.href)
-      }),
-    },
-    // Better Auth reads the session from the database on every getSession call,
-    // and a dashboard render makes several: the route middleware, the capability
-    // check, the SSR context loader and the page's own loader each ask
-    // independently. Measured on a tenant-page editor render: 63 auth queries,
-    // 68 D1 round trips in total.
-    //
-    // This is Better Auth's own answer, from its performance guide: the session
-    // travels in a short-lived signed cookie, so validity is read from the cookie
-    // instead of the database. Documented trade: "revoked sessions may remain
-    // active on other devices until the cookie cache expires (maxAge)."
+    // Better Auth's signed cookie is valid for five minutes. Authoritative reads
+    // bypass it where the caller needs the current session row.
     session: {
       cookieCache: {
         enabled: true,
@@ -1068,6 +1082,7 @@ function buildAuth(env: CloudflareEnv) {
       },
     },
     plugins: [
+      applicationHooks,
       expo(),
       bearer(),
       emailOTP({
@@ -1558,19 +1573,7 @@ export async function getAuthSession(
     // Better Auth refreshes the session cookie cache past its maxAge; its Set-Cookie rides on every response that read the session.
     const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
-    const result = document ? await dashboardAuthRead.run(document, async () => {
-      const { adapter } = await auth.$context
-      return runWithAdapter({
-        ...adapter,
-        async findOne(input) {
-          const credential = input.where[0]
-          if (input.model !== 'session' || input.where.length !== 1 || credential?.field !== 'token'
-            || typeof credential.value !== 'string' || input.join?.user !== true) return adapter.findOne(input)
-          const db = drizzle(dashboardSessionDatabase(env.DB, document, credential.value), { schema: SESSION_SCHEMA })
-          return drizzleAdapter(db, { provider: 'sqlite', schema })(auth.options).findOne(input)
-        },
-      }, getSession)
-    }) : await getSession()
+    const result = await (document ? dashboardAuthRead.run({ document, db: env.DB }, getSession) : getSession())
     for (const cookie of result.headers.getSetCookie()) event.res.headers.append('set-cookie', cookie)
     return result.response
   }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { H3Event } from 'nitro/h3'
 
 import localeQueryMiddleware from '../../server/middleware/locale-query.ts'
 
 function event(url: string) {
-  return { req: new Request(url) } as never
+  return new H3Event(new Request(url))
 }
 
 test('locale query selection is limited to public data APIs', () => {

@@ -250,3 +250,38 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal((await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id='audit'").first())?.n, 0)
   } finally { await miniflare.dispose() }
 })
+
+test('registered domains containing localhost resolve to their own tenant', async () => {
+  const miniflare = new Miniflare({ workers: [{ config: { name: 'tenant-host-test', compatibilityDate: '2024-11-01', manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } }, env: { DB: { type: 'd1' } } } }] })
+  try {
+    const db = await miniflare.getD1Database('DB')
+    await applySchema(db)
+    await db.batch([
+      db.prepare(`INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone)
+        VALUES ('local', 'Local fixture', 'local', 'local', 'active', 'active', 'USD', 'UTC'),
+          ('custom', 'Registered fixture', 'custom', 'custom', 'active', 'active', 'USD', 'UTC')`),
+      db.prepare(`INSERT INTO organization_locales (id, organization_id, locale, is_source, status)
+        VALUES ('local-en', 'local', 'en', 1, 'published'), ('custom-en', 'custom', 'en', 1, 'published')`),
+      db.prepare(`INSERT INTO organization_domains (id, organization_id, domain, type, status, role)
+        VALUES ('custom-host', 'custom', 'local.localhost.example.test', 'custom', 'active', 'canonical'),
+          ('custom-alias', 'custom', 'local.localhost', 'custom', 'active', 'secondary')`),
+    ])
+    const app = new H3()
+    const path = '/api/public/tenant-context'
+    app.use(path, resolveTenant)
+    app.get(path, event => ({ organization_id: event.context.organizationId, canonical_domain: event.context.canonicalDomain }))
+    const env = { DB: db, MEDIA_BUCKET: {}, PRIVATE_MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {}, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://example.test', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://example.test' }
+    const request = (host: string) => app.request(Object.assign(
+      new Request(`https://${host}${path}`, { headers: { host, 'x-preview-tenant': 'local' } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } },
+    ))
+    for (const host of ['local.localhost.example.test', 'local.localhost']) {
+      const response = await request(host)
+      assert.equal(response.status, 200)
+      assert.deepEqual(await response.json(), { organization_id: 'custom', canonical_domain: 'local.localhost.example.test' })
+    }
+    const unknown = await request('local.localhost.unknown.test')
+    assert.equal(unknown.status, 404)
+    assert.doesNotMatch(await unknown.text(), /Local fixture|Registered fixture|"organization_id"/)
+  } finally { await miniflare.dispose() }
+})

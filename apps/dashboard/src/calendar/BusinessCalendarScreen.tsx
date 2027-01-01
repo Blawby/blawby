@@ -11,7 +11,8 @@ import { AllHomesScreen, CatalogDocumentView, PlacesScreen } from '../screens'
 
 /** The Calendar owns one document read across all its views. All Homes draws the scope and first window that document already carries. */
 export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, served, revalidate, unreadable }: DashboardProps) {
-  const reading = useCatalogDocument({ host, endpoint: documentPath, initialDocument, served, revalidate, unreadable })
+  const reading = useCatalogDocument({ host, endpoint: documentPath, initialDocument, served, revalidate, unreadable, trackReads: true,
+    refreshOn: (reason, document) => (reason !== 'message' && typeof reason !== 'object') || !calendarHomesOperation(document) })
   const document = reading.raw
   const inset = useBreakpoints().sm ? 24 : 12
   const operation = document?.business_calendar?.operation
@@ -34,11 +35,11 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
       <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
-      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} reload={reading.reload} route={route} colorScheme={colorScheme}
+      <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} revision={reading.revision} failure={failure} reload={reading.reload} route={route} colorScheme={colorScheme}
         views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} actions={document?.toolbar} />
     </Suspense>
       : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}>
-        <Suspense fallback={placeholder}><PlacesScreen host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></Suspense>
+        <Suspense fallback={placeholder}><PlacesScreen key={operation.endpoint} host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></Suspense>
       </View> : null}
   </View>
 }

@@ -47,7 +47,7 @@ export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, acco
     : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to),
         ...(iosTabBar ? { accessibilityShowsLargeContentViewer: true, accessibilityLargeContentTitle: section.label } : {}) }
   // Keep persistent iOS tabs compact, with the full label available in the Large Content Viewer.
-  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label"
+  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label" numberOfLines={1} adjustsFontSizeToFit
     {...(iosTabBar ? { dynamicTypeRamp: 'caption2' as const, maxFontSizeMultiplier: 1.2 } : {})}
     style={{ color: pick(selected ? ink.accent : ink.secondary, top), textAlign: iosTabBar ? 'center' : undefined,
       fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>

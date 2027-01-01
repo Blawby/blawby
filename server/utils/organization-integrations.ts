@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type { IntegrationProvider, OrganizationIntegration } from '~/shared/organization-settings'
-import { execute, executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 
 /**

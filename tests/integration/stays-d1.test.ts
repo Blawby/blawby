@@ -828,6 +828,11 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     assert.equal(ongoing.total_minor, monthLength * 200)
     assert.deepEqual(ongoing.installments?.slice(0, 2).map(period => period.amount_minor), [monthLength * 100, monthLength * 100])
 
+    const schedule = (await rentState(db, ORG, stay.id))!.settings.rent_schedule!
+    await updateStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, rent_full_installments: true, rent_ongoing: true,
+      rent_first_due_on: schedule.first_due_on, monthly_rate_minor: monthLength * 200, rent_due_day: 5 }, 'en')
+    assert.equal((await rentState(db, ORG, stay.id))?.settings.rent_schedule?.first_period, 'full')
+    version = (await getStay(db, manager, stay.id)).version
     const coOwnerEmail = `${OUTSIDER}@example.test`
     await db.prepare("UPDATE member SET role = 'admin' WHERE organizationId = ? AND userId = ?").bind(ORG, OUTSIDER).run()
     await save('host', { co_owner: { name: 'Co-owner', email: coOwnerEmail } })
@@ -849,6 +854,8 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     const { agreement } = await readBookingAgreement(env, conversation, { userId: OUTSIDER, verifiedEmail: coOwnerEmail, canManage: true, guest: false }, coOwner)
     assert.equal(agreement?.status, 'signing')
     assert.equal(agreement.viewer_signer_key, `email:${coOwnerEmail}`)
+    const signerOnly = await readBookingAgreement(env, conversation, { userId: OUTSIDER, verifiedEmail: coOwnerEmail, canManage: false, guest: false }, coOwner)
+    assert.equal(signerOnly.agreement?.viewer_signer_key, `email:${coOwnerEmail}`)
     const invites = await db.prepare('SELECT email FROM conversation_guest_invites WHERE conversation_id = ? ORDER BY email').bind(conversation.id).all<{ email: string }>()
     assert.deepEqual(invites.results.map(row => row.email), selected.slice(0, 2).sort())
   } finally {

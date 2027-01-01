@@ -3367,7 +3367,8 @@ function rentDueDay(value: unknown): number {
   return value
 }
 
-function readFullRentSchedule(input: Record<string, unknown>): RentSchedule {
+/** The editor does not ask how the first month is charged: a schedule that starts where the saved one did keeps that answer. */
+function readFullRentSchedule(input: Record<string, unknown>, saved?: RentSchedule): RentSchedule {
   const parsed = rentScheduleSchema.safeParse({
     first_due_on: input.rent_first_due_on,
     last_due_on: input.rent_ongoing === true ? null : input.rent_last_due_on,
@@ -3375,7 +3376,8 @@ function readFullRentSchedule(input: Record<string, unknown>): RentSchedule {
     second_amount_minor: input.rent_second_amount_minor,
   })
   if (!parsed.success) fail(422, 'INVALID_STAY_FIELD', 'Enter the first and last full rent dates. A split payment needs a second due day and amount.', 'rent_first_due_on')
-  return parsed.data
+  const keepsFirstPeriod = parsed.data.first_due_on === saved?.first_due_on && parsed.data.second_due_day === undefined
+  return keepsFirstPeriod ? { ...parsed.data, first_period: saved.first_period } : parsed.data
 }
 
 export interface HostawayStaySource {
@@ -3596,8 +3598,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const leaseTerms = input.rent_due_day !== undefined
   const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : settings.rent_due_day
   const enteredSchedule = lease?.schedule ?? (input.rent_full_installments === undefined ? settings.rent_schedule
-    : input.rent_full_installments === false ? undefined : readFullRentSchedule(input))
-  const datedSchedule = enteredSchedule?.first_period && !lease?.schedule ? { ...enteredSchedule,
+    : input.rent_full_installments === false ? undefined : readFullRentSchedule(input, settings.rent_schedule))
+  const datedSchedule = enteredSchedule?.first_period && input.rent_full_installments === undefined && !lease?.schedule ? { ...enteredSchedule,
     first_due_on: input.check_in_date === undefined ? before.check_in_date : date(input.check_in_date, 'check_in_date'),
     last_due_on: enteredSchedule.last_due_on === null ? null : addLocalDays(input.check_out_date === undefined ? before.check_out_date : date(input.check_out_date, 'check_out_date'), -1),
   } : enteredSchedule

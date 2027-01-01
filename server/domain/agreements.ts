@@ -280,10 +280,12 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
 
 /** The booking's agreement as this viewer reads it, from `agreementFromResults`, or null when it has none. */
 export async function presentBookingAgreement(env: AgreementLinkEnv, read: Pick<ReturnType<typeof agreementFromResults>, 'booking' | 'records' | 'listing' | 'signerRows'>, viewer: AgreementViewer | null, locale = 'en'): Promise<BookingAgreement | null> {
-  // A booking's documents are read by its guests and by the business that may change them, not by a member who only works the booking.
-  if (!viewer || (!viewer.guest && !viewer.canManage && read.booking.bookingUserId !== viewer.userId)) return null
+  if (!viewer) return null
   const state = agreementState(read.records, read.listing, read.booking, new Date().toISOString())
-  return state ? await presentAgreement(env, state, read.booking, viewer, read.signerRows, locale) : null
+  // A booking's documents are read by its guests, its signers and the business that may change them, not by a member who only works the booking.
+  const reads = viewer.guest || viewer.canManage || read.booking.bookingUserId === viewer.userId
+    || state?.signers.some(signer => viewerSigns(signer, viewer, read.signerRows, read.booking.bookingUserId))
+  return state && reads ? await presentAgreement(env, state, read.booking, viewer, read.signerRows, locale) : null
 }
 
 /** The agreement as a booking read presents it, from the rows its batch read with `agreementQueries`. */

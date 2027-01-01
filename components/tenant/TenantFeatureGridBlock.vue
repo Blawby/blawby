@@ -202,8 +202,10 @@ const heading = computed(() => blockText(props.block.data.title))
 const kicker = computed(() => blockText(props.block.data.eyebrow))
 const description = computed(() => blockText(props.block.data.description))
 const ctaLabel = computed(() => blockText(props.block.data.cta_label))
+const { sections } = useOrganizationShellState()
 const ctaUrl = computed(() => {
   const url = blockText(props.block.data.cta_url)
+  if (isArticles.value && url === '/blog' && !sections.value?.blog) return ''
   return url && isInternalRoute(url) ? localePath(url) : siteHref(url)
 })
 

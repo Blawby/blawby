@@ -91,7 +91,7 @@ test('catalog navigation links each section where the site\'s vertical lists it,
   // The products surface reads the site's vertical; its absence is a site that did not load.
   assert.throws(() => presentationForSurface(null, 'products'), /missing vertical/)
 
-  const nav = catalogNavigation('restaurant', { products: true, menu: true, stays: true, experiences: true })
+  const nav = catalogNavigation('restaurant', { products: true, menu: true, stays: true, experiences: true }, [])
   assert.deepEqual(nav, [
     { surface: 'menu', path: '/menu', labelKey: 'site.footer.menu' },
     { surface: 'products', path: '/products', labelKey: 'site.footer.products' },

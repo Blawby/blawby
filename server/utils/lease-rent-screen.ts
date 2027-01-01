@@ -56,13 +56,12 @@ export function leaseRentScreen(input: {
       { key: 'amount_minor', label: t('amount'), value: '', ...formatAmountField, min: Math.max(step, stripeMinimumCharge(currency)),
         ...(step > 1 ? { amount_step: { minor: step, label: t('request_money_multiple_of', { value_1: money(step) }) } } : {}) },
     ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: page }, [
-      open('rent-charge-faq-separate', t('lease_charge_faq_separate_q'), { ...tabQuery, rent_action: 'one_time_faq_separate' }),
-      open('rent-charge-faq-limits', t('lease_charge_faq_limits_q'), { ...tabQuery, rent_action: 'one_time_faq_limits' }),
+      ...(['separate', 'limits'] as const).map(question => {
+        const title = t(`lease_charge_faq_${question}_q`)
+        return { id: `rent-charge-faq-${question}`, label: title,
+          explanation: { title, detail: t(`lease_charge_faq_${question}_a`), close_label: t('close') } }
+      }),
     ]), save_label: title }
-  }
-  if ((operation === 'one_time_faq_separate' || operation === 'one_time_faq_limits') && mayAsk) {
-    const question = operation === 'one_time_faq_separate' ? 'separate' : 'limits'
-    return { ...frame, title: t(`lease_charge_faq_${question}_q`), lead: t(`lease_charge_faq_${question}_a`), back_to: address({ ...tabQuery, rent_action: 'one_time' }) }
   }
   if (operation === 'rent_notice' && mayEdit) {
     const stop = actions.find(row => row.id === 'rent-autopay-stop')
@@ -100,13 +99,13 @@ export function leaseRentScreen(input: {
     ? t('lease_rent_deposited_date', { date: payoutDay(payment.arrival_at) })
     : payment.arrival_at && (payment.payout_status === 'pending' || payment.payout_status === 'in_transit')
       ? t('lease_rent_estimate', { date: payoutDay(payment.arrival_at) }) : null
-  const paidBadge = { label: t('paid'), tone: 'success' as const }
-  const pendingBadge = { label: t('lease_rent_processing'), tone: 'warning' as const }
-  const receiptBadge = (payment: RentPaymentActivity) => payment.payout_status === 'failed'
-    ? { label: t('lease_rent_payout_failed'), tone: 'error' as const }
-    : payment.captured_amount ? payment.refunded_amount === payment.captured_amount ? { label: t('refunded'), tone: 'neutral' as const } : paidBadge
-    : payment.attempt === 'processing' ? pendingBadge : payment.attempt === 'failed' || payment.attempt === 'action_required' ? { label: t('lease_rent_payment_failed'), tone: 'error' as const } :
-      { label: t('lease_rent_requested'), tone: 'neutral' as const }
+  const paidStatus = { label: t('paid'), status: 'success' as const }
+  const pendingStatus = { label: t('lease_rent_processing'), status: 'warning' as const }
+  const receiptStatus = (payment: RentPaymentActivity) => payment.payout_status === 'failed'
+    ? { label: t('lease_rent_payout_failed'), status: 'warning' as const }
+    : payment.captured_amount ? payment.refunded_amount === payment.captured_amount ? { label: t('refunded'), status: 'neutral' as const } : paidStatus
+    : payment.attempt === 'processing' ? pendingStatus : payment.attempt === 'failed' || payment.attempt === 'action_required' ? { label: t('lease_rent_payment_failed'), status: 'warning' as const } :
+      { label: t('lease_rent_requested'), status: 'neutral' as const }
   const titleFor = (day: string) => t('lease_rent_for_date', { date: date(day) })
   const historyLabel = (payment: RentPaymentActivity) => payment.one_time_category ? t('lease_charge_' + payment.one_time_category)
     : payment.period_start ? titleFor(periods.find(period => period.period_start === payment.period_start)?.due_on ?? payment.period_start) : t('rent_payment')
@@ -128,29 +127,30 @@ export function leaseRentScreen(input: {
   const periodStart = query.get('period_start')
 
   if (operation === 'rent_timeline') {
+    const timeline = { ...frame, back_to: page }
     const receipt = payment ? activity.find(entry => entry.id === payment) : undefined
     const offline = payment ? stay.payments.find(entry => entry.id === payment && entry.amount_minor > 0) : undefined
     const period = periodStart ? periods.find(entry => entry.period_start === periodStart) : undefined
-    if (receipt) return { ...frame, title: historyLabel(receipt), lead: receipt.note ?? undefined, back_to: page, rows: [
-      { id: 'payment-amount', label: t('amount'), value: money(receipt.captured_amount || receipt.amount), badge: receiptBadge(receipt) },
+    if (receipt) return { ...timeline, title: historyLabel(receipt), lead: receipt.note ?? undefined, rows: [
+      { id: 'payment-amount', label: t('amount'), value: money(receipt.captured_amount || receipt.amount), note: receiptStatus(receipt) },
       ...providerRows(receipt),
       ...(receipt.captured_amount ? [{ id: 'review-payment', label: t('review_details'),
         to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(receipt.id)}` }] : []),
     ] }
-    if (offline) return { ...frame, title: t('rent_payment'), back_to: page, rows: [
-      { id: 'payment-amount', label: t('amount'), value: money(offline.amount_minor), badge: paidBadge },
+    if (offline) return { ...timeline, title: t('rent_payment'), rows: [
+      { id: 'payment-amount', label: t('amount'), value: money(offline.amount_minor), note: paidStatus },
       { id: 'paid-outside', label: t('lease_rent_paid_outside'), value: date(offline.paid_on), icon: 'i-lucide-circle-check' },
     ] }
     if (period && stay.status === 'confirmed') {
       const all = invoicesByMonth.get(period.period_start) ?? []
       const openInvoice = all.find(entry => !entry.captured_amount)
       const rows: CatalogRow[] = [
-        { id: 'payment-amount', label: t('amount'), value: money(remaining(period)), badge: openInvoice?.attempt ? receiptBadge(openInvoice) :
-          { label: t(period.due_on < today ? 'lease_rent_past_due' : 'upcoming'), tone: period.due_on < today ? 'warning' : 'neutral' } },
+        { id: 'payment-amount', label: t('amount'), value: money(remaining(period)), note: openInvoice?.attempt ? receiptStatus(openInvoice) :
+          { label: t(period.due_on < today ? 'lease_rent_past_due' : 'upcoming'), status: period.due_on < today ? 'warning' : 'neutral' } },
         ...(openInvoice?.attempt === 'processing' ? providerRows(openInvoice) : [mark(period)]),
         ...all.filter(entry => entry.captured_amount).map(entry => open(entry.id, historyLabel(entry), { ...tabQuery, rent_action: 'rent_timeline', payment: entry.id })),
       ]
-      return { ...frame, title: titleFor(period.due_on), back_to: page, rows }
+      return { ...timeline, title: titleFor(period.due_on), rows }
     }
     throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
   }
@@ -170,26 +170,27 @@ export function leaseRentScreen(input: {
   const byReceiptDate = [
     ...completedInvoices.map(entry => ({ day: localDateAt(new Date(entry.created_at), stay.timezone), row: {
       ...open(entry.id, historyLabel(entry), { ...tabQuery, rent_action: 'rent_timeline', payment: entry.id }),
-      value: money(entry.captured_amount), summary: [sentLine(entry) ?? t('paid_on_value_1', { value_1: instantDay(Date.parse(entry.created_at) / 1000) }), depositLine(entry)].filter(Boolean).join('\n'), badge: receiptBadge(entry),
+      value: money(entry.captured_amount), lines: [sentLine(entry) ?? t('paid_on_value_1', { value_1: instantDay(Date.parse(entry.created_at) / 1000) }), depositLine(entry)].filter((line): line is string => line !== null), note: receiptStatus(entry),
     } })),
     ...offlineReceipts.map(entry => ({ day: entry.paid_on, row: {
       ...open(entry.id, entry.period_start ? titleFor(periods.find(period => period.period_start === entry.period_start)?.due_on ?? entry.period_start) : t('rent_payment'),
         { ...tabQuery, rent_action: 'rent_timeline', payment: entry.id }),
-      value: money(entry.amount_minor), summary: t('lease_rent_paid_outside_on', { date: date(entry.paid_on) }), badge: paidBadge,
+      value: money(entry.amount_minor), lines: [t('lease_rent_paid_outside_on', { date: date(entry.paid_on) })], note: paidStatus,
     } })),
   ].sort((left, right) => right.day.localeCompare(left.day))
   const periodRows = (tab === 'upcoming' ? upcoming : pastDue).flatMap(period => {
     const pending = invoicesByMonth.get(period.period_start)?.find(entry => !entry.captured_amount && entry.attempt)
+    const sent = pending?.attempt === 'processing' ? sentLine(pending) : null
     return [{
       ...open(period.period_start, titleFor(period.due_on), { ...tabQuery, rent_action: 'rent_timeline', period_start: period.period_start }),
-      value: money(remaining(period)), badge: pending ? receiptBadge(pending) : undefined,
-      summary: pending?.attempt === 'processing' ? sentLine(pending) ?? undefined : undefined,
+      value: money(remaining(period)), note: pending ? receiptStatus(pending) : undefined,
+      lines: sent ? [sent] : undefined,
     }, ...isProcessing(period) ? [] : [{ ...mark(period), id: `mark-as-paid-${period.period_start}` }]]
   })
   const historyRows = tab === 'completed' ? byReceiptDate.map(entry => entry.row) : [...periodRows,
     ...(tab === 'upcoming' ? expenses.map(entry => ({
       ...open(entry.id, historyLabel(entry), { ...tabQuery, rent_action: 'rent_timeline', payment: entry.id }),
-      value: money(entry.amount), badge: receiptBadge(entry), summary: entry.note ?? undefined,
+      value: money(entry.amount), note: receiptStatus(entry), lines: entry.note ? [entry.note] : undefined,
     })) : [])]
   const term = settings.rent_schedule
   const firstDue = term?.first_due_on ?? periods[0]?.due_on
@@ -202,8 +203,8 @@ export function leaseRentScreen(input: {
     ...(firstDue ? [{ id: 'rent-payment-date', label: t('lease_rent_payment_date'),
       value: t(term?.second_due_day ? 'lease_rent_two_days' : 'lease_rent_due_day', { day: settings.rent_due_day ?? 1, second: term?.second_due_day ?? 0 }) }] : []),
     { id: 'term-period', label: t('lease_rent_payment_period'), value: lastDay ? formatCalendarRange(stay.check_in_date, lastDay, locale) : t('rent_month_to_month'),
-      summary: firstDue ? t('lease_rent_first_due', { date: date(firstDue) }) : undefined },
-    { id: 'primary-tenant', label: t('lease_rent_primary_tenant'), value: stay.guest_name ?? undefined, summary: stay.guest_email ?? undefined },
+      lines: firstDue ? [t('lease_rent_first_due', { date: date(firstDue) })] : undefined },
+    { id: 'primary-tenant', label: t('lease_rent_primary_tenant'), value: stay.guest_name ?? undefined, lines: stay.guest_email ? [stay.guest_email] : undefined },
   ]
   return { ...frame,
     ...(mayAsk ? { intro: { rows: [open('request-one-time-payment', t('lease_charge_request'), { ...tabQuery, rent_action: 'one_time' })] } } : {}),

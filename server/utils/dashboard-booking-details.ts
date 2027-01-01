@@ -177,7 +177,7 @@ export interface DashboardBookingDetails {
   /** The booking's agreement as the viewer reads it; absent where this read carries none. */
   agreement?: import('~/shared/agreements').BookingAgreement | null
   /** Who the business may ask to sign, for a viewer who manages the booking. */
-  agreement_signers?: { key: string; name: string; role: 'guest' | 'host' }[]
+  agreement_signers?: Awaited<ReturnType<typeof bookingAgreementFromRows>>['agreement_signers']
   /** The listing has the business's own agreement template to fill from this booking. */
   agreement_template?: boolean
   /** What was booked has a stored price of zero, whoever reads it; absent on a record that is no timed booking. */

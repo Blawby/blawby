@@ -153,7 +153,7 @@ export interface DashboardHost {
     post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown>
   }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
-  pdf?: { pick(limit: UploadLimit): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
+  pdf?: { pick(limit: UploadLimit): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf | readonly PickedPdf[], fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */

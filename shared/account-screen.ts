@@ -53,6 +53,7 @@ export const ACCOUNT_SCREEN_PATTERNS = [...ownedAccountPatterns, ...[ACCOUNT_CAL
 } as const))]
 const PURCHASE_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}/payment/([a-zA-Z0-9_-]+)$`)
 const BOOKING_PATH = new RegExp(`^${ACCOUNT_ACTIVITY_PATH}(?:/upcoming|/cancelled)?/(?:booking|stay)/([a-zA-Z0-9_-]+)(/agreement/sign)?$`)
+const LEASE_SIGN_PATH = /^\/dashboard\/account\/leases\/([^/?#]+)$/
 const WORKSPACE_DELETION_PATH = new RegExp(`^${ACCOUNT_WORKSPACE_PICKER.to}/([a-zA-Z0-9_-]+)/delete$`)
 const ACCOUNT_AVAILABILITY_WORKSPACE_PATH = new RegExp(`^${ACCOUNT_AVAILABILITY_PATH}/([a-zA-Z0-9_-]+)(/.*)?$`)
 export function accountAvailabilityPath(organizationId: string) {
@@ -79,6 +80,7 @@ export type AccountScreenView =
   | `purchase:${string}`
   | `booking:${string}`
   | `booking-sign:${string}`
+  | `lease-sign:${string}`
 const ACCOUNT_SCREEN_ROUTES: Readonly<Record<string, AccountScreenView>> = {
   [ACCOUNT_SETTINGS_DESTINATION.to]: 'account',
   [ACCOUNT_MENU_PATH]: 'account-menu',
@@ -103,6 +105,8 @@ export function accountScreenView(path: string): AccountScreenView | undefined {
   if (payment) return `purchase:${payment}`
   const booking = BOOKING_PATH.exec(path)
   if (booking) return booking[2] ? `booking-sign:${booking[1]}` : `booking:${booking[1]}`
+  const lease = LEASE_SIGN_PATH.exec(path)?.[1]
+  if (lease) return `lease-sign:${decodeURIComponent(lease)}`
   const id = WORKSPACE_DELETION_PATH.exec(path)?.[1]
   return id ? `workspace-delete:${id}` : undefined
 }

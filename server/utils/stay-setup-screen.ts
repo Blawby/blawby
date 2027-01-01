@@ -155,7 +155,7 @@ function stayHomeSetupDocument(event: H3Event, { flow, address, organization }: 
   const destination = offeringReturnTo(requestedReturn, organization.slug)
   if (requestedReturn !== null && !destination) throw new HTTPError({ statusCode: 400, message: 'Choose a return destination in this business' })
   const returnTo = destination ?? firstHomeSetupPath(organization.slug)
-  const base = { return_to: returnTo, ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
+  const base = { return_to: returnTo, after_setup: 'next', ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
   return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step === 'address-search' ? 'address' : draft.step } : {}),
     save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: returnTo,

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:f77a3ccb82ada64a4fcd0cc44aa3db62110b6a6c718207db61a6f224e316ff61",
+  "documentationFingerprint": "sha256:d9e88df7529d7d3b62fecc983ebed9840784d983f57ec5bd2c9e2231876cecfb",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -40050,6 +40050,226 @@
       ],
       "domain": "goods",
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "get_lease_setup",
+      "title": "Get lease setup",
+      "description": "Read lease dates, tenant and host setup, rent terms, move-in costs, and which sections are ready to review. Upload documents and send signatures from the dashboard.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "additional_tenants": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "format": "email",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 120,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "check_in_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "check_out_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "co_owner": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "email": {
+                    "format": "email",
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 120,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "email"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "currency": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "deposit_minor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_period": {
+            "enum": [
+              "prorate",
+              "full"
+            ],
+            "type": "string"
+          },
+          "guest_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guest_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_rate_minor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "move_in_costs": {
+            "properties": {
+              "deposit_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "fees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount_minor": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "note": {
+                      "maxLength": 45,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "note",
+                    "amount_minor"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "rent_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "total_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "rent_minor",
+              "deposit_minor",
+              "fees",
+              "total_minor"
+            ],
+            "type": "object"
+          },
+          "rent_due_day": {
+            "type": "integer"
+          },
+          "term": {
+            "enum": [
+              "fixed",
+              "monthly"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The current version from get_lease_setup.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "check_in_date",
+          "check_out_date",
+          "currency",
+          "move_in_costs",
+          "complete"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get lease setup"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -86927,6 +87147,261 @@
       "uiResourceUri": null
     },
     {
+      "name": "save_lease_setup",
+      "title": "Save lease setup",
+      "description": "Save one lease setup section. Date changes can update availability on connected channels. Rent, date or tenant changes can close a payment request. For the deposit use set_booking_deposit.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "step": {
+                "const": "term"
+              }
+            },
+            "required": [
+              "term",
+              "check_in_date"
+            ]
+          },
+          {
+            "properties": {
+              "step": {
+                "const": "tenants"
+              }
+            },
+            "required": [
+              "guest_name",
+              "guest_email",
+              "additional_tenants"
+            ]
+          },
+          {
+            "properties": {
+              "step": {
+                "const": "host"
+              }
+            },
+            "required": [
+              "co_owner"
+            ]
+          },
+          {
+            "properties": {
+              "step": {
+                "const": "rent"
+              }
+            },
+            "required": [
+              "monthly_rate_minor",
+              "rent_due_day",
+              "first_period"
+            ]
+          },
+          {
+            "properties": {
+              "step": {
+                "const": "move-in"
+              }
+            },
+            "required": [
+              "move_in_fees"
+            ]
+          }
+        ],
+        "properties": {
+          "additional_tenants": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "email": {
+                  "format": "email",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 120,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ],
+              "type": "object"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "check_in_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "check_out_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "co_owner": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "email": {
+                    "format": "email",
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 120,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "email"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_period": {
+            "enum": [
+              "prorate",
+              "full"
+            ],
+            "type": "string"
+          },
+          "guest_email": {
+            "format": "email",
+            "type": "string"
+          },
+          "guest_name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "monthly_rate_minor": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "move_in_fees": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "amount_minor": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "note": {
+                  "maxLength": 45,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "note",
+                "amount_minor"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "one_year": {
+            "type": "boolean"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "rent_due_day": {
+            "maximum": 31,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "step": {
+            "enum": [
+              "term",
+              "tenants",
+              "host",
+              "rent",
+              "move-in"
+            ],
+            "type": "string"
+          },
+          "term": {
+            "enum": [
+              "fixed",
+              "monthly"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The current version from get_lease_setup.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking_id",
+          "version",
+          "step"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "description": "The current version from get_lease_setup.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking_id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Save lease setup"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "effects": [
+        "publish",
+        "payment"
+      ],
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "save_media_attachment",
       "title": "Save media attachment",
       "description": "Save an image, video with poster, PDF or Markdown file, and optionally place it. A PDF in a product’s agreement slot is what guests sign when booking. checklist_product_id stores a private turnover reference photo instead.",
@@ -89302,6 +89777,11 @@
               "integer",
               "null"
             ]
+          },
+          "lease_version": {
+            "description": "Send the current get_lease_setup version to confirm this as the deposit in the lease.",
+            "minimum": 1,
+            "type": "integer"
           },
           "organization_id": {
             "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",

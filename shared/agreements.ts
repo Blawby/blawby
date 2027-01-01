@@ -2,6 +2,8 @@ import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isRecord } from '~/utils/api-clients'
 import { dateTimeFormat } from '~/utils/timezone'
+import { calendarDayOffset } from './calendar-date'
+import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation'
 
 /**
  * A booking's agreement, as the server decides it and every client renders it.
@@ -32,6 +34,10 @@ export function agreementLabel(kind: ProductKind, isLongTerm = false, locale: st
   const label = AGREEMENT_LABELS[kind]
   if (!label) throw new Error(`A ${kind} is not booked, so it has no agreement`)
   return platformText(locale, label)
+}
+
+export function isLeaseStay(stay: { check_in_date: string; check_out_date: string }) {
+  return calendarDayOffset(stay.check_in_date, stay.check_out_date) >= LONG_TERM_STAY_NIGHTS
 }
 
 /** Where one signer's signature or date goes: fractions of the page, from its top-left corner, on a 1-based page. */

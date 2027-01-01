@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { leaseTermsGuard, refuseLockedLease } from '~/server/domain/rent-settings'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { DEPOSIT_ENTRY_KINDS, DEPOSIT_METHODS, depositLabel, type BookingDeposit, type DepositEntry, type DepositEntryKind, type DepositMethod } from '~/shared/deposits'
@@ -93,17 +94,23 @@ async function depositBooking(db: DbClient, actor: DepositActor, bookingId: stri
 }
 
 /** Set the deposit the business asks for, or null for none. What was already recorded stays. */
-export async function setBookingDeposit(db: DbClient, env: GuestInboxPublicationEnv, actor: DepositActor, bookingId: string, depositMinor: unknown): Promise<BookingDeposit | null> {
+export async function setBookingDeposit(db: DbClient, env: GuestInboxPublicationEnv, actor: DepositActor, bookingId: string, depositMinor: unknown, leaseVersion?: number): Promise<BookingDeposit | null> {
   if (depositMinor !== null && (!Number.isSafeInteger(depositMinor) || (depositMinor as number) <= 0)) fail(422, 'INVALID_AMOUNT', 'deposit_minor must be a positive whole amount in the smallest currency unit, or null', 'deposit_minor')
+  if (leaseVersion !== undefined && (!Number.isSafeInteger(leaseVersion) || leaseVersion < 1)) fail(422, 'VALIDATION_ERROR', 'Open the current lease before confirming its deposit.', 'lease_version')
   const booking = await depositBooking(db, actor, bookingId)
   if (depositMinor !== null && booking.status === 'cancelled') fail(409, 'BOOKING_CANCELLED', 'This booking is cancelled, so it asks for no deposit', 'booking_id')
   const now = new Date().toISOString()
-  await executeBatch(db, [
-    { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ? AND deposit_minor IS NOT ?
-        AND (? IS NULL OR status <> 'cancelled')`, params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, depositMinor] },
+  const [, updated] = await executeBatch(db, [
+    leaseTermsGuard(actor.organizationId, bookingId, { sql: 'bookings.deposit_minor IS NOT ?', params: [depositMinor] }),
+    { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ?
+        ${leaseVersion === undefined ? '' : ", rent_settings_json = json_set(rent_settings_json, '$.lease_setup.deposit_confirmed', json('true'))"}
+      WHERE organization_id = ? AND id = ? AND (? IS NULL OR status <> 'cancelled')
+        ${leaseVersion === undefined ? 'AND deposit_minor IS NOT ?' : `AND version = ? AND status = 'confirmed' AND product_session_id IS NULL AND json_type(rent_settings_json, '$.lease_setup.term') = 'text'`} RETURNING id`,
+    params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, leaseVersion === undefined ? depositMinor : leaseVersion] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
-  ], { operation: 'Set booking deposit' })
+  ], { operation: 'Set booking deposit' }).catch(refuseLockedLease)
+  if (leaseVersion !== undefined && updated?.results.length !== 1) fail(409, 'DEPOSIT_CHANGED', 'The lease changed. Reload it.', 'deposit_minor')
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
   // Open dashboards read again what the booking owes.

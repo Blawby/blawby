@@ -30,6 +30,7 @@ import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { productCreatePane } from '~/server/utils/product-create-screen'
 import { stayHomeSetupPane } from '~/server/utils/stay-setup-screen'
+import { stayNextPane } from '~/server/utils/stay-next-screen'
 import { offeringSetupScreenPane } from '~/server/utils/offering-setup-screen'
 import { removeUnfinishedListing } from '~/server/utils/stay-home-setup-draft'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
@@ -157,6 +158,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
     : query.view === 'stay_setup' ? stayHomeSetupPane(event, slug)
+    : query.view === 'stay_next' && typeof query.product_id === 'string' ? stayNextPane(event, slug, query.product_id, query.lease === 'true')
     : query.view === 'offering_setup' ? offeringSetupScreenPane(event, slug, query)
     : query.view === 'product_create' ? productCreatePane(event, slug, query)
     : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
@@ -207,7 +209,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'website') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
   if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
   if (query.view === 'purchase') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
-  if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
+  if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent, query.phase, query.review)) } }
   if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'earnings') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })

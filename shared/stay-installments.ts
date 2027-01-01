@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isValidCalendarDate } from './calendar-date.ts'
+import { addLocalDays, isValidCalendarDate } from './calendar-date.ts'
 import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation.ts'
 import { isChannelManagedStay, type StayChannel } from './bookings.ts'
 
@@ -76,6 +76,7 @@ export const rentScheduleSchema = z.object({
   first_due_on: z.string().refine(isValidCalendarDate),
   last_due_on: z.string().refine(isValidCalendarDate).nullable(),
   stopped_on: z.string().refine(isValidCalendarDate).optional(),
+  first_period: z.enum(['prorate', 'full']).optional(),
   second_due_day: z.number().int().min(2).max(31).optional(),
   second_amount_minor: z.number().int().positive().optional(),
 }).refine(schedule => (schedule.second_due_day === undefined) === (schedule.second_amount_minor === undefined))
@@ -104,10 +105,20 @@ export function contractualRentPeriods(stay: { check_in_date: string; check_out_
   const { first_due_on: first, last_due_on: last, second_due_day: secondDay, second_amount_minor: secondAmount = 0 } = schedule
   if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0 || first < stay.check_in_date || (last !== null && (first > last || last >= stay.check_out_date)) || !Number.isSafeInteger(day)
     || day < 1 || day > 31 || (secondDay !== undefined && (day > 28 || secondDay <= day || secondAmount >= stay.monthly_rate_minor))) return null
-  if (first !== rentDueOn(first, day) && (secondDay === undefined || first !== rentDueOn(first, secondDay))) return null
   const cutoff = last !== null ? stay.check_out_date : through
   if (cutoff === undefined) throw new Error('Ongoing rent needs a projection window')
   const accepts = (due: string) => due >= first && (last === null || due <= last) && (schedule.stopped_on === undefined || due <= schedule.stopped_on)
+  if (schedule.first_period) {
+    if (first !== stay.check_in_date || secondDay !== undefined) return null
+    const periods = monthlyRatePeriods({ ...stay, check_out_date: cutoff }).map((period, index) => {
+      const due = rentDueOn(period.period_start, day)
+      const due_on = index === 0 ? first : due < period.period_end ? due : addLocalDays(period.period_end, -1)
+      const amount_minor = index === 0 && schedule.first_period === 'full' ? stay.monthly_rate_minor : period.amount_minor
+      return { ...period, due_on, amount_minor }
+    }).filter(period => accepts(period.due_on))
+    return periods.some(period => period.amount_minor === 0) ? null : periods
+  }
+  if (first !== rentDueOn(first, day) && (secondDay === undefined || first !== rentDueOn(first, secondDay))) return null
   const periods = calendarMonths(stay.check_in_date, cutoff).flatMap(month => {
     const due = rentDueOn(month.period_start, day)
     const second = secondDay === undefined ? null : rentDueOn(month.period_start, secondDay)

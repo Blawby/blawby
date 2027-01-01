@@ -65,7 +65,8 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
  * `calendar/reservation/:record_id`.
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
-  ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement', query: ['intent'] }], ['agreement/sign', 'sign', { component: 'agreement' }],
+  ['agreement', 'agreement', { index: true }], ['agreement/start', 'agreement-start'], ['agreement/prepare', 'prepare', { component: 'agreement', query: ['intent', 'phase', 'review'] }], ['agreement/sign', 'sign', { component: 'agreement' }],
+  ['agreement/setup/:step', 'lease-setup-:step', { query: ['review'], validate: { param: 'step', values: ['term', 'tenants', 'host', 'rent', 'deposit', 'move-in', 'summary'] } }],
   ['cancel', 'cancel'], ['change', 'change', { query: ['change_from'] }], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['extension_from', 'to', 'version'] }],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['home', 'home'], ['manage', 'manage'], ['payment', 'payment', { query: ['period_start', 'rent_action'] }], ['person', 'person'], ['private-note', 'private-note'], ['refund', 'refund'], ['guest-review', 'guest-review'],
@@ -112,7 +113,9 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'first-practice-area/:product_id?', id: 'offering-setup', ...OFFERING_SETUP },
   { path: 'products/first-experience', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
   { path: 'products/first-menu', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
-  { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date'], meta: { tab: 'today', back: '' } },
+  { path: 'stay-next/:product_id', id: 'stay-next', view: 'stay_next', take: ['product_id'], index: true, column: 'leaf', meta: { tab: 'catalog', back: 'products' } },
+  { path: 'stay-next/:product_id/lease', id: 'stay-next-lease', view: 'stay_next', take: ['product_id'], with: { lease: 'true' } },
+  { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date', '?lease'], meta: { tab: 'today', back: '' } },
   { path: 'calendar/stays/new', id: 'new-stay', view: 'stay_new', with: { from: 'calendar' }, take: ['?product_id', '?check_in_date', '?check_out_date'] },
   { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
@@ -216,6 +219,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('activity', 'account-activity', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] }, meta: { back: 'activity' } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
+  // A co-owner signs a lease from its emailed link, with no seat in the tenant's conversation.
+  account('leases/:conversation_id', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
   account('activity/cancelled', 'account-activity-cancelled', { index: true, meta: { dashboardFrame: true } }),
   account('activity/upcoming', 'account-activity-upcoming', { index: true, meta: { dashboardFrame: true } }),
   // A visit opened from Upcoming or Cancelled stays beside that list, and returns to it.

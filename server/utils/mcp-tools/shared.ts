@@ -790,6 +790,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   record_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
   delete_booking_deposit_entry: { ...D, effects: ['delete', 'payment'] },
   get_stay_calendar: R,
+  get_lease_setup: R,
+  save_lease_setup: { ...publicEdit, effects: ['publish', 'payment'] },
   // A receipt change can replace a Stripe invoice for the remaining monthly rent.
   record_stay_payment: { ...publicEdit, idempotentHint: true, effects: ['payment'] },
   // Messages the guest a page to pay on, closing an unpaid request before it.

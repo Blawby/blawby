@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, stayInstallments } from '~/shared/stay-installments'
+import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, stayInstallments } from '~/shared/stay-installments'
+
+test('a guided lease refuses a zero first installment but accepts a full first month', () => {
+  const stay = { check_in_date: '2027-01-31', check_out_date: '2027-02-28', monthly_rate_minor: 1 }
+  const schedule = { first_due_on: stay.check_in_date, last_due_on: '2027-02-27' }
+  assert.equal(contractualRentPeriods(stay, 1, { ...schedule, first_period: 'prorate' }), null)
+  assert.deepEqual(contractualRentPeriods(stay, 1, { ...schedule, first_period: 'full' })?.map(period => [period.due_on, period.amount_minor]),
+    [['2027-01-31', 1], ['2027-02-01', 1]])
+})
 
 function nights(from: string, count: number, price = (_: string) => 5_000) {
   return Array.from({ length: count }, (_, index) => {

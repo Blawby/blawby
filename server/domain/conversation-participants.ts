@@ -238,6 +238,27 @@ export async function acceptConversationGuestInvite(db: DbClient, env: GuestInbo
   return invite
 }
 
+/**
+ * An address taken off a stay, such as a mistyped one: its invitations end and whoever accepted one leaves the conversation. The booking
+ * account keeps its seat. The last statement returns the accounts removed. `guard` holds both writes to the edit they belong to.
+ */
+export function revokeGuestAddressQueries(organizationId: string, bookingId: string, emails: string[], now: string, guard: { query: string; params: unknown[] }): BatchQuery[] {
+  const addressed = `SELECT i.accepted_user_id FROM conversation_guest_invites i JOIN conversations c ON c.id = i.conversation_id AND c.organization_id = i.organization_id
+    WHERE c.organization_id = ? AND c.booking_id = ? AND c.kind = 'booking' AND i.accepted_user_id IS NOT NULL AND c.user_id IS NOT i.accepted_user_id
+      AND i.email IN (SELECT value FROM json_each(?))`
+  const conversation = "SELECT id FROM conversations WHERE organization_id = ? AND booking_id = ? AND kind = 'booking'"
+  const list = JSON.stringify(emails)
+  return [{
+    query: `UPDATE conversation_guest_invites SET expires_at = ? WHERE organization_id = ? AND conversation_id IN (${conversation}) AND expires_at > ?
+      AND email IN (SELECT value FROM json_each(?)) AND ${guard.query}`,
+    params: [now, organizationId, organizationId, bookingId, now, list, ...guard.params],
+  }, {
+    query: `DELETE FROM conversation_participants WHERE organization_id = ? AND conversation_id IN (${conversation}) AND role = 'guest'
+      AND user_id IN (${addressed}) AND ${guard.query} RETURNING user_id, conversation_id`,
+    params: [organizationId, organizationId, bookingId, organizationId, bookingId, list, ...guard.params],
+  }]
+}
+
 /** Revoke a companion's access while preserving the booking account's seat. */
 export async function removeConversationGuest(db: DbClient, env: GuestInboxPublicationEnv, input: { conversationId: string; organizationId: string; userId: string } & ({ travelerUserId: string } | { invitationId: string })) {
   const { conversationId, organizationId, userId } = input

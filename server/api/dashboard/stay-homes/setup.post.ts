@@ -74,7 +74,9 @@ export default defineHandler(async (event) => {
     if (!isStayAmenityCodes(parsed.data.amenities)) return invalid('amenities', 'Choose amenities from the listing options')
     return parsed.data
   }
-  const savedHome = (home: Awaited<ReturnType<typeof readStayHome>>) => jsonResponse({ home, to: firstHomeSetupPath(organization.slug) }, { status: 201 })
+  const savedHome = (home: Awaited<ReturnType<typeof readStayHome>>) => jsonResponse({ home, to: body.after_setup === 'next'
+    ? `/dashboard/${encodeURIComponent(organization.slug)}/stay-next/${encodeURIComponent(home.product_id)}`
+    : firstHomeSetupPath(organization.slug) }, { status: 201 })
   const completedHome = finishing && key && key.length <= 200
     ? await readCreationRecord(db, creationDedupeKey('product', organization.id, key))
     : null

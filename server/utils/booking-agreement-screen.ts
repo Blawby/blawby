@@ -1,17 +1,19 @@
 import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingLeafLinks, bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
-import { MAX_AGREEMENT_BYTES } from '~/server/domain/agreements'
-import { agreementLabel, type BookingAgreement } from '~/shared/agreements'
+import { agreementUploadBytes, MAX_AGREEMENT_BYTES, MAX_AGREEMENT_FILES } from '~/server/domain/agreements'
+import { leaseSetupCompletion, leaseSetupFrom, leaseSetupQuery } from '~/server/domain/lease-setup'
+import { agreementLabel, isLeaseStay, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
 import type { AgreementScreen } from '~/shared/booking-agreement-screen'
-import { childAddress } from '~/shared/dashboard-route'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { requireManager, stayAccessFor } from '~/server/domain/stays'
 
 const PREPARE_LABELS = [
   'document_open_failed', 'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
@@ -22,6 +24,7 @@ const PREPARE_LABELS = [
   'agreement_add_own_signature', 'agreement_add_signature', 'agreement_signatures_placed', 'this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here',
   'the_template_could_not_be_filled_from_this_booking', 'the_document_could_not_be_sent', 'page_value_1_could_not_be_shown', 'the_pages_could_not_be_shown',
   'agreement_host_last', 'cancel', 'add_a_copy_that_was_already_signed', 'uploading', 'the_signed_copy_could_not_be_added', 'add_a_signed_copy', 'loading_document_review',
+  'add_a_pdf', 'lease_upload_in_order', 'lease_packet_could_not_be_opened', 'lease_documents', 'lease_use_template', 'next',
 ] as const
 export const SIGN_LABELS = [
   'document_open_failed', 'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
@@ -45,23 +48,28 @@ const agreementEndpoints = (conversation: string) => {
 export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string }): AgreementScreen {
   const { agreement, conversation, back } = input
   const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
-  if (!agreement?.can_sign) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
+  if (!agreement?.can_sign) return { ...screen, ...(agreement && { document_url: agreement.signed_url ?? agreement.url }),
+    labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign'), review_pdf: platformText(locale, 'cms.review_pdf') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
   return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '' } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
-export function bookingAgreementPane(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown): MemberPane<AgreementScreen> {
+export function bookingAgreementPane(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown, phase?: unknown, review?: unknown): MemberPane<AgreementScreen> {
   if (mode !== 'prepare' && mode !== 'sign') throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
-  return bookingPane(event, slug, bookingId, ({ read }) => agreementDocument(event, slug, bookingId, mode, intent, read))
+  const setup = mode === 'prepare' && (phase === 'document' || phase === 'fields')
+  return bookingPane(event, slug, bookingId, async ({ read, member, rows }) => {
+    if (setup) requireManager(await stayAccessFor(memberAccessPrincipal(member.organization, { env: member.env, event })))
+    return agreementDocument(event, slug, bookingId, mode, intent, read, setup ? leaseSetupFrom(rows[0]?.results[0]) : undefined, phase, review === 'true')
+  }, setup ? [leaseSetupQuery(BATCH_VIEWER.organization, bookingId)] : [])
 }
 
-function agreementDocument(event: H3Event, slug: string, bookingId: string, mode: 'prepare' | 'sign', intent: unknown, read: BookingDraw['read']): AgreementScreen {
+function agreementDocument(event: H3Event, slug: string, bookingId: string, mode: 'prepare' | 'sign', intent: unknown, read: BookingDraw['read'], setup: ReturnType<typeof leaseSetupFrom> | undefined, phase: unknown, review: boolean): AgreementScreen {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const record = read.booking
-  const back = bookingScreenBase(event, slug, bookingId)
+  const { back, bookingChild } = bookingLeafLinks(event, slug, bookingId)
   const conversation = 'conversation_id' in record && typeof record.conversation_id === 'string' ? record.conversation_id : null
   if (!conversation || !('agreement' in record) || record.agreement === undefined) throw new HTTPError({ statusCode: 404, message: t('this_booking_has_no_agreement_you_can_manage') })
   const night = record.unit === 'nights' && 'check_in_date' in record ? record : null
@@ -69,24 +77,45 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
   const kind = night ? 'stay' : timed?.product_kind
   if (!kind) throw new HTTPError({ statusCode: 404, message: 'This booking has no agreement' })
+  const lease = night !== null && isLeaseStay(night)
   const endpoints = agreementEndpoints(conversation)
   const labelsFor = (keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, t(key, SLOTS)]))
   const agreement = record.agreement
   if (mode === 'sign') return agreementSignScreen(locale, { agreement, conversation, back })
-  const label = agreement?.label ?? agreementLabel(kind, false, locale)
+  const label = agreementLabel(kind, lease, locale)
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   if (!signers) throw new HTTPError({ statusCode: 403, message: t('this_booking_has_no_agreement_you_can_manage') })
   const day = (date: string) => formatCalendarDate(date, locale)
   const term = night
     ? [{ label: t('check_in'), value: day(night.check_in_date), detail: home?.check_in_time ? formatTime(home.check_in_time, locale) : null },
-      { label: t('checkout'), value: day(night.check_out_date), detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : null }]
+      { label: t('checkout'), value: setup?.month_to_month || night.ongoing_rent ? t('lease_month_to_month') : day(night.check_out_date), detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : null }]
     : timed ? [{ label: t('date'), value: day(timed.booking_date), detail: null }, ...timed.booking_time ? [{ label: t('time'), value: formatTime(timed.booking_time, locale), detail: null }] : []] : []
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (deposit && !isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
-    signers, template: 'agreement_template' in record && record.agreement_template === true, term,
+  const packet = `/api/messages/${encodeURIComponent(conversation)}/agreement/packet`
+  const summary = bookingChild('agreement/setup/summary')
+  const source = setup?.lease_setup.document
+  const fields = setup && phase === 'fields'
+  if (fields && (source?.intent !== 'send' || !Object.values(leaseSetupCompletion(setup)).every(Boolean))) throw new HTTPError({ statusCode: 422, message: t('lease_finish_setup_first') })
+  const agreementBack = setup && phase === 'document' ? review ? summary : bookingChild('agreement/start') : setup ? bookingChild('agreement') : back
+  const emailSigner = (person: { email: string; name: string }, role: 'guest' | 'host') => ({ key: `email:${person.email}`, name: person.name, role })
+  const tenantSigner = (person: { email: string; name: string }) => {
+    const seated = signers.find(signer => signer.role === 'guest' && signer.email === person.email.toLowerCase())
+    return seated ? { key: seated.key, role: 'guest' as const, name: person.name } : emailSigner(person, 'guest')
+  }
+  const chosen = fields && setup.guest_name && setup.guest_email ? [tenantSigner({ name: setup.guest_name, email: setup.guest_email }),
+    ...(setup.lease_setup.additional_tenants ?? []).map(tenantSigner),
+    ...(setup.lease_setup.co_owner ? [emailSigner(setup.lease_setup.co_owner, 'host')] : []), ...signers.filter(person => person.role === 'host')]
+    : signers
+  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: agreementBack, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints,
+    ...(setup && phase === 'document' && { lease_upload: { path: packet, next_to: review ? summary : bookingChild('agreement/setup/term'), max_files: MAX_AGREEMENT_FILES, version: setup.version,
+      limit_note: intent === 'store' ? t('lease_upload_limit_store', { value_1: agreementUploadBytes(1, true) / (1024 * 1024), value_2: agreementUploadBytes(2, true) / (1024 * 1024) })
+        : t('lease_upload_limit', { value_1: agreementUploadBytes(2, false) / (1024 * 1024) }) } }),
+    ...(fields && { lease_fields: { packet_path: source?.source === 'uploaded' ? packet : null, file_name: source?.source === 'uploaded' ? source.file_name : null, summary_to: summary, version: setup.version } }),
+    prepare: {
+    signers: chosen, template: fields ? source?.source === 'template' : 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
-      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: childAddress(back, 'deposit') } : null,
+      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: bookingChild('deposit') } : null,
     field_sizes: { signature: { width: 0.36, height: 0.05 }, date: { width: 0.18, height: 0.05 } },
   } }
 }

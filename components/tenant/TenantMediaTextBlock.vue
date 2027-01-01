@@ -1,4 +1,13 @@
 <template>
+  <DefineFeatures>
+    <dl class="mt-8 space-y-6">
+      <div v-for="feature in features" :key="feature.name">
+        <dt class="tenant-display text-xl font-bold text-highlighted">{{ feature.name }}</dt>
+        <dd class="mt-2 text-sm leading-6 text-muted">{{ feature.desc }}</dd>
+      </div>
+    </dl>
+  </DefineFeatures>
+
   <!-- A video, with any pictures under it, beside a list of points -->
   <section v-if="!wideImage && (block.data.video_url || features.length)" class="relative isolate overflow-hidden bg-elevated py-20" data-parity-section="approach">
     <div class="tenant-container">
@@ -8,12 +17,7 @@
             <h2 class="tenant-display text-3xl font-bold text-highlighted sm:text-4xl">{{ title }}</h2>
             <p v-if="accent" class="mt-2"><strong class="relative whitespace-nowrap tenant-display text-3xl font-bold text-primary sm:text-4xl">{{ accent }}</strong></p>
           </div>
-          <dl v-if="features.length" class="mt-8 space-y-6">
-            <div v-for="feature in features" :key="feature.name">
-              <dt class="tenant-display text-xl font-bold text-highlighted">{{ feature.name }}</dt>
-              <dd class="mt-2 text-sm leading-6 text-muted">{{ feature.desc }}</dd>
-            </div>
-          </dl>
+          <FeatureList v-if="features.length" />
           <div v-else-if="body" class="mt-6 text-base leading-relaxed text-muted">
             <p>{{ body }}</p>
           </div>
@@ -39,7 +43,7 @@
   </section>
 
   <!-- Image alongside story text -->
-  <section v-else-if="title || body || details" :class="wideImage ? 'py-16 sm:py-24' : 'py-20'" data-parity-section="brand-story">
+  <section v-else-if="title || body || details || features.length" :class="wideImage ? 'py-16 sm:py-24' : 'py-20'" data-parity-section="brand-story">
     <div class="tenant-container">
       <div :class="image && (wideImage ? 'grid items-start gap-14 sm:gap-16 lg:grid-cols-7 lg:gap-8 xl:gap-16' : 'grid gap-16 lg:grid-cols-2 lg:items-center')">
         <div v-if="image" class="overflow-hidden bg-muted" :class="wideImage ? 'rounded-lg lg:col-span-4' : 'rounded-2xl shadow-md'">
@@ -81,6 +85,7 @@
             >{{ action.label }}</TenantButton>
           </div>
           <TenantPageMarkdown v-if="details" :content="details" class="prose prose-sm mt-10 max-w-none border-t border-default pt-10 text-muted prose-headings:text-sm prose-headings:text-highlighted" />
+          <FeatureList v-if="features.length" />
         </div>
       </div>
     </div>
@@ -90,6 +95,7 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
+import { createReusableTemplate } from '@vueuse/core'
 import { blockText, blockTextOrNull, blockRecords, blockMedia } from '~/utils/tenant-page-block-data'
 import { isInternalRoute, siteHref } from '~/shared/site-link'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
@@ -97,6 +103,7 @@ import MediaPreview from '~/components/MediaPreview.vue'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { localePath, t } = useI18n()
+const [DefineFeatures, FeatureList] = createReusableTemplate()
 
 const title = computed(() => blockText(props.block.data.title))
 const accent = computed(() => blockTextOrNull(props.block.data.accent))

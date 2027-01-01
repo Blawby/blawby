@@ -16,7 +16,7 @@ import { listingGrantJoin, listingGrantSql, listingLevelSql } from '~/server/dom
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 import { PUBLIC_PROVIDER_JSON_SQL, PUBLISHED_PROFILE_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
-import { bookChannelConversationGuest, reconcileGuestListingParticipants } from '~/server/domain/conversation-participants'
+import { bookChannelConversationGuest, reconcileGuestListingParticipants, revokeGuestAddressQueries } from '~/server/domain/conversation-participants'
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
@@ -62,7 +62,7 @@ import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/
 import { assertBookingBatchWrite, bookingBatchWriteRefused, requireBookingConfig } from '~/server/utils/availability'
 import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/server/domain/guest-threads/opening'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
-import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
+import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishDashboardInvalidation, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
 import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
@@ -3599,7 +3599,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : settings.rent_due_day
   const enteredSchedule = lease?.schedule ?? (input.rent_full_installments === undefined ? settings.rent_schedule
     : input.rent_full_installments === false ? undefined : readFullRentSchedule(input, settings.rent_schedule))
-  const datedSchedule = enteredSchedule?.first_period && input.rent_full_installments === undefined && !lease?.schedule ? { ...enteredSchedule,
+  const movesDates = (input.check_in_date !== undefined && input.check_in_date !== before.check_in_date) || (input.check_out_date !== undefined && input.check_out_date !== before.check_out_date)
+  const datedSchedule = enteredSchedule?.first_period && movesDates && input.rent_full_installments === undefined && !lease?.schedule ? { ...enteredSchedule,
     first_due_on: input.check_in_date === undefined ? before.check_in_date : date(input.check_in_date, 'check_in_date'),
     last_due_on: enteredSchedule.last_due_on === null ? null : addLocalDays(input.check_out_date === undefined ? before.check_out_date : date(input.check_out_date, 'check_out_date'), -1),
   } : enteredSchedule
@@ -3676,6 +3677,12 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   // New dates or a new total change what a lease owes each month, and what a stay paid at once still owes.
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: editedMoney,
     guard: { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] } })
+  // An address taken off the stay, as a mistyped one corrected, loses its invitation with the same write.
+  const addresses = (email: string | null, setup: typeof settings.lease_setup) => [email?.toLowerCase(), ...setup?.additional_tenants?.map(person => person.email) ?? [], setup?.co_owner?.email]
+  const kept = new Set(addresses(fields.guest_email, lease?.setup ?? settings.lease_setup))
+  const dropped = addresses(before.guest_email, settings.lease_setup).filter((email): email is string => Boolean(email) && !kept.has(email))
+  const revoke = dropped.length ? revokeGuestAddressQueries(access.organizationId, stayId, dropped, now,
+    { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] }) : []
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeTurnoverBatch(db, [
@@ -3695,6 +3702,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: home.location_id, guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
+      ...revoke,
       ...(nightsChanged ? reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: current.product_id, ...window,
         check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook) : []),
       ...turnovers.queries,
@@ -3710,7 +3718,11 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   }
   if (!versionChanged(rentChanged ? results.slice(1) : results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
   const stay = stayDetailFrom(access, results.at(-1)?.results[0])
+  // The removals are the second statement of `revoke`, which follows the update, its event and the contact.
+  const removed = revoke.length ? results[(rentChanged ? 1 : 0) + 4]!.results as { user_id: string; conversation_id: string }[] : []
   try {
+    for (const seat of removed) await publishDashboardInvalidation(env, { type: 'CONVERSATION_LEAVE', conversation_id: seat.conversation_id,
+      organization_id: access.organizationId, user_id: seat.user_id, event_id: crypto.randomUUID(), occurred_at: now })
     if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
       await scheduleBusinessWake(env, access.organizationId, 'rent', Date.parse(now))
     }

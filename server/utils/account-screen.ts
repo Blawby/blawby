@@ -1,4 +1,5 @@
 import { isAPIError } from 'better-auth/api'
+import { accountLeaseSignScreen } from '~/server/utils/lease-signer-screen'
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
@@ -750,6 +751,9 @@ export function accountScreenPane(event: H3Event, view: AccountScreenView, inclu
       if (view.startsWith('booking-sign:')) {
         const signing = prepareAccountAgreementSign(event, user, view.slice('booking-sign:'.length))
         return { queries: signing.queries, read: (session, rows) => signing.read(session.user, rows) }
+      }
+      if (view.startsWith('lease-sign:')) {
+        return { queries: [], read: session => accountLeaseSignScreen(event, env, session.user, view.slice('lease-sign:'.length)) }
       }
       const plan = prepareAccountScreen(event, env, view, user, includeMemberships, params)
       return { queries: plan.queries, ...'opens' in plan && plan.opens ? { opens: plan.opens } : {}, async read(session, rows) {

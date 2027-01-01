@@ -20,7 +20,8 @@ import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/ho
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
-import { readBookingAgreement, readLeasePacket, saveLeasePacket, sendAgreement } from '../../server/domain/agreements.ts'
+import { leaseSignerConversation, readBookingAgreement, readLeasePacket, saveLeasePacket, sendAgreement, signAgreement } from '../../server/domain/agreements.ts'
+import { leaseEntryDocument } from '../../server/utils/lease-setup-screen.ts'
 import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } from '../../server/domain/lease-setup.ts'
 import { PDFDocument } from 'pdf-lib'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
@@ -3694,6 +3695,87 @@ test('an arrival is readied by the preceding confirmed stay’s clean while a re
     assert.equal(declined.ok, true)
     assert.equal((await getStay(db, manager, held.id)).status, 'cancelled')
     assert.equal((await getStay(db, manager, arriving.id)).readiness?.task_id, clean)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a long stay with rent in use keeps it: direct lease actions, locked wizard steps and a co-owner without a seat', async () => {
+  const { db, env, runtime } = await boot()
+  try {
+    const loft = await home(db, env, { name: 'Loft', location: 'cabin-site' })
+    const first = nextRentMonth(localDateAt(new Date(), 'America/Denver'))
+    const stay = await createStay(db, env, manager, { ...guest, product_id: loft.id, idempotency_key: 'split-lease', check_in_date: first, check_out_date: nextRentMonth(nextRentMonth(first)) })
+    await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 200_000, rent_due_day: 1, rent_full_installments: true,
+      rent_first_due_on: first, rent_last_due_on: addLocalDays(nextRentMonth(first), 14), rent_second_due_day: 15, rent_second_amount_minor: 80_000 }, 'en')
+    await recordStayPayment(db, env, manager, stay.id, { idempotency_key: 'second-part', amount_minor: 80_000, period_start: addLocalDays(first, 14), method: 'bank_transfer', paid_on: first })
+    const before = await getStay(db, manager, stay.id)
+
+    // The stay's own empty lease screen still sends or stores without the setup.
+    const entry = leaseEntryDocument({ back: '/back', bookingChild: (leaf: string, query: Record<string, string> = {}) => `${leaf}?${new URLSearchParams(query)}` } as never, key => key, false)
+    assert.deepEqual(entry.rows?.map(row => row.to), ['agreement/prepare?', 'agreement/prepare?intent=store'])
+
+    let version = before.version
+    const save = async (step: string, data: Record<string, unknown>) => {
+      ({ version } = await saveLeaseSetup(db, env, manager, stay.id, { step, version, ...data }))
+    }
+    const term = { term: 'fixed', check_in_date: before.check_in_date, check_out_date: before.check_out_date }
+    await save('term', term)
+    await save('rent', { monthly_rate_minor: 200_000, rent_due_day: 1, first_period: 'prorate' })
+    await assert.rejects(save('rent', { monthly_rate_minor: 150_000, rent_due_day: 1, first_period: 'prorate' }), { status: 409 })
+    const kept = await getStay(db, manager, stay.id)
+    assert.deepEqual(kept.installments, before.installments)
+    assert.equal(kept.balance_minor, before.balance_minor)
+
+    const coOwnerEmail = `${OUTSIDER}@example.test`
+    await save('tenants', { guest_name: 'Primary Tenant', guest_email: guest.guest_email, additional_tenants: [] })
+    await save('host', { co_owner: { name: 'Co-owner', email: coOwnerEmail } })
+    await setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 4000, version)
+    version = (await getStay(db, manager, stay.id)).version
+
+    const membership = await resolveOrganizationMembership(env, { userId: OWNER, organizationId: ORG })
+    assert.ok(membership)
+    const conversation = await assertConversationAccess(db, memberAccessPrincipal(membership, { env }), stay.conversation_id)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([600, 800])
+    const file = new File([new Uint8Array(await pdf.save())], 'lease.pdf', { type: 'application/pdf' })
+    const signers = [{ key: `email:${guest.guest_email}`, name: 'Primary Tenant', role: 'guest' as const },
+      { key: `email:${coOwnerEmail}`, name: 'Co-owner', role: 'host' as const }, { key: `user:${OWNER}`, name: 'Host', role: 'host' as const }]
+    // Sent straight from the stay, as before the setup existed.
+    await sendAgreement(env, conversation, { userId: OWNER, name: 'Host' }, { file, signers,
+      fields: signers.map((signer, index) => ({ signer_key: signer.key, kind: 'signature' as const, page: 1, x: 0.1, y: 0.1 + index * 0.15, width: 0.2, height: 0.05 })) })
+
+    await assert.rejects(save('term', { ...term, check_out_date: addLocalDays(before.check_out_date, 5) }), { status: 409 })
+    await assert.rejects(setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 9000, version), { status: 409 })
+    await save('term', term)
+    const out = await getStay(db, manager, stay.id)
+    assert.deepEqual([out.check_out_date, (await readBookingDeposit(db, ORG, stay.id))?.required_minor], [before.check_out_date, 4000])
+    version = out.version
+
+    // The co-owner is emailed no seat in the tenant's conversation, and still reads and signs the lease.
+    const invited = await db.prepare('SELECT email FROM conversation_guest_invites WHERE conversation_id = ?').bind(conversation.id).all<{ email: string }>()
+    assert.deepEqual(invited.results.map(row => row.email), [guest.guest_email])
+    const signerConversation = await leaseSignerConversation(db, conversation.id, coOwnerEmail)
+    assert.ok(signerConversation)
+    assert.equal(await leaseSignerConversation(db, conversation.id, 'stranger@example.test'), null)
+    const asTenant = { userId: OUTSIDER, verifiedEmail: guest.guest_email, canManage: false, guest: true }
+    const asCoOwner = { userId: OUTSIDER, verifiedEmail: coOwnerEmail, canManage: false, guest: false }
+    for (const viewer of [asTenant, asCoOwner]) {
+      const { agreement } = await readBookingAgreement(env, signerConversation, viewer, { userId: OUTSIDER, name: 'Signer' })
+      await signAgreement(env, signerConversation, viewer, { documentId: agreement!.document_id, typedName: 'Signer Name', consent: true, ip: null, userAgent: null })
+    }
+    const read = await readBookingAgreement(env, conversation, { userId: OWNER, verifiedEmail: null, canManage: true, guest: false }, { userId: OWNER, name: 'Host' })
+    assert.equal(read.agreement?.signers.find(signer => signer.key === `email:${coOwnerEmail}`)?.signed_name, 'Signer Name')
+    const seat = await db.prepare('SELECT COUNT(*) AS seats FROM conversation_participants WHERE conversation_id = ? AND user_id = ?').bind(conversation.id, OUTSIDER).first<{ seats: number }>()
+    assert.equal(seat?.seats, 0)
+
+    // A corrected address ends what was sent to the wrong one.
+    await save('tenants', { guest_name: 'Primary Tenant', guest_email: 'corrected@example.test', additional_tenants: [] })
+    const live = await db.prepare('SELECT COUNT(*) AS live FROM conversation_guest_invites WHERE conversation_id = ? AND email = ? AND expires_at > ?')
+      .bind(conversation.id, guest.guest_email, new Date().toISOString()).first<{ live: number }>()
+    assert.equal(live?.live, 0)
+    await save('host', { co_owner: { name: 'Co-owner', email: 'right-co-owner@example.test' } })
+    assert.equal(await leaseSignerConversation(db, conversation.id, coOwnerEmail), null)
   } finally {
     await runtime.dispose()
   }

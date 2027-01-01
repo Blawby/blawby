@@ -16,7 +16,7 @@ import type { ProductKind } from '~/shared/product-details'
 import { STAY_BOOKED_POLICIES, bookedPolicyTerms, type StayBookedPolicy } from '~/shared/stay-cancellation'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { localDateAt } from '~/utils/timezone'
-import { rentSettings } from '~/server/domain/rent-settings'
+import { isMonthToMonth, rentSettings } from '~/server/domain/rent-settings'
 import { contractualRentPeriods, enteredStayInstallments, rentProjectionEnd, type StayInstallment } from '~/shared/stay-installments'
 import type { StayChannel } from '~/shared/bookings'
 
@@ -139,7 +139,15 @@ function cancellationText(facts: Facts): string {
 function paymentSchedule(facts: Facts, money: (minor: number | null) => string | undefined): string | undefined {
   if (facts.kind !== 'stay') return undefined
   const localDay = (at: string) => at.length === 10 ? at : localDateAt(new Date(at), facts.timezone)
-  const { rent_schedule: schedule, rent_due_day: dueDay } = rentSettings(facts.rent_settings_json)
+  const settings = rentSettings(facts.rent_settings_json)
+  const { rent_schedule: schedule, rent_due_day: dueDay } = settings
+  if (isMonthToMonth(settings)) {
+    if (!schedule || !dueDay || !facts.monthly_rate_minor) return undefined
+    const [first] = contractualRentPeriods({ check_in_date: localDay(facts.starts_at), check_out_date: localDay(facts.ends_at), monthly_rate_minor: facts.monthly_rate_minor }, dueDay, schedule,
+      rentProjectionEnd(schedule.first_due_on)) ?? []
+    if (!first) throw new Error('The signed rent schedule does not match its reservation')
+    return `${day(first.due_on, facts.timezone)}: ${money(first.amount_minor)}; then ${money(facts.monthly_rate_minor)} due on day ${dueDay} of each month, month-to-month`
+  }
   if (schedule && !facts.installments_json && facts.monthly_rate_minor && dueDay) {
     const periods = contractualRentPeriods({ check_in_date: localDay(facts.starts_at), check_out_date: localDay(facts.ends_at), monthly_rate_minor: facts.monthly_rate_minor }, dueDay, schedule,
       schedule.first_period ? localDay(facts.ends_at) : rentProjectionEnd(schedule.first_due_on))
@@ -156,12 +164,13 @@ function paymentSchedule(facts: Facts, money: (minor: number | null) => string |
 /** What each field reads from this booking; a field the booking cannot fill has no entry. */
 function fieldValues(facts: Facts, hostName: string): Partial<Record<AgreementTemplateField, string>> {
   const money = (minor: number | null) => minor !== null && isCurrencyCode(facts.currency) ? formatMinorAmount(minor, facts.currency) : undefined
+  const monthly = facts.kind === 'stay' && isMonthToMonth(rentSettings(facts.rent_settings_json))
   const address = formatPostalAddress(parsePostalAddress(facts.address ? JSON.parse(facts.address) : null))
   const values: Partial<Record<AgreementTemplateField, string | undefined>> = {
     business_name: facts.business_name, client_name: facts.client_name?.trim() || undefined, client_email: facts.client_email?.trim() || undefined,
     host_name: hostName.trim() || undefined, offering: facts.offering, address: address || undefined,
-    start_date: day(facts.starts_at, facts.timezone), end_date: day(facts.ends_at, facts.timezone),
-    price: money(facts.total_minor), payment_schedule: paymentSchedule(facts, money), deposit: money(facts.deposit_minor), cancellation_policy: cancellationText(facts),
+    start_date: day(facts.starts_at, facts.timezone), end_date: monthly ? 'month-to-month' : day(facts.ends_at, facts.timezone),
+    price: monthly ? facts.monthly_rate_minor === null ? undefined : `${money(facts.monthly_rate_minor)} per month` : money(facts.total_minor), payment_schedule: paymentSchedule(facts, money), deposit: money(facts.deposit_minor), cancellation_policy: cancellationText(facts),
     today: new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: facts.timezone }).format(new Date()),
   }
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<Record<AgreementTemplateField, string>>

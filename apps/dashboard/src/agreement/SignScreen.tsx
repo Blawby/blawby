@@ -22,8 +22,21 @@ export function AgreementSignScreen({ host, documentPath, colorScheme, initialDo
   const { screen, failure } = useAgreementScreen(host, documentPath, 'sign', { initialDocument, served })
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
   if (!screen) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
-  if (!screen.sign) return <View style={{ padding: 16 }}><EmptyPanel title={words(screen)('agreement_nothing_to_sign')} ink={ink} /></View>
+  if (!screen.sign) return <NothingToSign host={host} screen={screen} ink={ink} />
   return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} ink={ink} />
+}
+
+/** A signer whose turn has not come, or who has signed, still reads the document. */
+function NothingToSign({ host, screen, ink }: { host: DashboardProps['host']; screen: AgreementScreen; ink: Ink }) {
+  const say = useMessage()
+  const t = words(screen)
+  const [error, setError] = useState('')
+  const url = screen.document_url
+  return <View style={{ padding: 16, gap: 12 }}>
+    <EmptyPanel title={t('agreement_nothing_to_sign')} ink={ink} />
+    {error ? <Failure ink={ink} message={error} /> : null}
+    {url ? <Button ink={ink} label={t('review_pdf')} onPress={() => void host.openRoute({ to: url, presentation: 'external' }).catch(cause => setError(say(cause)))} /> : null}
+  </View>
 }
 
 function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; ink: Ink }) {

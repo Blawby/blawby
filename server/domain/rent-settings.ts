@@ -43,6 +43,15 @@ export const rentSettingsSchema = z.object({
 })
 export type RentSettings = z.infer<typeof rentSettingsSchema>
 
+/** A lease that renews by the month has no end date: its stay's checkout only holds nights on the calendar. */
+export const isMonthToMonth = (settings: RentSettings) => settings.lease_setup?.term === 'monthly' || settings.rent_schedule?.last_due_on === null
+
+/** Whether a conversation's lease is out for signature or signed: a document sent or stored and not withdrawn, or the listing's own signed. */
+export const leaseOutSql = (conversation: string) => `EXISTS (SELECT 1 FROM messages sent WHERE sent.conversation_id = ${conversation}
+  AND ((sent.event_name IN ('agreement.sent', 'agreement.stored') AND NOT EXISTS (SELECT 1 FROM messages withdrawn WHERE withdrawn.conversation_id = sent.conversation_id
+    AND withdrawn.event_name = 'agreement.cancelled' AND json_extract(withdrawn.payload_json, '$.request_id') = sent.id))
+    OR (sent.event_name = 'agreement.signed' AND json_extract(sent.payload_json, '$.request_id') IS NULL)))`
+
 export function rentSettings(value: string | null): RentSettings {
   return value === null ? {} : rentSettingsSchema.parse(JSON.parse(value))
 }

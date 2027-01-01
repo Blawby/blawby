@@ -4,7 +4,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { bookingLeafLinks, bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
-import { MAX_AGREEMENT_BYTES, MAX_AGREEMENT_FILES } from '~/server/domain/agreements'
+import { agreementUploadBytes, MAX_AGREEMENT_BYTES, MAX_AGREEMENT_FILES } from '~/server/domain/agreements'
 import { leaseSetupCompletion, leaseSetupFrom, leaseSetupQuery } from '~/server/domain/lease-setup'
 import { agreementLabel, isLeaseStay, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
@@ -48,7 +48,8 @@ const agreementEndpoints = (conversation: string) => {
 export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string }): AgreementScreen {
   const { agreement, conversation, back } = input
   const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
-  if (!agreement?.can_sign) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
+  if (!agreement?.can_sign) return { ...screen, ...(agreement && { document_url: agreement.signed_url ?? agreement.url }),
+    labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign'), review_pdf: platformText(locale, 'cms.review_pdf') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
   return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '' } }
@@ -87,7 +88,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const day = (date: string) => formatCalendarDate(date, locale)
   const term = night
     ? [{ label: t('check_in'), value: day(night.check_in_date), detail: home?.check_in_time ? formatTime(home.check_in_time, locale) : null },
-      { label: t('checkout'), value: day(night.check_out_date), detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : null }]
+      { label: t('checkout'), value: setup?.month_to_month || night.ongoing_rent ? t('lease_month_to_month') : day(night.check_out_date), detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : null }]
     : timed ? [{ label: t('date'), value: day(timed.booking_date), detail: null }, ...timed.booking_time ? [{ label: t('time'), value: formatTime(timed.booking_time, locale), detail: null }] : []] : []
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (deposit && !isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
@@ -107,7 +108,9 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
     ...(setup.lease_setup.co_owner ? [emailSigner(setup.lease_setup.co_owner, 'host')] : []), ...signers.filter(person => person.role === 'host')]
     : signers
   return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: agreementBack, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints,
-    ...(setup && phase === 'document' && { lease_upload: { path: packet, next_to: review ? summary : bookingChild('agreement/setup/term'), max_files: MAX_AGREEMENT_FILES, version: setup.version } }),
+    ...(setup && phase === 'document' && { lease_upload: { path: packet, next_to: review ? summary : bookingChild('agreement/setup/term'), max_files: MAX_AGREEMENT_FILES, version: setup.version,
+      limit_note: intent === 'store' ? t('lease_upload_limit_store', { value_1: agreementUploadBytes(1, true) / (1024 * 1024), value_2: agreementUploadBytes(2, true) / (1024 * 1024) })
+        : t('lease_upload_limit', { value_1: agreementUploadBytes(2, false) / (1024 * 1024) }) } }),
     ...(fields && { lease_fields: { packet_path: source?.source === 'uploaded' ? packet : null, file_name: source?.source === 'uploaded' ? source.file_name : null, summary_to: summary, version: setup.version } }),
     prepare: {
     signers: chosen, template: fields ? source?.source === 'template' : 'agreement_template' in record && record.agreement_template === true, term,

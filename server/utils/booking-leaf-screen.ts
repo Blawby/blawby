@@ -461,8 +461,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
     if (agreement.can_manage && agreement.status !== 'signed') {
       rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send',
-        to: bookingChild(guidesLease ? 'agreement/start' : 'agreement/prepare') })
-      if (!guidesLease) rows.push({ id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
+        to: bookingChild('agreement/prepare') })
+      rows.push({ id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
       if (agreement.source === 'booking') {
         const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
         rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',

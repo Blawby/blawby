@@ -27,7 +27,7 @@ export default defineHandler(async event => {
   const query = getQuery(event)
   const locale = applicationLocale(event)
   const view = screenView(query, locale)
-  if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments' || typeof view === 'string' && view.startsWith('booking-sign:')) {
+  if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments' || typeof view === 'string' && (view.startsWith('booking-sign:') || view.startsWith('lease-sign:'))) {
     return jsonResponse(await readAccountPane(event, accountScreenPane(event, view as AccountScreenView, query.path !== undefined)), { headers: privateHeaders })
   }
   const session = await getAuthSession(event, env, { authoritative: true })

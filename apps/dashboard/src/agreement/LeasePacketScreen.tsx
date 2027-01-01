@@ -36,6 +36,7 @@ export function LeasePacketScreen({ host, screen, ink, upload }: {
   return <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '700' }}>{t('lease_documents')}</Text>
     <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('lease_upload_in_order', { value_1: upload.max_files })}</Text>
+    <Text style={{ color: ink.secondary, fontSize: 14 }}>{upload.limit_note}</Text>
     {files.map((file, index) => <Card key={`${index}:${file.name}`} ink={ink} title={file.name} action={t('remove_value_1', { value_1: file.name })} disabled={busy !== undefined}
       onPress={() => setFiles(current => current.filter((_, position) => position !== index))} />)}
     {error ? <Failure ink={ink} message={error} /> : null}

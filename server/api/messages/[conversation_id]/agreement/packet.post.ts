@@ -1,13 +1,13 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { saveLeasePacket } from '~/server/domain/agreements'
 import { jsonResponse } from '~/server/utils/api-response'
-import { agreementRequest, requireAgreementManager } from '~/server/utils/agreement-request'
+import { agreementRequest, requireLeaseManager } from '~/server/utils/agreement-request'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 
 export default defineHandler(async event => {
   requireFinancialBrowserOrAppRequest(event)
-  const { env, viewer, conversation } = await agreementRequest(event)
-  requireAgreementManager(viewer)
+  const { env, membership, conversation } = await agreementRequest(event)
+  await requireLeaseManager(event, membership)
   const form = await event.req.formData()
   const files = form.getAll('file')
   const intent = form.get('intent')

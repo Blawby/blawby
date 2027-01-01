@@ -40,6 +40,11 @@ export function guestConversationPath(orgSlug: string, conversationId: string): 
   return conversationPath(orgSlug, conversationId)
 }
 
+/** Where a lease signer with no seat in the conversation reads and signs it, in their own account. */
+export function leaseSignerPath(conversationId: string): string {
+  return `/dashboard/account/leases/${encodeURIComponent(conversationId)}`
+}
+
 export function accountReservationPath(conversationId: string): string {
   return conversationReservationPath(guestConversationPath('account', conversationId), null)
 }

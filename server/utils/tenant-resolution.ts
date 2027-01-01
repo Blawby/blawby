@@ -1,3 +1,4 @@
+import { localPartsAt } from '~/utils/timezone'
 import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery, readCachedHtml } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
@@ -575,6 +576,7 @@ function setResolvedTenantContext(
     vertical: metadata.vertical,
     // The business's own clock: a visit is counted on its local day.
     timezone: tenant.timezone,
+    copyright_year: localPartsAt(new Date(), tenant.timezone).year,
     payments: publicPaymentAccount(cloudflareEnv(event), tenant.payment_account),
     source_locale: sourceLocaleFromRows(tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[]).locale,
     published_locales: JSON.parse(tenant.published_locales) as string[],

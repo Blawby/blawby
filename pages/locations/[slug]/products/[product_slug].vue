@@ -17,7 +17,7 @@ const detail = computed(() => {
 })
 const presentation = presentationForSurface(detail.value.vertical, 'products')
 if (presentation.locationCollectionSegment !== 'products') throw createError({ statusCode: 404 })
-const { t } = useI18n()
+const { locale, t } = useI18n()
 /** The offer context this page quotes: this location, the site currency, now. */
 const priceSelection = computed(() => ({
   currency: detail.value.currency,
@@ -32,6 +32,7 @@ useSocialMetadata(() => ({
     product: detail.value.product,
     locationTitle: detail.value.location.title,
     priceSelection: priceSelection.value,
+    locale: locale.value,
   }, t),
   socialImage: detail.value.product.social_image,
   breadcrumbs: [

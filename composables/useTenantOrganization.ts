@@ -20,6 +20,8 @@ export interface TenantOrganizationInfo {
   name: string
   theme_id: string
   vertical: string
+  /** The year where the business is, as the server rendered it: a browser elsewhere must not work out its own. */
+  copyright_year: number
   /** The Stripe account the business is paid on, once it can take payments. */
   payments: PaymentAccount | null
   source_locale: string

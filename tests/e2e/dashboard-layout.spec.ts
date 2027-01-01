@@ -2383,9 +2383,15 @@ test('Today renders daily cleaning assignments from the workspace document', asy
   }
 })
 
-test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
+test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // Keep the connection alive, but isolate focus-triggered reads from writes in parallel tests.
+  await page.routeWebSocket(url => url.pathname === '/api/dashboard/guest-inbox/socket', socket => {
+    socket.connectToServer().onMessage(message => {
+      if (message === 'pong') socket.send(message)
+    })
+  })
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
   const initialReads: string[] = []
@@ -2413,10 +2419,15 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
   await description.fill('Keep this unsaved task')
+  const reportedRead = (status: number) => page.waitForResponse(response => {
+    if (new URL(response.url()).pathname !== BROWSER_ERROR_PATH) return false
+    const report: ExpoErrorReport = response.request().postDataJSON()
+    return report.context === 'Dashboard background refresh' &&
+      report.error_chain.some(error => error.status === status && error.request_path === '/api/dashboard/today')
+  })
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
   const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
-  const reportedRefresh = page.waitForResponse(response =>
-    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  const reportedRefresh = reportedRead(503)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await refresh
   expect((await reportedRefresh).status()).toBe(200)
@@ -2426,8 +2437,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(description).toHaveValue('Keep this unsaved task')
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, body: 'Gateway throttling diagnostic' }), { times: 1 })
   const throttled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
-  const reportedThrottle = page.waitForResponse(response =>
-    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  const reportedThrottle = reportedRead(429)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await throttled
   expect((await reportedThrottle).status()).toBe(200)
@@ -2436,6 +2446,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
   await expect(description).toHaveValue('Keep this unsaved task')
   const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
+  await task.screenshot({ path: testInfo.outputPath('today-draft-after-failed-refresh.png') })
   const save = task.getByTestId('catalog-save')
   await page.route(url => url.pathname === taskCollectionPath(tenant.organizationId), route => {
     if (route.request().method() !== 'POST') return route.continue()

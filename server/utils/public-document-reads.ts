@@ -48,7 +48,7 @@ const DATASET_PAGES = new Set(['locations', 'location', 'contact', 'reservations
 const LAYOUT_PAGE = new RegExp(`^/(?:${[
   'contact(?:/confirmed)?', 'reservations', 'qa', 'reviews', 'photos', 'menu', 'cart', 'help', '(?:posts|products|experiences|stays|templates)(?:/[^/]+)?',
   '(?:blog|docs)(?:/(?:category/)?[^/]+)?', 'careers(?:/[^/]+)?', 'locations(?:/[^/]+(?:/(?:contact|experiences|photos|posts|qa|(?:reviews|menu|products)(?:/[^/]+)?))?)?',
-  'bookings/[^/]+', '(?:pay|memberships)/[^/]+', 'orders/confirmed', 'booking-changes/[^/]+/[^/]+',
+  'bookings/[^/]+', 'memberships/[^/]+', 'orders/confirmed', 'booking-changes/[^/]+/[^/]+',
 ].join('|')})$`)
 
 function parsePublicDocumentPath(path: string) {

@@ -1,4 +1,4 @@
-import { captureBalanceJson, depositPart, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
+import { captureBalanceJson, depositLostSql, depositPart, depositReversedSql, disputeLostSql, disputeOpenSql, refundableSql, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
 import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
@@ -27,7 +27,9 @@ import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, OrderStockUna
 import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
-import { depositTaskQuery, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
+import { depositTaskQuery, readStayMoney, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
+import { depositReturnedQueries } from '~/server/domain/deposits'
+import { localDateAt } from '~/utils/timezone'
 import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
 import { checkoutStayChangedEvent, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
@@ -608,16 +610,28 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       const intentId=typeof dispute.payment_intent==='string'?dispute.payment_intent:dispute.payment_intent?.id
       const payment=await queryFirst<Payment>(db,'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?',[event.account,Number(event.livemode),intentId])
       if (!payment) return
-      await reconcileDisputeState(db,stripe,payment,dispute,env)
+      await reconcileDisputeState(db,stripe,payment,dispute,env,event.created)
     }
   })
 }
 
-export async function reconcileDisputeState(db:DbClient,stripe:Stripe,payment:Payment,dispute:Stripe.Dispute,env:CloudflareEnv) {
+async function reconcileDisputeState(db:DbClient,stripe:Stripe,payment:Payment,dispute:Stripe.Dispute,env:CloudflareEnv,eventCreated:number) {
  const intentId=typeof dispute.payment_intent==='string'?dispute.payment_intent:dispute.payment_intent?.id
  if(dispute.livemode!==Boolean(payment.livemode)||dispute.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Dispute native financial identity mismatch')
  assertMinorAmount(dispute.amount,false)
- await execute(db,`INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,evidence_due_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(payment_id,stripe_dispute_id) DO UPDATE SET status=excluded.status,evidence_due_at=excluded.evidence_due_at,updated_at=excluded.updated_at`,[crypto.randomUUID(),payment.id,dispute.id,dispute.amount,payment.currency,dispute.reason,dispute.status,dispute.evidence_details.due_by?new Date(dispute.evidence_details.due_by*1000).toISOString():null,new Date().toISOString()])
+ const depositMinor=depositPart(JSON.parse(payment.price_snapshot_json))
+ const stay=depositMinor?await readStayMoney(db,payment.organization_id,payment.subject_id!):null
+ if(depositMinor&&!stay)throw new Error('A disputed move-in payment has no stay')
+ const share:BatchQuery={query:`(SELECT MAX(0, MIN(?-${depositReversedSql('p.id')}, d.amount-MAX(0,${refundableSql('p')}-(${disputeLostSql('p.id')}-d.amount-${depositLostSql('p.id')}))))
+    FROM payments p JOIN payment_disputes d ON d.payment_id=p.id WHERE p.id=? AND d.stripe_dispute_id=? AND d.status='lost')`,params:[depositMinor,payment.id,dispute.id]}
+ const [written]=await executeBatch(db,[
+  {query:`INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,evidence_due_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(payment_id,stripe_dispute_id) DO UPDATE SET amount=excluded.amount,status=excluded.status,evidence_due_at=excluded.evidence_due_at,updated_at=excluded.updated_at
+      WHERE NOT (${disputeOpenSql('excluded.status')}) OR ${disputeOpenSql('payment_disputes.status')}`,params:[crypto.randomUUID(),payment.id,dispute.id,dispute.amount,payment.currency,dispute.reason,dispute.status,dispute.evidence_details.due_by?new Date(dispute.evidence_details.due_by*1000).toISOString():null,new Date().toISOString()]},
+  ...(stay?depositReturnedQueries({organizationId:payment.organization_id,bookingId:stay.id,paymentId:payment.id,source:{disputeId:dispute.id},share,currency:payment.currency,
+    paidOn:localDateAt(new Date(eventCreated*1000),stay.timezone),actorId:'stripe',note:'Payment dispute lost'}):[]),
+ ])
+ if(written!.meta.changes===0)return
  const kind=dispute.status==='needs_response'||dispute.status==='warning_needs_response'?'dispute_needs_response':dispute.status==='won'?'dispute_won':dispute.status==='lost'?'dispute_lost':dispute.status==='warning_closed'||dispute.status==='prevented'?'dispute_closed':null
  if(kind)await notifyPaymentFinancialEvent(db,stripe,env,payment,{kind,nativeId:dispute.id,status:dispute.status,amount:dispute.amount,responseDueBy:dispute.evidence_details.due_by?`${new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'}).format(new Date(dispute.evidence_details.due_by*1000))} UTC`:null})
 }

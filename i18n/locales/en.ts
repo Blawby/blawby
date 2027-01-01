@@ -6042,7 +6042,7 @@ export default {
     "deposit_return_recorded": "This deposit wasn’t paid through Blawby. Return it by bank transfer or check, then record it here.",
     "deposit_return_late": "This payment is too old to refund. Return the deposit by bank transfer or check, then record it here.",
     "deposit_return_method": "The way this was paid can’t be refunded. Return the deposit by bank transfer or check, then record it here.",
-    "deposit_return_disputed": "The guest disputed this payment, so it can’t be refunded. If you return the deposit another way, record it here.",
+    "deposit_return_wait_for_dispute": "Wait until the payment dispute is resolved before returning this deposit.",
     "record_money_returned_another_way": "Record money returned another way",
     "nothing_is_held_of_this_deposit": "Nothing is held of this deposit.",
     "send_deposit_statement": "Send statement to guest",

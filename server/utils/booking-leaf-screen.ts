@@ -78,7 +78,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
   const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
-  const returning = leaf === 'deposit-return' ? [depositPaymentsQuery({ booking: { sql: '?', params: [bookingId] }, organization: { sql: BATCH_VIEWER.organization, params: [] } })] : null
+  const returning = ['deposit', 'deposit-return', 'deposit-entry-returned'].includes(leaf) ? [depositPaymentsQuery({ booking: { sql: '?', params: [bookingId] }, organization: { sql: BATCH_VIEWER.organization, params: [] } })] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined, returning ? rows[0]!.results : []),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? returning ?? [], change ? 'change' : 'document')
@@ -546,10 +546,12 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       withheld: { entry: t('kept'), action: t('keep_part_of_it'), icon: 'i-lucide-hand-coins' },
     }
     const index = childAddress(back, 'deposit')
+    const { refund, barrier } = depositReturnPath(depositPayments, deposit)
+    const disputed = barrier === 'disputed'
     if (leaf === 'deposit') {
-      const returnable = deposit.held_minor > deposit.returning_minor
+      const available = deposit.held_minor > deposit.returning_minor
       // Once nothing is left to decide, the guest can be sent what became of it.
-      const settled = !returnable && night && (deposit.nonrefundable_minor > 0 || deposit.entries.some(entry => entry.kind !== 'received'))
+      const settled = !available && night && (deposit.nonrefundable_minor > 0 || deposit.entries.some(entry => entry.kind !== 'received'))
       return { title: label, presentation: dashboardPresentation, fields: [], back_to: back,
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
         empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',
@@ -557,6 +559,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
           ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           ...(deposit.deposit_nonrefundable_minor || deposit.nonrefundable_minor ? [{ id: 'nonrefundable', group: 'summary', label: t('nonrefundable_part'), value: money(deposit.entries.length ? deposit.nonrefundable_minor : deposit.deposit_nonrefundable_minor!) }] : []),
           { id: 'held', group: 'summary', label: t('held_now'), value: money(deposit.held_minor) },
+          ...(disputed ? [{ id: 'disputed', group: 'summary', label: t('deposit_return_wait_for_dispute') }] : []),
           ...(deposit.returning_minor ? [{ id: 'returning', group: 'summary', label: t('on_its_way_back'), value: money(deposit.returning_minor) }] : []),
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
             summary: [formatCalendarDate(entry.paid_on, locale), entry.kind === 'withheld' ? null : methods[entry.method], entry.reference, entry.note].filter(Boolean).join(' · '),
@@ -564,21 +567,23 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
             ...(entry.payment_id ? { to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment_id)}` } : { action: { kind: 'request', label: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }),
               requests: [{ path: `${path}/deposit/entries/${encodeURIComponent(entry.id)}?org=${org}`, method: 'DELETE' }],
               confirm: { title: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('remove_value_1_of_value_2', { value_1: kinds[entry.kind].entry.toLowerCase(), value_2: money(entry.amount_minor) }), cancel_label: t('cancel') } } }) })),
-          ...(['received', ...(returnable ? ['withheld'] : [])] as DepositEntryKind[]).map((entry): CatalogRow => ({ id: entry, group: 'record', label: kinds[entry].action, icon: kinds[entry].icon, ...link(`deposit/${entry}`) })),
-          ...(returnable ? [{ id: 'return', group: 'record', label: t('return_deposit'), icon: 'i-lucide-arrow-up-right', ...link('deposit/return') }] : []),
+          ...(['received', ...(available ? ['withheld'] : [])] as DepositEntryKind[]).map((entry): CatalogRow => ({ id: entry, group: 'record', label: kinds[entry].action, icon: kinds[entry].icon, ...link(`deposit/${entry}`) })),
+          ...(available && !disputed ? [{ id: 'return', group: 'record', label: t('return_deposit'), icon: 'i-lucide-arrow-up-right', ...link('deposit/return') }] : []),
           ...(settled ? [{ id: 'statement', group: 'record', label: t('send_deposit_statement'), icon: 'i-lucide-send', action: { kind: 'request' as const, label: t('send_deposit_statement'), success_label: t('deposit_statement_sent'),
             requests: [{ path: `${path}/deposit/statement?org=${org}`, method: 'POST' as const }] } }] : []),
         ] }
+    }
+    if (disputed && (leaf === 'deposit-return' || leaf === 'deposit-entry-returned')) {
+      return { title: t('return_deposit'), lead: t('deposit_return_wait_for_dispute'), presentation: dashboardPresentation, fields: [], back_to: index }
     }
     // Giving it back: what was received, each amount kept, and the one way what is left can go back, decided from how it was paid before anything is confirmed.
     if (leaf === 'deposit-return') {
       const amount = deposit.held_minor - deposit.returning_minor
       if (amount <= 0) throw notFound(t('nothing_is_held_of_this_deposit'))
-      const { refund, barrier } = depositReturnPath(depositPayments, deposit)
       const received = deposit.entries.reduce((sum, entry) => sum + (entry.kind === 'received' ? entry.amount_minor : 0), 0)
       const returned = deposit.returned_minor + deposit.returning_minor
       const row = (id: string, rowLabel: string, value: string, more: Partial<CatalogRow> = {}): CatalogRow => ({ id, group: 'statement', label: rowLabel, value, value_align: 'end', ...more })
-      const barriers: Record<DepositReturnBarrier, string> = { recorded: 'deposit_return_recorded', late: 'deposit_return_late', method: 'deposit_return_method', disputed: 'deposit_return_disputed' }
+      const barriers: Record<DepositReturnBarrier, string> = { recorded: 'deposit_return_recorded', late: 'deposit_return_late', method: 'deposit_return_method', disputed: 'deposit_return_wait_for_dispute' }
       const today = localDateAt(new Date(), timezone)
       const note: CatalogField = { key: 'note', label: t('note'), kind: 'textarea', value: '', rows: 3, max_length: 1000, trim: true, optional: true, omit_empty: true, hint: t('optional') }
       const rows: CatalogRow[] = [row('received', label, money(received)),

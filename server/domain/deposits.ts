@@ -5,7 +5,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatCalendarDate } from '~/utils/timezone'
 import type { ProductKind } from '~/shared/product-details'
-import { depositReturnSql } from '~/server/domain/payments/fee-treatment'
+import { depositReturnSql, disputeOpenSql } from '~/server/domain/payments/fee-treatment'
 
 /**
  * A booking's refundable deposit (#1908): the amount the business asks for
@@ -24,6 +24,9 @@ export interface DepositTarget {
 
 export const ENTRY_PURPOSES = `('deposit', 'deposit_withheld')`
 const LEDGER_PURPOSES = `('deposit', 'deposit_withheld', 'deposit_nonrefundable')`
+export const DEPOSIT_DISPUTE_KEY = 'deposit-dispute:'
+export const depositDisputedSql = (organization: string, booking: string) => `EXISTS (SELECT 1 FROM offline_payments r JOIN payment_disputes d ON d.payment_id = r.payment_id
+  WHERE r.organization_id = ${organization} AND r.booking_id = ${booking} AND r.purpose = 'deposit' AND r.amount_minor > 0 AND ${disputeOpenSql('d.status')})`
 /** What the business holds of a booking's deposit: received less its nonrefundable part, returned and kept. `organization` and `booking` are SQL terms. */
 export const depositHeldSql = (organization: string, booking: string) => `(SELECT COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0)
   FROM offline_payments WHERE organization_id = ${organization} AND booking_id = ${booking} AND purpose IN ${LEDGER_PURPOSES})`
@@ -93,12 +96,21 @@ export async function readBookingDeposit(db: DbClient, organizationId: string, b
 export function nonrefundablePartQueries(organizationId: string, bookingId: string): BatchQuery[] {
   return [
     { query: "DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND purpose = 'deposit_nonrefundable'", params: [organizationId, bookingId] },
-    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, idempotency_key, created_at, created_by)
-        SELECT 'deposit-nonrefundable:' || id, organization_id, booking_id, MIN(terms, through) - MIN(terms, through - amount_minor), currency, 'other', paid_on, 'deposit_nonrefundable', 'deposit-nonrefundable:' || id, created_at, created_by
+    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, payment_id, idempotency_key, created_at, created_by)
+        SELECT 'deposit-nonrefundable:' || id, organization_id, booking_id, MIN(terms, through) - MIN(terms, through - amount_minor), currency, 'other', paid_on, 'deposit_nonrefundable', payment_id, 'deposit-nonrefundable:' || id, created_at, created_by
           FROM (SELECT r.*, b.deposit_nonrefundable_minor AS terms, SUM(r.amount_minor) OVER (ORDER BY r.paid_on, r.created_at, r.id) AS through
             FROM bookings b JOIN offline_payments r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.purpose = 'deposit' AND r.amount_minor > 0
            WHERE b.organization_id = ? AND b.id = ? AND b.deposit_nonrefundable_minor > 0)
          WHERE through - amount_minor < terms`, params: [organizationId, bookingId] },
+    // Each payment gives back its refundable part first. Post any income reversal on the day of the refund or lost dispute.
+    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, payment_id, refund_id, idempotency_key, created_at, created_by)
+        SELECT 'deposit-nonrefundable:' || id, organization_id, booking_id, -reversal, currency, method, paid_on, 'deposit_nonrefundable', payment_id, refund_id, 'deposit-nonrefundable:' || id, created_at, created_by
+          FROM (SELECT back.*, MAX(0, through - refundable) - MAX(0, through + amount_minor - refundable) AS reversal
+            FROM (SELECT r.*, SUM(-r.amount_minor) OVER (PARTITION BY r.payment_id ORDER BY r.paid_on, r.created_at, r.id) AS through,
+              (SELECT SUM(CASE WHEN paid.purpose = 'deposit' THEN paid.amount_minor ELSE -paid.amount_minor END)
+                 FROM offline_payments paid WHERE paid.payment_id = r.payment_id AND paid.amount_minor > 0 AND paid.purpose IN ('deposit', 'deposit_nonrefundable')) AS refundable
+              FROM offline_payments r WHERE r.organization_id = ? AND r.booking_id = ? AND r.purpose = 'deposit' AND r.amount_minor < 0 AND r.payment_id IS NOT NULL) back)
+         WHERE reversal > 0`, params: [organizationId, bookingId] },
   ]
 }
 
@@ -113,13 +125,17 @@ export function depositPaidQueries(input: { organizationId: string; bookingId: s
 }
 
 /** What a refund returned of the deposit its payment carried, as Stripe now states the refund: nothing until it succeeds, and again nothing if it then fails. `share` is worked out as it is written; the last statement answers with it. */
-export function depositReturnedQueries(input: { organizationId: string; bookingId: string; paymentId: string; refundId: string; share: BatchQuery; currency: string; paidOn: string; actorId: string; note: string | null }): BatchQuery[] {
-  const key = `deposit-returned:${input.refundId}`
+export function depositReturnedQueries(input: { organizationId: string; bookingId: string; paymentId: string; source: { refundId: string } | { disputeId: string }; share: BatchQuery; currency: string; paidOn: string; actorId: string; note: string | null }): BatchQuery[] {
+  const refundId = 'refundId' in input.source ? input.source.refundId : null
+  const key = 'refundId' in input.source ? `deposit-returned:${input.source.refundId}` : DEPOSIT_DISPUTE_KEY + input.source.disputeId
   return [
-    { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?', params: [input.organizationId, key] },
+    { query: `DELETE FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?${refundId ? '' : " AND NOT EXISTS (SELECT 1 FROM payment_disputes WHERE payment_id = ? AND stripe_dispute_id = ? AND status = 'lost')"}`,
+      params: [input.organizationId, key, ...('disputeId' in input.source ? [input.paymentId, input.source.disputeId] : [])] },
     { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_by)
-        SELECT ?, ?, ?, -share, ?, '${BLAWBY_PAYMENT}', ?, ?, 'deposit', ?, ?, ?, ? FROM (SELECT ${input.share.query} AS share) WHERE share > 0 RETURNING -amount_minor AS returned`,
-    params: [key, input.organizationId, input.bookingId, input.currency, input.paidOn, input.note, input.paymentId, input.refundId, key, input.actorId, ...input.share.params ?? []] },
+        SELECT ?, ?, ?, -share, ?, '${BLAWBY_PAYMENT}', ?, ?, 'deposit', ?, ?, ?, ? FROM (SELECT ${input.share.query} AS share) WHERE share > 0 ON CONFLICT (id) DO NOTHING`,
+    params: [key, input.organizationId, input.bookingId, input.currency, input.paidOn, input.note, input.paymentId, refundId, key, input.actorId, ...input.share.params ?? []] },
+    ...nonrefundablePartQueries(input.organizationId, input.bookingId),
+    { query: 'SELECT -amount_minor AS returned FROM offline_payments WHERE id = ?', params: [key] },
   ]
 }
 

@@ -2,11 +2,11 @@ import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { depositTaskQuery } from '~/server/domain/unpaid'
-import { depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
-import { depositRefundedSql, depositReturnSql, disputedSql, paidLinesSql } from '~/server/domain/payments/fee-treatment'
-import { closeDepositRequests, refreshRentAutopay } from '~/server/domain/payments/installments'
+import { depositDisputedSql, depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
+import { depositReversedSql, depositReturnSql, disputeOpenSql, disputedSql, paidLinesSql } from '~/server/domain/payments/fee-treatment'
+import { closeDepositRequests, hostedDepositRequestClosed, refreshRentAutopay, replaceHostedDepositRequest, resendHostedDepositRequest } from '~/server/domain/payments/installments'
 import { requestRefundAuthorization, type FinancialPrincipal } from '~/server/domain/payments'
-import { rentBooking } from '~/server/domain/rent-settings'
+import { rentBooking, rentSettings } from '~/server/domain/rent-settings'
 import { findMessageByDedupeKey } from '~/server/domain/conversations'
 import { operationDedupeKey, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -30,8 +30,9 @@ export interface DepositActor { organizationId: string; actorId: string }
 
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null }>(db,
-    'SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?', [actor.organizationId, bookingId])
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null; rent_settings_json: string | null; disputed: number }>(db,
+    `SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id, b.rent_settings_json,
+      ${depositDisputedSql('b.organization_id', 'b.id')} AS disputed FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?`, [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
   if (booking.owner === 'channel') fail(409, 'CHANNEL_OWNED', 'This booking’s deposit is handled by the channel it came from', 'booking_id')
@@ -61,11 +62,16 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const received = before ? before.held_minor + before.nonrefundable_minor + before.returned_minor + before.withheld_minor : 0
   if (received - Math.min(nonrefundable ?? 0, received) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
   const changes = (before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable
+  const enrollment = rentSettings(booking.rent_settings_json).autopay
+  const authorizedDeposit = enrollment?.requested_covers?.find(line => line.kind === 'deposit')?.amount_minor
+  if (authorizedDeposit && depositMinor !== null && depositMinor > (before?.required_minor ?? 0) && depositMinor - received > authorizedDeposit) {
+    fail(409, 'DEPOSIT_REAUTHORIZATION_REQUIRED', 'Stop autopay on the payment page before raising this deposit. Then request the revised move-in costs so the tenant can approve the new amount.', 'deposit_minor')
+  }
   const closed = changes && await closeDepositRequests(db, env, actor.organizationId, bookingId)
   await executeBatch(db, [
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
-        AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
-    params: [depositMinor, nonrefundable, now, actor.organizationId, bookingId, depositMinor, nonrefundable, depositMinor, nonrefundable, actor.organizationId, bookingId, actor.organizationId, bookingId] },
+        AND rent_settings_json IS ? AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
+    params: [depositMinor, nonrefundable, now, actor.organizationId, bookingId, booking.rent_settings_json, depositMinor, nonrefundable, depositMinor, nonrefundable, actor.organizationId, bookingId, actor.organizationId, bookingId] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor, deposit_nonrefundable_minor: nonrefundable }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
@@ -125,35 +131,45 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
   }
   const earlier = await replay()
   if (earlier) {
-    if (kind === 'received') await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
+    if (kind === 'received') {
+      await resendHostedDepositRequest(db, env, actor.organizationId, bookingId, key)
+      await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
+    }
     return earlier
   }
-  // What was received another way is not collected again.
-  const closed = kind === 'received' && await closeDepositRequests(db, env, actor.organizationId, bookingId)
+  if (kind === 'returned' && booking.disputed) refuse('DEPOSIT_DISPUTED', 'Wait until the payment dispute is resolved before returning this deposit.')
 
   const id = crypto.randomUUID()
   const now = new Date().toISOString()
-  const [inserted] = await executeBatch(db, [
+  const queries: BatchQuery[] = [
     {
       query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, reference, note, purpose, idempotency_key, created_at, created_by)
               SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                WHERE NOT EXISTS (SELECT 1 FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?)
+                 AND (? <> 'returned' OR NOT ${depositDisputedSql('?', '?')})
                  AND (? = 'received' OR ${depositHeldSql('?', '?')} - ${returningSql('?', '?')} >= ?)`,
       params: [id, actor.organizationId, bookingId, signed, booking.currency, method, paidOn, reference, note, purpose, key, now, actor.actorId,
-        actor.organizationId, key, kind, actor.organizationId, bookingId, actor.organizationId, bookingId, amount],
+        actor.organizationId, key, kind, actor.organizationId, bookingId, kind, actor.organizationId, bookingId, actor.organizationId, bookingId, amount],
     },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_recorded', entityType: 'booking', entityId: bookingId, metadata: { entry_id: id, kind, amount_minor: amount }, onlyIfPreviousChangedOneRow: true }),
     ...(kind === 'received' ? nonrefundablePartQueries(actor.organizationId, bookingId) : []),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
-  ], { operation: 'Record deposit entry' })
-  if ((inserted?.meta.changes ?? 0) === 0) {
-    const concurrent = await replay()
-    if (concurrent) return concurrent
-    fail(409, 'DEPOSIT_INSUFFICIENT', `Only what is held can be ${kind === 'returned' ? 'returned' : 'kept'}`, 'amount_minor')
+  ]
+  const replaced = kind === 'received' && await replaceHostedDepositRequest(db, env, {
+    organizationId: actor.organizationId, bookingId, actorId: actor.actorId, receiptKey: key, receivedMinor: signed, receipt: queries,
+  })
+  if (!replaced) {
+    const closed = kind === 'received' && await closeDepositRequests(db, env, actor.organizationId, bookingId, true)
+    const [inserted] = await executeBatch(db, [...queries, ...(kind === 'received' ? [hostedDepositRequestClosed(actor.organizationId, bookingId)] : [])], { operation: 'Record deposit entry' })
+    if ((inserted?.meta.changes ?? 0) === 0) {
+      const concurrent = await replay()
+      if (concurrent) return concurrent
+      fail(409, 'DEPOSIT_INSUFFICIENT', `Only what is held can be ${kind === 'returned' ? 'returned' : 'kept'}`, 'amount_minor')
+    }
+    if (closed) await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
   }
   const recorded = await replay()
   if (!recorded) fail(409, 'DEPOSIT_CHANGED', 'The entry was recorded but removed before it could be read back. Reload the booking.', 'entry_id')
-  if (closed) await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
   await publishBusinessInvalidation(env, actor.organizationId)
   return recorded
 }
@@ -192,15 +208,16 @@ export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor
 export type DepositReturnBarrier = 'recorded' | 'late' | 'method' | 'disputed'
 export type DepositReturnPath = { refund: { payment_id: string; amount_minor: number; until: string | null }; barrier: null } | { refund: null; barrier: DepositReturnBarrier }
 
-type PaidDeposit = { payment_id: string; method: string | null; created_at: string; unreturned_minor: number; disputed: number }
+type PaidDeposit = { payment_id: string; method: string | null; created_at: string; unreturned_minor: number; disputed: number; dispute_open: number }
 
 /** One statement: each payment that carried the booking's deposit, and how much of that no refund has taken or is taking. */
 export function depositPaymentsQuery(target: DepositTarget): BatchQuery {
   return {
     query: `SELECT p.id AS payment_id, json_extract(p.price_snapshot_json, '$.payment_method_type') AS method, p.created_at,
-        ${paidLinesSql('p', 'deposit')} - ${depositRefundedSql('p')}
+        ${paidLinesSql('p', 'deposit')} - ${depositReversedSql('p.id')}
           - (SELECT COALESCE(SUM(r.amount), 0) FROM payment_refunds r WHERE r.payment_id = p.id AND ${depositReturnSql('r')} AND r.status IN ('queued', 'creating', 'pending', 'requires_action')) AS unreturned_minor,
-        ${disputedSql('p')} AS disputed
+        ${disputedSql('p')} AS disputed,
+        EXISTS (SELECT 1 FROM payment_disputes d WHERE d.payment_id = p.id AND ${disputeOpenSql('d.status')}) AS dispute_open
       FROM payments p
      WHERE p.subject_type = 'booking' AND p.subject_id = ${target.booking.sql} AND p.organization_id = ${target.organization.sql}
        AND p.id IN (SELECT payment_id FROM offline_payments WHERE organization_id = p.organization_id AND booking_id = p.subject_id AND purpose = 'deposit')
@@ -211,6 +228,7 @@ export function depositPaymentsQuery(target: DepositTarget): BatchQuery {
 
 /** How what is held goes back: by the refund of a payment that carried it, or outside Blawby and why. */
 export function depositReturnPath(rows: unknown[], deposit: BookingDeposit, now = new Date()): DepositReturnPath {
+  if ((rows as PaidDeposit[]).some(payment => payment.dispute_open)) return { refund: null, barrier: 'disputed' }
   const held = deposit.held_minor - deposit.returning_minor
   const paid = (rows as PaidDeposit[]).filter(payment => payment.unreturned_minor > 0)
   for (const payment of paid) {
@@ -218,7 +236,7 @@ export function depositReturnPath(rows: unknown[], deposit: BookingDeposit, now 
     if (open && !payment.disputed) return { refund: { payment_id: payment.payment_id, amount_minor: Math.min(held, payment.unreturned_minor), until }, barrier: null }
   }
   const last = paid.at(-1)
-  return { refund: null, barrier: !last ? 'recorded' : last.disputed ? 'disputed' : refundWindow(last.method, last.created_at, now).until ? 'late' : 'method' }
+  return { refund: null, barrier: !last ? 'recorded' : last.disputed ? 'method' : refundWindow(last.method, last.created_at, now).until ? 'late' : 'method' }
 }
 
 const refuse = (code: string, message: string) => fail(409, code, message, 'booking_id')
@@ -236,6 +254,7 @@ export async function requestDepositReturn(db: DbClient, principal: FinancialPri
   const { deposit, path } = await readDepositReturn(db, principal.organizationId, bookingId)
   if (deposit.returning_minor > 0) refuse('DEPOSIT_RETURNING', 'This deposit is already on its way back.')
   if (deposit.held_minor <= 0) refuse('DEPOSIT_NOT_HELD', 'Nothing is held of this deposit.')
+  if (path.barrier === 'disputed') refuse('DEPOSIT_DISPUTED', 'Wait until the payment dispute is resolved before returning this deposit.')
   if (!path.refund) return refuse('DEPOSIT_NOT_REFUNDABLE', 'This deposit can no longer be refunded through Blawby. Return it yourself and record it.')
   return await requestRefundAuthorization(db, principal, path.refund.payment_id, path.refund.amount_minor, 'return_deposit', note, locale)
 }

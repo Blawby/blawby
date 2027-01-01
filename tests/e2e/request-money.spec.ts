@@ -4,7 +4,7 @@ import Stripe from 'stripe'
 import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
 import { captureWholePage } from './helpers'
-import { loginAs } from './helpers/auth'
+import { authRequestHeaders, loginAs } from './helpers/auth'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { localSql } from './test-env'
@@ -24,6 +24,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
   }
   let bookingId: string | undefined
   let upcomingId: string | undefined
+  let moveInId: string | undefined
   try {
     await mkdir(directory, { recursive: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -55,6 +56,21 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')
     expect(seller, 'the Stripe sandbox has a connected account that can take charges').toBeTruthy()
     const account = { stripeAccount: seller!.id }
+    const payAndDeliverInvoice = async (invoice: Stripe.Invoice) => {
+      expect(invoice.livemode).toBe(false)
+      const customer = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer!.id
+      const method = await stripe.paymentMethods.attach('pm_card_visa', { customer }, account)
+      await stripe.invoices.pay(invoice.id, { payment_method: method.id }, account)
+      let paid: Stripe.Event | undefined
+      await expect.poll(async () => {
+        paid = (await stripe.events.list({ type: 'invoice.paid', limit: 20 }, account)).data.find(event => (event.data.object as Stripe.Invoice).id === invoice.id)
+        return Boolean(paid)
+      }, { timeout: 30_000 }).toBe(true)
+      const payload = JSON.stringify({ ...paid!, account: seller!.id })
+      const delivered = await page.request.post('/api/stripe/payments/webhook', { data: payload, headers: { 'content-type': 'application/json',
+        'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
+      expect(delivered.status(), await delivered.text()).toBe(200)
+    }
     await localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
       INSERT INTO stripe_connected_accounts (id, organization_id, stripe_account_id, country, livemode, fee_mode, status, card_payments_status, stripe_refreshed_at)
       VALUES ('${fixture}', '${tenant.organizationId}', '${seller!.id}', '${seller!.country}', 0, 'standard', 'action_required', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'))`)
@@ -261,21 +277,10 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
 
     // Paid with Stripe's test card; Stripe's own event for it is delivered as Stripe signs it.
     const invoice = (await stripe.invoices.list({ limit: 20, status: 'open' }, account)).data.find(entry => entry.metadata?.blawby_booking_id === bookingId)!
-    expect(invoice.livemode).toBe(false)
     const paymentId = invoice.metadata?.blawby_payment_id
     expect(paymentId).toBeTruthy()
     const paymentPath = `${dashboard}/bookings/payment/${paymentId}`
-    const method = await stripe.paymentMethods.attach('pm_card_visa', { customer: typeof invoice.customer === 'string' ? invoice.customer : invoice.customer!.id }, account)
-    await stripe.invoices.pay(invoice.id, { payment_method: method.id }, account)
-    let paid: Stripe.Event | undefined
-    await expect.poll(async () => {
-      paid = (await stripe.events.list({ type: 'invoice.paid', limit: 20 }, account)).data.find(event => (event.data.object as Stripe.Invoice).id === invoice.id)
-      return Boolean(paid)
-    }, { timeout: 30_000 }).toBe(true)
-    const payload = JSON.stringify({ ...paid!, account: seller!.id })
-    const delivered = await page.request.post('/api/stripe/payments/webhook', { data: payload, headers: { 'content-type': 'application/json',
-      'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
-    expect(delivered.status(), await delivered.text()).toBe(200)
+    await payAndDeliverInvoice(invoice)
     await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
     await expect(page.getByText(/^Paid · /)).toBeVisible()
     await picture('reservation-paid')
@@ -332,10 +337,73 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       online_payments: [{ payment_id: paymentId, captured_minor: 1_500_000, refunded_minor: 1_500_000 }],
     })
     await picture('reservation-cancelled')
+
+    const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }]
+    const depositEndpoint = (id: string) => `/api/dashboard/bookings/${id}/deposit`
+    const setDeposit = (id: string, amount: number) => page.request.put(depositEndpoint(id), {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: amount },
+    })
+    const originalDeposit = await setDeposit(upcomingId, 30000)
+    expect(originalDeposit.status(), await originalDeposit.text()).toBe(200)
+    // The authorization and dispute fixtures supply provider-owned states for the dashboard screenshots.
+    // The D1 payment tests exercise the provider events that normally produce these states.
+    const enrollment = JSON.stringify({ session_id: 'cs_evidence', stripe_account_id: seller!.id, livemode: false, period_start: firstOfMonth(4),
+      activated_at: new Date().toISOString(), requested_minor: 30000,
+      requested_covers: [{ kind: 'deposit', period_start: null, label: 'Security deposit', amount_minor: 30000 }] })
+    await localSql(baseURL!, `UPDATE bookings SET rent_settings_json=json_set(coalesce(rent_settings_json,'{}'),'$.autopay',json('${enrollment}')) WHERE id='${upcomingId}'`)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${reservation}/deposit/required`)
+      await page.getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('400')
+      await page.getByTestId('catalog-save').click()
+      await expect(page.getByText('Stop autopay on the payment page before raising this deposit. Then request the revised move-in costs so the tenant can approve the new amount.', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-approve-revised-${size.width}.png`)
+    }
+    await localSql(baseURL!, `UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.autopay') WHERE id='${upcomingId}'`)
+
+    const moveIn = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
+      product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(-3), check_out_date: firstOfMonth(-3).replace(/01$/, '03'),
+      guest_name: 'Move-in Guest', guest_email: 'move-in@e2e.example.test', adults: 1, children: 0, infants: 0,
+      total_minor: 50000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(moveIn.status(), await moveIn.text()).toBe(201)
+    const moveInBooking = (await moveIn.json()).booking
+    moveInId = moveInBooking.booking_id as string
+    const terms = await setDeposit(moveInId, 30000)
+    expect(terms.status(), await terms.text()).toBe(200)
+    const askMoveIn = await page.request.post(`/api/dashboard/bookings/${moveInId}/rent-link`, {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!),
+      data: { operation: 'request_money', deposit: true, idempotency_key: crypto.randomUUID() },
+    })
+    expect(askMoveIn.status(), await askMoveIn.text()).toBe(200)
+    const receipt = await page.request.post(`${depositEndpoint(moveInId)}/entries`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: {
+      kind: 'received', amount_minor: 10000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
+    } })
+    expect(receipt.status(), await receipt.text()).toBe(201)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${dashboard}/messages/${moveInBooking.conversation_id}`)
+      await expect(page.getByRole('link', { name: 'Pay THB 700.00', exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-revised-request-${size.width}.png`)
+    }
+    const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.metadata?.blawby_booking_id === moveInId)!
+    expect(replacement.amount_due).toBe(70000)
+    await payAndDeliverInvoice(replacement)
+    await localSql(baseURL!, `INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,updated_at)
+      SELECT 'move-in-evidence-dispute',id,'du_evidence',captured_amount,currency,'general','needs_response',updated_at
+      FROM payments WHERE id='${replacement.metadata!.blawby_payment_id}' AND captured_amount > 0`)
+    const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(depositPath)
+      await expect(page.getByText('Wait until the payment dispute is resolved before returning this deposit.', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('catalog-return')).toHaveCount(0)
+      await captureWholePage(page, `${directory}/lease-deposit-disputed-${size.width}.png`)
+    }
   } finally {
     try {
       await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
-        [bookingId, upcomingId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
+        [bookingId, upcomingId, moveInId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
     } finally { await release() }
   }
 })

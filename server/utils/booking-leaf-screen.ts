@@ -746,8 +746,9 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
       ORDER BY p.name, p.id`, params: [] },
     { query: `SELECT l.id, l.title, l.address ->> '$.regionCode' AS country FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
       WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.product_id = ? AND pl.active = 1`, params: [productId] },
+    { query: `SELECT id, name FROM product_variants WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? AND active = 1 ORDER BY sort_order, id`, params: [productId] },
     ...slots,
-  ], read: async ({ organization, rows: [offerings, places, ...slotRows] }) => {
+  ], read: async ({ organization, rows: [offerings, places, options, ...slotRows] }) => {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const list = offerings!.results as Array<{ id: string; name: string; kind: ProductKind }>
@@ -763,6 +764,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
   const offering = list.find(entry => entry.id === productId)
   if (!offering) throw notFound(t('that_offering_cannot_take_bookings_here'))
   const words = resolveBookingPresentation(offering.kind, organization.vertical, locale)
+  const variants = options!.results as Array<{ id: string; name: string }>
   const titles = new Map((places!.results as Array<{ id: string; title: string }>).map(place => [place.id, place.title]))
   // The guest's phone opens on the country code of where the offering takes place, when its places share one country.
   const placeCountries = new Set((places!.results as Array<{ country: string | null }>).map(place => place.country))
@@ -780,6 +782,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
     back_to: here, intro: { title: t('offering'), rows: [{ id: 'offering', label: offering.name }] },
     fields: [
       { key: 'product_session_id', label: t('time'), kind: 'radio', value: '', choices, empty_label: t('no_open_times_on_this_day') },
+      ...(variants.length > 1 ? [{ key: 'product_variant_id', label: t('option'), kind: 'select' as const, value: variants[0]!.id, choices: variants.map(variant => ({ value: variant.id, label: variant.name })) }] : []),
       { key: 'party_size', label: words.partyLabel, kind: 'number', value: '1', min: 1, max: 99 },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 100 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, max_length: 254 },

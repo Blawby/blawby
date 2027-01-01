@@ -100,7 +100,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       fields: [field('carrier', t('carrier'), { placeholder: t('carrier_such_as_thailand_post_ems'), optional: false, omit_empty: undefined }),
         field('tracking_number', t('tracking_number'), { placeholder: t('tracking_number') }),
         field('tracking_url', t('tracking_link'), { placeholder: t('tracking_link_optional') })],
-      commit: { kind: 'submit_request', path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill`, method: 'POST', return_to: base } }
+      commit: { kind: 'submit_request', path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill?org=${org}`, method: 'POST', return_to: base } }
   }
   if (leaf !== 'detail') throw new HTTPError({ statusCode: 404, message: 'This purchase has no such screen' })
 
@@ -174,14 +174,14 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     else add({ id: 'pickup', group: 'order', label: t('pickup_at'), lines: [order.location_title, order.location_address].filter((line): line is string => Boolean(line)) })
     if (order.fulfilled_at && order.delivery_method === 'shipping') add({ id: 'tracking', group: 'order', label: order.carrier ?? '', ...(order.tracking_number ? { value: order.tracking_number } : {}), ...(order.tracking_url ? { external_url: order.tracking_url } : {}) })
     else if (!order.fulfilled_at && capabilities.can_mark_order_ready) add({ id: 'ready', group: 'order_actions', label: tx('order.mark_ready'), icon: 'i-lucide-package-check',
-      action: { kind: 'request', label: tx('order.mark_ready'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/ready`, method: 'POST' }] } })
+      action: { kind: 'request', label: tx('order.mark_ready'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/ready?org=${org}`, method: 'POST' }] } })
     else if (!order.fulfilled_at && capabilities.can_fulfill_order) {
       if (order.delivery_method === 'shipping') add({ id: 'ship', group: 'order_actions', label: t('mark_as_shipped'), icon: 'i-lucide-truck', ...link('fulfil') })
       else add({ id: 'collected', group: 'order_actions', label: t('mark_as_collected'), icon: 'i-lucide-package-check',
-        action: { kind: 'request', label: t('mark_as_collected'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill`, method: 'POST', body: { carrier: null, tracking_number: null, tracking_url: null } }] } })
+        action: { kind: 'request', label: t('mark_as_collected'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill?org=${org}`, method: 'POST', body: { carrier: null, tracking_number: null, tracking_url: null } }] } })
     }
     if (canRefund && capabilities.can_cancel_order) add({ id: 'cancel', group: 'order_actions', label: tx('order.cancel'), icon: 'i-lucide-ban',
-      action: { kind: 'request', label: tx('order.cancel'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel`, method: 'POST' }],
+      action: { kind: 'request', label: tx('order.cancel'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel?org=${org}`, method: 'POST' }],
         confirm: { title: tx('order.cancel'), detail: tx('order.cancel_voucher_detail'), confirm_label: tx('order.cancel'), cancel_label: t('keep_it') } } })
   }
 

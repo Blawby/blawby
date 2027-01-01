@@ -178,7 +178,8 @@ export const platform: Platform = {
   async pick(kind, limit, count = 1, unreadable) {
     if (kind === 'image') {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
+        // Android's compressed export re-encodes AVIF and GIF as JPEG while retaining the source metadata.
+        mediaTypes: ['images'], quality: System.OS === 'android' ? 1 : 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
         ...(unreadable && System.OS === 'ios' && { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
       })
       return pickedImages(result, limit)

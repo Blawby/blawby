@@ -1,4 +1,5 @@
 import { HTTPError } from 'nitro'
+import { jsonResponse } from '~/server/utils/api-response'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 interface CloudflareImagesEnv {
@@ -23,6 +24,10 @@ function accountId(env: CloudflareImagesEnv): string {
  */
 export function cloudflareImagesConfigured(env: CloudflareImagesEnv): boolean {
   return Boolean(accountId(env) && env.CLOUDFLARE_IMAGES_API_TOKEN && env.CLOUDFLARE_IMAGES_VARIANT_BASE)
+}
+
+export function imageUploadUnavailableResponse() {
+  return jsonResponse({ error: 'Photo uploads are unavailable here.', code: 'IMAGE_UPLOAD_UNAVAILABLE' }, { status: 503 })
 }
 
 export function assertCloudflareImagesConfigured(env: CloudflareImagesEnv): void {

@@ -1,5 +1,7 @@
 -- Preserve the only dependent rows before replacing the delivery-method constraint.
-CREATE TABLE __gift_migration_order_lines AS SELECT * FROM order_lines;
+CREATE TABLE __gift_migration_order_lines AS
+  SELECT id, organization_id, order_id, product_id, product_variant_id, title, variant_title, sku,
+    quantity, unit_amount, made_to_order_quantity, stock_taken, sort_order FROM order_lines;
 --> statement-breakpoint
 DROP TABLE order_lines;
 --> statement-breakpoint
@@ -74,7 +76,10 @@ CREATE INDEX `order_lines_order_idx` ON `order_lines` (`order_id`,`sort_order`);
 --> statement-breakpoint
 CREATE INDEX `order_lines_variant_idx` ON `order_lines` (`organization_id`,`product_variant_id`);
 --> statement-breakpoint
-INSERT INTO order_lines SELECT * FROM __gift_migration_order_lines;
+INSERT INTO order_lines (id, organization_id, order_id, product_id, product_variant_id, title,
+  variant_title, sku, quantity, unit_amount, made_to_order_quantity, stock_taken, sort_order)
+SELECT id, organization_id, order_id, product_id, product_variant_id, title, variant_title,
+  sku, quantity, unit_amount, made_to_order_quantity, stock_taken, sort_order FROM __gift_migration_order_lines;
 --> statement-breakpoint
 DROP TABLE __gift_migration_order_lines;
 --> statement-breakpoint
@@ -96,7 +101,7 @@ CREATE TABLE `gift_voucher_entries` (
 	FOREIGN KEY (`voucher_id`) REFERENCES `gift_voucher_entries`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`order_line_id`) REFERENCES `order_lines`(`id`) ON UPDATE no action ON DELETE cascade,
 	CONSTRAINT "gift_voucher_entry_check" CHECK(
-		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
+		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
 			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND covered_amount IS NULL)
 		OR (kind IN ('redeemed', 'returned') AND voucher_id IS NOT NULL AND order_line_id IS NULL AND unit IS NULL
 			AND code_hash IS NULL AND eligible_product_id IS NULL AND covered_amount IS NOT NULL AND covered_amount > 0

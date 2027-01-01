@@ -91,10 +91,12 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
   switch (toolName) {
     case 'list_gift_vouchers': {
       await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+      await assertOrganizationWideAccess(db, principal)
       return { vouchers: await listGiftVouchers(db, organizationId, typeof args.voucher_id === 'string' ? args.voucher_id : undefined) }
     }
     case 'start_gift_voucher_checkout': {
       await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+      await assertOrganizationWideAccess(db, principal)
       const origin = await resolvePublicTenantOrigin(db, env, organizationId)
       if (!origin) throw new HTTPError({ statusCode: 409, message: 'The business website must be published to sell a gift voucher' })
       const purchase = await createOrderCheckout(db, env, {

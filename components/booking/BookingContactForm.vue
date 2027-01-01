@@ -64,7 +64,7 @@
     </div>
     <div class="space-y-3 pt-2">
       <TermsNotice v-if="showTerms || voucherCoversCheckout" />
-      <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading">
+      <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading || checkingVoucher">
         {{ loading ? t('site.experience_detail.processing') : (!voucherCoversCheckout && submitText) || t('site.experience_detail.confirm_booking') }}
       </TenantButton>
     </div>
@@ -118,13 +118,18 @@ const props = withDefaults(defineProps<{
 })
 const { t, locale } = useI18n()
 const { code, lookup } = useGiftVoucher()
-const voucherDraft = ref(code.value)
+const voucherDraft = ref(form.value.voucher_code ?? code.value)
 const voucherError = ref('')
 const checkingVoucher = ref(false)
 const amountApplied = ref('')
 const voucherCoversCheckout = ref(false)
 const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher) : null)
 watch(voucherTerms, removeVoucher)
+onMounted(() => {
+  if (!form.value.voucher_code) return
+  removeVoucher()
+  void applyVoucher()
+})
 function removeVoucher() {
   form.value.voucher_code = undefined
   amountApplied.value = ''
@@ -163,7 +168,7 @@ const emit = defineEmits<{
 // that reaches here carries E.164 or no number.
 const localAnswerErrors = ref<Record<string, string>>({})
 function submit() {
-  if (props.loading) return
+  if (props.loading || checkingVoucher.value) return
   // The browser checks text and single choices; a required set of checkboxes is checked here.
   localAnswerErrors.value = unansweredRequired(props.questions, form.value.answers, t('forms.answer_required'))
   const first = props.questions.find(question => Object.hasOwn(localAnswerErrors.value, question.id))

@@ -38,8 +38,8 @@ test('email delivery migration preserves existing pickup orders and their lines 
       INSERT INTO business_locations(id,organization_id,slug,title,timezone) VALUES('shop-place','shop','shop','Shop','UTC');
       INSERT INTO orders(id,organization_id,number,location_id,delivery_method,currency,subtotal_amount,created_at,updated_at)
         VALUES('pickup','shop',1001,'shop-place','pickup','USD',1400,'2099-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z');
-      INSERT INTO order_lines(id,organization_id,order_id,product_id,product_variant_id,title,quantity,unit_amount,sort_order)
-        VALUES('pickup-line','shop','pickup','item','item-variant','Mug',2,700,0);
+      INSERT INTO order_lines(id,organization_id,order_id,product_id,product_variant_id,title,quantity,unit_amount,made_to_order_quantity,stock_taken,sort_order)
+        VALUES('pickup-line','shop','pickup','item','item-variant','Mug',2,700,1,2,3);
     `)
     const purchases = () => db.prepare('SELECT o.*, l.* FROM orders o JOIN order_lines l ON l.organization_id=o.organization_id AND l.order_id=o.id').all()
     const before = purchases()

@@ -100,7 +100,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const today = localDateAt(now, stay.timezone)
   const voucher = row.voucher_money_json ? JSON.parse(row.voucher_money_json) as VoucherBookingMoney : null
   const fundedAtCheckout = paidAtCheckout(online) || (voucher?.paid ?? 0) > 0
-  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today, fundedAtCheckout)
+  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today, fundedAtCheckout, voucher)
   const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null
   // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
@@ -130,7 +130,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string, fundedAtCheckout: boolean): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string, fundedAtCheckout: boolean, voucher: VoucherBookingMoney | null): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
   const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
     ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
@@ -161,9 +161,9 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   const loose = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
   // Money requested for no one month is received as such a receipt is: the oldest unpaid month first, then the next.
   const requested = online.filter(payment => payment.requested)
-  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0)
+  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0) + (voucher?.paid ?? 0)
     + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
-  const returnedLoose = Math.min(carried, -loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
+  const returnedLoose = Math.min(carried, (voucher?.refunded ?? 0) - loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
   let unassigned = carried - returnedLoose
   const ledger = periods.map((period, index) => {
     const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)

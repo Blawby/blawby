@@ -110,7 +110,7 @@ const giftLocations = computed(() => (props.locations ?? []).filter(place => pro
 }))
 watch(giftLocations, places => {
   if (giftLocation.value && !places.some(place => place.value === giftLocation.value && !place.disabled)) giftLocation.value = undefined
-  if (!giftLocation.value && places.length === 1 && !places[0]!.disabled) giftLocation.value = places[0]!.value
+  if (!giftLocation.value) giftLocation.value = places.find(place => !place.disabled && (place.value === props.locationId || places.length === 1))?.value
 }, { immediate: true })
 const giftPrice = computed(() => variant.value && giftLocation.value ? selectPrice(variant.value.prices, { currency: props.currency, location_id: giftLocation.value }) : null)
 const giftTotal = computed(() => giftPrice.value ? formatMinorAmount(giftPrice.value.unit_amount * quantity.value, props.currency, locale.value) : null)
@@ -189,7 +189,9 @@ async function buyGift() {
       validate: (value): value is { quote_revision: string; subtotal: number } => isRecord(value)
         && typeof value.quote_revision === 'string' && typeof value.subtotal === 'number',
     })
-    if (quote.subtotal !== giftPrice.value.unit_amount * quantity.value) throw new Error(t('shop.review_changed'))
+    const selected = lines[0]!
+    if (!giftPrice.value || selected.product_variant_id !== variant.value?.id || delivery.location_id !== giftLocation.value
+        || selected.quantity !== quantity.value || quote.subtotal !== giftPrice.value.unit_amount * quantity.value) throw new Error(t('shop.review_changed'))
     const purchase = {
       lines, delivery, quote_revision: quote.quote_revision, guest_name: buyerName.value, guest_email: buyerEmail.value,
       recipient_email: recipientEmail.value, gift_message: giftMessage.value,

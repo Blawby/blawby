@@ -4173,7 +4173,7 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   // The checkout payment froze the stay's nights; later monthly payments carry only their period.
   const payment = payments[0]
   const snapshot: unknown = payment ? JSON.parse(payment.price_snapshot_json) : null
-  const purchase = isRecord(snapshot) ? snapshot.stay : voucherStay
+  const purchase = voucherStay ?? (isRecord(snapshot) ? snapshot.stay : null)
   if (!isRecord(purchase) || !Array.isArray(purchase.nightly)) throw new Error(`Stay ${stay.id} payment has no nightly prices`)
   if (!home) throw new Error(`Stay ${stay.id} has no home`)
   if (home.check_in_time === null) fail(409, 'STAY_CANCELLATION_TIME_REQUIRED', 'The home has no check-in time for calculating the cancellation refund. Contact the host to cancel.', 'check_in_time')
@@ -4195,9 +4195,13 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
   const total = purchase.total_minor
   if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) throw new Error(`Stay ${stay.id} payment has no valid total`)
-  const voucherHeld = (voucher?.paid ?? 0) - (voucher?.refunded ?? 0)
-  const voucherRefund = Math.min(voucherHeld, Number(BigInt(refundable) * BigInt(voucher?.paid ?? 0) / BigInt(total)))
-  const refundBase = Math.max(0, heldBase + voucherHeld - (total - refundable) - voucherRefund)
+  const voucherPaid = voucher?.paid ?? 0
+  const voucherReturned = voucher?.refunded ?? 0
+  const voucherHeld = voucherPaid - voucherReturned
+  const refundableHeld = Math.max(0, heldBase + voucherHeld - (total - refundable))
+  const voucherShare = Number(BigInt(refundable) * BigInt(voucherPaid) / BigInt(total)) - voucherReturned
+  const voucherRefund = Math.min(voucherHeld, refundableHeld, Math.max(voucherShare, refundableHeld - heldBase))
+  const refundBase = refundableHeld - voucherRefund
   const divisor = BigInt(heldBase)
   const refund = heldBase === 0 ? 0 : refundBase + Number((BigInt(heldSurcharge) * BigInt(refundBase) + divisor / 2n) / divisor)
   return { policy: stay.cancellation_policy, paid_minor: paid + (voucher?.paid ?? 0), refund_minor: refund, currency: stay.currency, ...(voucher?.paid ? { voucher_refund_minor: voucherRefund } : {}) }
@@ -6158,13 +6162,15 @@ export async function dispatchStayCheckoutDeadlines(env: CloudflareEnv, organiza
 /** Read the approved booking under its guest, using the terms accepted with the request. */
 export async function readApprovedStayCheckout(db: DbClient, organizationId: string, bookingId: string, buyerUserId: string) {
   const now = new Date().toISOString()
-  const approved = await queryFirst<{ policy_json: string; conversation_id: string; version: number; ends_at: string; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
-    SELECT b.policy_json, r.id AS conversation_id, b.version, b.ends_at, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
+  const approved = await queryFirst<{ policy_json: string; conversation_id: string; status: 'pending' | 'confirmed'; version: number; ends_at: string; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
+    SELECT b.policy_json, r.id AS conversation_id, b.status, b.version, b.ends_at, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
       FROM bookings b JOIN conversations r ON r.booking_id=b.id AND r.organization_id=b.organization_id AND r.kind='booking'
       JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
      WHERE b.organization_id=? AND b.id=? AND b.user_id=? AND r.user_id=b.user_id AND ${CURRENT_GUEST_SQL('r')}
-       AND b.owner='app' AND b.channel='direct' AND b.product_session_id IS NULL AND b.status='pending'`,
+       AND b.owner='app' AND b.channel='direct' AND b.product_session_id IS NULL
+       AND (b.status='pending' OR (b.status='confirmed' AND json_type(b.policy_json,'$.stay_request')='object' AND json_type(b.policy_json,'$.voucher_stay')='object'))`,
   [now, organizationId, bookingId, buyerUserId])
+  if (approved?.status === 'confirmed') return { status: 'confirmed' as const, conversationId: approved.conversation_id }
   if (!approved?.pay_by || !isValidInstant(approved.pay_by) || (approved.pay_by <= now && approved.in_flight !== 1)) {
     fail(409, 'STAY_REQUEST_NOT_PAYABLE', 'This stay request is no longer available to pay.', 'booking_id')
   }
@@ -6188,7 +6194,7 @@ export async function readApprovedStayCheckout(db: DbClient, organizationId: str
     throw new Error('The approved stay no longer matches its guest or frozen quote')
   }
   const guest: CheckoutStay['guest'] = { ...thread.payload.guest, name: thread.payload.guest.name, email: thread.payload.guest.email, notes: note?.body ?? null, answers: stay.answers }
-  return { quote: quote as unknown as StayQuote, guest, policy, taxCode: approved.tax_code,
+  return { status: 'pending' as const, quote: quote as unknown as StayQuote, guest, policy, taxCode: approved.tax_code,
     voucherCodeHash: isRecord(request) && typeof request.voucher_code_hash === 'string' ? request.voucher_code_hash : null,
     expiresAt: approved.pay_by, conversationId: approved.conversation_id, version: approved.version, endsAt: approved.ends_at }
 }
@@ -6206,9 +6212,9 @@ export function checkoutStayChangedEvent(input: {
 }
 
 /** Finish an approved stay when the guest pays its full price with a voucher. */
-export async function confirmGiftCoveredStay(db: DbClient, env: CloudflareEnv, input: {
+export async function confirmGiftCoveredStay(db: DbClient, input: {
   organizationId: string; buyerUserId: string; bookingId: string
-  approved: Awaited<ReturnType<typeof readApprovedStayCheckout>>; voucher: VoucherSpend
+  approved: Extract<Awaited<ReturnType<typeof readApprovedStayCheckout>>, { status: 'pending' }>; voucher: VoucherSpend
 }) {
   const { organizationId, bookingId, buyerUserId, approved, voucher } = input
   const { quote, conversationId, version } = approved
@@ -6239,8 +6245,6 @@ export async function confirmGiftCoveredStay(db: DbClient, env: CloudflareEnv, i
     if (bookingBatchWriteRefused(error)) fail(409, 'STAY_REQUEST_NOT_PAYABLE', 'This stay request is no longer available to pay.', 'booking_id')
     throw error
   }
-  const { notifyStayBooked } = await import('~/server/utils/notifications')
-  await notifyStayBooked(env, db, organizationId, bookingId)
 }
 
 /** Save the confirmed stay, claim its nights and open its conversation in one batch. */

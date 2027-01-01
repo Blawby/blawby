@@ -3438,7 +3438,7 @@ export const gift_voucher_entries = sqliteTable("gift_voucher_entries", {
 	foreignKey({ columns: [table.voucher_id], foreignColumns: [table.id], name: "gift_voucher_entry_voucher_fk" }).onDelete("cascade"),
 	foreignKey({ columns: [table.order_line_id], foreignColumns: [order_lines.id], name: "gift_voucher_order_line_fk" }).onDelete("cascade"),
 	check("gift_voucher_entry_check", sql`
-		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
+		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
 			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND covered_amount IS NULL)
 		OR (kind IN ('redeemed', 'returned') AND voucher_id IS NOT NULL AND order_line_id IS NULL AND unit IS NULL
 			AND code_hash IS NULL AND eligible_product_id IS NULL AND covered_amount IS NOT NULL AND covered_amount > 0

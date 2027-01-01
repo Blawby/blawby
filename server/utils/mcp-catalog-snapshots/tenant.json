@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d68318caaa82c55d836bc284d46e50d618ceb2d29b1c6e3ca23998dd275ce841",
-  "documentationFingerprint": "sha256:a142e3843a9e7e61b5dcea8785468703e265b1bc2d02e53ba333db55d95b64d7",
+  "fingerprint": "sha256:89bd6bf5e54e66f5b4887c2448396d79b0346fe3186c76a4376063a731d90c69",
+  "documentationFingerprint": "sha256:bcde8c4235d7eb819c66d1268b42c57528e5c3b0d9de5424266a13e57033767b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -51583,12 +51583,6 @@
                               "type": "array",
                               "uniqueItems": true
                             },
-                            "eligible_product_id": {
-                              "maxLength": 1000,
-                              "minLength": 1,
-                              "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                              "type": "string"
-                            },
                             "exterior_security_cameras_details": {
                               "maxLength": 300,
                               "minLength": 1,
@@ -54709,12 +54703,6 @@
                                 "maxItems": 100,
                                 "type": "array",
                                 "uniqueItems": true
-                              },
-                              "eligible_product_id": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
                               },
                               "exterior_security_cameras_details": {
                                 "maxLength": 300,
@@ -76905,12 +76893,6 @@
                           "type": "array",
                           "uniqueItems": true
                         },
-                        "eligible_product_id": {
-                          "maxLength": 1000,
-                          "minLength": 1,
-                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                          "type": "string"
-                        },
                         "exterior_security_cameras_details": {
                           "maxLength": 300,
                           "minLength": 1,
@@ -79567,12 +79549,6 @@
                     "maxItems": 100,
                     "type": "array",
                     "uniqueItems": true
-                  },
-                  "eligible_product_id": {
-                    "maxLength": 1000,
-                    "minLength": 1,
-                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                    "type": "string"
                   },
                   "exterior_security_cameras_details": {
                     "maxLength": 300,
@@ -82318,12 +82294,6 @@
                                 "maxItems": 100,
                                 "type": "array",
                                 "uniqueItems": true
-                              },
-                              "eligible_product_id": {
-                                "maxLength": 1000,
-                                "minLength": 1,
-                                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
-                                "type": "string"
                               },
                               "exterior_security_cameras_details": {
                                 "maxLength": 300,

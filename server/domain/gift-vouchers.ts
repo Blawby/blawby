@@ -111,9 +111,8 @@ export async function quoteVoucherSpend(db: DbClient, input: {
   const fixed = voucher.eligible_product_id !== null
   if (fixed && voucher.eligible_product_id !== input.product_id) voucherUnavailable()
   const covered_amount = fixed ? input.amount_per_unit : Math.min(input.due_now, voucher.balance)
-  // A voucher can only pay money that is collected by this checkout. A fixed
-  // entitlement covers the price of one eligible booking unit, including any
-  // increase since it was bought.
+  // A monetary voucher pays what is due now. A fixed entitlement covers the
+  // whole eligible booking unit, including any increase since it was bought.
   return { voucher_id: voucher.id, amount: fixed ? voucher.amount : covered_amount, covered_amount, fixed }
 }
 
@@ -159,7 +158,7 @@ export function returnVoucherQuery(organizationId: string, bookingId: string, no
   return {
     query: `INSERT INTO gift_voucher_entries (id,organization_id,voucher_id,kind,currency,amount,covered_amount,booking_id,created_at)
       SELECT ?,d.organization_id,d.voucher_id,'returned',d.currency,
-        CASE WHEN ? IS NULL THEN -d.amount ELSE MIN(?, d.covered_amount) END, MIN(COALESCE(?,d.covered_amount),d.covered_amount),d.booking_id,?
+        CASE WHEN ? IS NULL THEN -d.amount ELSE MIN(?, d.covered_amount, -d.amount) END, MIN(COALESCE(?,d.covered_amount),d.covered_amount),d.booking_id,?
       FROM gift_voucher_entries d WHERE d.organization_id=? AND d.booking_id=? AND d.kind='redeemed'
         AND (${when.query}) AND COALESCE(?,d.covered_amount)>0
       ON CONFLICT(booking_id,kind) DO NOTHING`,

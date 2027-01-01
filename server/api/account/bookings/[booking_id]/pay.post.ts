@@ -7,6 +7,7 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { confirmGiftCoveredStay, readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
+import { notifyStayBooked } from '~/server/utils/notifications'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 
@@ -26,6 +27,14 @@ export default defineHandler(async event => {
     resolvePublicTenantOrigin(env.DB, env, organizationId),
   ])
   if (!origin) throw new HTTPError({ statusCode: 409, message: 'This stay’s website is unavailable for payment' })
+  const giftReceipt = async () => {
+    await notifyStayBooked(env, env.DB, organizationId, bookingId)
+    const receipt = new URL('/bookings/stay', origin)
+    receipt.searchParams.set('id', approved.conversationId)
+    receipt.hash = (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, approved.conversationId)).token
+    return jsonResponse({ pay_url: receipt.href }, { headers: { 'cache-control': 'private, no-store' } })
+  }
+  if (approved.status === 'confirmed') return giftReceipt()
   const key = `approved-stay:${bookingId}:${approved.version}`
   const previous = await readCheckoutAttempt(env.DB, organizationId, key)
   const voucher = !previous && approved.voucherCodeHash ? await quoteVoucherSpend(env.DB, {
@@ -34,11 +43,8 @@ export default defineHandler(async event => {
     amount_per_unit: approved.quote.total_minor,
   }) : null
   if (voucher?.covered_amount === approved.quote.total_minor) {
-    await confirmGiftCoveredStay(env.DB, env, { organizationId, bookingId, buyerUserId, approved, voucher })
-    const receipt = new URL('/bookings/stay', origin)
-    receipt.searchParams.set('id', approved.conversationId)
-    receipt.hash = (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, approved.conversationId)).token
-    return jsonResponse({ pay_url: receipt.href }, { headers: { 'cache-control': 'private, no-store' } })
+    await confirmGiftCoveredStay(env.DB, { organizationId, bookingId, buyerUserId, approved, voucher })
+    return giftReceipt()
   }
   const checkout = await createPaymentCheckout(env.DB, env, {
     unit: 'nights', organizationId, buyerUserId, buyer: session.user, requestId: approved.conversationId,

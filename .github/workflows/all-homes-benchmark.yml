@@ -191,8 +191,7 @@ jobs:
         if: ${{ hashFiles('test-results/**/calendar-viewport.json') != '' }}
         shell: bash
         run: |
-          # ios/dashboard-revision in blawby-ios-app contract/1.9.6-74
-          revision=684181c5d53d88270f84082b0a2e4607c5f05d01
+          revision=$(cat tests/ios-contract/dashboard-revision)
           git cat-file -e "$revision^{commit}" || git fetch --no-tags origin "$revision"
           git worktree add --detach /tmp/all-homes-ios-contract "$revision"
           ln -s "$GITHUB_WORKSPACE/node_modules" /tmp/all-homes-ios-contract/node_modules

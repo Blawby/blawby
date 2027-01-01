@@ -196,7 +196,7 @@ function presentEntries(
       const actor = conversationEventActor(message, { userId, primaryGuestId: conversation.user_id, buyer: guestViewer, name, guestName, organizationName: context.organization_name })
       items.push({ type: 'event', id: message.id, sequence: message.sequence, sent_at: message.occurred_at,
         text: conversationEventText(message, actor, guestName, guestViewer, Boolean(airbnb), locale, context.product_kind, context.vertical, context.order_number, mine ? undefined : { userId, booker: guestViewer && conversation.user_id === userId }),
-        ...(message.event_name === 'agreement.sent' ? { agreement: true as const } : {}) })
+        ...(message.event_name === 'agreement.sent' || message.event_name === 'agreement.signed' && parseMessagePayload(message).finalized === true ? { agreement: true as const } : {}) })
       continue
     }
     const payload = parseMessagePayload(message)

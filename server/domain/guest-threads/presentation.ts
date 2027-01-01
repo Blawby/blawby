@@ -202,12 +202,17 @@ export function conversationEventText(message: Pick<MessageRow, 'event_name' | '
   }
   if (name.startsWith('agreement.')) {
     if (!productKind) throw new HTTPError({ statusCode: 500, message: 'An agreement activity has no booked product', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
-    const agreement = agreementLabel(productKind, false, locale)
+    const payload = parseMessagePayload(message)
+    const lease = payload.lease === true || payload.lease_request !== undefined
+    const agreement = agreementLabel(productKind, lease, locale)
+    if (lease && name === 'agreement.signed') {
+      if (payload.finalized === true) return platformText(locale, 'cms.lease_finalized')
+      if (typeof payload.signer_name === 'string') return platformText(locale, 'cms.lease_signer_signed', { name: payload.signer_name })
+    }
     if (name === 'agreement.stored') return platformText(locale, 'cms_metadata.messages.actor_added_the_signed_agreement', { actor, agreement })
     if (name === 'agreement.signed') return platformText(locale, 'cms_metadata.messages.actor_signed_the_agreement', { actor, agreement })
     if (name === 'agreement.cancelled') return platformText(locale, 'cms_metadata.messages.actor_withdrew_the_agreement', { actor, agreement })
     if (name === 'agreement.sent') {
-      const payload = parseMessagePayload(message)
       const signers = Array.isArray(payload.signers) ? payload.signers.filter((signer): signer is { key: string; name: string } => typeof signer === 'object' && signer !== null && 'role' in signer && signer.role === 'guest' && 'key' in signer && typeof signer.key === 'string' && 'name' in signer && typeof signer.name === 'string') : []
       if (!signers.length) throw new HTTPError({ statusCode: 500, message: 'An agreement request has no guest signers', data: { code: 'INVALID_CONVERSATION_EVENT', entry_id: message.id } })
       const asked = reader && (signers.some(signer => signer.key === `user:${reader.userId}`) || reader.booker && signers.length === 1)

@@ -1,7 +1,12 @@
 <template>
   <div class="space-y-4">
-    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t('cms.join_conversation') }}</h1>
-    <UAlert v-if="!token" color="error" :title="t('cms.invitation_incomplete')" />
+    <h1 class="text-2xl font-semibold tracking-tight text-highlighted">{{ t(leaseToken ? 'cms.lease_ready' : 'cms.join_conversation') }}</h1>
+    <template v-if="leaseToken">
+      <p class="text-sm text-muted">{{ t('cms.lease_ready_intro') }}</p>
+      <UButton :label="t('cms.lease_open_conversation')" block size="lg" :loading="accepting" @click="acceptLease" />
+      <UAlert v-if="failure" color="error" variant="soft" :description="failure" />
+    </template>
+    <UAlert v-else-if="!token" color="error" :title="t('cms.invitation_incomplete')" />
     <UAlert v-else-if="session.isPending" color="neutral" :title="t('cms.checking_account')" />
     <UAlert v-else-if="session.error" color="error" :title="t('cms.account_load_failed')" :description="session.error.message" />
     <template v-else-if="!signedIn">
@@ -32,6 +37,7 @@ useSeoMeta({ title: () => t('cms.join_conversation_page_title'), robots: 'noinde
 
 const route = useRoute()
 const session = authClient.useSession()
+const leaseToken = computed(() => typeof route.query.lease === 'string' ? route.query.lease : '')
 const token = computed(() => typeof route.query.token === 'string' ? route.query.token : '')
 const redirect = computed(() => `/messages/invite?token=${encodeURIComponent(token.value)}`)
 const loginUrl = computed(() => buildLoginUrl({ redirect: redirect.value }))
@@ -39,6 +45,22 @@ const signupUrl = computed(() => ({ path: '/signup', query: { redirect: redirect
 const signedIn = computed(() => Boolean(session.value.data?.user && !session.value.data.user.isAnonymous))
 const accepting = ref(false)
 const failure = ref<string | null>(null)
+
+async function acceptLease() {
+  accepting.value = true
+  failure.value = null
+  try {
+    const result = await applicationFetch('/api/messages/invites/lease', {
+      method: 'POST', body: { token: leaseToken.value },
+      validate: (value): value is { to: string } => isRecord(value) && typeof value.to === 'string' && value.to.startsWith('/dashboard/account/messages/'),
+    })
+    await navigateTo(result.to, { replace: true, external: true })
+  } catch (cause) {
+    failure.value = getErrorMessage(cause, t('cms.lease_invitation_unavailable'))
+  } finally {
+    accepting.value = false
+  }
+}
 
 async function accept() {
   accepting.value = true

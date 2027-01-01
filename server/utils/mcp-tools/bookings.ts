@@ -1,3 +1,5 @@
+import { LEASE_NOTE_LIMIT } from '~/shared/booking-agreement-screen'
+import { AGREEMENT_FIELD_KINDS } from '~/shared/agreements'
 import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -114,8 +116,8 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     }, required: ['product_id', 'guest_name', 'idempotency_key'],
   }),
   organizationTool({ name: 'get_product_booking', outputSchema: { type: 'object', anyOf: [
-    { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, conversation_id: text, version, updated_at: text, guest, answers: formAnswerSnapshotsJsonSchema(), provenance: booking.properties.provenance, record, balance: sessionBalanceOutput, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'conversation_id', 'version', 'updated_at', 'guest', 'answers', 'provenance', 'record'] },
-    { type: 'object', description: 'A stay: its guest, nights, payments and version, or, for a member who looks after the home, its turnover.', properties: { booking_id: text, unit: { const: 'nights' }, record: { anyOf: [stayDetail, stayTurnoverDetail] }, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'record'], additionalProperties: false },
+    { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, conversation_id: text, version, updated_at: text, guest, answers: formAnswerSnapshotsJsonSchema(), provenance: booking.properties.provenance, record, balance: sessionBalanceOutput, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, email: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'conversation_id', 'version', 'updated_at', 'guest', 'answers', 'provenance', 'record'] },
+    { type: 'object', description: 'A stay: its guest, nights, payments and version, or, for a member who looks after the home, its turnover.', properties: { booking_id: text, unit: { const: 'nights' }, record: { anyOf: [stayDetail, stayTurnoverDetail] }, agreement: { type: ['object', 'null'], description: 'The booking’s agreement: its document, who signed and when, and what is still waiting.' }, deposit: depositOutput, agreement_signers: { type: 'array', description: 'Who the business may ask to sign, as keys for send_booking_agreement.', items: { type: 'object', properties: { key: text, name: text, email: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } } }, required: ['booking_id', 'unit', 'record'], additionalProperties: false },
   ] }, domain: 'bookings', minimumRole: 'member', description: 'Read one booking or stay: guest, answers, payments, status, and the version that changes need.', inputSchema: { booking_id: bookingId }, required: ['booking_id'],
   }),
   ...([
@@ -133,14 +135,17 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     required: ['booking_id', 'version', 'idempotency_key'],
   }),
   organizationTool({ name: 'send_booking_agreement', domain: 'bookings', minimumRole: 'member',
-    description: 'Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature and date fields placed on its pages. The business signs last.',
+    description: 'Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. The business signs last.',
     inputSchema: {
       anyOf: [{ required: ['file', 'fields'] }, { required: ['from_template'], properties: { from_template: { const: true } } }],
       booking_id: bookingId, file: fileInput,
       from_template: { type: 'boolean', description: 'Fills the listing’s own template instead of a file, with signature lines placed.' },
+      lease_request: { type: 'object', description: 'For leases. Use the host’s note and explicit acceptance of the signing terms.', properties: {
+        personal_note: { type: 'string', minLength: 1, maxLength: LEASE_NOTE_LIMIT }, email_signed_copy: { type: 'boolean' }, accepted_terms: { const: true },
+      }, required: ['personal_note', 'email_signed_copy', 'accepted_terms'], additionalProperties: false },
       signers: { type: 'array', minItems: 1, items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } },
       fields: { type: 'array', minItems: 1, items: { type: 'object', properties: {
-        signer_key: text, kind: { type: 'string', enum: ['signature', 'date'] }, page: { type: 'integer', minimum: 1 },
+        signer_key: text, kind: { type: 'string', enum: AGREEMENT_FIELD_KINDS }, page: { type: 'integer', minimum: 1 },
         x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 }, width: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, height: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
       }, required: ['signer_key', 'kind', 'page', 'x', 'y', 'width', 'height'] } },
     },
@@ -287,9 +292,9 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   }
   // The member's own name signs for the business; the agreement reads as the member reads it.
   const agreementActor = async () => {
-    const actorRow = await queryFirst<{ name: string }>(db, 'SELECT name FROM user WHERE id = ?', [organization.userId])
+    const actorRow = await queryFirst<{ name: string; email: string }>(db, 'SELECT name, email FROM user WHERE id = ?', [organization.userId])
     if (!actorRow) throw new HTTPError({ statusCode: 401, message: 'The signed-in account was not found' })
-    return { userId: organization.userId, name: actorRow.name }
+    return { userId: organization.userId, name: actorRow.name, email: actorRow.email }
   }
   if (toolName === 'list_unpaid_bookings') return readUnpaid(db, principal)
   if (toolName === 'set_booking_deposit' || toolName === 'record_booking_deposit' || toolName === 'delete_booking_deposit_entry') {
@@ -310,13 +315,13 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     let sent: { messageId: string }
     if (args.from_template === true) {
       const filled = await generateAgreementFromTemplate(env, conversation, actor, signers)
-      sent = await sendAgreement(env, conversation, actor, { file: new File([new Uint8Array(filled.bytes)], filled.file_name, { type: 'application/pdf' }), signers, fields: filled.fields })
+      sent = await sendAgreement(env, conversation, actor, { file: new File([new Uint8Array(filled.bytes)], filled.file_name, { type: 'application/pdf' }), signers, fields: filled.fields, lease_request: args.lease_request })
     } else {
       const resolved = await resolveUserUploadedMediaFile(toolFileReference(args.file, 'file'), MAX_AGREEMENT_BYTES)
       if (resolved.contentType !== 'application/pdf') throw new HTTPError({ statusCode: 415, message: 'Attach a PDF' })
       sent = await sendAgreement(env, conversation, actor, {
         file: new File([resolved.buffer], resolved.filename, { type: 'application/pdf' }),
-        signers, fields: Array.isArray(args.fields) ? args.fields : [],
+        signers, fields: Array.isArray(args.fields) ? args.fields : [], lease_request: args.lease_request,
       })
     }
     // The agreement read back is the one this call sent; a later send in between is reported, not shown as this one.

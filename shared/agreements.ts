@@ -2,6 +2,8 @@ import { platformText } from '~/shared/platform-locales'
 import type { ProductKind } from '~/shared/product-details'
 import { isRecord } from '~/utils/api-clients'
 import { dateTimeFormat } from '~/utils/timezone'
+import { calendarDayOffset } from './calendar-date'
+import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation'
 
 /**
  * A booking's agreement, as the server decides it and every client renders it.
@@ -34,10 +36,17 @@ export function agreementLabel(kind: ProductKind, isLongTerm = false, locale: st
   return platformText(locale, label)
 }
 
-/** Where one signer's signature or date goes: fractions of the page, from its top-left corner, on a 1-based page. */
+export const AGREEMENT_FIELD_KINDS = ['signature', 'date', 'name', 'email', 'initial'] as const
+export type AgreementFieldKind = typeof AGREEMENT_FIELD_KINDS[number]
+
+export function isLongLease(start: string, end: string): boolean {
+  return calendarDayOffset(start, end) >= LONG_TERM_STAY_NIGHTS
+}
+
+/** A field is measured in fractions from the top-left corner of a 1-based page. */
 export interface AgreementField {
   signer_key: string
-  kind: 'signature' | 'date'
+  kind: AgreementFieldKind
   page: number
   x: number
   y: number
@@ -52,6 +61,21 @@ export interface AgreementSigner {
   signed_at: string | null
   /** The name they typed as their signature, as the signed document draws it. */
   signed_name: string | null
+  email?: string
+  initials?: string
+}
+
+/** The PDF and its review overlay use the same value for each kind of field. */
+export function agreementFieldValue(kind: AgreementFieldKind, signer: {
+  name: string; email?: string; signature?: string | null; initials?: string; date?: string
+}): string | undefined {
+  switch (kind) {
+    case 'name': return signer.name
+    case 'email': return signer.email
+    case 'signature': return signer.signature ?? undefined
+    case 'initial': return signer.initials
+    case 'date': return signer.date
+  }
 }
 
 export interface BookingAgreement {
@@ -81,7 +105,7 @@ export interface BookingAgreement {
   can_manage: boolean
 }
 
-const FIELD_KINDS = new Set(['signature', 'date'])
+const FIELD_KINDS = new Set<string>(AGREEMENT_FIELD_KINDS)
 
 export function isAgreementField(value: unknown): value is AgreementField {
   if (!isRecord(value) || typeof value.signer_key !== 'string' || !FIELD_KINDS.has(value.kind as string)) return false
@@ -98,7 +122,8 @@ export function isBookingAgreement(value: unknown): value is BookingAgreement {
     && (value.status === 'stored' || value.status === 'signing' || value.status === 'signed')
     && Array.isArray(value.signers) && value.signers.every(signer => isRecord(signer) && typeof signer.key === 'string' && typeof signer.name === 'string'
       && (signer.role === 'guest' || signer.role === 'host') && (signer.signed_at === null || typeof signer.signed_at === 'string')
-      && (signer.signed_name === null || typeof signer.signed_name === 'string'))
+      && (signer.signed_name === null || typeof signer.signed_name === 'string')
+      && (signer.email === undefined || typeof signer.email === 'string') && (signer.initials === undefined || typeof signer.initials === 'string'))
     && Array.isArray(value.fields) && value.fields.every(isAgreementField)
     && typeof value.can_sign === 'boolean' && typeof value.can_manage === 'boolean'
 }

@@ -26,7 +26,7 @@ import { getVerticalCopy } from '~/utils/vertical-copy'
 import { paymentHistoryMoney, paymentMoney } from '~/shared/payment-display'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
-import { agreementStatusLine } from '~/shared/agreements'
+import { bookingAgreementStatus } from '~/server/utils/lease-signing-screen'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
@@ -449,28 +449,9 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const agreement = 'agreement' in record ? record.agreement : undefined
     const conversation = 'conversation_id' in record ? record.conversation_id : null
     if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
-    const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
-    // A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file.
-    const download = new URL(agreement.signed_url ?? agreement.url)
-    if (download.pathname.startsWith('/api/media/')) download.searchParams.set('download', '1')
-    const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.url,
-      summary: agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
-    for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('you_08b041') : signer.name, avatar: true,
-      summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, agreement.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
-      ...(signer.signed_at ? { status: 'success' as const } : {}) })
-    if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: childAddress(back, 'agreement/sign') })
-    if (agreement.can_manage && agreement.status !== 'signed') {
-      rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: childAddress(back, 'agreement/prepare') },
-        { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: childAddress(back, 'agreement/prepare', { intent: 'store' }) })
-      if (agreement.source === 'booking') {
-        const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
-        rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',
-          action: { kind: 'request', label, requests: [{ path: `${agreementPath}/cancel`, method: 'POST', body: {} }], confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } })
-      }
-    }
-    rows.push({ id: 'download', group: 'actions', label: agreement.signed_url ? t('download_signed_pdf') : t('download'), icon: 'i-lucide-download', external_url: download.href })
-    return { title: agreement.label, lead: agreementStatusLine(agreement, locale), presentation: dashboardPresentation, fields: [], rows, back_to: back,
-      groups: [{ id: 'file', label: '' }, { id: 'signers', label: t('signers') }, { id: 'actions', label: '' }] }
+    return bookingAgreementStatus(locale, agreement, conversation, back, night ? {
+      start: night.check_in_date, end: night.check_out_date,
+    } : undefined)
   }
 
   // What a later check-out added, asked once the dates are saved: the dates form's price, the total suggested with the added nights' worth.

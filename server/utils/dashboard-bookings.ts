@@ -264,7 +264,7 @@ export async function dashboardBookingDetailsFrom(
 ) {
   const { access, booking } = await bookingAccessFrom(event, env, organization, rows.access, 'read', undefined, plan.surface === 'api')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
-  const agreementOf = () => bookingAgreementFromRows(env, rows.agreement, viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
+  const agreementOf = () => bookingAgreementFromRows(env, rows.agreement, viewer, { userId: session.user.id, name: session.user.name, email: session.user.email }, applicationLocale(event))
   if (booking.unit === 'slot') {
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
     return { booking: { ...await plan.timed.read(db, env, rows.timedRows, rows.photos, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }

@@ -139,6 +139,7 @@ export async function sendEmail(
     idempotencyKey?: string
     inReplyTo?: string
     references?: string[]
+    attachments?: { filename: string; path: string }[]
     /**
      * The RFC 8058 one-click endpoint for this message's category, so a mail
      * client can unsubscribe without opening the message. It must be a route
@@ -180,7 +181,7 @@ export async function sendEmail(
     ...(input.replyTo ? { replyTo: input.replyTo } : {}),
     subject: input.subject,
     html: input.html,
-    text: input.text,
+    text: input.text, attachments: input.attachments,
     ...(Object.keys(headers).length ? { headers } : {}),
   }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined)
   if (!response.error) {

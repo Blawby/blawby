@@ -1,3 +1,4 @@
+import { prepareConversationAgreement } from '~/server/utils/booking-agreement-screen'
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
@@ -745,8 +746,13 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
 export function accountScreenPane(event: H3Event, view: AccountScreenView, includeMemberships = true, params = event.url.searchParams): AccountPane<CatalogScreenDocument | AgreementScreen> {
   const env = cloudflareEnv(event)
   return {
+    anonymous: view.startsWith('conversation-agreement:'),
     refuse: () => new HTTPError({ statusCode: 401, message: platformText(applicationLocale(event), 'cms.account_sign_in_required'), data: { code: 'AUTHENTICATION_REQUIRED' } }),
     prepare(user) {
+      if (view.startsWith('conversation-agreement:')) {
+        const agreement = prepareConversationAgreement(event, user, view.slice('conversation-agreement:'.length))
+        return { queries: agreement.queries, read: (session, rows) => agreement.read(session.user, rows) }
+      }
       if (view.startsWith('booking-sign:')) {
         const signing = prepareAccountAgreementSign(event, user, view.slice('booking-sign:'.length))
         return { queries: signing.queries, read: (session, rows) => signing.read(session.user, rows) }

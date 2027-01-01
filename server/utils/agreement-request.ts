@@ -15,7 +15,7 @@ export async function agreementRequest(event: H3Event) {
       })
     : false
   const viewer: AgreementViewer = { userId: user.id, verifiedEmail: user.emailVerified ? user.email : null, canManage, guest: role === 'guest' }
-  return { ...request, viewer, actor: { userId: user.id, name: user.name } }
+  return { ...request, viewer, actor: { userId: user.id, name: user.name, email: user.email } }
 }
 
 export function requireAgreementManager(viewer: AgreementViewer) {

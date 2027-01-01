@@ -537,6 +537,7 @@ export async function deliverGuestThreadEmail(
     to: string
     fromName: string
     email: { subject: string; html: string; text: string }
+    attachments?: EmailInput['attachments']
     conversationId: string
     guard?: ConversationGuard
     /** Reply operations supply whether a person requested a resend. Event deliveries omit this. */
@@ -552,7 +553,7 @@ export async function deliverGuestThreadEmail(
     delivery, env: input.env, threadId: input.conversationId, guard: input.guard,
     email: {
       to: input.to, fromName: input.fromName,
-      subject: input.email.subject, html: input.email.html, text: input.email.text, emailPurpose: 'transactional',
+      subject: input.email.subject, html: input.email.html, text: input.email.text, emailPurpose: 'transactional', attachments: input.attachments,
       replyTo: await buildReplyToAddress(input.env, input.delivery.message_id, { kind: 'guest' }),
     },
   })

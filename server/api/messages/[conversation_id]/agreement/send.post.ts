@@ -1,3 +1,5 @@
+import { releasedAndroidApp, releasedApp } from '~/server/utils/app-version'
+import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { sendAgreement } from '~/server/domain/agreements'
 import { jsonResponse } from '~/server/utils/api-response'
@@ -20,8 +22,8 @@ export default defineHandler(async event => {
   } catch (cause) {
     throw new HTTPError({ statusCode: 400, message: 'Signers and fields are not valid JSON', data: { code: 'VALIDATION_ERROR', field: 'details' }, cause })
   }
-  const { signers, fields } = (parsed ?? {}) as { signers?: unknown; fields?: unknown }
+  const { signers, fields, lease_request } = (parsed ?? {}) as { signers?: unknown; fields?: unknown; lease_request?: unknown }
   if (!Array.isArray(signers) || !Array.isArray(fields)) throw new HTTPError({ statusCode: 422, message: 'Signers and fields are required', data: { code: 'VALIDATION_ERROR', field: 'details' } })
-  await sendAgreement(env, conversation, actor, { file, signers, fields })
+  await sendAgreement(env, conversation, actor, { file, signers, fields, lease_request, locale: applicationLocale(event), releasedClient: releasedApp(event) || releasedAndroidApp(event) })
   return jsonResponse({ sent: true }, { status: 201 })
 })

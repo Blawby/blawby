@@ -444,6 +444,10 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
     if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: ACCOUNT_CONVERSATION_LEVEL_ID, index: true, tab: 'messages' } }
+    const agreement = /^\/messages\/([^/]+)\/agreement$/.exec(rest)
+    if (agreement) return { route: { screen: 'agreement_sign', org: null, tab: 'messages',
+      documentPath: '/api/account/screen?' + new URLSearchParams({ path: `/dashboard/account${rest}` }) },
+    flags: { id: 'account-agreement-sign-panel', index: false } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.
     const reservation = /^\/messages\/([^/]+)\/reservation(\/agreement\/sign)?$/.exec(rest)
     if (reservation) {

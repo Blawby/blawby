@@ -10,7 +10,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformLocale, platformText } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
-import { accountReservationPath, conversationReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { CONVERSATION_MAILBOXES, conversationPath, quickRepliesLink } from '~/shared/inbox-screen'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
@@ -72,6 +72,9 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   }
   const reservation = bookingId
     ? personal ? accountReservationPath(conversationId) : conversationReservationPath(path, bookingId) : undefined
+  // An invited signer can read the lease through this guest seat without owning the reservation.
+  const agreement = personal && page.viewer_role === 'guest' ? `${path}/agreement`
+    : !personal && bookingId ? `${bookingEditorPath(slug, bookingId)}/agreement` : undefined
   const conversation = page.conversation
   // A guest's conversation is headed by the guest, as its inbox row is; a team's and Airbnb Support's keep their own title.
   const title = conversation.customer_name ?? conversation.title
@@ -80,6 +83,6 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   return {
     title, rows: [], fields: [], presentation: dashboardPresentation,
     read_ahead: [reservation, scheduled].filter((to): to is string => Boolean(to)),
-    thread: { conversation_id: conversationId, path, ...(messageId ? { message_id: messageId } : {}), api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
+    thread: { conversation_id: conversationId, path, ...(messageId ? { message_id: messageId } : {}), api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, agreement_to: agreement, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

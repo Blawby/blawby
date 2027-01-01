@@ -3,34 +3,42 @@ import type { PDFDocument, PDFFont } from 'pdf-lib'
 import { z } from 'zod'
 import { executeBatch, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
-import { findMessageByDedupeKey, messageQueries, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
-import { createConversationGuestInvite } from '~/server/domain/conversation-participants'
-import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from '~/server/domain/guest-threads/deliveries'
+import { findMessageByDedupeKey, messageDeliveryQuery, messageQueries, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { planConversationGuestInvite } from '~/server/domain/conversation-participants'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readR2Object, type R2Visibility } from '~/server/utils/cloudflare-r2'
 import { depositQuery, presentDeposit } from '~/server/domain/deposits'
-import { getPlatformDomain, platformOrigin } from '~/server/utils/dashboard-notification-links'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { getEmailDeliveryMode } from '~/server/utils/email-delivery'
 import { buildMediaPlacementInsertQuery } from '~/server/utils/media-asset-manager'
 import { sniffMediaMimeType } from '~/server/utils/media-mime'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { mediaLinks } from '~/server/utils/private-media'
-import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
+import { AGREEMENT_EVENTS, agreementFieldValue, agreementLabel, isAgreementField, isLongLease, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
+import { platformText } from '~/shared/platform-locales'
+import { isEmailAddress } from '~/shared/email-address'
+import { LEASE_NOTE_LIMIT } from '~/shared/booking-agreement-screen'
+import { agreementEmail, notifyLeaseSigned } from './lease-signing'
 import type { ProductKind } from '~/shared/product-details'
-import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
 
-const signerSchema = z.object({ key: z.string().regex(/^(user:.+|email:[^\s@]+@[^\s@]+\.[^\s@]+)$/), name: z.string().trim().min(1).max(120), role: z.enum(['guest', 'host']) })
-const sentSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), signers: z.array(signerSchema).min(1), fields: z.array(z.custom<AgreementField>(isAgreementField)) })
+const signerSchema = z.object({ key: z.string().regex(/^(user:.+|email:[^\s@]+@[^\s@]+\.[^\s@]+)$/), name: z.string().trim().min(1).max(120), role: z.enum(['guest', 'host']), email: z.string().optional(), invite_id: z.string().optional() })
+const leaseRequestSchema = z.object({
+  personal_note: z.string().trim().min(1).max(LEASE_NOTE_LIMIT),
+  email_signed_copy: z.boolean(),
+  locale: z.string(),
+  accepted_terms: z.literal(true).optional(),
+})
+const sentSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), signers: z.array(signerSchema).min(1), fields: z.array(z.custom<AgreementField>(isAgreementField)), lease_request: leaseRequestSchema.optional() })
 const signedSchema = z.object({
   request_id: z.string().nullable(), signer_key: z.string(), typed_name: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  ip: z.string().nullable(), user_agent: z.string().nullable(),
+  initials: z.string().optional(), ip: z.string().nullable(), user_agent: z.string().nullable(),
   /** The clock the signed copy's days are printed in; one drawn before it was recorded printed UTC days. */
   timezone: z.string().optional(),
 })
@@ -44,7 +52,12 @@ export interface AgreementBooking {
   productId: string
   productKind: ProductKind
   status: string
+  startsAt: string
   endsAt: string
+  lease: boolean
+  locale: string
+  organizationSlug: string
+  productName: string
   timezone: string
   /** The account that booked; it signs under the booking's guest name. */
   bookingUserId: string | null
@@ -111,11 +124,13 @@ function listingQuery(target: AgreementTarget): BatchQuery {
 
 function bookingQuery(target: AgreementTarget): BatchQuery {
   return {
-    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.ends_at, b.timezone, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
-        (SELECT name FROM organization WHERE id = b.organization_id) AS organization_name,
+    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
+        o.name AS organization_name, o.slug AS organization_slug, p.name AS product_name,
+        json_extract(c.payload_json, '$.guest.locale') AS guest_locale,
         EXISTS (SELECT 1 FROM media_placements tp JOIN media_assets ta ON ta.id = tp.asset_id AND ta.organization_id = tp.organization_id AND ta.status = 'active'
                  WHERE tp.organization_id = b.organization_id AND tp.owner_type = 'product' AND tp.owner_id = b.product_id AND tp.slot = 'agreement_template' AND tp.status = 'active') AS has_template
       FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+      JOIN organization o ON o.id = b.organization_id
       JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
      WHERE b.id = ${target.booking.sql} AND b.organization_id = ${target.organization.sql}`,
     params: [...target.booking.params, ...target.organization.params],
@@ -125,7 +140,10 @@ function bookingQuery(target: AgreementTarget): BatchQuery {
 function signersQuery(target: AgreementTarget): BatchQuery {
   const conversation = BOOKING_CONVERSATION(target)
   return {
-    query: `SELECT p.user_id, u.name, u.isAnonymous AS anonymous, CASE WHEN u.emailVerified = 1 THEN lower(u.email) END AS email, json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email
+    query: `SELECT p.user_id, u.name, u.isAnonymous AS anonymous, lower(u.email) AS email,
+        json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email,
+        (SELECT json_group_array(i.id) FROM conversation_guest_invites i
+          WHERE i.conversation_id = p.conversation_id AND i.accepted_user_id = p.user_id AND i.accepted_at IS NOT NULL) AS invites
       FROM conversation_participants p JOIN user u ON u.id = p.user_id JOIN conversations c ON c.id = p.conversation_id
      WHERE p.conversation_id = ${conversation.sql} AND p.role = 'guest' ORDER BY p.created_at`,
     params: conversation.params,
@@ -143,16 +161,18 @@ export function agreementQueries(target: AgreementTarget, withSigners = false): 
   return [bookingQuery(target), recordsQuery(target), listingQuery(target), depositQuery(target), ...(withSigners ? [signersQuery(target)] : [])]
 }
 
-type SignerRow = { user_id: string; name: string | null; anonymous: number; email: string | null; booked_name: string | null; booked_email: string | null }
+type SignerRow = { invites: string; user_id: string; name: string | null; anonymous: number; email: string | null; booked_name: string | null; booked_email: string | null }
 
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
   const [bookingRows, records, listing, deposit, signers] = results
-  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; timezone: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
+  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; user_id: string | null; guest_name: string | null; organization_name: string; organization_slug: string; product_name: string; guest_locale: string | null; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
+  const calendarDay = (at: string) => at.length === 10 ? at : localDateAt(new Date(at), row.timezone)
   const booking: AgreementBooking = {
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
-    productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
+    productId: row.product_id, productKind: row.kind, status: row.status, startsAt: row.starts_at, endsAt: row.ends_at, lease: row.kind === 'stay' && isLongLease(calendarDay(row.starts_at), calendarDay(row.ends_at)),
+    locale: row.guest_locale ?? locale, organizationSlug: row.organization_slug, productName: row.product_name, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
   }
   return {
     booking,
@@ -178,8 +198,9 @@ function payload(record: Pick<MessageRow, 'payload_json'>): unknown {
   return JSON.parse(record.payload_json)
 }
 
-function viewerSigns(signer: { key: string }, viewer: AgreementViewer | null, signers?: SignerRow[] | null, bookerUserId?: string | null): boolean {
+function viewerSigns(signer: { key: string; invite_id?: string }, viewer: AgreementViewer | null, signers?: SignerRow[] | null, bookerUserId?: string | null): boolean {
   if (!viewer) return false
+  if (signer.invite_id && viewer.guest && signers?.some(row => row.user_id === viewer.userId && (JSON.parse(row.invites) as string[]).includes(signer.invite_id!))) return true
   if (signer.key === `user:${viewer.userId}`) return true
   if (viewer.verifiedEmail !== null && signer.key === `email:${viewer.verifiedEmail.toLowerCase()}`) return true
   if (signer.key.startsWith('email:') && viewer.userId === bookerUserId && signers?.some(row => row.user_id === viewer.userId && row.booked_email && signer.key === `email:${row.booked_email.trim().toLowerCase()}`)) return true
@@ -234,13 +255,19 @@ async function documentLink(env: AgreementLinkEnv, document: { asset_id: string 
 }
 
 async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, booking: AgreementBooking, viewer: AgreementViewer | null, signersRows?: SignerRow[] | null, locale = 'en'): Promise<BookingAgreement> {
-  const signers: AgreementSigner[] = state.signers.map(signer => ({ key: signer.key, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
-    signed_name: signer.signature ? signedSchema.parse(payload(signer.signature)).typed_name : null }))
+  const signers: AgreementSigner[] = state.signers.map(signer => {
+    const signature = signer.signature ? signedSchema.parse(payload(signer.signature)) : null
+    return { key: signer.key, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
+      signed_name: signature?.typed_name ?? null, initials: signature?.initials,
+      ...state.fields.some(field => field.signer_key === signer.key && field.kind === 'email') && { email: signer.email },
+    }
+  })
   const complete = signers.length > 0 && signers.every(signer => signer.signed_at !== null)
   const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
   const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
+  const otherHostsSigned = signers.every(signer => signer.role === 'guest' || signer.key === own?.key || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
-  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, false, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
+  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
   if (state.request?.event_name === 'agreement.stored') {
     const url = await documentLink(env, state.request, MESSAGE_DOCUMENT)
@@ -256,7 +283,7 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
       url: await documentLink(env, document, MESSAGE_DOCUMENT),
       signed_url: signedCopy ? await documentLink(env, signedCopy, MESSAGE_DOCUMENT) : null,
       status: complete ? 'signed' : 'signing', completed_at: completedAt, signers,
-      can_sign: own !== null && own.signature === null && (own.role === 'guest' || guestsSigned),
+      can_sign: own !== null && own.signature === null && (own.role === 'guest' || (guestsSigned && (own.invite_id !== undefined || otherHostsSigned))),
     }
   }
   const listing = state.listing!
@@ -291,8 +318,8 @@ export async function bookingAgreementFromRows(env: AgreementLinkEnv, rows: { re
 
 /** The agreement, and for the business who it may ask to sign, in one D1 round trip. */
 export async function readBookingAgreement(env: AgreementLinkEnv & { DB: DbClient }, conversation: Pick<ConversationRow, 'id' | 'organization_id' | 'booking_id' | 'kind'>, viewer: AgreementViewer, actor: AgreementActor, locale = 'en') {
-  const read = await readAgreement(env.DB, conversation, viewer.canManage, locale)
-  return { agreement: await presentBookingAgreement(env, read, viewer, locale), deposit: read.deposit, available_signers: read.signerRows ? availableSigners(read.booking, read.signerRows, actor) : null }
+  const read = await readAgreement(env.DB, conversation, viewer.guest || viewer.canManage, locale)
+  return { agreement: await presentBookingAgreement(env, read, viewer, locale), deposit: read.deposit, available_signers: viewer.canManage && read.signerRows ? availableSigners(read.booking, read.signerRows, actor) : null }
 }
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -323,21 +350,21 @@ function joinNames(names: string[]): string {
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-export interface AgreementActor { userId: string; name: string }
+export interface AgreementActor { userId: string; name: string; email?: string }
 
 /** A signed copy the business keeps on the booking. */
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File) {
   const { booking } = await readAgreement(env.DB, conversation)
   const pdf = await readUploadedPdf(file)
-  const label = agreementLabel(booking.productKind).toLowerCase()
-  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes) } })
+  const label = agreementLabel(booking.productKind, booking.lease).toLowerCase()
+  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), lease: booking.lease } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
 }
 
 /** A PDF placed on the agreement message written in the same batch: the file, its asset and the message commit together or not at all. */
 async function storeMessageDocument(env: CloudflareEnv, conversation: ConversationRow, userId: string, file: { bytes: Uint8Array<ArrayBuffer>; filename: string; source: 'uploaded' | 'generated' }, writer: ReturnType<typeof messageQueries>) {
-  await uploadResolvedMediaToAssetStore({
+  return uploadResolvedMediaToAssetStore({
     db: env.DB, env, organizationId: conversation.organization_id, userId, source: file.source, kind: 'file', contentType: 'application/pdf',
     buffer: file.bytes, filename: file.filename, placement: MESSAGE_DOCUMENT,
     queries: assetId => [...writer.queries, buildMediaPlacementInsertQuery({ organizationId: conversation.organization_id, ownerType: 'message', ownerId: writer.id, slot: 'agreement', assetId, sortOrder: 0 })],
@@ -348,6 +375,9 @@ export interface SendAgreementInput {
   file: File
   signers: { key: string; name: string; role: 'guest' | 'host' }[]
   fields: AgreementField[]
+  lease_request?: unknown
+  releasedClient?: boolean
+  locale?: string
 }
 
 /** The business sends a document for its guests, and itself last, to sign; each guest is emailed a link to it. */
@@ -356,15 +386,19 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   const pdf = await readUploadedPdf(input.file)
   // An emailed signer is keyed by the lowercase address, the form a verified account's email is compared in when it signs.
   const signerKey = (key: string) => key.startsWith('email:') ? key.toLowerCase() : key
-  const signers = z.array(signerSchema).min(1).parse(input.signers).map(signer => ({ ...signer, key: signerKey(signer.key) }))
+  const signers = z.array(signerSchema.pick({ key: true, name: true, role: true })).min(1).parse(input.signers)
+    .map(signer => ({ ...signer, key: signerKey(signer.key) }))
   const fields = input.fields.map(field => isAgreementField(field) ? { ...field, signer_key: signerKey(field.signer_key) } : field)
   if (new Set(signers.map(signer => signer.key)).size !== signers.length) throw new HTTPError({ statusCode: 422, message: 'Each signer appears once', data: { code: 'DUPLICATE_SIGNER', field: 'signers' } })
   if (!signers.some(signer => signer.role === 'guest')) throw new HTTPError({ statusCode: 422, message: 'Add at least one guest to sign', data: { code: 'NO_GUEST_SIGNER', field: 'signers' } })
-  const hosts = signers.filter(signer => signer.role === 'host')
-  // The business signs last, as one signer: the member who sends it.
-  if (hosts.length !== 1 || hosts[0]!.key !== `user:${actor.userId}`) throw new HTTPError({ statusCode: 422, message: 'You sign for the business, once, after your guests', data: { code: 'INVALID_HOST_SIGNER', field: 'signers' } })
+  const hostKey = `user:${actor.userId}`
+  if (!signers.some(signer => signer.role === 'host' && signer.key === hostKey)
+    || signers.some(signer => signer.role === 'host' && signer.key !== hostKey && (!booking.lease || !signer.key.startsWith('email:')))) {
+    throw new HTTPError({ statusCode: 422, message: 'You sign for the business, after your guests', data: { code: 'INVALID_HOST_SIGNER', field: 'signers' } })
+  }
+  const offered = availableSigners(booking, signerRows!, actor)
   // A guest signer with an account is a guest in this conversation; anyone else is invited by email.
-  const seated = new Set(availableSigners(booking, signerRows!, actor).filter(signer => signer.role === 'guest').map(signer => signer.key))
+  const seated = new Set(offered.filter(signer => signer.role === 'guest').map(signer => signer.key))
   if (signers.some(signer => signer.role === 'guest' && signer.key.startsWith('user:') && !seated.has(signer.key))) {
     throw new HTTPError({ statusCode: 422, message: 'A signer is not a guest on this booking', data: { code: 'SIGNER_NOT_GUEST', field: 'signers' } })
   }
@@ -379,85 +413,88 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   }
   const unplaced = signers.find(signer => !fields.some(field => field.signer_key === signer.key && field.kind === 'signature'))
   if (unplaced) throw new HTTPError({ statusCode: 422, message: `Place a signature for ${unplaced.name}`, data: { code: 'SIGNATURE_UNPLACED', field: 'fields' } })
-  const label = agreementLabel(booking.productKind).toLowerCase()
-  const guests = signers.filter(signer => signer.role === 'guest')
+  if (!booking.lease && input.lease_request !== undefined) throw new HTTPError({ statusCode: 422, message: 'Lease request details apply to leases', data: { code: 'INVALID_LEASE_REQUEST', field: 'lease_request' } })
+  const lease = booking.lease ? leaseSigningRequest(input.lease_request, input.locale ?? booking.locale, input.releasedClient === true) : undefined
+  const resolved = signers.map(signer => {
+    const email = signer.key.startsWith('email:') ? signer.key.slice(6) : offered.find(entry => entry.key === signer.key)?.email
+    if ((lease || signer.role === 'guest' || fields.some(field => field.signer_key === signer.key && field.kind === 'email')) && (!email || !isEmailAddress(email))) {
+      throw new HTTPError({ statusCode: 422, message: `Add an email address for ${signer.name}`, data: { code: 'SIGNER_EMAIL_MISSING', field: 'signers' } })
+    }
+    return { ...signer, email }
+  }).sort((a, b) => Number(a.role === 'host') - Number(b.role === 'host') || Number(a.key === hostKey) - Number(b.key === hostKey))
+  if (lease && new Set(resolved.map(signer => signer.email)).size !== resolved.length) {
+    throw new HTTPError({ statusCode: 422, message: 'Each signer needs a different email address', data: { code: 'DUPLICATE_SIGNER', field: 'signers' } })
+  }
+  const principal = { organizationId: conversation.organization_id, userId: actor.userId }
+  const recipients = await Promise.all(resolved.filter(signer => signer.key !== hostKey).map(async signer => ({
+    signer, invite: lease || signer.key.startsWith('email:')
+      ? await planConversationGuestInvite(principal, { conversationId: conversation.id, email: signer.email! }) : null,
+  })))
+  const signerInvites = new Map(recipients.map(({ signer, invite }) => [signer.key, invite?.id]))
+  const label = agreementLabel(booking.productKind, booking.lease).toLowerCase()
+  const guests = resolved.filter(signer => signer.role === 'guest')
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.sent',
     body: `Asked ${joinNames(guests.map(signer => signer.name))} to sign the ${label}`,
-    payload: { sha256: await sha256(pdf.bytes), signers, fields },
+    payload: { sha256: await sha256(pdf.bytes), signers: resolved.map(signer => ({ ...signer, ...(lease && { invite_id: signerInvites.get(signer.key) }) })), fields, lease_request: lease },
   })
+  const writtenAt = new Date().toISOString()
+  for (const { signer, invite } of recipients) {
+    if (invite) writer.queries.push(invite.query, {
+      query: "SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('AGREEMENT_INVITE_NOT_WRITTEN') END",
+    })
+    writer.queries.push(messageDeliveryQuery(writer.id, agreementInvitationDelivery(env, writer.id, invite?.id ?? signer.key), writtenAt))
+  }
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  const sent = await findMessageByDedupeKey(env.DB, writer.dedupeKey)
-  if (!sent) throw new Error('The agreement request was not saved')
-  await emailSigners(env, conversation, booking, actor, sent, guests)
-  return { messageId: sent.id }
-}
-
-async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, booking: AgreementBooking, actor: AgreementActor, sent: MessageRow, guests: { key: string; name: string }[]) {
-  // The business's name and every account signer's email, in one statement.
-  const accounts = guests.filter(signer => signer.key.startsWith('user:')).map(signer => signer.key.slice(5))
-  const read = await queryFirst<{ name: string; emails: string; product_name: string | null; starts_at: string | null }>(env.DB,
-    `SELECT o.name, (SELECT json_group_object(u.id, u.email) FROM user u WHERE u.id IN (SELECT value FROM json_each(?))) AS emails,
-      (SELECT p.name FROM products p WHERE p.organization_id = o.id AND p.id = ?) AS product_name,
-      (SELECT b.starts_at FROM bookings b WHERE b.organization_id = o.id AND b.id = ?) AS starts_at
-    FROM organization o WHERE o.id = ?`,
-    [JSON.stringify(accounts), booking.productId, booking.bookingId, conversation.organization_id])
-  if (!read) throw new Error('The agreement has no organization')
-  if (!read.product_name || !read.starts_at) throw new Error('The agreement names a booking whose offering or start is missing')
-  const day = (at: string) => formatTimestamp(at, 'en-US', booking.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
-  const dates = [...new Set([day(read.starts_at), day(booking.endsAt)])].join(' – ')
-  const organization = { name: read.name }
-  const accountEmails = JSON.parse(read.emails) as Record<string, string | null>
-  const label = agreementLabel(booking.productKind).toLowerCase()
   const logo = await organizationLogo(env.DB, conversation.organization_id)
   const origin = platformOrigin(env)
-  // Each guest's email is its own attempt: one failing does not keep the others from theirs. Every failure is reported.
-  const outcomes = await Promise.allSettled(guests.map(async signer => {
-    const email = signer.key.startsWith('email:') ? signer.key.slice(6) : accountEmails[signer.key.slice(5)]
-    if (!email) throw new HTTPError({ statusCode: 409, message: `${signer.name} has no email to send the ${label} to`, data: { code: 'SIGNER_EMAIL_MISSING', field: 'signers' } })
-    let link: URL
-    if (signer.key.startsWith('email:')) {
-      const invite = await createConversationGuestInvite(env.DB, { organizationId: conversation.organization_id, userId: actor.userId }, { conversationId: conversation.id, email })
-      link = new URL('/messages/invite', origin)
-      link.searchParams.set('token', invite.token)
-    } else {
-      link = new URL(guestConversationPath('account', conversation.id), origin)
-    }
-    const delivery = await createDeliveryReceipt(env.DB, {
-      subject: { messageId: sent.id }, channel: 'email', provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only',
-      purpose: 'status_update', idempotencyKey: `agreement-sent:${sent.id}:${signer.key}`,
+  const day = (at: string) => at.length === 10 ? formatCalendarDate(at, 'en-US') : formatTimestamp(at, 'en-US', booking.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
+  const dates = [...new Set([day(booking.startsAt), day(booking.endsAt)])].join(' – ')
+  const locale = lease?.locale ?? booking.locale
+  const heading = lease ? platformText(locale, 'cms.lease_email_subject', { name: actor.name }) : `${booking.organizationName} asked you to sign the ${label}`
+  const bookerText = lease ? `${platformText(locale, 'cms.lease_email_intro', { name: actor.name })}\n\n${lease.personal_note}`
+    : `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`
+  const attempts = await Promise.allSettled(recipients.map(({ signer, invite }) => {
+    const link = new URL(invite ? '/messages/invite' : guestConversationPath('account', conversation.id), origin)
+    if (invite) link.searchParams.set(lease ? 'lease' : 'token', invite.token)
+    return agreementEmail(env, booking, {
+      messageId: writer.id, delivery: agreementInvitationDelivery(env, writer.id, invite?.id ?? signer.key), to: signer.email!, logo, heading,
+      subject: lease ? heading : `${heading}: ${booking.productName} @ ${dates}`, body: bookerText, url: link.href,
+      label: lease ? platformText(locale, 'cms.lease_email_action') : `Sign the ${label}`, locale,
     })
-    const heading = `${organization.name} asked you to sign the ${label}`
-    const delivered = await deliverGuestThreadEmail(env.DB, {
-      delivery, env, to: email, fromName: organization.name, conversationId: conversation.id,
-      email: await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({
-        organizationName: organization.name, organizationLogoUrl: logo, heading,
-        subject: `${heading}: ${read.product_name} @ ${dates}`,
-        body: `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`,
-        actionUrl: link.href, actionLabel: `Sign the ${label}`,
-      }), { platformDomain: getPlatformDomain(env) }),
-    })
-    if (!isDeliverySent(delivered)) throw new HTTPError({ statusCode: 502, message: delivered.error || `The email to ${signer.name} was not confirmed`, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', delivery_id: delivered.id } })
   }))
-  const failed = outcomes.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason as unknown] : [])
-  if (failed.length === 1) throw failed[0]
-  if (failed.length) {
-    const reason = failed.map(error => error instanceof Error ? error.message : String(error)).join(' ')
-    throw new HTTPError({ statusCode: 502, message: `The ${label} was sent, but some emails were not: ${reason}`, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery' }, cause: new AggregateError(failed, reason) })
-  }
+  const errors = attempts.flatMap(attempt => attempt.status === 'rejected' ? [attempt.reason as unknown] : [])
+  if (errors.length) throw new HTTPError({ statusCode: 502, message: platformText(locale, 'cms.the_document_could_not_be_sent'),
+    data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery' }, cause: new AggregateError(errors) })
+  return { messageId: writer.id }
+}
+
+function leaseSigningRequest(request: unknown, locale: string, releasedClient: boolean): z.infer<typeof leaseRequestSchema> {
+  if (request === undefined && releasedClient) return { personal_note: platformText(locale, 'cms.lease_default_note'), email_signed_copy: true, locale }
+  const parsed = leaseRequestSchema.extend({ accepted_terms: z.literal(true) })
+    .safeParse({ ...(typeof request === 'object' && request), locale })
+  if (!parsed.success) throw new HTTPError({ statusCode: 422, message: platformText(locale, 'cms.lease_request_required'),
+    data: { code: 'LEASE_REQUEST_REQUIRED', field: 'lease_request' } })
+  return parsed.data
+}
+
+function agreementInvitationDelivery(env: CloudflareEnv, messageId: string, recipientKey: string) {
+  return { id: `agreement-sent:${messageId}:${recipientKey}`, channel: 'email' as const,
+    provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' as const : 'log_only' as const, purpose: 'status_update' as const }
 }
 
 /** The business withdraws the document it stored or sent; its record stays in the conversation. */
-export async function cancelAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor) {
+export async function cancelAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, documentId?: string) {
   const { booking, records, listing } = await readAgreement(env.DB, conversation)
   const state = agreementState(records, listing, booking, new Date().toISOString())
   if (!state?.request) throw new HTTPError({ statusCode: 409, message: 'This booking has no document to cancel', data: { code: 'NO_AGREEMENT_REQUEST', field: 'request_id' } })
+  if (documentId !== undefined && documentId !== state.request.id) throw new HTTPError({ statusCode: 409, message: 'The document changed. Review the current request before canceling it.', data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   if (state.signers.length && state.signers.every(signer => signer.signature)) throw new HTTPError({ statusCode: 409, message: 'Everyone signed this document', data: { code: 'AGREEMENT_SIGNED', field: 'request_id' } })
   const dedupeKey = `agreement-cancelled:${state.request.id}`
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.cancelled',
-    body: `Withdrew the ${agreementLabel(booking.productKind).toLowerCase()}`, payload: { request_id: state.request.id }, dedupeKey,
+    body: `Withdrew the ${agreementLabel(booking.productKind, booking.lease).toLowerCase()}`, payload: { request_id: state.request.id, lease: booking.lease }, dedupeKey,
     // A last signature that lands while this is being withdrawn completes the document instead.
     ...(state.signers.length ? { guard: { sql: `(SELECT COUNT(*) FROM messages signed WHERE signed.conversation_id = c.id AND signed.event_name = 'agreement.signed'
       AND json_extract(signed.payload_json, '$.request_id') = ?) < ?`, params: [state.request.id, state.signers.length] } } : {}),
@@ -471,6 +508,8 @@ export interface SignAgreementInput {
   /** The document the signer reviewed: the request's message, or the listing agreement's asset. */
   documentId: string
   typedName: string
+  initials?: string
+  locale?: string
   consent: boolean
   ip: string | null
   userAgent: string | null
@@ -488,18 +527,27 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const agreement = state ? await presentAgreement(env, state, booking, viewer, signerRows) : null
   if (!state || !agreement?.can_sign || !agreement.viewer_signer_key) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
   const signerKey = agreement.viewer_signer_key
+  const own = state.signers.find(signer => signer.key === signerKey)!
+  const initials = input.initials?.trim()
+  const initialRequired = state.fields.some(field => field.signer_key === signerKey && field.kind === 'initial')
+  if (initialRequired
+    && (!initials || initials.length > 12 || !SIGNABLE_NAME.test(initials) || !/\p{L}/u.test(initials) || /[\r\n]/u.test(initials))) {
+    throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? booking.locale, 'cms.lease_type_initials'), data: { code: 'INITIALS_REQUIRED', field: 'initials' } })
+  }
   const document = state.request ?? state.listing!
   const label = agreement.label.toLowerCase()
   // A document sent or replaced after the signer opened theirs is not the one they read.
   if (agreement.document_id !== input.documentId) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   const original = await documentBytes(env, document.r2_key, label, state.request ? 'private' : 'public')
   const fingerprint = await sha256(original)
-  if (state.request && fingerprint !== sentSchema.parse(payload(state.request)).sha256) throw new Error(`The ${label} changed in storage after it was sent`)
+  const request = state.request ? sentSchema.parse(payload(state.request)) : null
+  if (request && fingerprint !== request.sha256) throw new Error(`The ${label} changed in storage after it was sent`)
   const requestId = state.request?.id ?? null
   const occurredAt = new Date().toISOString()
-  const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
+  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
+  const signed = { lease: booking.lease, signer_name: own.name, finalized: completes, request_id: requestId, signer_key: signerKey, typed_name: typedName, ...(initialRequired && { initials }), sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
   const writer = messageQueries({
-    conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
+    conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: request?.lease_request ? platformText(booking.locale, 'cms.lease_signer_signed', { name: own.name }) : `Signed the ${label}`,
     payload: signed, occurredAt,
     dedupeKey: `agreement-signed:${requestId ?? `listing:${booking.bookingId}`}:${signerKey}`,
     // The signature is written only while its request stands: not withdrawn, and nothing sent after it.
@@ -509,7 +557,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   })
   // The last signature completes the document: the signed copy is drawn now and stored with it, so it is
   // the same file every time it is opened. Signing is ordered (guests, then the business), so one signer completes it.
-  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
+  let finalized: { assetId: string; fileName: string } | undefined
   try {
     if (!completes) {
       await executeBatch(env.DB, writer.queries, { operation: 'Sign agreement' })
@@ -524,7 +572,8 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
         original, fingerprint, fields: state.fields, signatures, label: agreement.label, fileName: document.file_name ?? 'Agreement.pdf',
         organizationName: booking.organizationName, timezone: booking.timezone, sentAt: state.request?.occurred_at ?? null, completedAt: occurredAt,
       })
-      await storeMessageDocument(env, conversation, viewer.userId, { bytes: copy.bytes, filename: copy.fileName, source: 'generated' }, writer)
+      const { assetId } = await storeMessageDocument(env, conversation, viewer.userId, { bytes: copy.bytes, filename: copy.fileName, source: 'generated' }, writer)
+      finalized = { assetId, fileName: copy.fileName }
     }
   } catch (error) {
     if (!completes) throw error
@@ -538,8 +587,24 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
     }
     if (earlier.id === writer.id) throw error
   }
-  if (!await findMessageByDedupeKey(env.DB, writer.dedupeKey)) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
+  const saved = await findMessageByDedupeKey(env.DB, writer.dedupeKey)
+  if (!saved) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
+  if (saved.id !== writer.id) return
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (request?.lease_request) {
+    const copy = finalized ? { filename: finalized.fileName, path: await documentLink(env, { asset_id: finalized.assetId, kind: 'file', provider: 'cloudflare_r2' }, MESSAGE_DOCUMENT) } : undefined
+    const allGuestsSigned = !copy && own.role === 'guest' && (state.signers.every(signer => signer.role === 'host' || signer.signature || signer.key === signerKey)
+      || await lastTenantSignature(env.DB, conversation.id, requestId!, saved.sequence, state.signers.filter(signer => signer.role === 'guest').map(signer => signer.key)))
+    await notifyLeaseSigned(env, booking, { message: saved, signer: own, signers: request.signers, allGuestsSigned, copy, request: request.lease_request })
+  }
+}
+
+async function lastTenantSignature(db: DbClient, conversationId: string, requestId: string, sequence: number, keys: string[]) {
+  const last = await queryFirst<{ sequence: number }>(db, `SELECT MAX(sequence) AS sequence FROM messages
+    WHERE conversation_id = ? AND event_name = 'agreement.signed' AND json_extract(payload_json, '$.request_id') = ?
+      AND json_extract(payload_json, '$.signer_key') IN (SELECT value FROM json_each(?))
+    HAVING COUNT(*) = ?`, [conversationId, requestId, JSON.stringify(keys), keys.length])
+  return last?.sequence === sequence
 }
 
 const SIGNABLE_NAME = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Common}\p{Script=Inherited}]+$/u
@@ -663,7 +728,7 @@ interface SignedCopyInput {
   original: Uint8Array<ArrayBuffer>
   fingerprint: string
   fields: AgreementField[]
-  signatures: { signer: { key: string; name: string; role: 'guest' | 'host' }; signed: z.infer<typeof signedSchema>; at: string }[]
+  signatures: { signer: { key: string; name: string; role: 'guest' | 'host'; email?: string }; signed: z.infer<typeof signedSchema>; at: string }[]
   label: string
   fileName: string
   organizationName: string
@@ -676,7 +741,7 @@ interface SignedCopyInput {
 
 /** The document with every signature where it was placed and a closing page that records who signed, when and how. */
 async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput): Promise<{ bytes: Uint8Array<ArrayBuffer>; fileName: string }> {
-  const [{ PDFDocument, StandardFonts, rgb }, { default: fontkit }] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit')])
+  const [{ PDFDocument, StandardFonts, rgb, degrees }, { default: fontkit }] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit')])
   const SIGNATURE_COLOR = rgb(0.09, 0.09, 0.11)
   const { original, fingerprint, signatures } = input
   // The signed document's dates are the signing's, not the moment it was drawn.
@@ -692,20 +757,28 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
     const page = pdf.getPage(field.page - 1)
     // Fields were placed on the page as a viewer shows it: its crop box, which need not start at the origin.
     const { x: left, y: bottom, width, height } = page.getCropBox()
+    const angle = ((page.getRotation().angle % 360) + 360) % 360
+    const sideways = angle === 90 || angle === 270
+    const pageWidth = sideways ? height : width
+    const pageHeight = sideways ? width : height
     const signature = signatures.find(({ signer }) => signer.key === field.signer_key)!
-    const text = field.kind === 'signature' ? signature.signed.typed_name : day(signature.at)
+    const text = agreementFieldValue(field.kind, { ...signature.signer, signature: signature.signed.typed_name, date: day(signature.at), initials: signature.signed.initials })
+    if (text === undefined) throw new Error(`Signed field ${field.kind} has no value`)
     const defaultFont = field.kind === 'signature' ? script : regular
     const runs = (await layout(text, defaultFont, 1)).flat()
-    const box = { x: left + field.x * width, y: bottom + height - (field.y + field.height) * height, w: field.width * width, h: field.height * height }
+    const box = { x: field.x * pageWidth, y: field.y * pageHeight, w: field.width * pageWidth, h: field.height * pageHeight }
     // One line, shrunk to the field's width, so a long name never runs below it.
     const tallest = Math.min(box.h * (field.kind === 'signature' ? 0.8 : 0.6), field.kind === 'signature' ? 28 : 12)
     // Padding scales with the field, so even a hairline field keeps a positive width to fit the text into.
     const pad = Math.min(2, box.w * 0.05)
     const size = Math.min(tallest, (box.w - 2 * pad) / Math.max(runs.reduce((sum, run) => sum + run.width, 0), 0.01))
-    let x = box.x + pad
+    let across = box.x + pad
+    const down = box.y + (box.h + size) / 2 - size * 0.2
     for (const run of runs) {
-      page.drawText(run.text, { x, y: box.y + (box.h - size) / 2 + size * 0.2, size, font: run.font, color: SIGNATURE_COLOR })
-      x += run.width * size
+      const [x, y] = angle === 90 ? [down, across] : angle === 180 ? [width - across, down]
+        : angle === 270 ? [width - down, height - across] : [across, height - down]
+      page.drawText(run.text, { x: left + x, y: bottom + y, rotate: degrees(angle), size, font: run.font, color: SIGNATURE_COLOR })
+      across += run.width * size
     }
   }
   // The signature record: what was signed, by whom, when and from where.
@@ -739,18 +812,19 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 }
 
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */
-function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
+function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host'; email?: string }[] {
   // A guest with an account signs as it; one who booked without one is invited by the email they booked with.
   return [
     ...guests.flatMap(guest => {
       if (guest.anonymous) {
+        if (guest.user_id !== booking.bookingUserId) return []
         const email = guest.booked_email?.trim().toLowerCase()
-        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
+        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const, email }] : []
       }
       // Whoever booked signs under the guest's name given for the booking, not the account's.
       const name = guest.user_id === booking.bookingUserId ? booking.guestName : guest.name?.trim()
-      return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const }] : []
+      return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const, ...(guest.email && { email: guest.email }) }] : []
     }),
-    { key: `user:${actor.userId}`, name: actor.name, role: 'host' as const },
+    { key: `user:${actor.userId}`, name: actor.name, role: 'host' as const, email: actor.email },
   ]
 }

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:8591a400068c5fff5ead541684769bf3951c6ffbf5461249ee1d82ffdc623e29",
+  "documentationFingerprint": "sha256:24701de552b1db6b51182c6475ef329ab1bc47e8e7cb6d2295853529d2aa6e7e",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -50215,6 +50215,10 @@
                 "description": "Who the business may ask to sign, as keys for send_booking_agreement.",
                 "items": {
                   "properties": {
+                    "email": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "key": {
                       "minLength": 1,
                       "type": "string"
@@ -50596,6 +50600,10 @@
                 "description": "Who the business may ask to sign, as keys for send_booking_agreement.",
                 "items": {
                   "properties": {
+                    "email": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
                     "key": {
                       "minLength": 1,
                       "type": "string"
@@ -88764,7 +88772,7 @@
     {
       "name": "send_booking_agreement",
       "title": "Send booking agreement",
-      "description": "Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature and date fields placed on its pages. The business signs last.",
+      "description": "Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. The business signs last.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -88801,7 +88809,10 @@
                 "kind": {
                   "enum": [
                     "signature",
-                    "date"
+                    "date",
+                    "name",
+                    "email",
+                    "initial"
                   ],
                   "type": "string"
                 },
@@ -88868,6 +88879,29 @@
           "from_template": {
             "description": "Fills the listing’s own template instead of a file, with signature lines placed.",
             "type": "boolean"
+          },
+          "lease_request": {
+            "additionalProperties": false,
+            "description": "For leases. Use the host’s note and explicit acceptance of the signing terms.",
+            "properties": {
+              "accepted_terms": {
+                "const": true
+              },
+              "email_signed_copy": {
+                "type": "boolean"
+              },
+              "personal_note": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "personal_note",
+              "email_signed_copy",
+              "accepted_terms"
+            ],
+            "type": "object"
           },
           "organization_id": {
             "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
@@ -127029,7 +127063,7 @@
         "cancel_product_booking": "sha256:92d94cf2bfee74f2310e3f8015e1b096dc548e634f707bdb847823c35bd9d354",
         "confirm_product_booking": "sha256:9218b4ebfa376ac6cbffcaacfb30b5f8620a2471e0576974ee4becde29891dfc",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
+        "get_product_booking": "sha256:7385ef522bf42b8ac122c1b9c521ec535036108d92dbabf6c7113e193a0c7d0d",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",

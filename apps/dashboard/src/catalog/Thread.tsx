@@ -9,7 +9,7 @@ import { INBOX_FILTER_KEYS } from '../../../../shared/inbox-screen'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
@@ -179,8 +179,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [changeSent, setChangeSent] = useState(false)
 
   const reservationTo = conversation.booking_id ? data.reservation_to ?? null : null
-  const agreementTo = conversation.booking_id && conversation.kind !== 'team'
-    ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
+  const agreementTo = data.agreement_to
 
   const [refreshFailure, setRefreshFailure] = useState('')
 

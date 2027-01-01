@@ -54,6 +54,8 @@ Before promoting a change to a response the app reads, run `yarn ios:contract`
 from a checkout beside the main one. It builds each `contract/<version>-<build>`
 tag in `Blawby/blawby-ios-app` (tag each build uploaded to Apple) and its
 `main`, and fails naming the build, endpoint and field a build cannot decode.
+Expo uploads are built from this repository: add each one, with the commit it was
+built from, to `EXPO_BUILDS` in `tests/ios-contract/released-builds.spec.ts`.
 
 1. **Staging.** Run the affected authenticated checks in the existing deployed
    verification suite. Open each affected screen in the staging demo workspace

@@ -492,7 +492,7 @@ export function prepareAgenda(
 }
 
 /** The reader's Today and Upcoming, scoped to the visits their account (a guest's included) owns; `document`, as the agenda screen. */
-export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date(), released = false): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
+export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date()): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
   const resolved_at = now.toISOString()
   const from = addLocalDays(resolved_at.slice(0, 10), -1)
   const query: AgendaQuery = range === 'today'
@@ -508,7 +508,7 @@ export function accountTodayPane(locale: string, range: 'today' | 'upcoming', do
         if (!document) return feed
         const zones = new Set(['UTC', ...agenda.items.map(item => item.timezone)])
         const nextDay = Math.min(...[...zones].map(zone => localDateTimeToInstant(addLocalDays(localDateAt(now, zone), 1), '00:00', zone, 'compatible').getTime()))
-        return { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items, new Date(nextDay).toISOString(), released) }
+        return { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items, new Date(nextDay).toISOString()) }
       } }
     } }
 }

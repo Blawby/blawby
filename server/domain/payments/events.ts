@@ -1,6 +1,7 @@
 import { captureBalanceJson, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
 import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
+import { recordRentPaymentAttempt, recordRentPayout } from './rent-activity'
 import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
@@ -16,7 +17,7 @@ import { assertBookingBatchWrite, bookingBatchWriteRefused, CapacityUnavailableE
 import { processStripeWebhookEvent } from '~/server/utils/stripe-webhook-events'
 import { paymentsStripe, platformLivemode } from '~/server/utils/stripe-connect'
 import { approvedStayBooking, executeRefund, reconcileRefundState, requirePayment, assertMinorAmount, type Payment } from './index'
-import { chargePaymentMethod, notifyPaymentFinancialEvent, publishPaymentNotification, reconcilePayoutEvent } from './notifications'
+import { chargePaymentMethod, notifyPaymentFinancialEvent, publishPaymentNotification, notifyPayoutState } from './notifications'
 import { checkoutWebsiteSource, recordPaymentPaid, recordPaymentsVolumeBilled } from '~/server/domain/booking-analytics'
 import { notifyOrderPlaced, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
 import { paymentsBillingBasis } from './fx'
@@ -496,9 +497,10 @@ export function confirmationHoldUntil(startedAt: string): string {
 export function paymentEventKey(event:Pick<Stripe.Event,'id'|'account'|'livemode'>):string{return `payments:${event.account??'unscoped'}:${Number(event.livemode)}:${event.id}`}
 export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe.Event,env:CloudflareEnv) {
   const rentEnrollment = event.type === 'checkout.session.completed' && event.data.object.metadata?.blawby_rent_autopay === '1'
-  const installmentFailure = (event.type === 'invoice.payment_failed' || event.type === 'invoice.payment_action_required')
-    && Boolean(event.data.object.from_invoice && event.data.object.metadata?.[STAY_INVOICE_COLLECT_AT])
-  if(!rentEnrollment && !installmentFailure && event.type !== 'charge.updated' && !['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
+  const invoiceFailure = event.type === 'invoice.payment_failed' || event.type === 'invoice.payment_action_required'
+  const rentFailure = invoiceFailure && event.data.object.metadata?.blawby_rent_link === '1'
+  const installmentFailure = invoiceFailure && Boolean(event.data.object.from_invoice && event.data.object.metadata?.[STAY_INVOICE_COLLECT_AT])
+  if(!rentEnrollment && !rentFailure && !installmentFailure && event.type !== 'charge.updated' && !['payment_intent.','refund.','charge.dispute.','payout.','invoice.paid'].some(prefix=>event.type.startsWith(prefix)))return
   const object=event.data.object as {id?:string;metadata?:Record<string,string>|null}
   const payload=JSON.stringify({id:event.id,type:event.type,account:event.account,livemode:event.livemode,data:{object:{id:object.id,metadata:{blawby_payment_id:object.metadata?.blawby_payment_id,krabiclaw_payment_id:object.metadata?.krabiclaw_payment_id}}}})
   await processStripeWebhookEvent(db,{id:paymentEventKey(event),type:event.type,payload,processor:'tenant_payments'},async()=>{
@@ -522,15 +524,36 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       const charge = await stripe.charges.retrieve(reported.id, { expand: ['balance_transaction'] }, { stripeAccount: event.account })
       const balance = captureBalanceJson(charge)
       if (!balance || charge.livemode !== event.livemode || charge.payment_intent !== intentId) throw new Error('Stripe charge balance does not match its payment')
-      await execute(db, `UPDATE payments SET capture_balance_json=?
+      await execute(db, `UPDATE payments SET capture_balance_json=?,
+        price_snapshot_json=CASE WHEN subject_type='booking' AND json_extract(price_snapshot_json,'$.invoice_id') IS NOT NULL
+          THEN json_set(price_snapshot_json,'$.rent_available_on',?) ELSE price_snapshot_json END
         WHERE organization_id=? AND stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?
           AND (stripe_charge_id=? OR stripe_charge_id IS NULL)`,
-      [balance, connected.organization_id, event.account, Number(event.livemode), intentId, charge.id])
+      [balance, typeof charge.balance_transaction === 'object' ? charge.balance_transaction?.available_on ?? null : null, connected.organization_id, event.account, Number(event.livemode), intentId, charge.id])
       return
     }
-    if(event.type.startsWith('payout.')) {
-      if(event.type!=='payout.paid'&&event.type!=='payout.failed')return
-      await reconcilePayoutEvent(db,stripe,env,{organizationId:connected.organization_id,stripeAccountId:event.account,livemode:event.livemode},event)
+    if (event.type === 'payout.reconciliation_completed' || event.type === 'payout.paid' || event.type === 'payout.failed' || event.type === 'payout.canceled') {
+      const object = event.data.object
+      if (object.object !== 'payout' || !object.id) throw new Error('Payout event has no native payout identity')
+      const notify = event.type === 'payout.paid' || event.type === 'payout.failed'
+      const payout = await stripe.payouts.retrieve(object.id, notify ? { expand: ['destination'] } : {}, { stripeAccount: event.account })
+      if (payout.id !== object.id || payout.livemode !== event.livemode) throw new Error('Payout native scope mismatch')
+      await recordRentPayout(db, stripe, connected.organization_id, event.account, payout)
+      if (notify) await notifyPayoutState(db, env, { organizationId: connected.organization_id, stripeAccountId: event.account, livemode: event.livemode }, payout)
+      return
+    }
+    if (rentFailure) {
+      await recordRentPaymentAttempt(db, connected.organization_id, event.account, event.data.object,
+        event.type === 'invoice.payment_failed' ? 'failed' : 'action_required', event.created, null)
+      return
+    }
+    if (event.type === 'payment_intent.processing' && !stripeMetadataId('payment', event.data.object.metadata)) {
+      const linked = stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: event.data.object.id },
+        expand: ['data.invoice'], limit: 100 }, { stripeAccount: event.account })
+      for await (const { invoice } of linked) {
+        if (typeof invoice === 'string') throw new Error('Stripe did not expand the processing payment’s invoice')
+        if (!invoice.deleted) await recordRentPaymentAttempt(db, connected.organization_id, event.account, invoice, 'processing', event.created, event.created)
+      }
       return
     }
     if (installmentFailure) {

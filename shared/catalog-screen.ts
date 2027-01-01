@@ -740,6 +740,8 @@ const catalogScreenSchema = z.object({
   filter_search: z.optional(z.object({ label: z.string(), close_label: z.string(), value: z.string(), to: z.string() })),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
+  /** A screen can put its activity toolbar below the leading summary groups. */
+  toolbar_after_leading_groups: z.optional(z.literal(true)),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
   /** `values`: a record's settings, each its name in grey and its value in bold at the row's end, opening its editor. */
   /** `tiles`: the first row a card beside the others stacked, and over them below the tablet width, as Airbnb's selected nights. */

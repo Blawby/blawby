@@ -282,13 +282,70 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
     expect(delivered.status(), await delivered.text()).toBe(200)
     await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
-    await expect(page.getByText(/^Paid · /)).toBeVisible()
+    await page.getByRole('tab', { name: /^Completed/ }).click()
+    const receipt = page.locator('#dashboard-panel-booking-payment').getByTestId(`catalog-${paymentId}`)
+    // The payment is listed by the months it paid: all of last month and half of this one.
+    const paidMonths = receipt.getByText(/^Rent due .+ · Rent due .+$/)
+    await expect(paidMonths).toBeVisible()
+    await expect(receipt.getByText('Paid', { exact: true })).toBeVisible()
     await picture('reservation-paid')
+    await paidMonths.click()
+    await expect(page.getByText('Sent by tenant', { exact: true })).toBeVisible()
     await page.getByRole('link', { name: 'Review details', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === paymentPath)
     await expect(page.getByText(/15,000/).first()).toBeVisible()
     const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
+
+    // A one-time request sent by mistake is withdrawn; another is marked as paid. Neither changes the rent.
+    const payments = page.locator('#dashboard-panel-booking-payment')
+    const expense = async (baht: string) => {
+      await page.goto(`${bookingEditorPath(tenant.slug, bookingId!)}/payment?${new URLSearchParams({ rent_tab: 'upcoming', rent_action: 'one_time' })}`)
+      await payments.getByRole('combobox', { name: 'What’s it for?', exact: true }).click()
+      await page.getByRole('option', { name: 'Utilities', exact: true }).click()
+      await payments.getByRole('textbox', { name: 'Note', exact: true }).fill('Electricity')
+      await payments.getByRole('textbox', { name: /^Amount/ }).fill(baht)
+      const asked = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+      await payments.getByTestId('catalog-save').click()
+      const answer = await asked
+      expect(answer.status(), await answer.text()).toBe(200)
+      const { payment_id: requestId } = await answer.json() as { payment_id: string }
+      await expect(payments.getByTestId(`catalog-${requestId}`)).toBeVisible()
+      await payments.getByTestId(`catalog-${requestId}`).getByText('Utilities', { exact: true }).click()
+      return requestId
+    }
+    const evidence = async (name: string) => {
+      for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+        await page.setViewportSize({ width, height })
+        await captureWholePage(page, info.outputPath(`lease-rent-${name}-${width}.png`))
+      }
+    }
+    const withdrawnId = await expense('500')
+    await expect(payments.getByText('Withdraw request', { exact: true })).toBeVisible()
+    await evidence('request-unpaid')
+    await payments.getByText('Withdraw request', { exact: true }).click()
+    await expect(page.getByText('Withdraw this request?', { exact: true })).toBeVisible()
+    await evidence('request-withdraw')
+    const withdrawn = page.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith(`/payments/${withdrawnId}`))
+    await page.getByRole('button', { name: 'Withdraw request', exact: true }).last().click()
+    expect((await withdrawn).status()).toBe(200)
+    await expect(payments.getByRole('tab', { name: /^Completed/ })).toBeVisible()
+    await expect(payments.getByTestId(`catalog-${withdrawnId}`)).toHaveCount(0)
+
+    await expense('600')
+    await payments.getByTestId('catalog-mark-as-paid').click()
+    await expect(payments.getByRole('combobox', { name: 'Method', exact: true })).toBeVisible()
+    await evidence('request-mark-paid')
+    const marked = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/payments'))
+    await page.getByTestId('catalog-save').click()
+    expect((await marked).status()).toBe(201)
+    await payments.getByRole('tab', { name: /^Completed/ }).click()
+    await expect(payments.getByText('Utilities', { exact: true })).toBeVisible()
+    await expect(payments.getByText(/^Paid outside Blawby on /)).toBeVisible()
+    await evidence('request-paid')
+    const unchanged = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
+    expect(unchanged.booking.installments.map(({ paid_minor: paidMinor }) => paidMinor).slice(0, 2)).toEqual([1_000_000, 500_000])
+    await page.setViewportSize({ width: 375, height: 812 })
 
     // An invitation to authorize later rent draws its page the same way.
     await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)

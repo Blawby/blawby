@@ -177,7 +177,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'update_product_booking', outputSchema: { type: 'object', anyOf: [nightBookingReceipt,
     { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText, assigned_member_id: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes', 'assigned_member_id'] }] }, domain: 'bookings', minimumRole: 'member',
     description: 'Edit a booking’s private notes, give an upcoming consultation or experience to another member, or edit a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.',
-    inputSchema: { booking_id: bookingId, version, ...bookingFields, overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' }, anyOf: Object.keys(bookingFields).map(field => ({ required: [field] })) },
+    inputSchema: { booking_id: bookingId, version, ...bookingFields, tenant_notified: { const: true, description: 'Confirm tenant notice to change monthly_rate_minor only for future rent, preserving prior amounts. Stop any active autopay first.' }, overbooking: { type: 'boolean', description: 'Only after STAY_OVERLAP, when the user chose to add the stay anyway.' }, anyOf: Object.keys(bookingFields).map(field => ({ required: [field] })) },
     required: ['booking_id', 'version'],
   }),
 ]

@@ -2,12 +2,13 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
-import { rentScheduleSchema } from '~/shared/stay-installments'
+import { rentEarlierRatesSchema, rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
 export const rentSettingsSchema = z.object({
   rent_due_day: z.number().int().min(1).max(31).optional(),
   rent_schedule: rentScheduleSchema.optional(),
+  rent_earlier_rates: rentEarlierRatesSchema.optional(),
   collection_start: z.string().optional(),
   reminders_enabled_at: z.string().optional(),
   reminder_opt_out_email: z.string().optional(),
@@ -79,15 +80,26 @@ type RentSettingWrite = {
 
 export const rentSettingRefused = () => new HTTPError({ statusCode: 409, message: 'The reservation changed. Reload it and try again.' })
 
+/** Replace whole settings so a nested null, such as an open-ended term, stays part of its setting. */
+export function rentSettingsWrite(patch: Partial<Record<keyof RentSettings, RentSettings[keyof RentSettings] | null>>): BatchQuery {
+  const entries = Object.entries(patch)
+  const set = entries.filter(([, value]) => value !== null)
+  const remove = entries.filter(([, value]) => value === null)
+  if (!entries.length) return { query: 'rent_settings_json', params: [] }
+  const base = "coalesce(rent_settings_json,'{}')"
+  const query = set.length ? `json_set(${base}, ${set.map(() => '?, json(?)').join(', ')})` : base
+  return { query: remove.length ? `json_remove(${query}, ${remove.map(() => '?').join(', ')})` : query,
+    params: [...set.flatMap(([key, value]) => ['$.'.concat(key), JSON.stringify(value)]), ...remove.map(([key]) => '$.'.concat(key))],
+  }
+}
+
 /** One rent setting as a statement for the batch of the operation that changes it; it writes no row when the reservation changed. */
 export function rentSettingQuery(input: RentSettingWrite): BatchQuery {
-  const key = '$.' + input.key
-  return { query: `UPDATE bookings SET rent_settings_json=CASE WHEN ? IS NULL
-    THEN json_remove(coalesce(rent_settings_json,'{}'), ?) ELSE json_set(coalesce(rent_settings_json,'{}'), ?, json(?)) END
+  const settings = rentSettingsWrite({ [input.key]: input.value })
+  return { query: `UPDATE bookings SET rent_settings_json=${settings.query}
     WHERE organization_id=? AND id=? AND version=? AND status='confirmed'
     ${input.expectedSession === undefined ? '' : "AND json_extract(rent_settings_json,'$.autopay.session_id') IS ?"}`,
-  params: [input.value === null ? null : JSON.stringify(input.value), key, key, JSON.stringify(input.value),
-    input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])] }
+  params: [...settings.params!, input.organizationId, input.bookingId, input.version, ...(input.expectedSession === undefined ? [] : [input.expectedSession])] }
 }
 
 export async function writeRentSetting(db: DbClient, input: RentSettingWrite) {

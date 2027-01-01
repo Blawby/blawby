@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:5fbb3cefb5e3e510752a9e23e5e6aa010787c6f1625bc5e15e860e3b8fe81c5e",
+  "documentationFingerprint": "sha256:93370a73fe482f40213d4327d2d0a34794d6799d684e98d77c7a4ff02d5a780e",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -31885,8 +31885,8 @@
     },
     {
       "name": "delete_stay_payment",
-      "title": "Delete an offline payment record",
-      "description": "Remove an offline payment recorded by mistake. Use the ID from get_product_booking. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.",
+      "title": "Delete an offline payment or withdraw a request",
+      "description": "Remove an offline payment recorded by mistake, or withdraw an unpaid one-time request so the tenant can no longer pay it. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -31902,7 +31902,7 @@
             "type": "string"
           },
           "payment_id": {
-            "description": "From get_product_booking record.payments. Removes the offline record, not money.",
+            "description": "From get_product_booking record.payments, or a one-time request or its receipt from request_money, record_stay_payment or list_payments. Moves no money.",
             "minLength": 1,
             "type": "string"
           }
@@ -31961,7 +31961,7 @@
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Delete an offline payment record"
+        "title": "Delete an offline payment or withdraw a request"
       },
       "securitySchemes": [
         {
@@ -85811,7 +85811,7 @@
     {
       "name": "record_stay_payment",
       "title": "Record an offline payment or refund",
-      "description": "Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.",
+      "description": "Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund. Refused while the tenant’s payment for that month is processing.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -85832,6 +85832,10 @@
             "maxLength": 200,
             "minLength": 1,
             "type": "string"
+          },
+          "mark_as_paid": {
+            "const": true,
+            "description": "For a named rent period, accept only a payment up to the unpaid rent."
           },
           "method": {
             "enum": [
@@ -85854,6 +85858,11 @@
           },
           "paid_on": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "An unpaid one-time request this pays in full, from request_money or list_payments. Never counts toward rent.",
+            "minLength": 1,
             "type": "string"
           },
           "period_start": {
@@ -86301,9 +86310,28 @@
     {
       "name": "request_money",
       "title": "Send a Stripe payment request",
-      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent.",
+      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. On a lease eligible for autopay, requesting everything due also asks the guest to authorize later automatic payments. For a lease-covered expense separate from rent, send one_time_category and amount_minor.",
       "inputSchema": {
         "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "one_time_category"
+              ]
+            },
+            "then": {
+              "properties": {
+                "note": {
+                  "maxLength": 45
+                }
+              },
+              "required": [
+                "amount_minor"
+              ]
+            }
+          }
+        ],
         "properties": {
           "amount_minor": {
             "description": "Omit for everything due, or what falls due next.",
@@ -86323,6 +86351,16 @@
           },
           "note": {
             "maxLength": 1000,
+            "type": "string"
+          },
+          "one_time_category": {
+            "enum": [
+              "utilities",
+              "prorated_rent",
+              "late_fee",
+              "pet_fee",
+              "other"
+            ],
             "type": "string"
           },
           "organization_id": {
@@ -86366,6 +86404,11 @@
           },
           "money_requested": {
             "type": "boolean"
+          },
+          "payment_id": {
+            "description": "The one-time request.",
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
@@ -117214,6 +117257,10 @@
               "string",
               "null"
             ]
+          },
+          "tenant_notified": {
+            "const": true,
+            "description": "Confirm tenant notice to change monthly_rate_minor only for future rent, preserving prior amounts. Stop any active autopay first."
           },
           "total_minor": {
             "description": "Whole stay, in minor units. Omit with monthly_rate_minor.",

@@ -61,15 +61,30 @@ function calendarMonths(checkIn: string, checkOut: string): Array<{ period_start
   return months
 }
 
+/** The rate months starting before a day keep after a later rent change, oldest first. Months from the last of them on are at the stay's own rate. */
+export const rentEarlierRatesSchema = z.array(z.object({ before: z.string().refine(isValidCalendarDate), monthly_rate_minor: z.number().int().positive() }))
+export type RentEarlierRates = z.infer<typeof rentEarlierRatesSchema>
+interface MonthlyRateStay { check_in_date: string; check_out_date: string; monthly_rate_minor: number; rent_earlier_rates?: RentEarlierRates }
+
+const rateFor = (stay: Pick<MonthlyRateStay, 'monthly_rate_minor' | 'rent_earlier_rates'>, day: string) =>
+  stay.rent_earlier_rates?.find(earlier => day < earlier.before)?.monthly_rate_minor ?? stay.monthly_rate_minor
+
+/** The earlier rates of a stay whose rent changes from the month of `effective`: every month before it keeps the rate it had. */
+export function earlierRatesBefore(stay: Pick<MonthlyRateStay, 'monthly_rate_minor' | 'rent_earlier_rates'>, effective: string): RentEarlierRates {
+  const before = `${effective.slice(0, 7)}-01`
+  const earlier = stay.rent_earlier_rates ?? []
+  return [...earlier.filter(rate => rate.before < before), { before, monthly_rate_minor: earlier.find(rate => rate.before >= before)?.monthly_rate_minor ?? stay.monthly_rate_minor }]
+}
+
 /**
  * Rent at a monthly rate, due on the 1st of each month: a whole month is the
  * rate, and a part month at either end is the rate prorated by day over that
  * month's own length (a check-in on the 17th of a 30-day month pays 14/30).
  */
-export function monthlyRatePeriods(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number }): StayInstallment[] {
+export function monthlyRatePeriods(stay: MonthlyRateStay): StayInstallment[] {
   if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0) throw new Error('A monthly rate is a positive whole number of minor units')
   return calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
-    amount_minor: Math.round(stay.monthly_rate_minor * month.nights / month.month_days) }))
+    amount_minor: Math.round(rateFor(stay, month.period_start) * month.nights / month.month_days) }))
 }
 
 export const rentScheduleSchema = z.object({
@@ -99,11 +114,11 @@ export function rentProjectionEnd(localDay: string) {
 }
 
 /** A signed schedule bills each named occurrence in full, even in a partial calendar month. */
-export function contractualRentPeriods(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number },
+export function contractualRentPeriods(stay: MonthlyRateStay,
   day: number, schedule: RentSchedule, through?: string): (StayInstallment & { due_on: string })[] | null {
   const { first_due_on: first, last_due_on: last, second_due_day: secondDay, second_amount_minor: secondAmount = 0 } = schedule
   if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0 || first < stay.check_in_date || (last !== null && (first > last || last >= stay.check_out_date)) || !Number.isSafeInteger(day)
-    || day < 1 || day > 31 || (secondDay !== undefined && (day > 28 || secondDay <= day || secondAmount >= stay.monthly_rate_minor))) return null
+    || day < 1 || day > 31 || (secondDay !== undefined && (day > 28 || secondDay <= day || [stay, ...stay.rent_earlier_rates ?? []].some(rate => secondAmount >= rate.monthly_rate_minor)))) return null
   if (first !== rentDueOn(first, day) && (secondDay === undefined || first !== rentDueOn(first, secondDay))) return null
   const cutoff = last !== null ? stay.check_out_date : through
   if (cutoff === undefined) throw new Error('Ongoing rent needs a projection window')
@@ -114,7 +129,7 @@ export function contractualRentPeriods(stay: { check_in_date: string; check_out_
     const middle = second && second > month.period_start && second < month.period_end ? second : null
     return [
       ...(accepts(due) && due >= month.period_start && due < month.period_end
-        ? [{ period_start: month.period_start, period_end: middle ?? month.period_end, amount_minor: stay.monthly_rate_minor - secondAmount, due_on: due }] : []),
+        ? [{ period_start: month.period_start, period_end: middle ?? month.period_end, amount_minor: rateFor(stay, month.period_start) - secondAmount, due_on: due }] : []),
       ...(second && accepts(second) && second >= month.period_start && second < month.period_end
         ? [{ period_start: second, period_end: month.period_end, amount_minor: secondAmount, due_on: second }] : []),
     ]
@@ -123,7 +138,7 @@ export function contractualRentPeriods(stay: { check_in_date: string; check_out_
 }
 
 /** What a stay at a monthly rate costs in all: its months added up. */
-export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number }): number {
+export function monthlyRateTotal(stay: MonthlyRateStay): number {
   return monthlyRatePeriods(stay).reduce((sum, period) => sum + period.amount_minor, 0)
 }
 
@@ -134,7 +149,7 @@ export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: 
  * paid online at once, or one its channel collects, has none; nor has a total
  * too small to leave every month an amount (a free stay), which is one amount due.
  */
-export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null }, paidOnline: boolean): StayInstallment[] | null {
+export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; rent_earlier_rates?: RentEarlierRates }, paidOnline: boolean): StayInstallment[] | null {
   if (isChannelManagedStay(stay) || paidOnline) return null
   const nights = nightsFromTotal(stay)
   if (nights.length < LONG_TERM_STAY_NIGHTS) return null

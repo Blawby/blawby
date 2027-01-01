@@ -883,7 +883,7 @@ function money(record: BookedRecordInRange, locale: string, now: Date): string |
     // Whether the guest still owes is the stay's own ledger: a refund the host sent is money given back, not a balance.
     const amounts = stayMoney(ledgerStay(record), {
       offline_payments_json, online_payments_json,
-      rent_schedule_json: record.rent_schedule_json, rent_due_day: record.rent_due_day, installments_json: record.installments_json ?? null,
+      rent_schedule_json: record.rent_schedule_json, rent_due_day: record.rent_due_day, rent_earlier_rates_json: record.rent_earlier_rates_json, installments_json: record.installments_json ?? null,
     }, now)
     paid = amounts.paid_minor
     owes = amounts.balance_minor > 0

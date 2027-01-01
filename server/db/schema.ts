@@ -1,6 +1,7 @@
 import { PLATFORM_MESSAGE_AUTHOR_KINDS } from "../../shared/messages-contract"
 import type { OrganizationSettings } from '../../shared/organization-settings'
 import { INTEGRATION_PROVIDERS, NONPROFIT_STATUS_CANONICAL } from '../../shared/organization-settings'
+import type { OneTimeRentCategory } from '../../shared/lease-rent'
 import type { MediaCategory } from '~/shared/media-placement-contract'
 import { relations, sql } from "drizzle-orm"
 import { REVIEW_CATEGORY_KEYS, type ReviewCategory } from "../../shared/review-questions"
@@ -1717,6 +1718,8 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
 //   booking's refundable deposit received (positive) or returned (negative); it
 //   is a liability, never revenue. 'deposit_withheld' moves that much of the
 //   held deposit to the business (damage, unpaid charges) and counts as paid.
+//   A lease expense (ONE_TIME_RENT_CATEGORIES) is money for a one-time request,
+//   apart from the rent.
 //   Validated by server/domain/deposits.ts, not a CHECK.
 // Deletion: cascades from the booking. A mistaken entry is deleted by the host.
 export const offline_payments = sqliteTable("offline_payments", {
@@ -1729,7 +1732,7 @@ export const offline_payments = sqliteTable("offline_payments", {
 	paid_on: text().notNull(),
 	reference: text(),
 	note: text(),
-	purpose: text().$type<'payment' | 'deposit' | 'deposit_withheld'>().default("payment").notNull(),
+	purpose: text().$type<'payment' | 'deposit' | 'deposit_withheld' | OneTimeRentCategory>().default("payment").notNull(),
 	// For a stay paid monthly, the first night (YYYY-MM-DD) of the month this
 	// receipt pays; null for a receipt toward the whole booking.
 	period_start: text(),

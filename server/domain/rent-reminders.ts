@@ -10,7 +10,7 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
-import { refreshRentAutopay, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
+import { followSavedChange, openStayRent, refreshRentAutopay, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 
 import { contractualRentPeriods, nextRentMonth, rentProjectionEnd } from '~/shared/stay-installments'
 import { receiptsAre, receiptsChanged, stayMoneyTaskQueries } from '~/server/domain/unpaid'
@@ -154,20 +154,19 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   if (!state || schedule?.last_due_on !== null) throw new HTTPError({ statusCode: 404, message: 'This reservation has no month-to-month rent schedule.' })
   const now = new Date().toISOString()
   const stoppedOn = schedule.stopped_on ?? localDateAt(new Date(now), state.stay.timezone)
-  if (state.settings.autopay) await stopRentAutopay(db, env, organizationId, bookingId)
   const { rent_due_day: dueDay } = state.settings
   const { monthly_rate_minor: rate } = state.stay
   if (!dueDay || !rate) throw new Error('The month-to-month schedule is missing its due day or monthly rent')
   const periods = contractualRentPeriods({ ...state.stay, monthly_rate_minor: rate }, dueDay, { ...schedule, stopped_on: undefined },
     rentProjectionEnd(stoppedOn < schedule.first_due_on ? schedule.first_due_on : stoppedOn))
   if (!periods) throw new Error('The month-to-month schedule does not match its reservation')
-  for (const period of periods) {
-    if (period.due_on > stoppedOn) await voidStayRentInvoices(db, env, organizationId, bookingId, period.period_start)
-  }
-  // Read once the invoices are void: the schedule stops and the months it no longer has close in one batch.
+  const ended = { ...schedule, stopped_on: stoppedOn }
+  const removed = periods.flatMap(period => period.due_on > stoppedOn ? [period.period_start] : [])
+  // Refused while the tenant is paying a month that ends. What is open for those months closes once the end is saved.
+  await openStayRent(db, env, organizationId, bookingId, removed, false)
+  if (state.settings.autopay) await stopRentAutopay(db, env, organizationId, bookingId)
   const current = await rentState(db, organizationId, bookingId, new Date(now))
   if (!current) throw rentSettingRefused()
-  const ended = { ...schedule, stopped_on: stoppedOn }
   const online = onlinePaidIs(organizationId, bookingId, current.money.online_payments)
   try {
     await executeBatch(db, [
@@ -180,6 +179,7 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
     if (bookingBatchWriteRefused(error) || receiptsChanged(error)) throw rentSettingRefused()
     throw error
   }
+  await followSavedChange(() => voidStayRentInvoices(db, env, organizationId, bookingId, removed))
   await planRentReminders(db, organizationId, bookingId, now)
   return { stopped_on: stoppedOn }
 }

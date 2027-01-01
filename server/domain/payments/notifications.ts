@@ -177,15 +177,6 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
 
 type PayoutScope = { organizationId: string; stripeAccountId: string; livemode: boolean }
 
-export async function reconcilePayoutEvent(db: DbClient, stripe: Stripe, env: CloudflareEnv, scope: PayoutScope, event: Stripe.Event) {
-  if ((event.type !== 'payout.paid' && event.type !== 'payout.failed') || event.livemode !== scope.livemode || (event.account && event.account !== scope.stripeAccountId)) throw new Error('Payout event native scope mismatch')
-  const object = event.data.object as Stripe.Payout
-  if (object.object !== 'payout' || !object.id) throw new Error('Payout event has no native payout identity')
-  const payout = await stripe.payouts.retrieve(object.id, { expand: ['destination'] }, { stripeAccount: scope.stripeAccountId })
-  if (payout.id !== object.id) throw new Error('Payout native identity mismatch')
-  await notifyPayoutState(db, env, scope, payout)
-}
-
 export async function notifyPayoutState(db: DbClient, env: CloudflareEnv, scope: PayoutScope, payout: Stripe.Payout) {
   if (payout.livemode !== scope.livemode) throw new Error('Payout notification native mode mismatch')
   if (payout.status !== 'paid' && payout.status !== 'failed') return

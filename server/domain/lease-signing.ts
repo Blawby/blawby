@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type { AgreementBooking } from './agreements'
-import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
+import { createDeliveryReceipt, deliverReceiptEmail, emailSnapshot, getDeliveryById, isDeliverySent, resumeReceiptEmail } from './guest-threads/deliveries'
 import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { platformText } from '~/shared/platform-locales'
@@ -17,21 +17,31 @@ type LeaseMail = {
   delivery: { id: string; channel: 'email'; provider: 'resend' | 'log_only'; purpose: 'status_update' | 'owner_alert' }
 }
 
-/** Lease mail stays with the conversation event that caused it. */
-export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail) {
-  const { delivery: prepared, messageId, heading, body, locale, to } = mail
-  const delivery = await getDeliveryById(env.DB, prepared.id) ?? await createDeliveryReceipt(env.DB, {
-    subject: { messageId }, channel: prepared.channel, provider: prepared.provider, purpose: prepared.purpose, idempotencyKey: prepared.id,
-  })
+async function agreementMailInput(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail): Promise<EmailInput> {
+  const { messageId, heading, body, locale, to } = mail
   const email = await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({
     locale, organizationName: booking.organizationName, organizationLogoUrl: mail.logo, heading, subject: mail.subject ?? heading,
     body, actionUrl: mail.url, actionLabel: mail.label,
   }), { platformDomain: getPlatformDomain(env) })
   const replyTo = await buildReplyToAddress(env, messageId, mail.memberUserId ? { kind: 'member', userId: mail.memberUserId } : { kind: 'guest' })
-  const result = await deliverReceiptEmail(env.DB, {
-    delivery, env, threadId: booking.conversationId,
-    email: { ...email, to, fromName: booking.organizationName, emailPurpose: 'transactional', replyTo, attachments: mail.attachments },
+  return { ...email, to, fromName: booking.organizationName, emailPurpose: 'transactional', replyTo, attachments: mail.attachments }
+}
+
+/** Freeze the invitation in its existing receipt in the same batch as the request. */
+export async function agreementInvitationSnapshot(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail) {
+  return JSON.stringify(emailSnapshot(env, mail.delivery.provider, await agreementMailInput(env, booking, mail)))
+}
+
+/** Lease mail stays with the conversation event that caused it. */
+export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail, resend = false) {
+  const { delivery: prepared, messageId, heading } = mail
+  const delivery = await getDeliveryById(env.DB, prepared.id) ?? await createDeliveryReceipt(env.DB, {
+    subject: { messageId }, channel: prepared.channel, provider: prepared.provider, purpose: prepared.purpose, idempotencyKey: prepared.id,
   })
+  if (isDeliverySent(delivery)) return
+  const result = resend && delivery.email_json
+    ? await resumeReceiptEmail(env.DB, env, delivery, booking.conversationId)
+    : await deliverReceiptEmail(env.DB, { delivery, env, threadId: booking.conversationId, email: await agreementMailInput(env, booking, mail) })
   if (!isDeliverySent(result)) throw new HTTPError({
     statusCode: 502, message: result.error ?? heading, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', delivery_id: result.id },
   })
@@ -41,7 +51,7 @@ export async function notifyLeaseSigned(env: CloudflareEnv, booking: AgreementBo
   message: { id: string }; signer: Signer; signers: Signer[]; allGuestsSigned: boolean
   copy?: { filename: string; path: string }
   request: { email_signed_copy: boolean; locale: string }
-}) {
+}, resend = false) {
   if (!input.copy && input.signer.role !== 'guest') return
   const locale = input.request.locale
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
@@ -54,7 +64,7 @@ export async function notifyLeaseSigned(env: CloudflareEnv, booking: AgreementBo
       url: link, label: link ? t('view_lease') : undefined, attachments,
       delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: memberUserId ? 'owner_alert' : 'status_update',
         provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only' },
-    })
+    }, resend)
   }
   const host = input.signers.find(signer => signer.role === 'host' && !signer.invite_id)
   if (!host) throw new Error('A lease has no signing host')

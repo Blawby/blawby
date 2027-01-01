@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "ชื่อ",
   "cms.lease_initials": "อักษรย่อ",
   "cms.lease_type_initials": "พิมพ์อักษรย่อของคุณ",
+  "cms.lease_legacy_initials": "ในช่องชื่อเต็ม ให้พิมพ์ชื่อ เครื่องหมายทับ และอักษรย่อของคุณ ตัวอย่าง: Alex Lee / AL",
   "cms.lease_add_coowner": "เพิ่มเจ้าของร่วม",
   "cms.lease_tenant": "ผู้เช่า",
   "cms.lease_landlord": "ผู้ให้เช่า",

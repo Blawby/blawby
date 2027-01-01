@@ -1,11 +1,11 @@
 import { HTTPError } from 'nitro'
 import type { PDFDocument, PDFFont } from 'pdf-lib'
 import { z } from 'zod'
-import { executeBatch, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
-import { findMessageByDedupeKey, messageDeliveryQuery, messageQueries, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
-import { planConversationGuestInvite } from '~/server/domain/conversation-participants'
-import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
+import { findMessageByDedupeKey, messageDeliveryQuery, messageQueries, participantGuard, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { leaseInviteRequestSql, planConversationGuestInvite } from '~/server/domain/conversation-participants'
+import { publishConversationEvent, publishDashboardInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readR2Object, type R2Visibility } from '~/server/utils/cloudflare-r2'
@@ -21,7 +21,9 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/me
 import { platformText } from '~/shared/platform-locales'
 import { isEmailAddress } from '~/shared/email-address'
 import { LEASE_NOTE_LIMIT } from '~/shared/booking-agreement-screen'
-import { agreementEmail, notifyLeaseSigned } from './lease-signing'
+import { isDeliverySent, resumeReceiptEmail } from './guest-threads/deliveries'
+import type { GuestThreadDeliveryRow } from './guest-threads/types'
+import { agreementEmail, agreementInvitationSnapshot, notifyLeaseSigned } from './lease-signing'
 import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
 
@@ -198,9 +200,10 @@ function payload(record: Pick<MessageRow, 'payload_json'>): unknown {
   return JSON.parse(record.payload_json)
 }
 
-function viewerSigns(signer: { key: string; invite_id?: string }, viewer: AgreementViewer | null, signers?: SignerRow[] | null, bookerUserId?: string | null): boolean {
-  if (!viewer) return false
-  if (signer.invite_id && viewer.guest && signers?.some(row => row.user_id === viewer.userId && (JSON.parse(row.invites) as string[]).includes(signer.invite_id!))) return true
+function viewerSigns(signer: { key: string; role: 'guest' | 'host'; invite_id?: string }, viewer: AgreementViewer | null, signers?: SignerRow[] | null, bookerUserId?: string | null): boolean {
+  const guestSeat = signer.role === 'guest' || signer.invite_id !== undefined
+  if (!viewer || (guestSeat ? !viewer.guest : !viewer.canManage)) return false
+  if (signer.invite_id && signers?.some(row => row.user_id === viewer.userId && (JSON.parse(row.invites) as string[]).includes(signer.invite_id!))) return true
   if (signer.key === `user:${viewer.userId}`) return true
   if (viewer.verifiedEmail !== null && signer.key === `email:${viewer.verifiedEmail.toLowerCase()}`) return true
   if (signer.key.startsWith('email:') && viewer.userId === bookerUserId && signers?.some(row => row.user_id === viewer.userId && row.booked_email && signer.key === `email:${row.booked_email.trim().toLowerCase()}`)) return true
@@ -255,19 +258,22 @@ async function documentLink(env: AgreementLinkEnv, document: { asset_id: string 
 }
 
 async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, booking: AgreementBooking, viewer: AgreementViewer | null, signersRows?: SignerRow[] | null, locale = 'en'): Promise<BookingAgreement> {
+  const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
+  const displayedKey = new Map(state.signers.map((signer, index) => [signer.key, !viewer?.canManage && signer.key.startsWith('email:') ? `signer:${index}` : signer.key]))
   const signers: AgreementSigner[] = state.signers.map(signer => {
     const signature = signer.signature ? signedSchema.parse(payload(signer.signature)) : null
-    return { key: signer.key, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
-      signed_name: signature?.typed_name ?? null, initials: signature?.initials,
-      ...state.fields.some(field => field.signer_key === signer.key && field.kind === 'email') && { email: signer.email },
+    const canReadFields = viewer?.canManage || signer === own
+    return { key: displayedKey.get(signer.key)!, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
+      signed_name: canReadFields ? signature?.typed_name ?? null : null,
+      ...canReadFields && { initials: signature?.initials },
+      ...canReadFields && state.fields.some(field => field.signer_key === signer.key && field.kind === 'email') && { email: signer.email },
     }
   })
   const complete = signers.length > 0 && signers.every(signer => signer.signed_at !== null)
-  const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
   const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
-  const otherHostsSigned = signers.every(signer => signer.role === 'guest' || signer.key === own?.key || signer.signed_at !== null)
+  const otherHostsSigned = signers.every(signer => signer.role === 'guest' || signer.key === (own && displayedKey.get(own.key)) || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
-  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
+  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields.map(field => ({ ...field, signer_key: displayedKey.get(field.signer_key)! })), viewer_signer_key: own ? displayedKey.get(own.key)! : null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
   if (state.request?.event_name === 'agreement.stored') {
     const url = await documentLink(env, state.request, MESSAGE_DOCUMENT)
@@ -339,11 +345,33 @@ async function readUploadedPdf(file: File): Promise<{ bytes: Uint8Array<ArrayBuf
   const bytes = new Uint8Array(await file.arrayBuffer())
   if (sniffMediaMimeType(bytes) !== 'application/pdf') throw new HTTPError({ statusCode: 415, message: 'Upload a PDF', data: { code: 'UNSUPPORTED_MEDIA_TYPE', field: 'file' } })
   const { PDFDocument } = await import('pdf-lib')
-  const pdf = await PDFDocument.load(bytes).catch((cause: unknown) => {
+  const decoder = new TextDecoder()
+  const end = decoder.decode(bytes.subarray(Math.max(0, bytes.length - 1024)))
+  const offset = Number(/startxref[\s\0]+([0-9]+)[\s\0]+%%EOF[\s\0]*$/.exec(end)?.[1])
+  if (!Number.isSafeInteger(offset) || offset >= bytes.length || !/^(?:xref\b|[0-9]+\s+[0-9]+\s+obj\b)/.test(decoder.decode(bytes.subarray(offset, offset + 32)))) {
+    throw new HTTPError({ statusCode: 422, message: 'This PDF is incomplete. Export it again before uploading.', data: { code: 'INVALID_PDF', field: 'file' } })
+  }
+  const pdf = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false }).catch((cause: unknown) => {
     throw new HTTPError({ statusCode: 422, message: 'This PDF could not be read. Encrypted PDFs cannot be signed here.', data: { code: 'INVALID_PDF', field: 'file' }, cause })
   })
+  if (!pdf.getPageCount()) throw invalidPage()
+  for (const page of pdf.getPages()) visiblePageBox(page)
   const name = sanitizeFilename(file.name)
   return { bytes, filename: name.toLowerCase().endsWith('.pdf') ? name : `${name}.pdf`, pages: pdf.getPageCount() }
+}
+
+function invalidPage() {
+  return new HTTPError({ statusCode: 422, message: 'Every page of the PDF must have a visible page area.', data: { code: 'INVALID_PDF', field: 'file' } })
+}
+
+function visiblePageBox(page: import('pdf-lib').PDFPage) {
+  const media = page.getMediaBox()
+  const crop = page.getCropBox()
+  const x = Math.max(media.x, crop.x), y = Math.max(media.y, crop.y)
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - x
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - y
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || page.getRotation().angle % 90 !== 0) throw invalidPage()
+  return { x, y, width, height }
 }
 
 function joinNames(names: string[]): string {
@@ -354,12 +382,30 @@ export interface AgreementActor { userId: string; name: string; email: string }
 
 /** A signed copy the business keeps on the booking. */
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File) {
-  const { booking } = await readAgreement(env.DB, conversation)
+  const { booking, records, listing } = await readAgreement(env.DB, conversation)
+  const current = agreementState(records, listing, booking, new Date().toISOString())
+  if (booking.lease && current?.request && (current.signers.some(signer => signer.signature) || current.request.event_name === 'agreement.stored')) throw protectedLease(current.request.id)
   const pdf = await readUploadedPdf(file)
   const label = agreementLabel(booking.productKind, booking.lease).toLowerCase()
   const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), lease: booking.lease } })
+  if (booking.lease) guardLeaseReplacement(writer, conversation.id, records, current?.request?.id ?? null)
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+}
+
+function protectedLease(documentId: string) {
+  return new HTTPError({ statusCode: 409, message: 'This lease already has a signature. Withdraw an unfinished request before replacing it.',
+    data: { code: 'LEASE_HAS_SIGNATURE', field: 'document_id', document_id: documentId } })
+}
+
+function guardLeaseReplacement(writer: ReturnType<typeof messageQueries>, conversationId: string, records: AgreementRecord[], activeId: string | null) {
+  writer.queries.unshift({
+    query: `SELECT CASE WHEN (SELECT latest.id FROM messages latest WHERE latest.conversation_id = ?
+      AND latest.event_name IN ('agreement.sent', 'agreement.stored') ORDER BY latest.sequence DESC LIMIT 1) IS ?
+      AND NOT EXISTS (SELECT 1 FROM messages signed WHERE signed.conversation_id = ? AND signed.event_name = 'agreement.signed'
+        AND json_extract(signed.payload_json, '$.request_id') = ?) THEN 1 ELSE json('LEASE_REQUEST_CHANGED') END`,
+    params: [conversationId, records.findLast(record => record.event_name === 'agreement.sent' || record.event_name === 'agreement.stored')?.id ?? null, conversationId, activeId],
+  })
 }
 
 /** A PDF placed on the agreement message written in the same batch: the file, its asset and the message commit together or not at all. */
@@ -383,8 +429,9 @@ export interface SendAgreementInput {
 /** The business sends a document for its guests, and itself last, to sign; each guest is emailed a link to it. */
 export async function sendAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, input: SendAgreementInput) {
   const { booking, records, listing, signerRows } = await readAgreement(env.DB, conversation, true)
+  const current = agreementState(records, listing, booking, new Date().toISOString())
   if (booking.lease) {
-    const current = agreementState(records, listing, booking, new Date().toISOString())
+    if (current?.request && (current.request.event_name === 'agreement.stored' || current.signers.length && current.signers.every(signer => signer.signature))) throw protectedLease(current.request.id)
     if (current?.request?.event_name === 'agreement.sent' && current.signers.some(signer => !signer.signature)) {
       throw new HTTPError({ statusCode: 409, message: platformText(input.locale ?? booking.locale, 'cms.lease_request_already_active'),
         data: { code: 'LEASE_REQUEST_ACTIVE', document_id: current.request.id } })
@@ -445,21 +492,7 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
     body: `Asked ${joinNames(guests.map(signer => signer.name))} to sign the ${label}`,
     payload: { sha256: await sha256(pdf.bytes), signers: resolved.map(signer => ({ ...signer, ...(lease && { invite_id: signerInvites.get(signer.key) }) })), fields, lease_request: lease },
   })
-  if (lease) writer.queries.unshift({
-    query: `SELECT CASE WHEN (SELECT latest.id FROM messages latest WHERE latest.conversation_id = ?
-      AND latest.event_name IN ('agreement.sent', 'agreement.stored') ORDER BY latest.sequence DESC LIMIT 1) IS ?
-      THEN 1 ELSE json('LEASE_REQUEST_CHANGED') END`,
-    params: [conversation.id, records.findLast(record => record.event_name === 'agreement.sent' || record.event_name === 'agreement.stored')?.id ?? null],
-  })
-  const writtenAt = new Date().toISOString()
-  for (const { signer, invite } of recipients) {
-    if (invite) writer.queries.push(invite.query, {
-      query: "SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('AGREEMENT_INVITE_NOT_WRITTEN') END",
-    })
-    writer.queries.push(messageDeliveryQuery(writer.id, agreementInvitationDelivery(env, writer.id, invite?.id ?? signer.key), writtenAt))
-  }
-  await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
-  await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (lease) guardLeaseReplacement(writer, conversation.id, records, current?.request?.id ?? null)
   const logo = await organizationLogo(env.DB, conversation.organization_id)
   const origin = platformOrigin(env)
   const day = (at: string) => at.length === 10 ? formatCalendarDate(at, 'en-US') : formatTimestamp(at, 'en-US', booking.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -468,18 +501,36 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   const heading = lease ? platformText(locale, 'cms.lease_email_subject', { name: actor.name }) : `${booking.organizationName} asked you to sign the ${label}`
   const bookerText = lease ? `${platformText(locale, 'cms.lease_email_intro', { name: actor.name })}\n\n${lease.personal_note}`
     : `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`
-  const attempts = await Promise.allSettled(recipients.map(({ signer, invite }) => {
+  const mail = recipients.map(({ signer, invite }) => {
     const link = new URL(invite ? '/messages/invite' : guestConversationPath('account', conversation.id), origin)
-    if (invite) link.searchParams.set(lease ? 'lease' : 'token', invite.token)
-    return agreementEmail(env, booking, {
+    if (invite) {
+      link.searchParams.set(lease ? 'lease' : 'invite', '1')
+      link.hash = invite.token
+    }
+    return {
       messageId: writer.id, delivery: agreementInvitationDelivery(env, writer.id, invite?.id ?? signer.key), to: signer.email!, logo, heading,
       subject: lease ? heading : `${heading}: ${booking.productName} @ ${dates}`, body: bookerText, url: link.href,
       label: lease ? platformText(locale, 'cms.lease_email_action') : `Sign the ${label}`, locale,
+    }
+  })
+  const writtenAt = new Date().toISOString()
+  for (const [index, { signer, invite }] of recipients.entries()) {
+    if (invite) writer.queries.push(invite.query, {
+      query: "SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('AGREEMENT_INVITE_NOT_WRITTEN') END",
     })
-  }))
+    const delivery = agreementInvitationDelivery(env, writer.id, invite?.id ?? signer.key)
+    writer.queries.push(messageDeliveryQuery(writer.id, delivery, writtenAt))
+    if (lease) writer.queries.push({
+      query: 'UPDATE guest_thread_deliveries SET email_json = ? WHERE id = ?',
+      params: [await agreementInvitationSnapshot(env, booking, mail[index]!), delivery.id],
+    })
+  }
+  await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
+  await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  const attempts = await Promise.allSettled(mail.map(message => agreementEmail(env, booking, message)))
   const errors = attempts.flatMap(attempt => attempt.status === 'rejected' ? [attempt.reason as unknown] : [])
   if (errors.length) throw new HTTPError({ statusCode: 502, message: platformText(locale, lease ? 'cms.lease_invitation_delivery_failed' : 'cms.the_document_could_not_be_sent'),
-    data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', document_id: writer.id }, cause: new AggregateError(errors) })
+    data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', document_id: writer.id, committed: true }, cause: new AggregateError(errors) })
   return { messageId: writer.id }
 }
 
@@ -514,7 +565,17 @@ export async function cancelAgreement(env: CloudflareEnv, conversation: Conversa
         AND json_extract(signed.payload_json, '$.request_id') = ?) < ?)`,
     params: [state.request.id, state.signers.length, state.request.id, state.signers.length] },
   })
-  await executeBatch(env.DB, writer.queries, { operation: 'Withdraw agreement' })
+  if (booking.lease) writer.queries.push({
+    query: `DELETE FROM conversation_participants AS seat WHERE seat.conversation_id = ? AND seat.organization_id = ? AND seat.role = 'guest'
+      AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = seat.conversation_id AND c.user_id = seat.user_id)
+      AND EXISTS (SELECT 1 FROM conversation_guest_invites i WHERE i.conversation_id = seat.conversation_id
+        AND i.accepted_user_id = seat.user_id AND ? IN (${leaseInviteRequestSql}))
+      AND NOT EXISTS (SELECT 1 FROM conversation_guest_invites i WHERE i.conversation_id = seat.conversation_id
+        AND i.accepted_user_id = seat.user_id AND NOT EXISTS (${leaseInviteRequestSql})) RETURNING user_id`,
+    params: [conversation.id, conversation.organization_id, writer.id, state.request.id],
+  })
+  const results = await executeBatch(env.DB, writer.queries, { operation: 'Withdraw agreement' })
   if (!await findMessageByDedupeKey(env.DB, dedupeKey)) {
     const current = await readAgreement(env.DB, conversation)
     if (agreementState(current.records, current.listing, current.booking, new Date().toISOString())?.request?.id !== state.request.id) {
@@ -522,7 +583,14 @@ export async function cancelAgreement(env: CloudflareEnv, conversation: Conversa
     }
     throw new HTTPError({ statusCode: 409, message: 'Everyone signed this document', data: { code: 'AGREEMENT_SIGNED', field: 'request_id' } })
   }
-  await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  const removed = booking.lease ? results.at(-1)!.results as { user_id: string }[] : []
+  await Promise.all([
+    ...removed.map(({ user_id }) => publishDashboardInvalidation(env, {
+      type: 'CONVERSATION_LEAVE', organization_id: conversation.organization_id, conversation_id: conversation.id,
+      user_id, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(),
+    })),
+    publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' }),
+  ])
 }
 
 export interface SignAgreementInput {
@@ -530,6 +598,7 @@ export interface SignAgreementInput {
   documentId: string
   typedName: string
   initials?: string
+  releasedClient?: boolean
   locale?: string
   consent: boolean
   ip: string | null
@@ -539,26 +608,37 @@ export interface SignAgreementInput {
 /** The viewer signs: their consent, the name they typed and the exact document's fingerprint, as a message in the booking's conversation. */
 export async function signAgreement(env: CloudflareEnv, conversation: ConversationRow, viewer: AgreementViewer, input: SignAgreementInput) {
   if (!input.consent) throw new HTTPError({ statusCode: 422, message: 'Agree to sign electronically', data: { code: 'CONSENT_REQUIRED', field: 'consent' } })
-  const typedName = input.typedName.trim()
-  // The signed PDF draws the name in a Noto font: Latin, Greek and Cyrillic, Thai, Korean, Japanese or Chinese.
-  if (!SIGNABLE_NAME.test(typedName)) throw new HTTPError({ statusCode: 422, message: 'Type your name in Latin, Greek, Cyrillic, Thai, Korean, Japanese or Chinese letters', data: { code: 'NAME_SCRIPT_UNSUPPORTED', field: 'typed_name' } })
-  if (typedName.length < 2 || typedName.length > 120) throw new HTTPError({ statusCode: 422, message: 'Type your full name', data: { code: 'NAME_REQUIRED', field: 'typed_name' } })
   const { booking, records, listing, signerRows } = await readAgreement(env.DB, conversation, true)
   const state = agreementState(records, listing, booking, new Date().toISOString())
   const agreement = state ? await presentAgreement(env, state, booking, viewer, signerRows) : null
-  if (!state || !agreement?.can_sign || !agreement.viewer_signer_key) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
-  const signerKey = agreement.viewer_signer_key
-  const own = state.signers.find(signer => signer.key === signerKey)!
-  const initials = input.initials?.trim()
+  if (!state || !agreement?.viewer_signer_key) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
+  const own = state.signers.find(signer => viewerSigns(signer, viewer, signerRows, booking.bookingUserId))!
+  const signerKey = own.key
   const initialRequired = state.fields.some(field => field.signer_key === signerKey && field.kind === 'initial')
-  if (initialRequired
-    && (!initials || initials.length > 12 || !SIGNABLE_NAME.test(initials) || !/\p{L}/u.test(initials) || /[\r\n]/u.test(initials))) {
-    throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? booking.locale, 'cms.lease_type_initials'), data: { code: 'INITIALS_REQUIRED', field: 'initials' } })
+  const legacy = input.releasedClient && initialRequired && input.initials === undefined
+  const legacyText = legacy ? /^([^/]+)\s+\/\s+([^/]+)$/.exec(input.typedName.trim()) : null
+  const typedName = (legacyText?.[1] ?? input.typedName).trim()
+  const initials = (legacyText?.[2] ?? input.initials)?.trim()
+  if (initialRequired && (!initials || initials.length > 12 || !SIGNABLE_NAME.test(initials) || !/\p{L}/u.test(initials) || /[\r\n]/u.test(initials))) {
+    throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? booking.locale, legacy ? 'cms.lease_legacy_initials' : 'cms.lease_type_initials'),
+      data: { code: 'INITIALS_REQUIRED', field: legacy ? 'typed_name' : 'initials' } })
   }
+  // The signed PDF draws the name in a Noto font: Latin, Greek and Cyrillic, Thai, Korean, Japanese or Chinese.
+  if (!SIGNABLE_NAME.test(typedName)) throw new HTTPError({ statusCode: 422, message: 'Type your name in Latin, Greek, Cyrillic, Thai, Korean, Japanese or Chinese letters', data: { code: 'NAME_SCRIPT_UNSUPPORTED', field: 'typed_name' } })
+  if (typedName.length < 2 || typedName.length > 120) throw new HTTPError({ statusCode: 422, message: 'Type your full name', data: { code: 'NAME_REQUIRED', field: 'typed_name' } })
+  if (!agreement.can_sign && !own.signature) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
   const document = state.request ?? state.listing!
   const label = agreement.label.toLowerCase()
   // A document sent or replaced after the signer opened theirs is not the one they read.
   if (agreement.document_id !== input.documentId) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
+  if (own.signature) {
+    const signed = signedSchema.parse(payload(own.signature))
+    if (signed.typed_name !== typedName || signed.initials !== (initialRequired ? initials : undefined)) {
+      throw new HTTPError({ statusCode: 409, message: 'This document already carries your signature.', data: { code: 'AGREEMENT_SIGNED', field: 'document_id' } })
+    }
+    if (state.request) await sendRecordedLeaseSignature(env, booking, state.request, own.signature, input.locale, true)
+    return
+  }
   const original = await documentBytes(env, document.r2_key, label, state.request ? 'private' : 'public')
   const fingerprint = await sha256(original)
   const request = state.request ? sentSchema.parse(payload(state.request)) : null
@@ -567,18 +647,23 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const occurredAt = new Date().toISOString()
   const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   const signed = { lease: booking.lease, signer_name: own.name, finalized: completes, request_id: requestId, signer_key: signerKey, typed_name: typedName, ...(initialRequired && { initials }), sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
+  const seat = participantGuard('c', viewer.userId, viewer.guest ? 'guest' : 'member')
+  const lastRequestSequence = records.findLast(record => record.event_name === 'agreement.sent' || record.event_name === 'agreement.stored')?.sequence ?? 0
+  // The observed signature count must still match when the batch writes, including for its finalizer.
+  const guard = { sql: `c.blocked_at IS NULL AND (${seat.sql})
+      AND NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (
+        (later.event_name = 'agreement.cancelled' AND json_extract(later.payload_json, '$.request_id') = ?)
+        OR (later.event_name IN ('agreement.sent', 'agreement.stored') AND later.sequence > ?)))
+      AND (SELECT COUNT(*) FROM messages signed WHERE signed.conversation_id = c.id AND signed.event_name = 'agreement.signed'
+        AND json_extract(signed.payload_json, '$.request_id') IS ?) = ?`,
+    params: [...seat.params, requestId, lastRequestSequence, requestId, state.signers.filter(signer => signer.signature).length] }
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: request?.lease_request ? platformText(booking.locale, 'cms.lease_signer_signed', { name: own.name }) : `Signed the ${label}`,
-    payload: signed, occurredAt,
+    payload: signed, occurredAt, guard,
     dedupeKey: `agreement-signed:${requestId ?? `listing:${booking.bookingId}`}:${signerKey}`,
-    // The signature is written only while its request stands: not withdrawn, and nothing sent after it.
-    ...(requestId ? { guard: { sql: `NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (
-        (later.event_name = 'agreement.cancelled' AND json_extract(later.payload_json, '$.request_id') = ?)
-        OR (later.event_name IN ('agreement.sent', 'agreement.stored') AND later.sequence > (SELECT sequence FROM messages WHERE id = ?))))`, params: [requestId, requestId] } } : {}),
   })
   // The last signature completes the document: the signed copy is drawn now and stored with it, so it is
   // the same file every time it is opened. Signing is ordered (guests, then the business), so one signer completes it.
-  let finalized: { assetId: string; fileName: string } | undefined
   try {
     if (!completes) {
       await executeBatch(env.DB, writer.queries, { operation: 'Sign agreement' })
@@ -593,8 +678,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
         original, fingerprint, fields: state.fields, signatures, label: agreement.label, fileName: document.file_name ?? 'Agreement.pdf',
         organizationName: booking.organizationName, timezone: booking.timezone, sentAt: state.request?.occurred_at ?? null, completedAt: occurredAt,
       })
-      const { assetId } = await storeMessageDocument(env, conversation, viewer.userId, { bytes: copy.bytes, filename: copy.fileName, source: 'generated' }, writer)
-      finalized = { assetId, fileName: copy.fileName }
+      await storeMessageDocument(env, conversation, viewer.userId, { bytes: copy.bytes, filename: copy.fileName, source: 'generated' }, writer)
     }
   } catch (error) {
     if (!completes) throw error
@@ -612,16 +696,47 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   if (!saved) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   if (saved.id !== writer.id) return
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  if (request?.lease_request) {
-    const copy = finalized ? { filename: finalized.fileName, path: await documentLink(env, { asset_id: finalized.assetId, kind: 'file', provider: 'cloudflare_r2' }, MESSAGE_DOCUMENT) } : undefined
-    const allGuestsSigned = !copy && own.role === 'guest' && (state.signers.every(signer => signer.role === 'host' || signer.signature || signer.key === signerKey)
-      || await lastTenantSignature(env.DB, conversation.id, requestId!, saved.sequence, state.signers.filter(signer => signer.role === 'guest').map(signer => signer.key)))
-    try {
-      await notifyLeaseSigned(env, booking, { message: saved, signer: own, signers: request.signers, allGuestsSigned, copy, request: request.lease_request })
-    } catch (cause) {
-      if (!HTTPError.isError(cause) || (cause.data as { code?: string } | undefined)?.code !== 'DELIVERY_INCOMPLETE') throw cause
-      throw new HTTPError({ statusCode: 502, message: platformText(input.locale ?? booking.locale, 'cms.lease_signature_delivery_failed'),
-        data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', document_id: requestId }, cause })
+  if (state.request && request?.lease_request) {
+    const persisted = await readAgreement(env.DB, conversation)
+    const record = persisted.records.find(record => record.id === saved.id)
+    if (!record) throw new Error('The saved signature could not be read')
+    await sendRecordedLeaseSignature(env, booking, state.request, record, input.locale)
+  }
+}
+
+async function sendRecordedLeaseSignature(env: CloudflareEnv, booking: AgreementBooking, request: AgreementRecord, record: AgreementRecord, locale?: string, resend = false) {
+  const details = sentSchema.parse(payload(request))
+  if (!details.lease_request) return
+  const signed = signedSchema.parse(payload(record))
+  const signer = details.signers.find(entry => entry.key === signed.signer_key)
+  if (!signer) throw new Error('The recorded signature has no signer')
+  const copy = record.asset_id ? { filename: record.file_name!, path: await documentLink(env, record, MESSAGE_DOCUMENT) } : undefined
+  const allGuestsSigned = !copy && signer.role === 'guest' && await lastTenantSignature(env.DB, booking.conversationId, request.id, record.sequence,
+    details.signers.filter(entry => entry.role === 'guest').map(entry => entry.key))
+  try {
+    await notifyLeaseSigned(env, booking, { message: record, signer, signers: details.signers, allGuestsSigned, copy, request: details.lease_request }, resend)
+  } catch (cause) {
+    throw new HTTPError({ statusCode: 502, message: platformText(locale ?? booking.locale, 'cms.lease_signature_delivery_failed'),
+      data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', document_id: request.id, committed: true }, cause })
+  }
+}
+
+/** Reuse the existing request and signature messages and their original email receipts. */
+export async function resendLeaseNotices(env: CloudflareEnv, conversation: ConversationRow, documentId: string) {
+  const { booking, records, listing } = await readAgreement(env.DB, conversation)
+  const request = agreementState(records, listing, booking, new Date().toISOString())?.request
+  if (!request || request.id !== documentId || request.event_name !== 'agreement.sent' || !sentSchema.parse(payload(request)).lease_request) {
+    throw new HTTPError({ statusCode: 409, message: 'Open the current lease before resending email.', data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
+  }
+  const deliveries = await queryAll<GuestThreadDeliveryRow>(env.DB, `SELECT * FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email' AND instr(id, ':again:') = 0`, [request.id])
+  const results = await Promise.allSettled(deliveries.filter(delivery => !isDeliverySent(delivery))
+    .map(delivery => resumeReceiptEmail(env.DB, env, delivery, conversation.id)))
+  const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : isDeliverySent(result.value) ? [] : [result.value.error])
+  if (errors.length) throw new HTTPError({ statusCode: 502, message: platformText(booking.locale, 'cms.lease_invitation_delivery_failed'),
+    data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', document_id: request.id, committed: true }, cause: new AggregateError(errors) })
+  for (const record of records) {
+    if (record.event_name === 'agreement.signed' && signedSchema.parse(payload(record)).request_id === request.id) {
+      await sendRecordedLeaseSignature(env, booking, request, record, undefined, true)
     }
   }
 }
@@ -629,8 +744,8 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
 async function lastTenantSignature(db: DbClient, conversationId: string, requestId: string, sequence: number, keys: string[]) {
   const last = await queryFirst<{ sequence: number }>(db, `SELECT MAX(sequence) AS sequence FROM messages
     WHERE conversation_id = ? AND event_name = 'agreement.signed' AND json_extract(payload_json, '$.request_id') = ?
-      AND json_extract(payload_json, '$.signer_key') IN (SELECT value FROM json_each(?))
-    HAVING COUNT(*) = ?`, [conversationId, requestId, JSON.stringify(keys), keys.length])
+      AND sequence <= ? AND json_extract(payload_json, '$.signer_key') IN (SELECT value FROM json_each(?))
+    HAVING COUNT(*) = ?`, [conversationId, requestId, sequence, JSON.stringify(keys), keys.length])
   return last?.sequence === sequence
 }
 
@@ -783,7 +898,7 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
   for (const field of input.fields) {
     const page = pdf.getPage(field.page - 1)
     // Fields were placed on the page as a viewer shows it: its crop box, which need not start at the origin.
-    const { x: left, y: bottom, width, height } = page.getCropBox()
+    const { x: left, y: bottom, width, height } = visiblePageBox(page)
     const angle = ((page.getRotation().angle % 360) + 360) % 360
     const sideways = angle === 90 || angle === 270
     const pageWidth = sideways ? height : width
@@ -835,7 +950,10 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
   }
   if (input.sentAt) await line(`Sent ${new Date(input.sentAt).toUTCString()}. Completed ${new Date(input.completedAt).toUTCString()}.`, 9)
   await line('Signed through Blawby.', 9)
-  return { bytes: new Uint8Array(await pdf.save({ updateFieldAppearances: false })), fileName: input.fileName.replace(/\.pdf$/i, '') + '-signed.pdf' }
+  const bytes = new Uint8Array(await pdf.save({ updateFieldAppearances: false }))
+  if (bytes.length > MAX_AGREEMENT_BYTES) throw new HTTPError({ statusCode: 413, message: 'The signed PDF is larger than 20 MB. Use a smaller lease packet.',
+    data: { code: 'SIGNED_PDF_TOO_LARGE', field: 'document_id' } })
+  return { bytes, fileName: input.fileName.replace(/\.pdf$/i, '') + '-signed.pdf' }
 }
 
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */

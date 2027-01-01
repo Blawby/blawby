@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "Nom",
   "cms.lease_initials": "Initiales",
   "cms.lease_type_initials": "Saisissez vos initiales",
+  "cms.lease_legacy_initials": "Dans Nom complet, saisissez votre nom, une barre oblique et vos initiales. Exemple : Alex Lee / AL.",
   "cms.lease_add_coowner": "Ajouter un copropriétaire",
   "cms.lease_tenant": "Locataire",
   "cms.lease_landlord": "Bailleur",

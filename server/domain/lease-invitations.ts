@@ -1,16 +1,14 @@
-import { bookingGuestManagerSql } from './conversation-participants'
+import { bookingGuestManagerSql, leaseInviteRequestSql } from './conversation-participants'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
 import { conversationMemberSql } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
 import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
 
-const currentLease = `SELECT 1 FROM messages m, json_each(m.payload_json, '$.signers') signer
-  WHERE m.conversation_id = c.id AND m.organization_id = c.organization_id AND m.event_name = 'agreement.sent'
-    AND json_extract(signer.value, '$.invite_id') = i.id
-    AND NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = m.conversation_id AND later.sequence > m.sequence
-      AND (later.event_name IN ('agreement.sent', 'agreement.stored')
-        OR (later.event_name = 'agreement.cancelled' AND json_extract(later.payload_json, '$.request_id') = m.id)))`
+const currentLease = `SELECT 1 FROM messages lease WHERE lease.id IN (${leaseInviteRequestSql})
+  AND NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = lease.conversation_id AND later.sequence > lease.sequence
+    AND (later.event_name IN ('agreement.sent', 'agreement.stored')
+      OR (later.event_name = 'agreement.cancelled' AND json_extract(later.payload_json, '$.request_id') = lease.id)))`
 
 const activeInvite = `i.token_hash = ? AND i.expires_at > ? AND EXISTS (
   SELECT 1 FROM conversations c WHERE c.id = i.conversation_id AND c.organization_id = i.organization_id

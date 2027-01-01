@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "Nome",
   "cms.lease_initials": "Iniziali",
   "cms.lease_type_initials": "Digita le tue iniziali",
+  "cms.lease_legacy_initials": "Nel campo Nome completo, inserisci il tuo nome, una barra e le iniziali. Esempio: Alex Lee / AL.",
   "cms.lease_add_coowner": "Aggiungi comproprietario",
   "cms.lease_tenant": "Inquilino",
   "cms.lease_landlord": "Locatore",

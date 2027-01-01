@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "氏名",
   "cms.lease_initials": "イニシャル",
   "cms.lease_type_initials": "イニシャルを入力",
+  "cms.lease_legacy_initials": "氏名欄に氏名、スラッシュ、イニシャルを入力してください。例: Alex Lee / AL。",
   "cms.lease_add_coowner": "共同所有者を追加",
   "cms.lease_tenant": "借主",
   "cms.lease_landlord": "貸主",

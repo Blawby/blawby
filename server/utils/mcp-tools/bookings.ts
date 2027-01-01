@@ -135,7 +135,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     required: ['booking_id', 'version', 'idempotency_key'],
   }),
   organizationTool({ name: 'send_booking_agreement', domain: 'bookings', minimumRole: 'member',
-    description: 'Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. The business signs last.',
+    description: 'Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. Recipients who accept an invitation gain access to the booking conversation and its history. The business signs last.',
     inputSchema: {
       anyOf: [{ required: ['file', 'fields'] }, { required: ['from_template'], properties: { from_template: { const: true } } }],
       booking_id: bookingId, file: fileInput,

@@ -1,3 +1,4 @@
+import { releasedAndroidApp, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler } from 'nitro'
 import { signAgreement } from '~/server/domain/agreements'
@@ -11,7 +12,7 @@ export default defineHandler(async event => {
   const { env, conversation, viewer } = await agreementRequest(event)
   const body = await readStrictBody<{ typed_name?: string; initials?: string; consent?: boolean; document_id?: string }>(event, { typed_name: 'string', initials: 'string', consent: 'boolean', document_id: 'string' })
   await signAgreement(env, conversation, viewer, {
-    documentId: body.document_id ?? '', typedName: body.typed_name ?? '', initials: body.initials, locale: applicationLocale(event), consent: body.consent === true,
+    documentId: body.document_id ?? '', typedName: body.typed_name ?? '', initials: body.initials, releasedClient: releasedApp(event) || releasedAndroidApp(event), locale: applicationLocale(event), consent: body.consent === true,
     ip: event.req.headers.get('cf-connecting-ip'), userAgent: event.req.headers.get('user-agent'),
   })
   return jsonResponse({ signed: true }, { status: 201 })

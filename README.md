@@ -60,7 +60,7 @@ Connected assistants such as Claude can read and change data within your permiss
 
 **Change access**
 
-`cancel_membership`, `cancel_organization_invitation`, `create_task`, `invite_organization_member`, `remove_organization_member`, `set_member_busy_calendars`, `start_conversation`, `update_conversation_group`, `update_home_team`, `update_organization_member_role`, `update_product_booking`, `update_task`
+`cancel_membership`, `cancel_organization_invitation`, `create_task`, `invite_organization_member`, `remove_organization_member`, `send_booking_agreement`, `set_member_busy_calendars`, `start_conversation`, `update_conversation_group`, `update_home_team`, `update_organization_member_role`, `update_product_booking`, `update_task`
 
 **Change spending**
 

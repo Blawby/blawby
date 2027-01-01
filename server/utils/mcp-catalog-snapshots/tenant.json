@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8591a400068c5fff5ead541684769bf3951c6ffbf5461249ee1d82ffdc623e29",
-  "documentationFingerprint": "sha256:24701de552b1db6b51182c6475ef329ab1bc47e8e7cb6d2295853529d2aa6e7e",
+  "fingerprint": "sha256:201b04fd6fb960e5bdfdbe6fee3bb61888e0b3a3be5b7cc27e85160fe0e6058b",
+  "documentationFingerprint": "sha256:f3616d800572e4e514692fe61a8cff7a8630828694f0ad3d102fee99c9cfcbe4",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -88772,7 +88772,7 @@
     {
       "name": "send_booking_agreement",
       "title": "Send booking agreement",
-      "description": "Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. The business signs last.",
+      "description": "Email a booking’s guests a PDF to sign, such as a lease or waiver, with signature, date, name, email or initials placed on its pages. For a lease, supply lease_request. Recipients who accept an invitation gain access to the booking conversation and its history. The business signs last.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -88983,7 +88983,8 @@
       "domain": "bookings",
       "effects": [
         "send",
-        "delete"
+        "delete",
+        "access"
       ],
       "minimumRole": "member",
       "requiredEntitlement": null,

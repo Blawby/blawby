@@ -38,8 +38,13 @@ export function bookingAgreementStatus(locale: string, agreement: BookingAgreeme
         : { summary: progress, ...(signer.signed_at ? { status: 'success' as const } : {}) }) })
   }
   if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
+  if (lease && agreement.can_manage && agreement.source === 'booking' && agreement.status !== 'stored') {
+    const label = t('resend')
+    rows.push({ id: 'resend', group: 'actions', label, icon: 'i-lucide-mail', action: { kind: 'request', label,
+      return_to: bookingChild('agreement'), requests: [{ path: `${agreementPath}/send`, method: 'POST', body: { document_id: agreement.document_id } }] } })
+  }
   if (agreement.can_manage && agreement.status !== 'signed') {
-    if (!inProgress) rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: bookingChild('agreement/prepare') },
+    if (!inProgress && (!lease || agreement.source === 'listing')) rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: bookingChild('agreement/prepare') },
       { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
     if (agreement.source === 'booking') {
       const label = agreement.status === 'stored' ? t('remove_signed_copy') : t(lease ? 'lease_cancel_signing' : 'cancel_signing_request')

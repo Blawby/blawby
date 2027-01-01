@@ -1,8 +1,8 @@
 import { releasedAndroidApp, releasedApp } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
-import { sendAgreement } from '~/server/domain/agreements'
-import { jsonResponse } from '~/server/utils/api-response'
+import { resendLeaseNotices, sendAgreement } from '~/server/domain/agreements'
+import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { agreementRequest, requireAgreementManager } from '~/server/utils/agreement-request'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 
@@ -11,6 +11,11 @@ export default defineHandler(async event => {
   requireFinancialBrowserOrAppRequest(event)
   const { env, conversation, viewer, actor } = await agreementRequest(event)
   requireAgreementManager(viewer)
+  if (event.req.headers.get('content-type')?.startsWith('application/json')) {
+    const { document_id } = await readStrictBody<{ document_id: string }>(event, { document_id: 'string' })
+    await resendLeaseNotices(env, conversation, document_id)
+    return jsonResponse({ sent: true })
+  }
   const form = await event.req.formData()
   const file = form.get('file')
   const details = form.get('details')

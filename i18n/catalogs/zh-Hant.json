@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "姓名",
   "cms.lease_initials": "姓名縮寫",
   "cms.lease_type_initials": "輸入你的姓名縮寫",
+  "cms.lease_legacy_initials": "請在全名欄輸入姓名、斜線和姓名首字母。例如：Alex Lee / AL。",
   "cms.lease_add_coowner": "新增共同屋主",
   "cms.lease_tenant": "房客",
   "cms.lease_landlord": "房東",

@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "이름",
   "cms.lease_initials": "이니셜",
   "cms.lease_type_initials": "이니셜 입력",
+  "cms.lease_legacy_initials": "성명란에 이름, 슬래시, 이니셜을 입력하세요. 예: Alex Lee / AL.",
   "cms.lease_add_coowner": "공동 소유주 추가",
   "cms.lease_tenant": "임차인",
   "cms.lease_landlord": "임대인",

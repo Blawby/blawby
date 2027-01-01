@@ -785,7 +785,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   cancel_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish', 'payment'] },
   request_product_booking_change: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
   // Sending makes it the booking's agreement, replacing one still being signed.
-  send_booking_agreement: { ...publicEdit, effects: ['send', 'delete'] },
+  send_booking_agreement: { ...publicEdit, effects: ['send', 'delete', 'access'] },
   set_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
   record_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
   delete_booking_deposit_entry: { ...D, effects: ['delete', 'payment'] },

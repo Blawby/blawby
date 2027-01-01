@@ -6190,6 +6190,7 @@
   "cms.lease_name_field": "Tên",
   "cms.lease_initials": "Chữ viết tắt",
   "cms.lease_type_initials": "Nhập chữ viết tắt của bạn",
+  "cms.lease_legacy_initials": "Trong ô Họ và tên, nhập tên, dấu gạch chéo và chữ cái viết tắt. Ví dụ: Alex Lee / AL.",
   "cms.lease_add_coowner": "Thêm đồng sở hữu",
   "cms.lease_tenant": "Người thuê",
   "cms.lease_landlord": "Chủ cho thuê",

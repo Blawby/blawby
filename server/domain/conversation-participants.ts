@@ -214,6 +214,11 @@ export async function planConversationGuestInvite(principal: Pick<MemberAccessPr
   return { id, token, expiresAt, query }
 }
 
+// Lease invitations have their own eligibility rules, even for verified accounts.
+export const leaseInviteRequestSql = `SELECT m.id FROM messages m, json_each(m.payload_json, '$.signers') signer
+  WHERE m.conversation_id = i.conversation_id AND m.organization_id = i.organization_id
+    AND m.event_name = 'agreement.sent' AND json_extract(signer.value, '$.invite_id') = i.id`
+
 export async function acceptConversationGuestInvite(db: DbClient, env: GuestInboxPublicationEnv, input: { token: string; user: { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null } }) {
   if (!input.user.emailVerified || input.user.isAnonymous) throw new HTTPError({ statusCode: 403, message: 'Verify your email to join this conversation' })
   if (!/^[0-9a-f-]{72}$/i.test(input.token)) throw new HTTPError({ statusCode: 404, message: 'Conversation invitation not found' })
@@ -224,6 +229,7 @@ export async function acceptConversationGuestInvite(db: DbClient, env: GuestInbo
   await executeBatch(db, [{
     query: `UPDATE conversation_guest_invites AS i SET accepted_at = ?, accepted_user_id = ?
       WHERE i.token_hash = ? AND i.expires_at > ? AND i.accepted_at IS NULL
+        AND NOT EXISTS (${leaseInviteRequestSql})
         AND EXISTS (SELECT 1 FROM user u WHERE u.id = ? AND u.emailVerified = 1 AND u.isAnonymous IS NOT 1 AND lower(u.email) = i.email)
         AND EXISTS (SELECT 1 FROM conversations c
           WHERE c.id = i.conversation_id AND c.organization_id = i.organization_id AND c.kind = 'booking' AND c.booking_id IS NOT NULL AND c.blocked_at IS NULL
@@ -240,7 +246,8 @@ export async function acceptConversationGuestInvite(db: DbClient, env: GuestInbo
   }], { operation: 'Accept traveler conversation invitation' })
   const invite = await queryFirst<{ conversation_id: string; organization_id: string }>(db, `SELECT i.conversation_id, i.organization_id FROM conversation_guest_invites i
     JOIN conversation_participants p ON p.conversation_id = i.conversation_id AND p.organization_id = i.organization_id AND p.user_id = i.accepted_user_id AND p.role = 'guest'
-    WHERE i.token_hash = ? AND i.accepted_user_id = ? AND i.accepted_at IS NOT NULL AND i.expires_at > ?`, [hash, userId, now])
+    WHERE i.token_hash = ? AND i.accepted_user_id = ? AND i.accepted_at IS NOT NULL AND i.expires_at > ?
+      AND NOT EXISTS (${leaseInviteRequestSql})`, [hash, userId, now])
   if (!invite) throw new HTTPError({ statusCode: 404, message: 'Conversation invitation not found' })
   await publishConversationEvent(env, db, { conversationId: invite.conversation_id, type: 'MESSAGE_UPDATE' })
   return invite

@@ -3188,6 +3188,7 @@ export default {
     "lease_name_field": "Name",
     "lease_initials": "Initials",
     "lease_type_initials": "Type your initials",
+    "lease_legacy_initials": "In Full name, enter your name, a slash, then your initials. Example: Alex Lee / AL.",
     "lease_add_coowner": "Add co-owner",
     "lease_tenant": "Tenant",
     "lease_landlord": "Landlord",

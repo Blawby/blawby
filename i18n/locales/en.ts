@@ -1900,6 +1900,7 @@ export default {
       "image_with_text_fd4558": "Image with text",
       "a_picture_and_the_words_beside_it_c8a97b": "A picture and the words beside it.",
       "standard_ef6691": "Standard",
+      "wide_image": "Wide image",
       "editorial_5ad6a4": "Editorial",
       "background_ea2b8a": "Background",
       "product_name_bfa93e": "Product name",

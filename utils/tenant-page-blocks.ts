@@ -211,6 +211,14 @@ const text = (label: string, extra: Partial<TenantPageField> = {}): TenantPageFi
 const prose = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'text', label, multiline: true, section: 'copy', ...extra })
 const link = (label: string, extra: Partial<TenantPageField> = {}): TenantPageField => ({ kind: 'url', label, translatable: false, section: 'button', ...extra })
 
+function starsField(locale: string): TenantPageField {
+  return {
+    kind: 'enum', label: platformText(locale, 'cms_metadata.registry.stars_above_the_headline_7b1e79'), translatable: false, section: 'headline', default: 'hidden', options: [
+      { value: 'hidden', label: platformText(locale, 'cms_metadata.registry.hidden_7e6fef') }, { value: 'visible', label: platformText(locale, 'cms_metadata.registry.visible_8411f5') },
+    ],
+  }
+}
+
 // Product captures retain their original file; the page owns the visible crop.
 const productImageFields = memoize((locale: string = 'en') => ({
   image_ratio: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.image_proportions_966b48'), translatable: false, section: 'image_display', platformOnly: true, options: [
@@ -455,9 +463,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
     rotating_accents: { kind: 'list', label: platformText(locale, 'cms_metadata.registry.rotating_closing_phrases_4e1c67'), section: 'headline', platformOnly: true },
     eyebrow: text(platformText(locale, 'cms_metadata.registry.eyebrow_d821dd')),
     subtitle: prose(platformText(locale, 'cms_metadata.registry.subheading_f593a1')),
-    stars: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.stars_above_the_headline_7b1e79'), translatable: false, section: 'headline', default: 'hidden', options: [
-      { value: 'hidden', label: platformText(locale, 'cms_metadata.registry.hidden_7e6fef') }, { value: 'visible', label: platformText(locale, 'cms_metadata.registry.visible_8411f5') },
-    ] },
+    stars: starsField(locale),
     align: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.text_alignment_9a5e5a'), translatable: false, section: 'settings', default: 'left', options: [
       { value: 'left', label: platformText(locale, 'cms_metadata.registry.left_58eb90') }, { value: 'center', label: platformText(locale, 'cms_metadata.registry.centred_4d244e') },
     ] },
@@ -648,6 +654,7 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
   media_text: blockDefinitionWithMetadata('media_text', platformText(locale, 'cms_metadata.registry.image_with_text_fd4558'), 'i-lucide-panels-top-left', platformText(locale, 'cms_metadata.registry.a_picture_and_the_words_beside_it_c8a97b'), ALL_RECIPES, {
     layout: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.layout_a51190'), translatable: false, section: 'settings', options: [
       { value: 'standard', label: platformText(locale, 'cms_metadata.registry.standard_ef6691') }, { value: 'editorial', label: platformText(locale, 'cms_metadata.registry.editorial_5ad6a4'), platformOnly: true },
+      { value: 'wide_image', label: platformText(locale, 'cms_metadata.registry.wide_image') },
     ] },
     tone: { kind: 'enum', label: platformText(locale, 'cms_metadata.registry.background_ea2b8a'), translatable: false, section: 'settings', options: [
       { value: 'light', label: platformText(locale, 'cms_metadata.account.theme_light') }, { value: 'dark', label: platformText(locale, 'cms_metadata.account.theme_dark') },
@@ -655,6 +662,8 @@ export const tenantPageBlockRegistry = memoize((locale: string = 'en'): Record<T
     ...productImageFields(locale),
     title: text(platformText(locale, 'cms.title')),
     body: prose(platformText(locale, 'cms_metadata.registry.text_71988c')),
+    stars: { ...starsField(locale), availableWhen: { field: 'layout', equals: ['wide_image'] } },
+    details: { kind: 'markdown', label: platformText(locale, 'cms.details'), section: 'copy', availableWhen: { field: 'layout', equals: ['wide_image'] } },
     media: { kind: 'media', label: platformText(locale, 'cms_metadata.registry.image_or_video_29df49'), translatable: false, section: 'image', slot: 'media', accept: 'any' },
     label: text(platformText(locale, 'cms.link_label'), { section: 'link', pairedWith: 'url' }),
     url: link(platformText(locale, 'cms.link_url'), { section: 'link', pairedWith: 'label' }),

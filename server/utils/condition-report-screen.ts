@@ -125,7 +125,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
       } })),
       ...deductions.map(item => ({ id: `deduction-${item.room}-${item.item}`, group: 'deductions', label: itemLabel(item), summary: item.note ?? rating(item.rating), value: money(item.cost_minor) })),
     ]
-    const groups = [{ id: 'tenants' }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
+    const groups = [{ id: 'tenants', label: t('tenant_information') }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
     if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, groups, lead: progress(4) }
     return { ...page, title: t('condition_summary'), lead: t(status), rows, groups, back_to: address('items'),
       ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: bookingScreenChild(slug, bookingId, base, 'deposit/return') } } : {}) }

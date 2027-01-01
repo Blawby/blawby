@@ -420,7 +420,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     }
     if (lease && stay && periods && stay.payments && (rentAction ? rentAction !== 'record' && rentAction !== 'record_payment' : !selected)) {
       return leaseRentScreen({ slug, bookingId, locale, back, query, endpoint, editEndpoint: `${path}?org=${org}`, address: paymentAddress,
-        stay, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
+        stay: { ...stay, payments: stay.payments }, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
           ...actions,
           { id: 'record-offline-payment', label: t('record_a_payment'), to: paymentAddress({ rent_action: 'record_payment' }),
             document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { rent_action: 'record_payment' }) } },

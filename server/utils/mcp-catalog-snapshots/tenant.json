@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:8c67c5ed3c4a31cdf88d09dfc03c343f539feb23b83ba7487d421426a13a4196",
+  "documentationFingerprint": "sha256:d1aec715f314caef52346ca552e91870e3192a63aa940f6becdc927a0ec0f9e3",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -85833,6 +85833,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "mark_as_paid": {
+            "const": true,
+            "description": "For a named rent period, accept only a payment up to the unpaid rent."
+          },
           "method": {
             "enum": [
               "cash",
@@ -86301,9 +86305,28 @@
     {
       "name": "request_money",
       "title": "Send a Stripe payment request",
-      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent.",
+      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. On a lease eligible for autopay, requesting everything due also asks the guest to authorize later automatic payments. For a lease-covered expense separate from rent, send one_time_category and amount_minor.",
       "inputSchema": {
         "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "one_time_category"
+              ]
+            },
+            "then": {
+              "properties": {
+                "note": {
+                  "maxLength": 45
+                }
+              },
+              "required": [
+                "amount_minor"
+              ]
+            }
+          }
+        ],
         "properties": {
           "amount_minor": {
             "description": "Omit for everything due, or what falls due next.",
@@ -86323,6 +86346,16 @@
           },
           "note": {
             "maxLength": 1000,
+            "type": "string"
+          },
+          "one_time_category": {
+            "enum": [
+              "utilities",
+              "prorated_rent",
+              "late_fee",
+              "pet_fee",
+              "other"
+            ],
             "type": "string"
           },
           "organization_id": {
@@ -117214,6 +117247,10 @@
               "string",
               "null"
             ]
+          },
+          "tenant_notified": {
+            "const": true,
+            "description": "Confirm tenant notice to change monthly_rate_minor only for future rent, preserving prior amounts. Stop any active autopay first."
           },
           "total_minor": {
             "description": "Whole stay, in minor units. Omit with monthly_rate_minor.",

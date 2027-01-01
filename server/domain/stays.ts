@@ -1,6 +1,6 @@
 import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeMonth, type OneTimeRentCategory } from '~/shared/lease-rent'
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
-import { rentSettings } from '~/server/domain/rent-settings'
+import { rentSettings, rentSettingsWrite } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
@@ -3685,18 +3685,21 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   // New dates or a new total change what a lease owes each month, and what a stay paid at once still owes.
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: editedMoney,
     guard: { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] } })
+  const rentSettingsEdit = rentSettingsWrite({
+    ...(dueChanged ? { rent_due_day: dueDay ?? null } : {}),
+    ...(scheduleChanged ? { rent_schedule: rentSchedule ?? null } : {}),
+    ...(preservedChanged ? { rent_preserved_amounts: preserved ?? null } : {}),
+  })
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeTurnoverBatch(db, [
       ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null, tenantChanged)] : []),
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?,
-                  rent_settings_json = CASE WHEN NOT ? THEN rent_settings_json
-                    ELSE json_patch(json_remove(coalesce(rent_settings_json, '{}'), '$.rent_schedule'), ?) END
+                  rent_settings_json = ${rentSettingsEdit.query}
                 WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL
                   ${rentChanged ? "AND json_extract(rent_settings_json,'$.autopay.session_id') IS NULL AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS ?" : ''} RETURNING id`,
-        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(dueChanged || scheduleChanged || preservedChanged),
-          JSON.stringify({ rent_due_day: dueDay ?? null, rent_schedule: rentSchedule ?? null, ...(preservedChanged ? { rent_preserved_amounts: preserved ?? null } : {}) }),
+        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, ...rentSettingsEdit.params!,
           access.organizationId, stayId, current.version, ...(rentChanged ? [settings.rent_schedule?.stopped_on ?? null] : [])],
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),

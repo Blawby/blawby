@@ -2,8 +2,7 @@ import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { childAddress, workspaceTodayBack } from '~/shared/dashboard-route'
-import { bookingEditorPath } from '~/shared/messages-contract'
+import { workspaceTodayBack } from '~/shared/dashboard-route'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
 import { prepareStayHomeCores, stayAccessFor, stayExtension, stayExtensionNightsFrom, stayExtensionNightsQueries, stayMoveDate, stayMoveOptionsFrom, stayMoveOptionsQuery, stayMoveRefusal, type StayHomeCore, type StayMoveOption } from '~/server/domain/stays'
@@ -14,7 +13,7 @@ import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } from '~/server/utils/dashboard-bookings'
 import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
-import { bookingPane, bookingScreenBase, moneyRequestFrom, moneyRequestQueries, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenAddresses, bookingScreenBase, moneyRequestFrom, moneyRequestQueries, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import type { BatchQuery } from '~/server/db'
 import { currencySymbol } from '~/server/utils/offering-setup'
@@ -127,9 +126,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const requestedBack = query.get('back')
-  const back = workspaceTodayBack(slug, requestedBack)
-    ?? bookingScreenBase(event, slug, bookingId, requestedBack)
+  const { back, bookingChild, bookingOrigin } = bookingScreenAddresses(event, slug, bookingId, query.get('back'))
   const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
     ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
   const text = (key: string, label: string, value: string, more: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value, trim: true, ...more })
@@ -147,7 +144,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
     const from = requested ?? timed.booking_date
     const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
-    const changeAt = (day: string) => childAddress(back, 'change', { change_from: day })
+    const changeAt = (day: string) => bookingChild('change', { change_from: day })
     const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
     const here = bookingChangeSessionsFrom(slots, booked, window)
@@ -261,10 +258,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
     const rentAction = query.get('rent_action')
-    const todayBack = workspaceTodayBack(slug, requestedBack)
-    const reservation = todayBack ? bookingEditorPath(slug, bookingId) : back
-    const paymentAddress = (options: Record<string, string> = {}) =>
-      childAddress(reservation, 'payment', todayBack ? { ...options, back: todayBack } : options)
+    const paymentAddress = (options?: Record<string, string>) => bookingChild('payment', options)
     const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
     const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows: [{ id: 'guest', ...(night.guest_name ? { avatar: true as const, avatar_name: night.guest_name } : {}), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
@@ -401,19 +395,19 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       } else if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && periods?.some(period => open(period) > 0)) {
         const setupQuery = { rent_action: 'collection' }
         actions.push({ id: 'rent-collect-blawby', label: t('collect_rent_in_blawby'),
-          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
+          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...setupQuery, ...bookingOrigin }) } })
       }
       if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at && !requestOpen) {
         const setupQuery = { rent_action: 'autopay' }
         actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay && !settings.autopay.requested_minor ? t('rent_autopay_invitation_pending') : undefined,
-          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
+          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...setupQuery, ...bookingOrigin }) } })
       }
       if (autopayOn || settings.autopay && !settings.autopay.requested_minor) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
     }
     if (canConfirm && !selected && !autopayOn && !settings.rent_schedule?.stopped_on) {
       const termsQuery = { rent_action: 'terms' }
       actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
-        to: paymentAddress(termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })
+        to: paymentAddress(termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...termsQuery, ...bookingOrigin }) } })
     }
     const months = periods ? [
       ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.due_on, locale), value_2: formatMinorAmount(open(period), currency, locale) }),
@@ -449,7 +443,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const agreement = 'agreement' in record ? record.agreement : undefined
     const conversation = 'conversation_id' in record ? record.conversation_id : null
     if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
-    return bookingAgreementStatus(locale, agreement, conversation, back, night ? {
+    return bookingAgreementStatus(locale, agreement, conversation, back, bookingChild, night ? {
       start: night.check_in_date, end: night.check_out_date,
     } : undefined)
   }
@@ -497,14 +491,14 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const currency = deposit.currency
     const label = depositLabel(kind, locale)
     const money = (minor: number) => formatMinorAmount(minor, currency, locale)
-    const link = (next: string): Pick<CatalogRow, 'to' | 'document'> => ({ to: childAddress(back, next), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, next.replace('/', '-')) } })
+    const link = (next: string): Pick<CatalogRow, 'to' | 'document'> => ({ to: bookingChild(next), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, next.replace('/', '-'), bookingOrigin) } })
     const methods = stayPaymentMethodLabels(locale)
     const kinds: Record<DepositEntryKind, { entry: string; action: string; icon: string }> = {
       received: { entry: t('received'), action: t('record_money_received'), icon: 'i-lucide-arrow-down-left' },
       returned: { entry: t('returned'), action: t('record_money_returned'), icon: 'i-lucide-arrow-up-right' },
       withheld: { entry: t('kept'), action: t('keep_part_of_it'), icon: 'i-lucide-hand-coins' },
     }
-    const index = childAddress(back, 'deposit')
+    const index = bookingChild('deposit')
     if (leaf === 'deposit') {
       return { title: label, lead: t('what_you_ask_for_and_what_you_received_returned_or_kept_blawby'), presentation: dashboardPresentation, fields: [], back_to: back,
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],

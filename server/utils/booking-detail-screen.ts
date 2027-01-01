@@ -104,6 +104,16 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
   return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
+/** Child actions preserve a Today return without using Today as the booking's address. */
+export function bookingScreenAddresses(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
+  const today = workspaceTodayBack(slug, requested)
+  const back = today ?? bookingScreenBase(event, slug, bookingId, requested)
+  const booking = today ? bookingEditorPath(slug, bookingId) : back
+  const bookingOrigin: Record<string, string> = today ? { back: today } : {}
+  const bookingChild = (leaf: string, query: Record<string, string> = {}) => childAddress(booking, leaf, { ...query, ...bookingOrigin })
+  return { back, bookingChild, bookingOrigin }
+}
+
 /** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
 const openerOf = (slug: string, base: string) => base === `/dashboard/${encodeURIComponent(slug)}` ? 'today' : base.slice(`/dashboard/${encodeURIComponent(slug)}/`.length)
 

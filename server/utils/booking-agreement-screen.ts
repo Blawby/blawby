@@ -1,7 +1,7 @@
 import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenAddresses, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
@@ -12,7 +12,6 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
 import type { AgreementScreen } from '~/shared/booking-agreement-screen'
-import { childAddress } from '~/shared/dashboard-route'
 import { conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery } from '~/server/domain/conversations'
 import { guestConversationPath } from '~/shared/messages-contract'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -70,7 +69,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const record = read.booking
-  const back = bookingScreenBase(event, slug, bookingId)
+  const { back, bookingChild } = bookingScreenAddresses(event, slug, bookingId)
   const conversation = 'conversation_id' in record && typeof record.conversation_id === 'string' ? record.conversation_id : null
   if (!conversation || !('agreement' in record) || record.agreement === undefined) throw new HTTPError({ statusCode: 404, message: t('this_booking_has_no_agreement_you_can_manage') })
   const night = record.unit === 'nights' && 'check_in_date' in record ? record : null
@@ -88,8 +87,8 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
     const isFinalSigner = agreement?.can_manage && agreement.can_sign && own?.role === 'host'
       && agreement.signers.every(signer => signer.key === own.key || signer.signed_at !== null)
     const onSignedTo = lease && isFinalSigner && night.monthly_rate_minor && (settings.rent_due_day || settings.rent_schedule)
-      && !settings.autopay && !settings.rent_schedule?.stopped_on ? childAddress(back, 'payment') : undefined
-    return agreementSignScreen(locale, { agreement, conversation, back: lease ? childAddress(back, 'agreement') : back, onSignedTo })
+      && !settings.autopay && !settings.rent_schedule?.stopped_on ? bookingChild('payment') : undefined
+    return agreementSignScreen(locale, { agreement, conversation, back: lease ? bookingChild('agreement') : back, onSignedTo })
   }
   const label = agreement?.label ?? agreementLabel(kind, Boolean(lease), locale)
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
@@ -104,10 +103,10 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(lease ? [...PREPARE_LABELS, ...LEASE_REQUEST_LABELS] : PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
     signers, template: 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
-      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: childAddress(back, 'deposit') } : null,
+      ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: bookingChild('deposit') } : null,
     field_sizes: { signature: { width: 0.36, height: 0.05 }, date: { width: 0.18, height: 0.05 },
       ...lease && { name: { width: 0.3, height: 0.04 }, email: { width: 0.36, height: 0.04 }, initial: { width: 0.15, height: 0.05 } } },
-    ...(lease && { request: leaseRequestDocument(locale, signers.find(signer => signer.role === 'host')!.name, childAddress(back, 'agreement')) }),
+    ...(lease && { request: leaseRequestDocument(locale, signers.find(signer => signer.role === 'host')!.name, bookingChild('agreement')) }),
   } }
 }
 

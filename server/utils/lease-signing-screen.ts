@@ -1,5 +1,4 @@
 import { agreementStatusLine, isLongLease, type BookingAgreement } from '~/shared/agreements'
-import { childAddress } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
@@ -22,7 +21,7 @@ export function leaseRequestDocument(locale: string, name: string, afterSend: st
 }
 
 /** The existing agreement leaf carries the lease term, signers and document actions. */
-export function bookingAgreementStatus(locale: string, agreement: BookingAgreement, conversation: string, back: string, term?: { start: string; end: string }): CatalogScreenDocument {
+export function bookingAgreementStatus(locale: string, agreement: BookingAgreement, conversation: string, back: string, bookingChild: (leaf: string, options?: Record<string, string>) => string, term?: { start: string; end: string }): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const lease = Boolean(term && isLongLease(term.start, term.end))
   const inProgress = lease && agreement.status === 'signing' && agreement.source === 'booking'
@@ -36,10 +35,10 @@ export function bookingAgreementStatus(locale: string, agreement: BookingAgreeme
     summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, agreement.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
     ...(lease ? { value: t(signer.role === 'guest' ? 'lease_tenant' : 'lease_landlord') } : {}),
     ...(signer.signed_at ? { status: 'success' as const } : {}) })
-  if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: childAddress(back, 'agreement/sign') })
+  if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
   if (agreement.can_manage && agreement.status !== 'signed') {
-    if (!inProgress) rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: childAddress(back, 'agreement/prepare') },
-      { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: childAddress(back, 'agreement/prepare', { intent: 'store' }) })
+    if (!inProgress) rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: bookingChild('agreement/prepare') },
+      { id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
     if (agreement.source === 'booking') {
       const label = agreement.status === 'stored' ? t('remove_signed_copy') : t(lease ? 'lease_cancel_signing' : 'cancel_signing_request')
       rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',

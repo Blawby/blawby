@@ -62,7 +62,7 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
       tenants: [facts.guest_name, ...setup.additional_tenants?.map(person => person.name) ?? []].filter(Boolean).join(', '),
       host: [member.session.user.name, setup.co_owner?.name].filter(Boolean).join(', '),
       rent: facts.monthly_rate_minor === null ? '' : money(facts.monthly_rate_minor),
-      deposit: money(moveIn.deposit), 'move-in': moveIn.total === null ? '' : money(moveIn.total),
+      deposit: money(moveIn.deposit_minor), 'move-in': moveIn.total_minor === null ? '' : money(moveIn.total_minor),
       document: document?.source === 'uploaded' ? document.file_name : document?.source === 'template' ? t('lease_template') : '',
     }
     const canContinue = Object.values(completed).every(Boolean) && document !== undefined
@@ -72,8 +72,11 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
       requests: [{ path: `/api/messages/${encodeURIComponent(conversation)}/agreement/store`, method: 'POST' as const, body: { lease_packet: true, lease_version: facts.version } }] } }
       : { to: bookingChild('agreement/prepare', { phase: 'fields' }) }
     return { ...common, title: t('lease_summary'), back_to: to('move-in'),
-      rows: [...([...LEASE_SETUP_STEPS, 'document'] as const).map(id => ({ id, label: t(labels[id]), summary: values[id], value: t('edit'),
-        badge: { label: t(completed[id] ? 'lease_complete' : 'lease_needs_info'), tone: completed[id] ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) })),
+      rows: [...([...LEASE_SETUP_STEPS, 'document'] as const).map(id => {
+        const complete = completed[id === 'move-in' ? 'move_in' : id]
+        return { id, label: t(labels[id]), summary: values[id], value: t('edit'),
+          badge: { label: t(complete ? 'lease_complete' : 'lease_needs_info'), tone: complete ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) }
+      }),
       ...['lease_reminder_promise', ...(document?.intent === 'send' ? ['lease_signers_promise'] : []), 'lease_amounts_promise'].map(id => ({ id, label: t(id) }))],
       pinned_action: { id: 'continue', label, ...(canContinue ? continueAction : { disabled: true }) } }
   }
@@ -132,11 +135,11 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
       }
       break
     case 'move-in':
-      if (moveIn.total !== null && moveIn.rent !== null) preview.push(
-        { id: 'rent', group: 'preview', label: t('lease_first_month'), value: money(moveIn.rent) },
-        { id: 'deposit', group: 'preview', label: t('lease_security_deposit'), value: money(moveIn.deposit) },
+      if (moveIn.total_minor !== null && moveIn.rent_minor !== null) preview.push(
+        { id: 'rent', group: 'preview', label: t('lease_first_month'), value: money(moveIn.rent_minor) },
+        { id: 'deposit', group: 'preview', label: t('lease_security_deposit'), value: money(moveIn.deposit_minor) },
         ...moveIn.fees.map((fee, position) => ({ id: `fee-${position}`, group: 'preview', label: fee.note, value: money(fee.amount_minor) })),
-        { id: 'total', group: 'preview', label: t('total'), value: money(moveIn.total) },
+        { id: 'total', group: 'preview', label: t('total'), value: money(moveIn.total_minor) },
       )
       fields.push(records('move_in_fees', 'lease_one_time_fees', moveIn.fees.map(fee => ({ ...fee, amount_minor: major(fee.amount_minor) })), [
         { key: 'note', label: t('description'), kind: 'text' }, { key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency) },

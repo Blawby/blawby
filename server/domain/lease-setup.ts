@@ -46,10 +46,10 @@ export function leaseMoveIn(facts: ReturnType<typeof leaseSetupFrom>) {
   const rate = facts.monthly_rate_minor
   const schedule = facts.rent_schedule
   const fees = facts.lease_setup.move_in_fees ?? []
-  const rent = rate && schedule?.first_period && facts.rent_due_day
+  const rent_minor = rate && schedule?.first_period && facts.rent_due_day
     ? contractualRentPeriods({ ...facts, monthly_rate_minor: rate }, facts.rent_due_day, schedule, rentProjectionEnd(facts.check_in_date))?.[0]?.amount_minor ?? null : null
-  const deposit = facts.deposit_minor ?? 0
-  return { rent, deposit, fees, total: rent === null ? null : rent + deposit + fees.reduce((sum, fee) => sum + fee.amount_minor, 0) }
+  const deposit_minor = facts.deposit_minor ?? 0
+  return { rent_minor, deposit_minor, fees, total_minor: rent_minor === null ? null : rent_minor + deposit_minor + fees.reduce((sum, fee) => sum + fee.amount_minor, 0) }
 }
 
 export function leaseSetupCompletion(facts: ReturnType<typeof leaseSetupFrom>) {
@@ -60,7 +60,7 @@ export function leaseSetupCompletion(facts: ReturnType<typeof leaseSetupFrom>) {
     host: setup.co_owner !== undefined,
     rent: Boolean(facts.monthly_rate_minor && facts.rent_due_day && facts.rent_schedule?.first_period),
     deposit: setup.deposit_confirmed === true,
-    'move-in': setup.move_in_fees !== undefined && leaseMoveIn(facts).total !== null,
+    move_in: setup.move_in_fees !== undefined && leaseMoveIn(facts).total_minor !== null,
     document: setup.document?.source === 'uploaded' || (setup.document?.source === 'template' && facts.has_template),
   }
 }

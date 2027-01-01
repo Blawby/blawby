@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:f77a3ccb82ada64a4fcd0cc44aa3db62110b6a6c718207db61a6f224e316ff61",
-  "documentationFingerprint": "sha256:46e098a9e404866004858f3570030258165a128debc53f5162cd300eb2b34b7a",
+  "documentationFingerprint": "sha256:d9e88df7529d7d3b62fecc983ebed9840784d983f57ec5bd2c9e2231876cecfb",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -40179,7 +40179,7 @@
           },
           "move_in_costs": {
             "properties": {
-              "deposit": {
+              "deposit_minor": {
                 "type": [
                   "integer",
                   "null"
@@ -40206,13 +40206,13 @@
                 },
                 "type": "array"
               },
-              "rent": {
+              "rent_minor": {
                 "type": [
                   "integer",
                   "null"
                 ]
               },
-              "total": {
+              "total_minor": {
                 "type": [
                   "integer",
                   "null"
@@ -40220,10 +40220,10 @@
               }
             },
             "required": [
-              "rent",
-              "deposit",
+              "rent_minor",
+              "deposit_minor",
               "fees",
-              "total"
+              "total_minor"
             ],
             "type": "object"
           },

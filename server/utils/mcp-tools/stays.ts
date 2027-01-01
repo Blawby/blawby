@@ -296,7 +296,7 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       version: leaseVersion, check_in_date: day, check_out_date: day, guest_name: nullableText, guest_email: nullableText, currency: text, term: leaseTerm,
       additional_tenants: { type: 'array', items: leasePerson }, co_owner: { anyOf: [leasePerson, { type: 'null' }] },
       monthly_rate_minor: leaseAmount, rent_due_day: { type: 'integer' }, first_period: { type: 'string', enum: ['prorate', 'full'] }, deposit_minor: leaseAmount,
-      move_in_costs: { type: 'object', properties: { rent: leaseAmount, deposit: leaseAmount, fees: { type: 'array', items: leaseFee }, total: leaseAmount }, required: ['rent', 'deposit', 'fees', 'total'] },
+      move_in_costs: { type: 'object', properties: { rent_minor: leaseAmount, deposit_minor: leaseAmount, fees: { type: 'array', items: leaseFee }, total_minor: leaseAmount }, required: ['rent_minor', 'deposit_minor', 'fees', 'total_minor'] },
       complete: { type: 'object', additionalProperties: { type: 'boolean' } },
     }, required: ['version', 'check_in_date', 'check_out_date', 'currency', 'move_in_costs', 'complete'] } }),
   organizationTool({ name: 'save_lease_setup', domain: 'stays', minimumRole: 'admin', description: 'Save one lease setup section. Date changes can update availability on connected channels. Rent, date or tenant changes can close a payment request. For the deposit use set_booking_deposit.',

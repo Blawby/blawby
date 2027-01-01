@@ -786,7 +786,7 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     }))
     let { version } = await saveLeasePacket(env, ORG, stay.id, stay.version, { intent: 'send', files, template: false })
     let facts = await readLeaseSetup(db, ORG, stay.id)
-    assert.deepEqual(leaseSetupCompletion(facts), { term: false, tenants: false, host: false, rent: false, deposit: false, 'move-in': false, document: true })
+    assert.deepEqual(leaseSetupCompletion(facts), { term: false, tenants: false, host: false, rent: false, deposit: false, move_in: false, document: true })
     const save = async (step: string, data: Record<string, unknown>) => {
       ({ version } = await saveLeaseSetup(db, env, manager, stay.id, { step, version, ...data }))
     }
@@ -812,7 +812,7 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     assert.deepEqual(facts.lease_setup.additional_tenants, [{ name: 'Other Tenant', email: 'other-tenant@example.test' }])
     assert.deepEqual(facts.lease_setup.co_owner, { name: 'Co-owner', email: 'co-owner@example.test' })
     assert.equal((await readBookingDeposit(db, ORG, stay.id))?.required_minor, 4000)
-    assert.deepEqual(leaseMoveIn(facts), { rent: (monthLength - 15) * 100, deposit: 4000, fees: [{ note: 'Parking', amount_minor: 600 }], total: (monthLength - 15) * 100 + 4600 })
+    assert.deepEqual(leaseMoveIn(facts), { rent_minor: (monthLength - 15) * 100, deposit_minor: 4000, fees: [{ note: 'Parking', amount_minor: 600 }], total_minor: (monthLength - 15) * 100 + 4600 })
     assert.equal(Object.values(leaseSetupCompletion(facts)).every(Boolean), true)
     const { bytes } = await readLeasePacket(env, ORG, stay.id, 'send')
     assert.deepEqual((await PDFDocument.load(bytes)).getPages().map(page => page.getWidth()), [300, 500])

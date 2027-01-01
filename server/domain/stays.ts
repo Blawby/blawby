@@ -1,4 +1,4 @@
-import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeMonth, type OneTimeRentCategory } from '~/shared/lease-rent'
+import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeDate, type OneTimeRentCategory } from '~/shared/lease-rent'
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings, rentSettingsWrite } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -40,7 +40,7 @@ import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
-import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
+import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, rentPaymentsUnchanged, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
 import { paymentsStripe } from '~/server/utils/stripe-connect'
@@ -3644,15 +3644,15 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
       || nightsChanged || dueChanged || scheduleChanged) {
       fail(422, 'INVALID_STAY_FIELD', 'Enter a new monthly rent for the current lease.', 'monthly_rate_minor')
     }
-    const month = rentRateChangeMonth(current.installments, today)
-    if (!month) fail(409, 'INVALID_STAY_FIELD', 'There is no future rent left to change on this lease.', 'monthly_rate_minor')
-    preserved = Object.fromEntries(current.installments.filter(period => period.period_start.slice(0, 7) < month)
+    const effective = rentRateChangeDate(current.installments, today, current.ongoing_rent ? dueDay : undefined)
+    if (!effective) fail(409, 'INVALID_STAY_FIELD', 'There is no future rent left to change on this lease.', 'monthly_rate_minor')
+    preserved = Object.fromEntries(current.installments.filter(period => period.period_start.slice(0, 7) < effective.slice(0, 7))
       .map(period => [period.period_start, period.amount_minor]))
   }
   const preservedChanged = preserved !== settings.rent_preserved_amounts
   const preserveJson = preserved ? JSON.stringify(preserved) : null
   const moneyRow = { ...currentRow!, rent_due_day: dueDay, rent_schedule_json: rentSchedule ? JSON.stringify(rentSchedule) : null, rent_preserved_amounts_json: preserveJson }
-  if (preserved && !current.ongoing_rent) {
+  if (preserved && rentSchedule?.last_due_on !== null) {
     const installments = stayMoney(edited, moneyRow, new Date(now)).installments
     if (installments) edited.total_minor = fields.total_minor = installments.reduce((sum, period) => sum + period.amount_minor, 0)
   }
@@ -3708,6 +3708,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
         check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook) : []),
       ...turnovers.queries,
       receiptsAre(access.organizationId, stayId, current.payments),
+      ...(notified ? [rentPaymentsUnchanged(access.organizationId, stayId, next, currentRow!.online_payments_json)] : []),
       ...owed,
       ...ari,
       stayDetailQuery(access, stayId),
@@ -4566,7 +4567,8 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   }
   const earlier = await replay()
   if (earlier) return settle(earlier)
-  if (input.mark_as_paid === true) {
+  const markAsPaid = input.mark_as_paid === true
+  if (markAsPaid) {
     const period = stay.installments?.find(entry => entry.period_start === payment.period_start)
     if (stay.status !== 'confirmed' || !period || payment.amount_minor <= 0 || payment.amount_minor > period.amount_minor - period.paid_minor) {
       fail(409, 'PAYMENT_CHANGED', 'Enter the amount received up to the unpaid rent for this period.', 'amount_minor')
@@ -4578,7 +4580,9 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
   const now = new Date().toISOString()
   try {
-    await executeBatch(db, [rentInvoicesClosed(access.organizationId, stayId, invoicePeriod), ...stayPaymentInsert(access, stay, payment, key, now), receiptsAre(access.organizationId, stayId, paid.payments),
+    await executeBatch(db, [rentInvoicesClosed(access.organizationId, stayId, invoicePeriod),
+      ...(markAsPaid ? [rentPaymentsUnchanged(access.organizationId, stayId, stay.version, row!.online_payments_json)] : []),
+      ...stayPaymentInsert(access, stay, payment, key, now), receiptsAre(access.organizationId, stayId, paid.payments),
       ...stayPaymentTaskQueries({ organizationId: access.organizationId, stay: paid, money: paid, now })], { operation: 'Record stay payment' })
   } catch (error) {
     if (receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))) fail(409, 'PAYMENT_CHANGED', 'The payments changed. Reload the stay and record this payment again.', 'payment_id')

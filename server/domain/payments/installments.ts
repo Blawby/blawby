@@ -788,7 +788,10 @@ async function sendPaymentPage(db: DbClient, env: CloudflareEnv, input: { organi
   const { organizationId, booking, idempotencyKey, actorUserId, body, facts, queries = [] } = input
   const threadId = booking.conversation_id
   const { outcome } = await sendScheduledGuestReply(db, { env, organizationId, threadId, actorUserId, idempotencyKey, body, facts,
-    extra: queries.length ? [...queries, mustExist('SELECT 1 FROM messages WHERE dedupe_key=?', [operationDedupeKey({ threadId, idempotencyKey })])] : undefined })
+    extra: queries.length ? [mustExist('SELECT 1 FROM messages WHERE dedupe_key=? AND body=?', [operationDedupeKey({ threadId, idempotencyKey }), body.trim()]), ...queries] : undefined })
+  if (!outcome.ok && outcome.reason === 'invalid_transition') {
+    throw new HTTPError({ statusCode: 409, message: outcome.message, data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotency_key' } })
+  }
   if (!outcome.ok) throw new HTTPError({ statusCode: 502, message: input.failure, data: outcome })
 }
 

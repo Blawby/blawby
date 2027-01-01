@@ -39,6 +39,9 @@ const COUNTED_PAYMENT_SQL = "(captured_amount > 0 OR json_extract(price_snapshot
 const onlinePaymentsSql = `json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
       'requested', json(CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END),
       'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))`
+const onlinePaymentFacts = (organization: string, booking: string) => `SELECT ${onlinePaymentsSql}
+  FROM (SELECT * FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' AND subject_id = ${booking}
+    AND ${RENT_LEDGER_PAYMENT_SQL} AND ${COUNTED_PAYMENT_SQL} ORDER BY created_at, id)`
 export const onlineLedgerPaymentsSql = `json_group_array(json_object('period_start', period_start, 'requested', json(requested), 'captured_minor', captured_amount, 'refunded_minor', refunded_amount))`
 const offlineLedgerFieldsSql = "'period_start', period_start, 'amount_minor', amount_minor"
 
@@ -58,10 +61,7 @@ const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) =>
  */
 export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyColumns(alias, when)},
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id AND ${RENT_LEDGER_PAYMENT_SQL} ORDER BY created_at, id LIMIT 1) END AS installments_json,
-    CASE WHEN ${when} THEN (SELECT ${onlinePaymentsSql}
-      FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
-        AND ${RENT_LEDGER_PAYMENT_SQL} AND ${COUNTED_PAYMENT_SQL} ORDER BY created_at, id)
-    ) END AS online_payments_json`
+    CASE WHEN ${when} THEN (${onlinePaymentFacts(`${alias}.organization_id`, `${alias}.id`)}) END AS online_payments_json`
 
 /** Totals by installment for the calendar's overdue indicator, refunds apart from receipts as stayMoney reads them. Receipt details belong to the reservation. */
 export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
@@ -332,6 +332,14 @@ export function receiptsAre(organizationId: string, stayId: string, receipts: re
 }
 const RECEIPTS_CHANGED = 'RECEIPTS_CHANGED'
 export const receiptsChanged = (error: unknown) => error instanceof Error && error.message.includes(RECEIPTS_CHANGED)
+
+export function rentPaymentsUnchanged(organizationId: string, stayId: string, version: number, onlinePayments: string): BatchQuery {
+  return {
+    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND version=? AND status='confirmed')
+      AND (${onlinePaymentFacts('?', '?')}) = ? THEN 1 ELSE json_extract('{}', '${RECEIPTS_CHANGED}') END`,
+    params: [organizationId, stayId, version, organizationId, stayId, onlinePayments],
+  }
+}
 
 /** A stay's money as a write that changes it reads it first. */
 export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_id: string; status: DueBooking['status']; currency: string }

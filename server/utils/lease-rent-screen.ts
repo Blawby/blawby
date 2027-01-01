@@ -6,7 +6,7 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
 import { currencyFractionDigits, stripeAmountStep, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeMonth } from '~/shared/lease-rent'
+import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeDate } from '~/shared/lease-rent'
 import { platformText } from '~/shared/platform-locales'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
@@ -42,7 +42,7 @@ export function leaseRentScreen(input: {
     { kind: 'money', min: 1, suffix: currency, minor_digits: currencyFractionDigits(currency) }
   const agreementEnded = Boolean(settings.rent_schedule?.stopped_on)
   const mayAsk = monthlyRate !== null && stay.status === 'confirmed' && !agreementEnded
-  const mayEdit = mayAsk && rentRateChangeMonth(periods, today)
+  const mayEdit = mayAsk && rentRateChangeDate(periods, today, settings.rent_schedule?.last_due_on === null ? settings.rent_due_day : undefined)
   const activeAutopay = Boolean(settings.autopay?.activated_at || settings.autopay?.stopping_at)
 
   const operation = query.get('rent_action')
@@ -71,11 +71,10 @@ export function leaseRentScreen(input: {
     ] }
   }
   if (operation === 'rent_amount' && mayEdit && !activeAutopay && monthlyRate !== null) {
-    const first = periods.find(period => period.period_start.slice(0, 7) === mayEdit)!
     return { ...editor(t('monthly_rent'), [
       { key: 'monthly_rate_minor', label: t('monthly_rent'), value: minorAmountToMajor(monthlyRate, currency), ...formatAmountField },
     ], { kind: 'submit_request', path: editEndpoint, method: 'PATCH', base: { version: stay.version, tenant_notified: true }, return_to: page }),
-    lead: t('lease_rent_new_rate_from', { date: date(first.due_on) }), back_to: address({ ...tabQuery, rent_action: 'rent_notice' }) }
+    lead: t('lease_rent_new_rate_from', { date: date(mayEdit) }), back_to: address({ ...tabQuery, rent_action: 'rent_notice' }) }
   }
 
   const providerRows = (payment: RentPaymentActivity): CatalogRow[] => {

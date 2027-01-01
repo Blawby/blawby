@@ -418,17 +418,18 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
         to: paymentAddress(termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...termsQuery, ...bookingOrigin }) } })
     }
+    const rentTab = query.get('rent_tab')
     if (lease && stay && periods && stay.payments && (rentAction ? rentAction !== 'record' && rentAction !== 'record_payment' : !selected)) {
+      const offline = { rent_action: 'record_payment', ...(rentTab ? { rent_tab: rentTab } : {}) }
       return leaseRentScreen({ slug, bookingId, locale, back, query, endpoint, editEndpoint: `${path}?org=${org}`, address: paymentAddress,
         stay: { ...stay, payments: stay.payments }, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
           ...actions,
-          { id: 'record-offline-payment', label: t('record_a_payment'), to: paymentAddress({ rent_action: 'record_payment' }),
-            document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { rent_action: 'record_payment' }) } },
+          { id: 'record-offline-payment', label: t('record_a_payment'), to: paymentAddress(offline),
+            document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...offline, ...bookingOrigin }) } },
         ] })
     }
     const markPaid = lease && rentAction === 'record'
     if (markPaid && (stay?.status !== 'confirmed' || !selected || !first || open(first) === 0)) throw notFound(t('payment_not_found_on_this_booking'))
-    const rentTab = query.get('rent_tab')
     const rentPage = paymentAddress(rentTab ? { rent_tab: rentTab } : {})
     const months = periods ? [
       ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.due_on, locale), value_2: formatMinorAmount(open(period), currency, locale) }),

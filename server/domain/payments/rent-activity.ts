@@ -50,8 +50,11 @@ export async function recordRentPaymentAttempt(db: DbClient, organizationId: str
   await execute(db, `UPDATE payments SET price_snapshot_json=json_set(price_snapshot_json,'$.rent_attempt',json(?))
     WHERE id=? AND organization_id=? AND stripe_account_id=? AND livemode=? AND captured_amount=0
       AND subject_type='booking' AND subject_id=? AND json_extract(price_snapshot_json,'$.invoice_id')=?
-      AND COALESCE(json_extract(price_snapshot_json,'$.rent_attempt.at'),0) <= ?`,
-  [JSON.stringify({ status, at, sent_at: sentAt }), paymentId, organizationId, account, Number(invoice.livemode), invoice.metadata.blawby_booking_id, invoice.id, at])
+      AND (COALESCE(json_extract(price_snapshot_json,'$.rent_attempt.at'),0),
+           COALESCE(json_extract(price_snapshot_json,'$.rent_attempt.count'),0),
+           CASE WHEN json_extract(price_snapshot_json,'$.rent_attempt.status') IN ('failed','action_required') THEN 1 ELSE 0 END) <= (?,?,?)`,
+  [JSON.stringify({ status, at, count: invoice.attempt_count, sent_at: sentAt }), paymentId, organizationId, account, Number(invoice.livemode), invoice.metadata.blawby_booking_id, invoice.id,
+    at, invoice.attempt_count, Number(status !== 'processing')])
 }
 
 export async function recordRentPayout(db: DbClient, stripe: Stripe, organizationId: string, account: string, payout: Stripe.Payout) {
@@ -68,6 +71,9 @@ export async function recordRentPayout(db: DbClient, stripe: Stripe, organizatio
     WHERE organization_id=? AND stripe_account_id=? AND livemode=? AND subject_type='booking'
       AND json_extract(price_snapshot_json,'$.invoice_id') IS NOT NULL AND captured_amount>0
       AND stripe_charge_id IN (SELECT value FROM json_each(?))
-      AND COALESCE(json_extract(price_snapshot_json,'$.rent_payout.created'),0) <= ?`,
-  [JSON.stringify({ id, created, arrival_date, status }), organizationId, account, Number(payout.livemode), JSON.stringify(charges), created])
+      AND COALESCE(json_extract(price_snapshot_json,'$.rent_payout.created'),0) <= ?
+      AND NOT (json_extract(price_snapshot_json,'$.rent_payout.id') IS ? AND CASE json_extract(price_snapshot_json,'$.rent_payout.status')
+        WHEN 'failed' THEN 3 WHEN 'canceled' THEN 3 WHEN 'paid' THEN 2 WHEN 'in_transit' THEN 1 ELSE 0 END > ?)`,
+  [JSON.stringify({ id, created, arrival_date, status }), organizationId, account, Number(payout.livemode), JSON.stringify(charges), created, id,
+    { pending: 0, in_transit: 1, paid: 2, canceled: 3, failed: 3 }[status]])
 }

@@ -7,6 +7,7 @@ import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
 import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 
 // Tenant behaviour that writes content or reads local-only routing. Real
 // customer content is checked read-only against deployed sites in tests/deployed.
@@ -625,7 +626,22 @@ test('an HTML article opens formatted and a title change leaves its stored body 
     const endpoint = `/api/editor/organizations/${tenant.organizationId}/blog/${before.id}`
     try {
       await page.setViewportSize({ width: 375, height: 844 })
-      expect((await page.goto(`/dashboard/${tenant.slug}/website/blog/${before.id}`))?.status()).toBe(200)
+      // Opened from the list with the article's document held back: Back is read before the canvas arrives and again after it.
+      const blog = `/dashboard/${tenant.slug}/website/blog`
+      const articleDocument = resolveDashboardLevels(`${blog}/${before.id}`).at(-1)!.documentPath
+      let arrive = () => {}
+      const arrived = new Promise<void>(resolve => { arrive = resolve })
+      await page.route(url => url.pathname + url.search === articleDocument, async route => { await arrived; await route.continue() })
+      expect((await page.goto(blog))?.status()).toBe(200)
+      await page.locator(`a[href="${blog}/${before.id}"]`).click()
+      const pane = page.locator('#dashboard-panel-blog-article')
+      const back = pane.getByRole('link', { name: 'Back', exact: true })
+      await expect(back).toBeVisible()
+      await expect(pane.getByTestId('editor-insert')).toHaveCount(0)
+      const firstBack = (await back.elementHandle())!
+      arrive()
+      await expect(pane.getByTestId('editor-insert')).toBeVisible()
+      expect(await firstBack.evaluate((node, drawn) => node === drawn, await back.elementHandle())).toBe(true)
       const body = page.getByRole('textbox', { name: 'Article body', exact: true }).first()
       await expect(body.locator('strong')).toHaveText('seasonal dishes')
       await saveDashboardFixesEvidence(page, testInfo, 'website-article-formatted-375.png')

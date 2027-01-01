@@ -46,12 +46,12 @@ export interface DashboardScreen {
    * `tabs: false`: a flow with no tabs. `dashboardFrame`: the screen takes the whole frame, so the level above it steps aside.
    * `thirdPane`: the screen sits beside its conversation and the list where the screen is wide enough for three.
    */
-  meta?: Readonly<{ tab?: string; back?: string; tabs?: false; dashboardFrame?: true; thirdPane?: true }>
+  meta?: Readonly<{ tab?: string; back?: string; tabs?: false; dashboardFrame?: true; thirdPane?: true; guided?: true }>
 }
 
 const INTEGRATIONS = ['facebook', 'instagram', 'discord', 'google-analytics', 'google-search-console', 'google-ads', 'meta-ads', 'vrbo', 'youtube']
 const TASK_FILTERS = ['?range', '?assignee', '?status', '?kind', '?location_id', '?after', '?q', '?search'] as const
-const OFFERING_SETUP = { view: 'offering_setup', take: ['?location_id', '?step', '?return_to', 'product_id'], index: true as const, meta: { tabs: false, dashboardFrame: true } as const }
+const OFFERING_SETUP = { view: 'offering_setup', take: ['?location_id', '?step', '?return_to', 'product_id'], index: true as const, meta: { tabs: false, dashboardFrame: true, guided: true } as const }
 
 const website = (path: string, id: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `website/${path}`, id, view: 'website', screen: path, ...extra })
 const content = (path: string, id: string, leaf: string, extra: Partial<DashboardScreen> = {}): DashboardScreen => ({ path: `website/${path}`, id, view: 'content', leaf, ...extra })

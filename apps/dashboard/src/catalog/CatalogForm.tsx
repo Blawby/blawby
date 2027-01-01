@@ -44,7 +44,7 @@ import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Plus, Search, X } from '../Glyphs'
 import { Check } from '../ScreenGlyphs'
 import { Chip, ChipRow } from '../Chips'
-import { SaveBar, SurfaceBack, SurfaceInset, TextStep } from '../SaveBar'
+import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
 import { SheetFooter } from './SheetFooter'
 import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
@@ -423,7 +423,6 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   // Beside its review, the first step is written where the review reads it, and the form is on its last step throughout.
   const { md, lg } = useBreakpoints()
   const beside = lg && doc.steps_beside && steps ? steps[0] : undefined
-  const back = useContext(SurfaceBack)
   const closeLabel = useContext(CloseLabel)
   const inset = useContext(SurfaceInset)
   const stepIndex = beside ? steps!.length - 1 : Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
@@ -1436,10 +1435,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
   const besideHeading = { fontSize: 20 }
   return <View style={{ flex: 1, minHeight: 0, flexDirection: 'row' }}>
     <View testID={`step-${beside.id}`} style={{ flex: 1, minWidth: 0, borderRightWidth: 1, borderRightColor: ink.border }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: inset }}>
-        {back}<SectionHeading label={beside.title} ink={ink} style={besideHeading} />
-      </View>
-      <FieldScroll keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, paddingHorizontal: inset, paddingBottom: inset }}>
+      {/* The pane's header row names this side and holds its Back. */}
+      <FieldScroll keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 24, padding: inset }}>
         <GroupedFields fields={written} ink={ink} render={renderField} />
       </FieldScroll>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: inset }}>

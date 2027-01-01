@@ -10,13 +10,12 @@ import { messageTimes } from '../../../shared/message-times'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
-import { documentFont } from './fonts'
-import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 import { useAt, useBreakpoints, type At } from './shell/breakpoints'
 import { useColumns } from './shell/columns'
-import { ChipRow, chipStyle, useChosenChip } from './Chips'
+import { ChipRow, useChosenChip } from './Chips'
+import { filterChipStyle, layoutBox, layoutIconSize, layoutIsChip, layoutLabel, layoutScrollsChips } from '../../../shared/dashboard-layout-presentation'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 type OpenMenu = (focus: () => void) => void
@@ -49,25 +48,10 @@ export const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
   retry_disable: 'disableNotifications', retry_check: 'notificationState', open_system_settings: 'openSettings',
 } as const
-const aligned = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', between: 'space-between' } as const
-
-function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
-  return {
-    gap: s.gap, paddingHorizontal: s.padding_x, paddingVertical: s.padding_y, minHeight: s.min_height,
-    alignItems: s.align && aligned[s.align], justifyContent: s.justify && aligned[s.justify],
-    flexGrow: s.grow ? 1 : undefined, flexShrink: s.grow === false ? 0 : s.grow || s.shrink ? 1 : undefined,
-    flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
-    height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
-    borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
-    ...(s.overlay && { position: 'absolute' as const, right: -4, ...(s.overlay === 'bottom_end' ? { bottom: -4 } : { top: -4 }) }),
-    ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
-  }
-}
 function textStyle(s: DashboardLayoutStyle, ink: Ink, at: At): TextStyle {
   return {
-    color: s.foreground ? ink[s.foreground] : ink.text, ...documentFont(s),
-    fontSize: s.from_lg ? at('lg', s.font_size, s.from_lg.font_size) : s.font_size, lineHeight: s.from_lg ? at('lg', s.line_height, s.from_lg.line_height) : s.line_height,
-    textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
+    ...layoutLabel(s, ink),
+    ...(s.from_lg && { fontSize: at('lg', s.font_size, s.from_lg.font_size), lineHeight: at('lg', s.line_height, s.from_lg.line_height) }),
   }
 }
 /** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
@@ -114,10 +98,10 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
   const grid = useColumns('layout', s.gap ?? 0, node.kind === 'grid' ? layoutGridSteps(s) : undefined)
   const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
   // Words that are chosen or not, and change that when pressed, are a filter chip: the one chip every screen draws.
-  const chip = node.kind === 'text' && node.action && node.selected !== undefined ? chipStyle(ink, node.selected) : undefined
+  const chip = layoutIsChip(node) ? filterChipStyle(ink, node.selected) : undefined
   // All clears the work-type filter. Its default selection must not scroll the active date range out of view.
   const chosenChip = useChosenChip(Boolean(chip && node.selected && node.id !== 'task-kind-all'))
-  const frame = chip ? chip.box : open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
+  const frame: ViewStyle = chip ? chip.box : open ? { ...layoutBox(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : layoutBox(s, ink)
   const label = chip ? chip.label : textStyle(s, ink, at)
   const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
@@ -149,7 +133,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     return node.children?.length ? <View style={frame}>{drawnImage === node.url ? null : node.children.map(child => renderChild(child))}{picture}</View> : picture
   }
   // Beside a long line an icon keeps its size.
-  const glyph = () => <View style={{ flexShrink: 0 }}><Picture name={node.icon} size={s.width ?? s.font_size ?? 20} color={label.color as string} required /></View>
+  const glyph = () => <View style={{ flexShrink: 0 }}><Picture name={node.icon} size={layoutIconSize(s)} color={label.color as string} required /></View>
   // A pending action's check turns to a spinner of the same size, as Vue's card.
   if (node.kind === 'icon') {
     const searchTrigger = props.searchTrigger?.id === node.id ? props.searchTrigger : undefined
@@ -157,7 +141,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
       style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
       {busy ? <ActivityIndicator color={label.color as string} /> : glyph()}
     </Pressable>
-    return props.pending ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph()
+    return props.pending ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={layoutIconSize(s)} color={label.color as string} /> : glyph()
   }
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
@@ -225,7 +209,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node, item)}>{node.icon && !node.children?.length
-    ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
+    ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={layoutIconSize(s)} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
     const link = action.kind === 'route' && action.presentation !== 'dialog'
@@ -284,7 +268,7 @@ function LayoutNode(props: Props & { device?: DeviceSnapshot; deviceStates?: Not
     props.action(tabs[next]!.action!, tabs[next]!, item)
   } } : undefined
   // A leading tablist and the chips beside it can share a single scroll view.
-  const chips = node.kind === 'row' && node.children?.length && (s.scroll_x ?? node.children.every(child => child.kind === 'text' && child.action && child.selected !== undefined))
+  const chips = layoutScrollsChips(node, s)
   if (chips) return <ChipRow {...aria} {...keys} gap={s.gap}
     style={{ width: frame.width, maxWidth: frame.maxWidth, ...(s.grow && { flexGrow: 1, flexBasis: 0, minWidth: 0 }) }}>{children}</ChipRow>
   // A failed change stays under its item's content; a row's content keeps its row above it.

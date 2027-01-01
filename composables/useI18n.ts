@@ -9,10 +9,10 @@ import { isDashboardAppPath } from '~/shared/auth/return-target'
 const UI_LOCALES = { en, de, es, fr, it, ja, ko, th, vi, 'zh-Hans': zh_cn, 'zh-Hant': zh_tw }
 
 export function useI18n() {
-  const composer = useVueI18n()
+  const { t, locale } = useVueI18n()
   const uiLocale = computed(() => {
-    const language = UI_LOCALES[composer.locale.value as keyof typeof UI_LOCALES]
-    if (!language) throw new Error(composer.t('cms.dashboard_component_language_is_unsupported'))
+    const language = UI_LOCALES[locale.value as keyof typeof UI_LOCALES]
+    if (!language) throw new Error(t('cms.dashboard_component_language_is_unsupported'))
     return language
   })
   const publicLocale = useState<string>('public-locale', () => 'en')
@@ -59,5 +59,5 @@ export function useI18n() {
     return url ? new URL(translated, origin).href : translated
   }
 
-  return { ...composer, uiLocale, locales, setLocale, localePath }
+  return { t, locale, uiLocale, locales, setLocale, localePath }
 }

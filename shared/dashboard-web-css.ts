@@ -16,6 +16,15 @@ export const dashboardInkAlphaVariables: ReadonlySet<string> = new Set(Object.en
 /** A colour at an alpha, as the apps draw it: the colour's hex with the alpha as its last byte. */
 export const inkAtAlpha = (hex: string, amount: number) => hex.slice(0, 7) + Math.round(amount * 255).toString(16).padStart(2, '0')
 
+/** A palette colour at an alpha. Web colours that vary by mode use the declared property for that alpha. */
+export function dashboardInkAtAlpha(color: string, amount: number) {
+  const variable = /^var\((--ink-[a-z-]+)\)$/.exec(color)
+  if (!variable) return inkAtAlpha(color, amount)
+  const name = `${variable[1]}-${Math.round(amount * 100)}`
+  if (!dashboardInkAlphaVariables.has(name)) throw new Error(`${name} is not one of the page's colours: add it to shared/dashboard-web-css.ts`)
+  return `var(${name})`
+}
+
 const declarations = (ink: Ink) => [
   ...(Object.keys(ink) as InkKey[]).map(key => `${dashboardInkVariable(key)}:${ink[key]}`),
   ...Object.entries(alphas).flatMap(([key, percents]) => percents!.map(percent => `${dashboardInkAlphaVariable(key as InkKey, percent)}:${inkAtAlpha(ink[key as InkKey], percent / 100)}`)),

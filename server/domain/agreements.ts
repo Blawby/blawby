@@ -127,34 +127,33 @@ function bookingQuery(target: AgreementTarget): BatchQuery {
 function signersQuery(target: AgreementTarget): BatchQuery {
   const conversation = BOOKING_CONVERSATION(target)
   return {
-    query: `WITH current_guests AS (
-      SELECT p.user_id, u.name, u.isAnonymous AS anonymous, CASE WHEN u.emailVerified = 1 THEN lower(u.email) END AS email,
-        json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email,
-        p.created_at AS position
+    query: `SELECT p.user_id, u.name, u.isAnonymous AS anonymous, CASE WHEN u.emailVerified = 1 THEN lower(u.email) END AS email, json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email
       FROM conversation_participants p JOIN user u ON u.id = p.user_id JOIN conversations c ON c.id = p.conversation_id
-      WHERE p.conversation_id = ${conversation.sql} AND p.role = 'guest'
-    ), previous_lease AS (
-      SELECT m.event_name, m.payload_json, c.payload_json AS contact
-      FROM bookings b JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.lease_renewal_of AND c.kind='booking'
-      JOIN messages m ON m.conversation_id=c.id AND m.event_name IN ('agreement.sent','agreement.stored')
-      WHERE b.id=${target.booking.sql} AND b.organization_id=${target.organization.sql} ORDER BY m.sequence DESC LIMIT 1
-    ), renewal_guests AS (
-      SELECT '' AS user_id, NULL AS name, 1 AS anonymous, NULL AS email,
-        json_extract(s.value, '$.name') AS booked_name, lower(CASE WHEN substr(json_extract(s.value, '$.key'), 1, 6)='email:'
-          THEN substr(json_extract(s.value, '$.key'), 7) ELSE u.email END) AS booked_email, s.key AS position
-        FROM previous_lease l JOIN json_each(l.payload_json, '$.signers') s
-        LEFT JOIN user u ON 'user:' || u.id=json_extract(s.value,'$.key')
-        WHERE l.event_name='agreement.sent' AND json_extract(s.value,'$.role')='guest'
-      UNION ALL
-      SELECT '', NULL, 1, NULL, json_extract(contact,'$.guest.name'), lower(json_extract(contact,'$.guest.email')), 0
-        FROM previous_lease WHERE event_name='agreement.stored'
-    )
-    SELECT user_id, name, anonymous, email, booked_name, booked_email FROM (
-      SELECT user_id, name, anonymous, email, booked_name, booked_email, position FROM current_guests UNION ALL
-      SELECT g.user_id, g.name, g.anonymous, g.email, g.booked_name, g.booked_email, g.position FROM renewal_guests g
-        WHERE NOT EXISTS (SELECT 1 FROM current_guests c WHERE c.email=g.booked_email OR lower(c.booked_email)=g.booked_email)
-    ) ORDER BY position`,
-    params: [...conversation.params, ...target.booking.params, ...target.organization.params],
+     WHERE p.conversation_id = ${conversation.sql} AND p.role = 'guest' ORDER BY p.created_at`,
+    params: conversation.params,
+  }
+}
+
+/**
+ * The tenants of the lease this booking renews who are not guests in its conversation yet, as people the business may
+ * invite by email. Only choosing signers reads it: a booking's own screens never pay for it.
+ */
+export function renewalSignersQuery(target: AgreementTarget): BatchQuery {
+  return {
+    query: `SELECT '' AS user_id, NULL AS name, 1 AS anonymous, NULL AS email, json_extract(s.value, '$.name') AS booked_name,
+        lower(CASE WHEN json_extract(s.value, '$.key') LIKE 'email:%' THEN substr(json_extract(s.value, '$.key'), 7) ELSE u.email END) AS booked_email
+      FROM bookings b
+      JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
+      JOIN conversations old ON old.organization_id = b.organization_id AND old.booking_id = b.lease_renewal_of AND old.kind = 'booking'
+      JOIN messages m ON m.id = (SELECT id FROM messages WHERE conversation_id = old.id AND event_name IN ('agreement.sent', 'agreement.stored') ORDER BY sequence DESC LIMIT 1)
+      JOIN json_each(CASE m.event_name WHEN 'agreement.sent' THEN json_extract(m.payload_json, '$.signers')
+        ELSE json_array(json_object('key', 'email:' || json_extract(old.payload_json, '$.guest.email'), 'name', json_extract(old.payload_json, '$.guest.name'), 'role', 'guest')) END) s
+      LEFT JOIN user u ON 'user:' || u.id = json_extract(s.value, '$.key')
+     WHERE b.id = ${target.booking.sql} AND b.organization_id = ${target.organization.sql} AND json_extract(s.value, '$.role') = 'guest'
+       AND NOT EXISTS (SELECT 1 FROM conversation_participants p JOIN user seated ON seated.id = p.user_id WHERE p.conversation_id = c.id AND p.role = 'guest'
+         AND booked_email IN (CASE WHEN seated.emailVerified = 1 THEN lower(seated.email) END, lower(json_extract(c.payload_json, '$.guest.email'))))
+     ORDER BY s.key`,
+    params: [...target.booking.params, ...target.organization.params],
   }
 }
 
@@ -173,7 +172,7 @@ type SignerRow = { user_id: string; name: string | null; anonymous: number; emai
 
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
-  const [bookingRows, records, listing, deposit, signers] = results
+  const [bookingRows, records, listing, deposit, signers, renewalSigners] = results
   const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; owner: string; channel: string; monthly_rate_minor: number | null; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
   const booking: AgreementBooking = {
@@ -186,7 +185,7 @@ export function agreementFromResults(results: { results: unknown[] }[], locale =
     booking,
     records: records!.results as AgreementRecord[],
     listing: (listing!.results[0] as ListingDocument | undefined) ?? null,
-    signerRows: signers ? signers.results as SignerRow[] : null,
+    signerRows: signers ? [...signers.results, ...renewalSigners?.results ?? []] as SignerRow[] : null,
     deposit: presentDeposit(deposit!.results[0], locale),
     hasTemplate: row.has_template === 1,
   }
@@ -199,7 +198,8 @@ function conversationTarget(conversation: Pick<ConversationRow, 'organization_id
 
 /** One D1 round trip for the agreement and its booking, for a write or a document read. */
 async function readAgreement(db: DbClient, conversation: Pick<ConversationRow, 'organization_id' | 'booking_id' | 'kind'>, withSigners = false, locale = 'en') {
-  return agreementFromResults(await executeBatch(db, agreementQueries(conversationTarget(conversation), withSigners), { operation: 'Read booking agreement' }), locale)
+  const target = conversationTarget(conversation)
+  return agreementFromResults(await executeBatch(db, [...agreementQueries(target, withSigners), ...withSigners ? [renewalSignersQuery(target)] : []], { operation: 'Read booking agreement' }), locale)
 }
 
 function payload(record: Pick<MessageRow, 'payload_json'>): unknown {
@@ -786,15 +786,23 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
   return { bytes: new Uint8Array(await pdf.save({ updateFieldAppearances: false })), fileName: input.fileName.replace(/\.pdf$/i, '') + '-signed.pdf' }
 }
 
+/** Someone without an account in the conversation signs by the email they booked with. */
+function invitedSigner(guest: Pick<SignerRow, 'booked_email' | 'booked_name'>) {
+  const email = guest.booked_email?.trim().toLowerCase()
+  return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
+}
+
+/** `signers` with the renewed lease's tenants from `renewalSignersQuery`, before the business, which signs last. */
+export function withRenewalSigners(signers: ReturnType<typeof availableSigners>, rows: unknown[]): ReturnType<typeof availableSigners> {
+  return [...signers.filter(signer => signer.role === 'guest'), ...(rows as SignerRow[]).flatMap(invitedSigner), ...signers.filter(signer => signer.role === 'host')]
+}
+
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */
 function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
   // A guest with an account signs as it; one who booked without one is invited by the email they booked with.
   return [
     ...guests.flatMap(guest => {
-      if (guest.anonymous) {
-        const email = guest.booked_email?.trim().toLowerCase()
-        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
-      }
+      if (guest.anonymous) return invitedSigner(guest)
       // Whoever booked signs under the guest's name given for the booking, not the account's.
       const name = guest.user_id === booking.bookingUserId ? booking.guestName : guest.name?.trim()
       return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const }] : []

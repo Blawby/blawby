@@ -3896,13 +3896,14 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByTestId('catalog-minimum')).toContainText('3 nights')
     await setting.getByRole('button', { name: 'Done', exact: true }).click()
     await page.setViewportSize(EVIDENCE_PHONE)
-    // The title names the year unless it is the home's own current one.
-    const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
+    // The next 17 December: the title names its year unless it is the home's own current one.
+    const ranged = Number(today.slice(0, 4)) + (today.slice(5) < '12-17' ? 0 : 1)
+    const year = today.startsWith(String(ranged)) ? { en: '', fr: '' } : { en: `, ${ranged}`, fr: ` ${ranged}` }
     for (const [locale, expected] of [['en', 'Dec 17 – Dec 19' + year.en], ['fr', '17 déc. – 19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
-      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: `${ranged}-12-17`, to: `${ranged}-12-20` })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()
-      await expect(page.getByTestId('calendar-day-2027-12-17')).toBeInViewport()
+      await expect(page.getByTestId(`calendar-day-${ranged}-12-17`)).toBeInViewport()
       await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
     }
     await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])

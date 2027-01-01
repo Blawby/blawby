@@ -650,10 +650,11 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
 
   // The local harness and the staging alias name the tenant explicitly.
   // An unresolvable selector must never become the platform's homepage.
-  const previewSlug = usesTenantHeader(host) ? event.req.headers.get("x-preview-tenant") : null
+  const platformHost = isPlatformHost(host, env)
+  const previewSlug = platformHost && usesTenantHeader(host) ? event.req.headers.get("x-preview-tenant") : null
   const aliasSlug = environmentTenantAliasSlug(host, env)
   const requestedSlug = previewSlug ?? aliasSlug
-  const isPlatformRequest = requestedSlug === null && isPlatformHost(host, env)
+  const isPlatformRequest = requestedSlug === null && platformHost
   // Sign-in needs no platform site. Tenant addresses still resolve their successor or return Gone.
   if (isPlatformRequest && tenantPath === '/api/post-login') return
   // A dashboard page is the reader's own. Its host says only that it is Blawby's, so it reads nothing of Blawby's site.
@@ -730,30 +731,28 @@ export async function resolveTenant(
 ): Promise<TenantRow | SpentSubdomainResolution | null> {
   const runtimeEnv = cloudflareEnv(event);
   const db = runtimeEnv.db;
-  const hostname = hostnameOf(host);
+  const hostname = hostnameOf(host).toLowerCase().replace(/\.$/, '')
 
-  if (!db || !hostname) return null;
-  // tenant-routing redirects a page on any host but the canonical one, unless the canonical one is a free subdomain.
+  if (!db || !hostname) return null
   const freeDomainSuffix = `.${platformHostname(runtimeEnv)}`
-
-  // Local development support (e.g., demo.localhost)
-  if (hostname.includes(".localhost")) {
-    const subdomain = hostname.split(".")[0];
-    if (!subdomain) return null
-    return await readTenantFromHost(event, db, "o.subdomain || '.localhost'", `
-      FROM organization o
-      WHERE o.subdomain = ?
-    `, [subdomain]);
-  }
-
-  const tenant = await readTenantFromHost(event, db, 'COALESCE(canonical.domain, sd.domain)', `
-    FROM organization o
-    JOIN organization_domains sd ON o.id = sd.organization_id
+  const local = hostname.endsWith('.localhost')
+  const registered = `SELECT organization_id, domain FROM organization_domains
+    WHERE domain = ? AND type IN ('custom', 'subdomain') AND status = 'active'`
+  // A registered address takes precedence over the local development shorthand.
+  const address = local ? `${registered}
+    UNION ALL SELECT id, NULL FROM organization WHERE subdomain = ?
+    ORDER BY domain DESC LIMIT 1` : registered
+  const tenant = await readTenantFromHost(event, db,
+    "CASE WHEN sd.domain IS NULL THEN o.subdomain || '.localhost' ELSE COALESCE(canonical.domain, sd.domain) END", `
+    FROM (${address}) sd
+    JOIN organization o ON o.id = sd.organization_id
     LEFT JOIN organization_domains canonical
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
-    WHERE sd.domain = ? AND sd.type IN ('custom', 'subdomain') AND sd.status = 'active'
-  `, [hostname], { sql: '(canonical.domain IS NULL OR canonical.domain = sd.domain OR substr(canonical.domain, -?) = ?)',
-    params: [freeDomainSuffix.length, freeDomainSuffix] })
+    WHERE 1 = 1
+  `, local ? [hostname, hostname.split('.')[0]!] : [hostname], {
+    sql: '(sd.domain IS NULL OR canonical.domain IS NULL OR canonical.domain = sd.domain OR substr(canonical.domain, -?) = ?)',
+    params: [freeDomainSuffix.length, freeDomainSuffix],
+  })
   if (tenant || event.context.authorizedPaymentReturn) return tenant
 
   const spent = await queryFirst<{ successor_domain: string | null }>(

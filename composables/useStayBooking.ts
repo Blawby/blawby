@@ -4,6 +4,7 @@ import { isLodgingConfirmationMode, type LodgingConfirmationMode } from '~/share
 import type { PublicProduct } from '~/server/types/products'
 import type { PublicProductLocation } from '~/server/utils/public-products'
 import type { PublicStayCalendar, PublicStayNight, StayQuote, StayRate } from '~/server/domain/stays'
+import type { PublicStayAvailability } from '~/server/utils/public-session-booking'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { AVAILABILITY_PAGE_DAYS, MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS } from '~/shared/bookings'
@@ -76,9 +77,8 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   })
 
   const calendarLoads = new Map<string, Promise<void>>()
-  const calendarLoadByNight = new Map<string, number>()
-  let calendarLoadOrder = 0
-  let calendarHomeLoadOrder = 0
+  const calendarReadByNight = new Map<string, string>()
+  let calendarHomeReadAt: string | undefined
   const horizon = computed(() => calendar.value ? addLocalDays(calendar.value.home.today, STAY_CALENDAR_DAYS) : null)
 
   function loadCalendar(start: string, end: string, refresh = false) {
@@ -104,21 +104,23 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
     calendarPending.value = true
     calendarError.value = ''
-    const loadOrder = ++calendarLoadOrder
-    const loading: Promise<void> = publicApiRequest<PublicStayCalendar>(`/api/public/products/${encodeURIComponent(slug)}/availability`, {
+    const loading: Promise<void> = publicApiRequest<PublicStayAvailability>(`/api/public/products/${encodeURIComponent(slug)}/availability`, {
       query: { from, to },
-      validate: (value): value is PublicStayCalendar => isRecord(value) && value.unit === 'nights' && isRecord(value.home) && Array.isArray(value.nights),
+      validate: (value): value is PublicStayAvailability => isRecord(value) && value.unit === 'nights'
+        && isValidInstant(value.read_at) && isRecord(value.home) && Array.isArray(value.nights),
     }).then((incoming) => {
-      if (calendarLoads.get(key) !== loading || slug !== context.value.product.slug) return
+      if (slug !== context.value.product.slug) return
       const nights = new Map(nightsByDate.value)
       for (const night of incoming.nights) {
-        // A quotation or booking refresh can overlap a wider calendar load.
-        if ((calendarLoadByNight.get(night.date) ?? 0) > loadOrder) continue
+        // Concurrent calendar requests can reach D1 in either order.
+        const readAt = calendarReadByNight.get(night.date)
+        if (readAt && readAt > incoming.read_at) continue
         nights.set(night.date, night)
-        calendarLoadByNight.set(night.date, loadOrder)
+        calendarReadByNight.set(night.date, incoming.read_at)
       }
-      const home = loadOrder < calendarHomeLoadOrder ? calendar.value!.home : incoming.home
-      calendarHomeLoadOrder = Math.max(calendarHomeLoadOrder, loadOrder)
+      const useIncomingHome = !calendarHomeReadAt || incoming.read_at >= calendarHomeReadAt
+      const home = useIncomingHome ? incoming.home : calendar.value!.home
+      if (useIncomingHome) calendarHomeReadAt = incoming.read_at
       calendar.value = { home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
     }).catch((error) => {
       if (calendarLoads.get(key) === loading && slug === context.value.product.slug) {
@@ -461,6 +463,17 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
         await refreshQuote()
         if (quote.value) bookingError.value = t(needsApproval.value ? 'stay.error_now_request' : 'stay.error_now_instant')
         else bookingStep.value = 1
+        return
+      }
+      if (failure.code === 'STAY_NIGHTS_UNAVAILABLE') {
+        const from = checkIn.value
+        const to = checkOut.value
+        requestFingerprint = null
+        clearDates()
+        void refreshQuote()
+        bookingStep.value = 1
+        bookingError.value = t('stay.error_unavailable')
+        if (from && to) void loadCalendar(from, to, true)
         return
       }
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') requestFingerprint = null

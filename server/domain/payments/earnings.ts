@@ -138,7 +138,7 @@ export function preparePaymentPerformance(
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount - CASE WHEN p.captured_amount > 0 THEN COALESCE(json_extract(p.price_snapshot_json, '$.voucher.tax_amount'), 0) ELSE 0 END AS tax_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id, ${BOOKED_NAME_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -155,10 +155,9 @@ export function preparePaymentPerformance(
     query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
   },
   {
-    // The tax on bookings a voucher paid for with no card. The voucher's own sale is the gross, so this is beside the month's.
+    // The tax vouchers paid on bookings. A voucher's own sale is the gross, so this is beside the tax cards paid.
     query: `SELECT created_at, CASE kind WHEN 'redeemed' THEN 1 ELSE -1 END * (json_extract(tax_json, '$.tax') + json_extract(tax_json, '$.tax_included')) AS tax
-      FROM gift_voucher_entries e WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL
-        AND EXISTS (SELECT 1 FROM gift_voucher_entries d WHERE d.booking_id = e.booking_id AND d.kind = 'redeemed' AND json_type(d.tax_json, '$.calculation_id') = 'text')`, params: periodParams
+      FROM gift_voucher_entries WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL AND booking_id IS NOT NULL`, params: periodParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]

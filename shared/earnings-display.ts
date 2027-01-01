@@ -46,7 +46,7 @@ export interface EarningsPerformance {
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */
  tax:number
- /** The selected month's tax on bookings a gift voucher paid for with no card; the voucher's sale was the gross. */
+ /** The selected month's tax gift vouchers paid on bookings; a voucher's sale was the gross. */
  voucher_tax:number
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }

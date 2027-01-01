@@ -3893,6 +3893,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    // Stripe records a card payment's calculation itself.
    assert.equal(taxTransactions.size, 2)
    assert.deepEqual(JSON.parse((await readStayMoney(db, ORG, paidSplit.subject_id!))!.voucher_money_json!), { paid: 9600, refunded: 0, currency: 'USD', tax: 400, tax_included: 0 })
+   assert.equal(await reported(), '$4.00')
    await cancel(splitBooking!.conversation_id)
    assert.equal(await balance(part.id), 10000)
    assert.deepEqual([...taxTransactions.values()].slice(2).map(entry => [entry.original, entry.amount]), [[`tax_of_pi_${split.payment_id}`, -10000]])

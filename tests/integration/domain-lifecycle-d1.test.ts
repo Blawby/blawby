@@ -267,11 +267,12 @@ test('registered domains containing localhost resolve to their own tenant', asyn
           ('custom-alias', 'custom', 'local.localhost', 'custom', 'active', 'secondary')`),
     ])
     const app = new H3()
-    app.use('/', resolveTenant)
-    app.get('/', event => ({ organization_id: event.context.organizationId, canonical_domain: event.context.canonicalDomain }))
+    const path = '/api/public/tenant-context'
+    app.use(path, resolveTenant)
+    app.get(path, event => ({ organization_id: event.context.organizationId, canonical_domain: event.context.canonicalDomain }))
     const env = { DB: db, MEDIA_BUCKET: {}, PRIVATE_MEDIA_BUCKET: {}, ORGANIZATION_CACHE: {}, AI: {}, NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://example.test', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://example.test' }
     const request = (host: string) => app.request(Object.assign(
-      new Request(`https://${host}/`, { headers: { host, 'x-preview-tenant': 'local' } }),
+      new Request(`https://${host}${path}`, { headers: { host, 'x-preview-tenant': 'local' } }),
       { runtime: { name: 'cloudflare', cloudflare: { env } } },
     ))
     for (const host of ['local.localhost.example.test', 'local.localhost']) {

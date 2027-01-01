@@ -99,7 +99,10 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
   return { queries, read: present }
 
   async function present(env: CloudflareEnv, [productResult, ...results]: D1Result[]) {
-    const product = productResult?.results[0] as { id: string; kind: string; name: string; slug: string; active: number; order_url: string | null; published: number; consultation_settings_json: string | null } | undefined
+    const product = productResult?.results[0] as {
+      id: string; kind: string; name: string; slug: string; active: number; order_url: string | null
+      published: number; consultation_settings_json: string | null; read_at: string
+    } | undefined
     if (!product) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     if (product.kind === 'stay') return { unit: 'nights', read_at: product.read_at, ...stayRead.calendar(results.slice(slots.length)) } satisfies PublicStayAvailability
     if (!product.active || !product.published) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })

@@ -1,3 +1,4 @@
+import { bookingGuestManagerSql } from './conversation-participants'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
 import { conversationMemberSql } from '~/server/domain/conversations'
@@ -13,7 +14,7 @@ const currentLease = `SELECT 1 FROM messages m, json_each(m.payload_json, '$.sig
 
 const activeInvite = `i.token_hash = ? AND i.expires_at > ? AND EXISTS (
   SELECT 1 FROM conversations c WHERE c.id = i.conversation_id AND c.organization_id = i.organization_id
-    AND c.kind = 'booking' AND c.blocked_at IS NULL AND EXISTS (${currentLease}))`
+    AND c.kind = 'booking' AND c.blocked_at IS NULL AND ${bookingGuestManagerSql('i.inviter_id')} AND EXISTS (${currentLease}))`
 
 export function leaseInvitationUnavailable(locale: string) {
   return new HTTPError({ statusCode: 404, message: platformText(locale, 'cms.lease_invitation_unavailable'), data: { code: 'LEASE_INVITATION_UNAVAILABLE' } })

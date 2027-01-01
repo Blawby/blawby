@@ -190,6 +190,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
   const { width } = useWindowDimensions()
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(0)
+  const [pdfFailure, setPdfFailure] = useState(false)
   const [zoom, setZoom] = useState(1)
   const pageOverlay = useRef<React.ComponentRef<typeof View>>(null)
   const source = useMemo(() => ({ bytes: file.bytes }), [file])
@@ -213,6 +214,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
   }
   const unplaced = signers.find(signer => !fields.some(field => field.signer_key === signer.key && field.kind === 'signature'))
   const readiness = unplaced ? unplaced.role === 'host' ? t('agreement_add_own_signature') : t('agreement_add_signature', { name: unplaced.name }) : t('agreement_signatures_placed')
+  const failedPdf = useCallback((label: string) => { setPdfFailure(true); fail(label) }, [fail])
   const shown = page || 1
   const base = Math.min(width - 32, 800)
   const round = (value: number) => Math.round(value * 10) / 10
@@ -253,7 +255,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
         <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
           <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
             <View style={{ width: base * zoom }}>
-              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={setPages} onError={fail}
+              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={setPages} onError={failedPdf}
                 overlay={current => <View ref={pageOverlay} collapsable={false} pointerEvents="box-none" style={{ flex: 1 }}>
                   {fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
                     move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)}
@@ -273,7 +275,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
         <Text accessibilityRole="alert" style={{ color: error ? ink.accent : ink.secondary, fontSize: 14 }}>{error || readiness}</Text>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}><Button ink={ink} label={t('back')} disabled={sending} onPress={close} /></View>
-          <View style={{ flex: 2 }}><Button ink={ink} primary testID="request-signatures-button" label={t('request_signatures')} busy={sending} disabled={!pages || Boolean(error) || Boolean(unplaced)} onPress={send} /></View>
+          <View style={{ flex: 2 }}><Button ink={ink} primary testID="request-signatures-button" label={t('request_signatures')} busy={sending} disabled={!pages || pdfFailure || Boolean(unplaced)} onPress={send} /></View>
         </View>
       </View>
     </View>

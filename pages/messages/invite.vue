@@ -5,6 +5,7 @@
       <p class="text-sm text-muted">{{ t('cms.lease_ready_intro') }}</p>
       <UButton :label="t('cms.lease_open_conversation')" block size="lg" :loading="accepting" @click="acceptLease" />
       <UAlert v-if="failure" color="error" variant="soft" :description="failure" />
+      <UButton v-if="failure && signedIn" :label="t('cms.sign_out')" block color="neutral" variant="outline" :disabled="accepting" @click="switchAccount" />
     </template>
     <UAlert v-else-if="!token" color="error" :title="t('cms.invitation_incomplete')" />
     <UAlert v-else-if="session.isPending" color="neutral" :title="t('cms.checking_account')" />
@@ -39,7 +40,7 @@ const route = useRoute()
 const session = authClient.useSession()
 const leaseToken = computed(() => typeof route.query.lease === 'string' ? route.query.lease : '')
 const token = computed(() => typeof route.query.token === 'string' ? route.query.token : '')
-const redirect = computed(() => `/messages/invite?token=${encodeURIComponent(token.value)}`)
+const redirect = computed(() => '/messages/invite?' + new URLSearchParams(leaseToken.value ? { lease: leaseToken.value } : { token: token.value }))
 const loginUrl = computed(() => buildLoginUrl({ redirect: redirect.value }))
 const signupUrl = computed(() => ({ path: '/signup', query: { redirect: redirect.value } }))
 const signedIn = computed(() => Boolean(session.value.data?.user && !session.value.data.user.isAnonymous))
@@ -85,7 +86,7 @@ async function switchAccount() {
   try {
     const { error } = await authClient.signOut()
     if (error) throw new Error(error.message || t('cms.sign_out_failed'))
-    await navigateTo(loginUrl.value, { external: true })
+    await navigateTo(leaseToken.value ? redirect.value : loginUrl.value, { external: true })
   } catch (cause) {
     failure.value = getErrorMessage(cause, t('cms.sign_out_failed'))
   }

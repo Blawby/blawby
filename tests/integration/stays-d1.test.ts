@@ -253,9 +253,15 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.equal(await read(), null)
     const cancelled = (await sendAgreement(env, conversation, actor, options)).messageId
     const staleInvite = await invitation(cancelled, 'tenant-one@lease.fixture')
+    await assert.rejects(sendAgreement(env, conversation, actor, options), code('LEASE_REQUEST_ACTIVE'))
+    assert.equal((await read())?.document_id, cancelled)
     await cancelAgreement(env, conversation, actor, cancelled)
     assert.equal(await read(), null)
-    assert.equal((await request('/api/messages/invites/lease', staleInvite)).status, 404)
+    const withdrawn = await request('/api/messages/invites/lease', staleInvite)
+    assert.equal(withdrawn.status, 404)
+    assert.match(await withdrawn.text(), /LEASE_INVITATION_UNAVAILABLE/)
+    assert.deepEqual(withdrawn.headers.getSetCookie(), [])
+    assert.equal(await db.prepare('SELECT count(*) AS joined FROM conversation_guest_invites WHERE conversation_id = ? AND accepted_at IS NOT NULL').bind(conversation.id).first('joined'), 0)
 
     const sent = (await sendAgreement(env, conversation, actor, options)).messageId
     const draft = await read()
@@ -265,6 +271,9 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.deepEqual(draft.fields, fields)
     await assert.rejects(signAsHost(sent), code('NOTHING_TO_SIGN'))
     await assert.rejects(cancelAgreement(env, conversation, actor, cancelled), code('AGREEMENT_CHANGED'))
+    assert.equal((await read())?.document_id, sent)
+    const path = `/dashboard/account/messages/${encodeURIComponent(conversation.id)}/agreement`
+    assert.equal((await request(resolveDashboardLevels(path).at(-1)!.documentPath)).status, 401)
 
     const claim = async (email: string) => {
       const invite = await invitation(sent, email)
@@ -273,7 +282,10 @@ test('Lease invitations seat only their recipient session and the signed packet 
       assert.deepEqual(await response.json(), { to: `/dashboard/account/messages/${encodeURIComponent(conversation.id)}` })
       const cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
       assert(cookie)
-      assert.equal((await request('/api/messages/invites/lease', invite)).status, 404)
+      const replay = await request('/api/messages/invites/lease', invite)
+      assert.equal(replay.status, 404)
+      assert.match(await replay.text(), /LEASE_INVITATION_UNAVAILABLE/)
+      assert.deepEqual(replay.headers.getSetCookie(), [])
       const thread = await request(`/api/messages/${encodeURIComponent(conversation.id)}/screen?scope=account`, undefined, cookie)
       assert.equal(thread.status, 200)
       const { thread: document } = catalogScreenDocumentSchema.parse(await thread.json())
@@ -294,7 +306,10 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.equal(coOwner.document.sign?.agreement.can_sign, false)
     const signedBy = (entry: { cookie: string }, typed_name: string, initials?: string) =>
       request(`/api/messages/${encodeURIComponent(conversation.id)}/agreement/sign`, { typed_name, initials, consent: true, document_id: sent }, entry.cookie)
-    assert.equal((await signedBy(first, 'Tenant One')).status, 422)
+    const missingInitials = await signedBy(first, 'Tenant One')
+    assert.equal(missingInitials.status, 422)
+    assert.match(await missingInitials.text(), /INITIALS_REQUIRED/)
+    assert.deepEqual((await read())?.signers.map(entry => entry.signed_at), [null, null, null, null])
     assert.equal((await signedBy(first, 'Tenant One', 'TO')).status, 201)
     assert.equal((await signedBy(second, 'Tenant Two')).status, 201)
     assert.deepEqual((await read())?.signers.map(entry => Boolean(entry.signed_at)), [true, true, false, false])
@@ -1534,7 +1549,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
       assert.deepEqual(payments.map(entry => [entry.amount_minor, entry.paid_on]), [[50_000, '2026-11-02']])
       assert.doesNotMatch(JSON.stringify(answer), /host-reference|host-note/)
     }
-    const hostDeposit = (await readBookingAgreement(env, { id: activityId, organization_id: ORG, booking_id: stay.id, kind: 'booking' }, { userId: OWNER, verifiedEmail: null, canManage: true, guest: false }, { userId: OWNER, name: OWNER })).deposit
+    const hostDeposit = (await readBookingAgreement(env, { id: activityId, organization_id: ORG, booking_id: stay.id, kind: 'booking' }, { userId: OWNER, verifiedEmail: null, canManage: true, guest: false }, { userId: OWNER, name: OWNER, email: 'owner@lease.fixture' })).deposit
     for (const [entry] of [hostDeposit!.entries, (await getStay(db, manager, stay.id)).payments]) assert.deepEqual([entry!.reference, entry!.note], ['host-reference', 'host-note'])
     await deleteDepositEntry(db, env, depositor, stay.id, heldEntry.id)
     await deleteStayPayment(db, env, manager, stay.id, cash.id)

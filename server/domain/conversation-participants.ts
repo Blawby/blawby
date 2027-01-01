@@ -183,7 +183,7 @@ export async function planListingAccess(db: DbClient, principal: MemberAccessPri
 }
 
 /** The booking account and current staff with conversation access can manage companions. */
-function bookingGuestManagerSql(actor: string) {
+export function bookingGuestManagerSql(actor: string) {
   return `(${conversationMemberSql('c', actor)} OR EXISTS (SELECT 1 FROM conversation_participants seat
     WHERE seat.conversation_id = c.id AND seat.organization_id = c.organization_id
       AND seat.user_id = ${actor} AND seat.user_id = c.user_id AND seat.role = 'guest' AND ${CURRENT_GUEST_SQL('c')}

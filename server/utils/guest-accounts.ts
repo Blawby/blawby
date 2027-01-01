@@ -35,6 +35,8 @@ export function anonymousLinkQueries(from: string, to: string, now: string): Bat
     // both identities read one conversation, the account keeps its own position.
     { query: 'UPDATE messages SET author_user_id = ? WHERE author_user_id = ?', params: [to, from] },
     ...linkGuestConversationSeats(from, to),
+    { query: `UPDATE conversation_guest_invites AS i SET accepted_user_id = ? WHERE accepted_user_id = ?
+        AND EXISTS (SELECT 1 FROM user u WHERE u.id = ? AND u.emailVerified = 1 AND lower(u.email) = i.email)`, params: [to, from, to] },
     { query: 'UPDATE media_assets SET created_by_user_id = ? WHERE created_by_user_id = ?', params: [to, from] },
   ]
 }

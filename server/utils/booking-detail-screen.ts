@@ -171,8 +171,8 @@ export function bookingPane<T>(event: H3Event, slug: string, bookingId: string, 
     const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
       : new URL(at, 'https://dashboard.local').searchParams
     const booking = details.booking
-    const guidesLease = details.manage && booking.unit === 'nights' && 'check_in_date' in booking && booking.status === 'confirmed' && booking.channel === 'direct'
-      && !isChannelManagedStay(booking) && isLeaseStay(booking) && 'agreement_signers' in booking && booking.agreement_signers !== undefined
+    const guidesLease = details.manage && booking.unit === 'nights' && 'agreement_signers' in booking && booking.agreement_signers !== undefined
+      && booking.status === 'confirmed' && booking.channel === 'direct' && !isChannelManagedStay(booking) && isLeaseStay(booking)
       && canManageStay(await stayAccessFor(memberAccessPrincipal(member.organization, { env: member.env, event })))
     return draw({ read: details, guidesLease, guestReview, query, rows: rows.slice(plan.queries.length), member })
   } }

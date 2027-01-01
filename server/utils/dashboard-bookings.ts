@@ -547,8 +547,8 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         total_label = formatMinorAmount(total_minor, currency, locale)
         // What is owed now reads "$2,912 due"; a part not yet due names its day, "$2,912 due Feb 15".
         dues = unpaid?.map(({ amount_minor, due_on, ...due }) => ({ ...due, label: due.owed
-          ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'compact') })
-          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
+          ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'omit_whole_fraction') })
+          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'omit_whole_fraction'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), ...(record.segments_json ? { version: record.version } : {}), accessibility_label: stay.guest_name || platformText(locale, 'cms.reserved'), label: stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) }
@@ -584,7 +584,7 @@ function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string)
     const prices = labels[currency] ??= {}
     for (const { price_minor, booking_id } of nights) {
       if (price_minor === null || booking_id || prices[price_minor]) continue
-      prices[price_minor] = { visible: formatMinorAmount(price_minor, currency, locale, 'compact'), spoken: formatMinorAmount(price_minor, currency, locale, 'spoken') }
+      prices[price_minor] = { visible: formatMinorAmount(price_minor, currency, locale, 'omit_whole_fraction'), spoken: formatMinorAmount(price_minor, currency, locale, 'spoken') }
     }
   }
   return labels

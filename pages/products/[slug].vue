@@ -16,7 +16,7 @@ const resolved = await usePublicProductDetail('products')
 const organizationId = resolved.organizationId
 const detail = computed(() => resolved.detail.value)
 const presentation = ITEM_PRESENTATION
-const { t } = useI18n()
+const { locale, t } = useI18n()
 const priceSelection = computed(() => ({ currency: detail.value.currency, location_id: detail.value.location?.id ?? null, at: new Date().toISOString() }))
 useSocialMetadata(() => ({
   path: presentation.productPath('', detail.value.product.slug),
@@ -25,6 +25,7 @@ useSocialMetadata(() => ({
     product: detail.value.product,
     locationTitle: detail.value.location?.title ?? detail.value.organization_name,
     priceSelection: priceSelection.value,
+    locale: locale.value,
   }, t),
   socialImage: detail.value.product.social_image,
   breadcrumbs: [

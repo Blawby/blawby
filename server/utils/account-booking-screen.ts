@@ -13,7 +13,7 @@ import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
 import { agreementLabel, agreementStatusLine, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, guestDepositLines, type BookingDeposit } from '~/shared/deposits'
 import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
-import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { bookedPolicyTerms, stayRefundSentence } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
@@ -152,12 +152,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       const pending = actions.includes('withdraw')
       let detail = ''
       if (!pending && cancellation) {
-        if (cancellation.refund_minor === cancellation.paid_minor) detail = t('cancel_refund_full', { amount: money(cancellation.paid_minor) })
-        else {
-          if (!policy) throw new Error('A refund quote has no cancellation policy')
-          detail = cancellation.refund_minor > 0 ? t('cancel_refund_partial', { policy: policy.label, refund: money(cancellation.refund_minor), paid: money(cancellation.paid_minor) })
-            : t('cancel_refund_none', { policy: policy.label, paid: money(cancellation.paid_minor) })
-        }
+        const sentence = stayRefundSentence(cancellation, cancellation.policy, locale, money)
+        detail = t(sentence.key, sentence.values)
       }
       const label = pending ? tx('stay.withdraw_request') : t('cancel_reservation')
       add({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-ban',

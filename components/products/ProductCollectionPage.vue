@@ -497,7 +497,7 @@ function dietaryTags(product: CollectionProduct): string[] {
 function compareAtPrice(product: CollectionProduct, collectionLocationId: string | null = null): string | null {
   const price = priceFor(product, collectionLocationId)
   if (!price || price.compare_at_unit_amount === null) return null
-  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount })
+  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount }, locale.value)
 }
 
 function offerFor(product: CollectionProduct, collectionLocationId: string | null = null) {

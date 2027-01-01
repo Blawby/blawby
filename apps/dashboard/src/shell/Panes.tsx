@@ -395,28 +395,32 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const oneLine = Platform.OS === 'web'
     ? { style: { whiteSpace: at('md', 'nowrap', 'pre-wrap'), overflow: at('md', 'hidden', 'visible'), textOverflow: at('md', 'ellipsis', 'clip') } as object }
     : { numberOfLines: at<number | undefined>('md', 1, undefined), style: {} }
-  const backControl = (to: string) => labels ? <Round ink={ink} fill={roundFill} label={labels.back_label} testID="dashboard-navbar-back" to={to}
-    onPress={() => void host.dismiss(to).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
-  const leaveSteps = head?.in_steps && !leaf && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={backTo} onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null
-  const back = leaveSteps ?? (backTo ? <View style={{ display: backShown }}>{backControl(backTo)}</View> : null)
+  // Every way out is one element shape, so what the screen's document says of it (a form's Close where Back was) changes the mounted control
+  // instead of replacing it under a tap.
+  const wayOut = (to: string, closing: boolean, shown: ViewStyle['display']) => labels ? <View style={{ display: shown }}>
+    <Round ink={ink} fill={roundFill} label={closing ? labels.close_label : labels.back_label} testID={closing ? 'dashboard-navbar-close' : 'dashboard-navbar-back'} to={to}
+      onPress={() => void host.dismiss(to).catch(report)}>{closing ? <X size={20} color={ink.text} /> : <ArrowLeft size={20} color={ink.text} />}</Round>
+  </View> : null
+  const leavingSteps = Boolean(head?.in_steps && !leaf)
+  const back = backTo ? wayOut(backTo, leavingSteps, leavingSteps ? 'flex' : backShown) : null
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
   const closesForm = formCloses(level, head, leaf)
   // A leaf with an explicit opener has a Back link. Sheets, asides and editors keep Close.
   const openerBack = leaf && level.over !== undefined && !level.sheet && !aside && !closesForm ? back : null
-  const closeControl = !openerBack && (sheetable || aside || leaf && closesForm) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // Panels and forms with their own dismissal close at every width.
-  const closeShown = aside || closesForm ? 'flex' : sheet
-  const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
+  const closes = !openerBack && (sheetable || aside || leaf && closesForm) && exit
+  const close = closes ? wayOut(exit, true, aside || closesForm ? 'flex' : sheet) : null
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const step = close && stepOf(head, exit)
-  const stepBack = step ? backControl(step) : null
+  const stepBack = step ? wayOut(step, false, 'flex') : null
   const pill = { flexShrink: 1, minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: roundFill } as const
   const pillText = <Text {...titleProps} style={[heading, { fontSize: 14, lineHeight: 20 }]}>{head?.title ?? ''}</Text>
-  // A compact sheet is headed at its end by what it is of, as a pill, then its actions and Close, as Airbnb's selected nights.
-  const compactRoot = leaf && head?.compact_sheet && !stepBack
+  // The selected nights' sheet is headed at its end by what it is of, as a pill, then its actions and Close, as Airbnb's. Its row is drawn from the
+  // address, and the pill once the document names the nights.
+  const compactRoot = leaf && level.id === 'stay-nights'
   // A screen that is only writing has its own bar, and the chosen block's tools under it where they do not fit over the block.
   const block = formCommit?.editor?.block
   const writing = writes ? <>
@@ -432,10 +436,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     </View>
   </> : null
   // A setup's step names itself over its fields, so its header holds only Save & exit, at its end. Its height is kept while the form is read.
-  const header = head?.steps_beside ? null : head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
+  const header = level.guided || head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
     {formExit ? <OutlineButton pill ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
   </View> : writing ? writing : conversationHeader ? conversationHeader : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
-      {head.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={pill}>{pillText}</Pressable> : <View style={pill}>{pillText}</View>}
+      {head?.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={pill}>{pillText}</Pressable> : <View style={head ? pill : hidden}>{pillText}</View>}
       {headerActions(false)}
       {openerBack ?? close}
     </View>
@@ -455,7 +459,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       {head?.header_actions?.length || commit
         // A sheet's or panel's own actions sit at its header's end, as a page's do, beside Close where Back took its place.
         ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>{translate(true)}{headerActions(false)}{commit}{stepBack ? close : null}</View>
-        : translateButton ?? (stepBack ? close : openerBack || close ? <View style={{ width: 40, display: openerBack ? 'flex' : closeShown }} /> : null)}
+        : translateButton ?? (stepBack ? close : openerBack || close ? <View style={{ width: 40, display: openerBack || aside || closesForm ? 'flex' : sheet }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.

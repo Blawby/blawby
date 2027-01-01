@@ -15,7 +15,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 type Signer = { key: string; name: string; role: 'guest' | 'host'; email?: string; invite_id?: string }
 type LeaseMail = {
   messageId: string; to: string; logo: string | null; heading: string; subject?: string; body: string; locale: string
-  url?: string; label?: string; attachments?: EmailInput['attachments']; memberUserId?: string
+  url?: string; label?: string; attachments?: EmailInput['attachments']; signer: Pick<Signer, 'key' | 'role'>
   delivery: { id: string; channel: 'email'; provider: 'resend' | 'log_only'; purpose: 'status_update' | 'owner_alert' }
 }
 
@@ -25,7 +25,10 @@ async function agreementMailInput(env: CloudflareEnv, booking: AgreementBooking,
     locale, organizationName: booking.organizationName, organizationLogoUrl: mail.logo, heading, subject: mail.subject ?? heading,
     body, actionUrl: mail.url, actionLabel: mail.label,
   }), { platformDomain: getPlatformDomain(env) })
-  const replyTo = await buildReplyToAddress(env, messageId, mail.memberUserId ? { kind: 'member', userId: mail.memberUserId } : { kind: 'guest' })
+  // A reply to the conversation's address is recorded as the booker's or a member's, so nobody else is given one.
+  const replyAs = mail.signer.role === 'host' && mail.signer.key.startsWith('user:') ? { kind: 'member' as const, userId: mail.signer.key.slice(5) }
+    : mail.signer.key === `user:${booking.bookingUserId}` ? { kind: 'guest' as const } : null
+  const replyTo = replyAs && await buildReplyToAddress(env, messageId, replyAs)
   return { ...email, to, fromName: booking.organizationName, emailPurpose: 'transactional', replyTo, attachments: mail.attachments }
 }
 
@@ -51,12 +54,15 @@ export async function renewedInvitation(conversationId: string, inviteId: string
 export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail, { resend = false, writes }: { resend?: boolean; writes?: (attempt: string) => BatchQuery[] } = {}) {
   const { delivery: prepared, messageId, heading } = mail
   const recorded = await getDeliveryById(env.DB, prepared.id)
-  const delivery = recorded ? resend ? await rewrittenEmailAttempt(env.DB, recorded, writes) : recorded : await createDeliveryReceipt(env.DB, {
+  const receipt = recorded ?? await createDeliveryReceipt(env.DB, {
     subject: { messageId }, channel: prepared.channel, provider: prepared.provider, purpose: prepared.purpose, idempotencyKey: prepared.id,
   })
+  // Written before the new attempt: an attempt whose email could not be written would stay pending and refuse every later resend.
+  const email = await agreementMailInput(env, booking, mail)
+  const delivery = recorded && resend ? await rewrittenEmailAttempt(env.DB, recorded, writes) : receipt
   if (isDeliverySent(delivery)) return
   if (!recorded && writes) await executeBatch(env.DB, writes(delivery.id), { operation: 'Renew lease invitation' })
-  const result = await deliverReceiptEmail(env.DB, { delivery, env, threadId: booking.conversationId, email: await agreementMailInput(env, booking, mail) })
+  const result = await deliverReceiptEmail(env.DB, { delivery, env, threadId: booking.conversationId, email })
   if (!isDeliverySent(result)) throw new HTTPError({
     statusCode: 502, message: result.error ?? heading, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', delivery_id: result.id },
   })
@@ -75,10 +81,9 @@ export async function notifyLeaseSigned(env: CloudflareEnv, booking: AgreementBo
   const leaseUrl = new URL(`${bookingEditorPath(booking.organizationSlug, booking.bookingId)}/agreement`, platformOrigin(env)).href
   const send = (signer: Signer, kind: string, heading: string, body: string, link?: string, attachments?: EmailInput['attachments'], writes?: (attempt: string) => BatchQuery[]) => {
     if (!signer.email) throw new Error('A lease signer has no delivery address')
-    const memberUserId = signer.role === 'host' && !signer.invite_id ? signer.key.slice(5) : undefined
-    return agreementEmail(env, booking, { messageId: input.message.id, locale, to: signer.email, logo, heading, body, memberUserId,
+    return agreementEmail(env, booking, { messageId: input.message.id, locale, to: signer.email, logo, heading, body, signer,
       url: link, label: link ? t('view_lease') : undefined, attachments,
-      delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: memberUserId ? 'owner_alert' : 'status_update',
+      delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: signer.role === 'host' && !signer.invite_id ? 'owner_alert' : 'status_update',
         provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only' },
     }, { resend, writes })
   }

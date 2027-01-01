@@ -404,6 +404,7 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.deepEqual((await read())?.signers.map(entry => Boolean(entry.signed_at)), [true, false, false, false])
     failing = ''
     assert.equal((await signedBy(first, 'Tenant One', 'TO')).status, 201)
+    assert.deepEqual((await db.prepare("SELECT status FROM guest_thread_deliveries WHERE id LIKE 'lease-tenant-signed:%' ORDER BY rowid").all()).results, [{ status: 'failed' }, { status: 'sent' }])
     await assert.rejects(storeAgreement(env, conversation, actor, file), code('LEASE_REQUEST_ACTIVE'))
     assert.equal((await read())?.document_id, sent)
     assert.equal((await signedBy(second, 'Tenant Two')).status, 201)
@@ -496,7 +497,12 @@ test('Lease invitations seat only their recipient session and the signed packet 
     await signAgreement(env, largeConversation, account, { documentId: partial, typedName: 'Tenant One', consent: true, ip: null, userAgent: null })
     assert.deepEqual((await readLarge())?.signers.map(entry => Boolean(entry.signed_at)), [true, false])
     await assert.rejects(storeAgreement(env, largeConversation, actor, file), code('LEASE_REQUEST_ACTIVE'))
+    // Dates shortened below a month leave the document what it was sent as.
+    const full = await getStay(db, manager, largeStay.id)
+    const shortened = await updateStay(db, env, manager, largeStay.id, { version: full.version, check_out_date: addLocalDays(checkIn, 140) }, 'en')
+    await assert.rejects(storeAgreement(env, largeConversation, actor, file), code('LEASE_REQUEST_ACTIVE'))
     await cancelAgreement(env, largeConversation, actor, partial)
+    await updateStay(db, env, manager, largeStay.id, { version: shortened.version, check_out_date: addLocalDays(checkIn, 240) }, 'en')
     assert.equal(await readLarge(), null)
     assert.equal(await db.prepare("SELECT COUNT(*) AS seats FROM conversation_participants WHERE conversation_id = ? AND role = 'guest'").bind(largeConversation.id).first('seats'), 0)
 
@@ -561,7 +567,10 @@ test('Lease invitations seat only their recipient session and the signed packet 
     nearPage.node.addContentStream(nearLimit.context.register(nearLimit.context.stream(new Uint8Array(MAX_AGREEMENT_BYTES - 700 * 1024).fill(32))))
     const near = (await sendAgreement(env, largeConversation, actor, { ...seated, file: new File([new Uint8Array(await nearLimit.save())], 'near-limit.pdf', { type: 'application/pdf' }) })).messageId
     await joinLeaseConversation(db, (await readLeaseInvitation(db, (await invitation(near, traveler.email)).token, 'en')).hash, traveler.id, 'en')
-    await signAgreement(env, largeConversation, { userId: traveler.id, verifiedEmail: traveler.email, guest: true, canManage: false }, { documentId: near, typedName: '歐陽娜娜 김민수 王小明', consent: true, ip: null, userAgent: null })
+    const signNear = (typedName: string) => signAgreement(env, largeConversation, { userId: traveler.id, verifiedEmail: traveler.email, guest: true, canManage: false }, { documentId: near, typedName, consent: true, ip: null, userAgent: null })
+    // A name the signed copy's fonts cannot draw is refused before it is saved.
+    await assert.rejects(signNear('Tenant 🙂'), code('NAME_SCRIPT_UNSUPPORTED'))
+    await signNear('歐陽娜娜 김민수 王小明')
     await signAgreement(env, largeConversation, owner, { documentId: near, typedName: actor.name, consent: true, ip: null, userAgent: null })
     const finished = await readLarge()
     assert.equal(finished?.status, 'signed')

@@ -435,13 +435,21 @@ export interface AgreementActor { userId: string; name: string; email: string }
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File, locale?: string) {
   const { booking, records, listing } = await readAgreement(env.DB, conversation)
   const current = agreementState(records, listing, booking, new Date().toISOString())
-  if (booking.lease) assertLeaseReplaceable(current, locale ?? booking.locale)
+  const replacesLease = booking.lease || recordsLease(current)
+  if (replacesLease) assertLeaseReplaceable(current, locale ?? booking.locale)
   const pdf = await readUploadedPdf(file, locale ?? booking.locale)
   const label = agreementLabel(booking.productKind, booking.lease).toLowerCase()
   const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), lease: booking.lease } })
-  if (booking.lease) guardLeaseReplacement(writer, conversation.id, records)
+  if (replacesLease) guardLeaseReplacement(writer, conversation.id, records)
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+}
+
+/** Whether the current document was sent or stored as a lease, whatever the booking's dates have become since. */
+function recordsLease(current: AgreementState | null): boolean {
+  if (!current?.request) return false
+  const recorded = z.object({ lease: z.boolean().optional(), lease_request: z.unknown() }).parse(payload(current.request))
+  return recorded.lease === true || recorded.lease_request !== undefined
 }
 
 /** A lease out for signature is canceled before another document takes its place, so no signer holds a link to a lease that was replaced; a finished one is kept. */
@@ -490,10 +498,10 @@ async function agreementInvitationMail(env: CloudflareEnv, booking: AgreementBoo
   const heading = lease ? platformText(locale, 'cms.lease_email_subject', { name: hostName }) : `${booking.organizationName} asked you to sign the ${label}`
   const bookerText = lease ? `${platformText(locale, 'cms.lease_email_intro', { name: hostName })}\n\n${lease.personal_note}`
     : `${hostName} sent you the ${label} for your booking. Read it and sign with your name.`
-  return (messageId: string, signer: { key: string; email: string }, invite: { id: string; token: string } | null) => {
+  return (messageId: string, signer: { key: string; role: 'guest' | 'host'; email: string }, invite: { id: string; token: string } | null) => {
     const url = invite ? invitationUrl(env, invite.token, lease !== undefined) : new URL(guestConversationPath('account', booking.conversationId), platformOrigin(env)).href
     return {
-      messageId, delivery: agreementInvitationDelivery(env, messageId, invite?.id ?? signer.key), to: signer.email, logo, heading,
+      messageId, delivery: agreementInvitationDelivery(env, messageId, invite?.id ?? signer.key), to: signer.email, signer, logo, heading,
       subject: lease ? heading : `${heading}: ${booking.productName} @ ${dates}`, body: bookerText, url,
       label: lease ? platformText(locale, 'cms.lease_email_action') : `Sign the ${label}`, locale,
     }
@@ -504,7 +512,8 @@ async function agreementInvitationMail(env: CloudflareEnv, booking: AgreementBoo
 export async function sendAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, input: SendAgreementInput) {
   const { booking, records, listing, signerRows } = await readAgreement(env.DB, conversation, true)
   const current = agreementState(records, listing, booking, new Date().toISOString())
-  if (booking.lease) assertLeaseReplaceable(current, input.locale ?? booking.locale)
+  const replacesLease = booking.lease || recordsLease(current)
+  if (replacesLease) assertLeaseReplaceable(current, input.locale ?? booking.locale)
   const pdf = await readUploadedPdf(input.file, input.locale ?? booking.locale)
   // An emailed signer is keyed by the lowercase address, the form a verified account's email is compared in when it signs.
   const signerKey = (key: string) => key.startsWith('email:') ? key.toLowerCase() : key
@@ -571,7 +580,7 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
     body: `Asked ${joinNames(guests.map(signer => signer.name))} to sign the ${label}`,
     payload: { sha256: fingerprint, signers: resolved.map(signer => ({ ...signer, ...(lease && { invite_id: signerInvites.get(signer.key) }) })), fields, lease_request: lease },
   })
-  if (lease) guardLeaseReplacement(writer, conversation.id, records)
+  if (replacesLease) guardLeaseReplacement(writer, conversation.id, records)
   const invitationMail = await agreementInvitationMail(env, booking, actor.name, lease)
   const mail = recipients.map(({ signer, invite }) => invitationMail(writer.id, { ...signer, email: signer.email! }, invite))
   const locale = lease?.locale ?? booking.locale
@@ -624,7 +633,7 @@ export async function cancelAgreement(env: CloudflareEnv, conversation: Conversa
     params: [state.request.id, state.signers.length, state.request.id, state.signers.length] },
   })
   // A traveler invitation accepted for this seat keeps it; one accepted before the host removed that person does not.
-  if (booking.lease) writer.queries.push({
+  writer.queries.push({
     query: `DELETE FROM conversation_participants AS seat WHERE seat.conversation_id = ? AND seat.organization_id = ? AND seat.role = 'guest'
       AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
       AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = seat.conversation_id AND c.user_id = seat.user_id)
@@ -642,7 +651,7 @@ export async function cancelAgreement(env: CloudflareEnv, conversation: Conversa
     }
     throw new HTTPError({ statusCode: 409, message: 'Everyone signed this document', data: { code: 'AGREEMENT_SIGNED', field: 'request_id' } })
   }
-  const removed = booking.lease ? results.at(-1)!.results as { user_id: string }[] : []
+  const removed = results.at(-1)!.results as { user_id: string }[]
   await Promise.all([
     ...removed.map(({ user_id }) => publishDashboardInvalidation(env, {
       type: 'CONVERSATION_LEAVE', organization_id: conversation.organization_id, conversation_id: conversation.id, lease_cancelled: true,
@@ -680,12 +689,12 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const legacyText = legacy ? /^([^/]+)\s+\/\s+([^/]+)$/.exec(input.typedName.trim()) : null
   const typedName = (legacyText?.[1] ?? input.typedName).trim()
   const initials = (legacyText?.[2] ?? input.initials)?.trim()
-  if (initialRequired && (!initials || initials.length > 12 || !SIGNABLE_NAME.test(initials) || !/\p{L}/u.test(initials) || /[\r\n]/u.test(initials))) {
+  if (initialRequired && (!initials || initials.length > 12 || !SIGNABLE_NAME.test(initials) || !/\p{L}/u.test(initials) || /[\r\n]/u.test(initials) || !await canDraw(env, initials))) {
     throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? booking.locale, legacy ? 'cms.lease_legacy_initials' : 'cms.lease_type_initials'),
       data: { code: 'INITIALS_REQUIRED', field: legacy ? 'typed_name' : 'initials' } })
   }
   // The signed PDF draws the name in a Noto font: Latin, Greek and Cyrillic, Thai, Korean, Japanese or Chinese.
-  if (!SIGNABLE_NAME.test(typedName)) throw new HTTPError({ statusCode: 422, message: 'Type your name in Latin, Greek, Cyrillic, Thai, Korean, Japanese or Chinese letters', data: { code: 'NAME_SCRIPT_UNSUPPORTED', field: 'typed_name' } })
+  if (!SIGNABLE_NAME.test(typedName) || !await canDraw(env, typedName)) throw new HTTPError({ statusCode: 422, message: 'Type your name in Latin, Greek, Cyrillic, Thai, Korean, Japanese or Chinese letters', data: { code: 'NAME_SCRIPT_UNSUPPORTED', field: 'typed_name' } })
   if (typedName.length < 2 || typedName.length > 120) throw new HTTPError({ statusCode: 422, message: 'Type your full name', data: { code: 'NAME_REQUIRED', field: 'typed_name' } })
   if (!agreement.can_sign && !own.signature) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
   const document = state.request ?? state.listing!
@@ -849,6 +858,20 @@ async function loadFontAssetBytes(env: CloudflareEnv, fileName: string, loaded: 
 }
 
 type AgreementTextRun = { text: string; font: PDFFont; width: number }
+
+/** Whether the signed copy's fonts have every character of what a signer typed: a saved signature cannot be typed again. */
+async function canDraw(env: CloudflareEnv, text: string): Promise<boolean> {
+  const [{ PDFDocument, StandardFonts }, { default: fontkit }] = await Promise.all([import('pdf-lib'), import('@pdf-lib/fontkit')])
+  const pdf = await PDFDocument.create()
+  pdf.registerFontkit(fontkit)
+  try {
+    await agreementTextLayout(env, pdf)(text, await pdf.embedFont(StandardFonts.Helvetica), 1)
+    return true
+  } catch (error) {
+    if (error instanceof HTTPError && (error.data as { code?: string } | undefined)?.code === 'AGREEMENT_GLYPH_UNSUPPORTED') return false
+    throw error
+  }
+}
 
 /** Per-document fonts and measured lines shared by templates, signatures and their record. */
 export function agreementTextLayout(env: CloudflareEnv, pdf: PDFDocument) {

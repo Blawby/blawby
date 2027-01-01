@@ -5,7 +5,7 @@
       <p class="text-sm text-muted">{{ t('cms.lease_ready_intro') }}</p>
       <UButton :label="t('cms.lease_open_conversation')" block size="lg" :loading="accepting" @click="acceptLease" />
       <UAlert v-if="failure" color="error" variant="soft" :description="failure" />
-      <UButton v-if="failure && signedIn" :label="t('cms.sign_out')" block color="neutral" variant="outline" :disabled="accepting" @click="switchAccount" />
+      <UButton v-if="failure && signedIn" :label="t('cms.log_out')" block color="neutral" variant="outline" :disabled="accepting" @click="switchAccount" />
     </template>
     <UAlert v-else-if="isInviteReturn && !loadedInvite" color="neutral" :title="t('cms.checking_account')" />
     <UAlert v-else-if="!token" color="error" :title="t('cms.invitation_incomplete')" />

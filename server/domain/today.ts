@@ -90,7 +90,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
   const editorHomes = input.document && input.stayEditorHomes && !taskCount ? prepareStayEditorHomes() : null
   const homePresence = input.document && !editorHomes ? stayHomesPresenceQuery(isToday) : null
   const taskMatches = taskCount?.filters.q ? taskListIdsQuery(taskCount.filters, now, input.locale ?? 'en', { wideFrom, wideTo }) : null
-  const calendar = category === 'reservation' || category === 'consultation' || category === 'class' || category === 'request'
+  const calendar = category === 'consultation' || category === 'class'
     ? prepareCalendarCapabilities({ query: org }, { sql: BATCH_VIEWER.user }, input.locale ?? 'en') : null
   const booked = bookedRecordsInRange(JOINED_VIEWER, { from, to, pending: isToday, includePayments: isToday ? 'timed-summary' : 'summary', includeStaySegments: isToday,
     includeStayTurnover: isToday ? 'both' : 'before' })
@@ -225,9 +225,25 @@ async function presentToday(
     if (!input.presentation) throw new Error('A released Today document needs the platform origin')
     return new URL(buildPostLoginUrl({ redirect: path }), platformOrigin(input.presentation.env)).href
   }
-  const taskBack = input.document ? new URLSearchParams({ back: taskCount ? taskCountPath(viewer.slug, taskCount) : workspaceTodayPath(viewer.slug, range, category) }).toString() : null
-  const taskDetail = (id: string) => taskBack === null ? null : webEditor(`${tasksPath(viewer.slug)}/${encodeURIComponent(id)}?${taskBack}`, true)
-  const conversation = (id: string) => guestConversationPath(viewer.slug, id) + (!released && taskBack !== null ? `?${taskBack}` : '')
+  const back = taskCount ? taskCountPath(viewer.slug, taskCount) : workspaceTodayPath(viewer.slug, range, category)
+  const fromToday = (to: string, query: Record<string, string> = {}) => {
+    const [path, search] = to.split('?')
+    const params = new URLSearchParams(search)
+    params.set('back', back)
+    for (const [key, value] of Object.entries(query)) params.set(key, value)
+    return `${path}?${params}`
+  }
+  const taskDetail = (id: string) => input.document ? webEditor(fromToday(`${tasksPath(viewer.slug)}/${encodeURIComponent(id)}`), true) : null
+  const conversation = (id: string, messageId?: string) => {
+    const path = guestConversationPath(viewer.slug, id)
+    return input.document && !released ? fromToday(path, messageId ? { message_id: messageId } : {}) : path
+  }
+  const jobConversation = (work: OpenWorkRow) => {
+    if (work.team_job === null) return null
+    const { conversation_id, message_id } = JSON.parse(work.team_job) as { conversation_id: string; message_id: string }
+    return conversation(conversation_id, message_id)
+  }
+  const cardDestination = (path: string) => input.document ? fromToday(path) : path
   const today = localDatesAt(now)
   const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
   const time = viewerClock(event, locale)
@@ -242,10 +258,10 @@ async function presentToday(
   // Installed Android sends only a bearer session and opens a reservation URL in its booking screen, which has no composer.
   const legacy = native || released || event !== undefined && appUsesBearerSession(event)
   const recordPath = (bookingId: string, conversationId: string | null, seated: number, readable: number) => {
-    if (!seated || !conversationId) return readable ? bookingEditorPath(viewer.slug, bookingId) : null
+    if (!seated || !conversationId) return readable ? cardDestination(bookingEditorPath(viewer.slug, bookingId)) : null
     if (legacy || !readable) return conversation(conversationId)
     const reservation = bookingConversationOrRecordPath(viewer.slug, bookingId, conversationId)
-    return taskBack === null ? reservation : `${reservation}&${taskBack}`
+    return cardDestination(reservation)
   }
   const first = (name: string | null) => name?.trim().split(/\s+/)[0] || null
   // Who booked, in the business's word: a home's guests, a law firm's client or clients.
@@ -295,7 +311,7 @@ async function presentToday(
       const card = add({ id: `class:${record.product_session_id}`, noun: 'class', order: [0, record.starts_at], bookings: [record.id], day: start,
         image_url: picture('product', record.product_id), icon: todayIcon(record.product_kind), line: null, draft: null, when: visitWhen(record.starts_at, zone), headline: '',
         to: thread ? conversation(thread)
-          : `/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`,
+          : cardDestination(`/dashboard/${encodeURIComponent(viewer.slug)}/calendar/sessions/${encodeURIComponent(record.product_session_id)}?${new URLSearchParams({ date: start, product_id: record.product_id })}`),
         destination: thread ? null : { native: 'session', title: platformText(locale, 'cms.edit_availability'), query: { product_id: record.product_id, product_session_id: record.product_session_id, date: start } },
         action: thread ? message(platformText(locale, 'cms_metadata.today.message_guests')) : { title: platformText(locale, 'cms_metadata.today.review_availability'), detail: '', icon: 'i-lucide-calendar-check' } })
       byClass.set(record.product_session_id, { card, party: record.party_size })
@@ -444,7 +460,7 @@ async function presentToday(
       // The deadline is its due day, whichever day it starts.
       const dueDay = work.due_at ? localDateAt(new Date(work.due_at), work.timezone) : null
       const due = dueDay === null ? null : dueOn(dueDay, work.timezone)
-      const team = work.team_conversation_id
+      const team = jobConversation(work)
       const action = taskNextStep({ ...facts, kind: work.kind, notes: work.notes }, locale)
       add({ id: `task:${work.id}`, noun: 'task', order: [1, at ?? ''], bookings: [], day: day ?? today(work.timezone), late: dueDay !== null && dueDay < today(work.timezone),
         when: [platformText(locale, 'cms_metadata.registry.maintenance_17ccfa'), due].filter(Boolean).join(' · '),
@@ -453,7 +469,7 @@ async function presentToday(
         // The job's conversation is where its note and photos go; the card's strip closes it.
         action: input.document && !team && !facts.assignee
           ? { ...action, title: platformText(locale, 'cms.details'), icon: 'i-lucide-wrench' } : action,
-        to: team ? conversation(team) : taskDetail(work.id), draft: null,
+        to: team ?? taskDetail(work.id), draft: null,
         done: work.assigned_to_viewer ? { path: `${taskUpdatePath(viewer.organization_id, work.id)}/complete` } : null })
       continue
     }
@@ -470,7 +486,7 @@ async function presentToday(
       if (work.kind === 'message_delivery') {
         if (!work.title) throw new Error(`Guest contact task ${work.id} names no message`)
         add({ id: `task:${work.id}`, noun: 'task', order: [1, work.booking_starts_at], bookings: [], day: today(work.timezone), when: bookedWhen, image_url: image, guest: portrait(guest, work.guest_image_url), icon: todayIcon(work.product_kind), line: place, draft: null,
-          to: webEditor(`${bookingEditorPath(viewer.slug, work.booking_id)}/guest?${taskBack ?? new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range) })}`, true),
+          to: webEditor(fromToday(`${bookingEditorPath(viewer.slug, work.booking_id)}/guest`), true),
           headline: addEmailTitle(guest, facts.service, locale), action: taskNextStep({ ...facts, kind: work.kind, unreached: plannedMessageName(work.title, locale) }, locale) })
       } else {
         const group = guestGroup(work.party_size === null ? null : work.guest_name, work.party_size ?? 1, locale, legal)
@@ -522,13 +538,13 @@ async function presentToday(
       continue
     }
     const headline = platformText(locale, 'cms_metadata.today.clean_up_after_group', { group })
-    const team = work.team_conversation_id
+    const team = jobConversation(work)
     add({
       id: `task:${work.id}`, noun: 'clean', order: cleanOrder, bookings: [], day, when: cleanWhen, late: carryover?.late,
       image_url: picture('product', work.product_id), icon: todayIcon(work.product_kind), headline: headline.charAt(0).toUpperCase() + headline.slice(1),
       line: work.booking_unit === 'nights' ? work.product_name : work.location_id === null ? platformText(locale, 'cms.online') : work.location_title,
       action: clean(false, !input.document || Boolean(team)),
-      to: team ? conversation(team) : taskDetail(work.id), draft: null,
+      to: team ?? taskDetail(work.id), draft: null,
     })
   }
 
@@ -578,14 +594,14 @@ async function presentToday(
     const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
     // Rent's line is its period; every other card's line already ends in the amount.
     const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })
-    const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(to) })
+    const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(cardDestination(to)) })
     const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
     // A deposit is not paid through a request, so a card about nothing else does not offer one.
     const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
       : !ask && refusal !== 'guest_email' ? null
         : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
           : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
-              to: webEditor(`${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range, category) })}`, true) }
+              to: webEditor(fromToday(`${bookingEditorPath(viewer.slug, bookingId)}/guest`), true) }
             : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
@@ -639,7 +655,7 @@ async function presentToday(
     add({ id: `listing:${home.product_id}`, noun: input.document ? 'listing_issue' : 'task', order: [1, home.name], bookings: [],
       day: today(home.timezone), when: null, image_url: picture('product', home.product_id),
       icon: todayIcon('stay'), headline: home.name, line: 'Airbnb',
-      action: { title, detail: '', icon: todayIcon('stay') }, to: `/dashboard/${encodeURIComponent(viewer.slug)}/products/${encodeURIComponent(home.product_id)}/publication`,
+      action: { title, detail: '', icon: todayIcon('stay') }, to: cardDestination(`/dashboard/${encodeURIComponent(viewer.slug)}/products/${encodeURIComponent(home.product_id)}/publication`),
       destination: input.document && releasedIOS ? { native: 'website-content', title, query: {} } : null, draft: null })
   }
   const quiet = cards.length === 0
@@ -671,7 +687,7 @@ async function presentToday(
   // Offered under the day's work and never counted as it. Frozen apps draw no second action, so they are not offered it.
   const announcement = input.document && range === 'today' && !released && category === undefined ? announcementView(supportingResults[3]!.results, locale) : null
   if (announcement) add({ id: announcement.id, noun: 'setup', order: [3, ''], bookings: [], day: '', when: null, image_url: null, icon: announcement.icon,
-    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: taskBack === null ? announcement.path : `${announcement.path}&${taskBack}`, destination: null, draft: null,
+    headline: announcement.title, line: announcement.detail, action: { title: platformText(locale, 'cms.write_a_post'), detail: '', icon: 'i-lucide-pencil' }, to: fromToday(announcement.path), destination: null, draft: null,
     dismiss: { path: announcementDismissPath(viewer.organization_id), label: platformText(locale, 'cms.not_now') } })
 
   const shownCards = category === undefined ? cards : cards.filter(card => todaySection(card) === category &&
@@ -680,8 +696,35 @@ async function presentToday(
   const fullScreen = (key: string, path: string) => categoryLinks.push({
     key, to: path,
   })
+  const countDestinations: Partial<Record<TodayCategory, string>> = {}
+  // Android's released Calendar reads its own agenda without the server document's date and status filters.
+  const calendarCount = (path: string) => frozenAndroid ? webEditor(fromToday(path)) : fromToday(path)
+  if (input.document && !category) {
+    const units = new Map(records.map(({ id, unit }) => [id, unit]))
+    const reservations = cards.filter(card => card.noun === 'reservation')
+    if (reservations.length) {
+      const stays = reservations.filter(card => units.get(card.bookings[0]!) === 'nights').length
+      const homes = stays >= reservations.length - stays
+      countDestinations.reservation = calendarCount(businessCalendarLink(viewer.slug, {
+        view: homes ? 'homes' : 'list',
+        [range === 'today' ? 'date' : 'from']: today(viewer.timezone),
+        ...(homes ? {} : { kinds: 'booking', status: 'confirmed', ...manage ? {} : { assigned_member_id: viewer.member_id } }),
+        ...(range === 'upcoming' ? { to: addLocalDays(today(viewer.timezone), UPCOMING_RESERVATION_DAYS) } : {}),
+      }).to)
+    }
+    if (cards.some(card => card.noun === 'request')) {
+      countDestinations.request = calendarCount(businessCalendarLink(viewer.slug, {
+        view: 'list', status: 'pending', date: today(viewer.timezone),
+      }).to)
+    }
+    const listings = cards.filter(card => card.noun === 'listing_issue')
+    if (listings.length) {
+      countDestinations.listing_issue = listings.length === 1 ? listings[0]!.to!
+        : cardDestination(catalogFilterLink(viewer.slug, 'stay').to)
+    }
+  }
   if (shownCards.length) {
-    if ((category === 'reservation' || category === 'request' || category === 'consultation' || category === 'class') && context.calendar?.default_mode) {
+    if ((category === 'consultation' || category === 'class') && context.calendar?.default_mode) {
       const units = new Map((recordResult!.results as BookedRecordInRange[]).map(({ id, unit }) => [id, unit]))
       const firstDay = (unit: 'nights' | 'slot') => shownCards.filter(card => units.get(card.bookings[0]!) === unit).map(card => card.day).sort()[0]
       const stayDay = firstDay('nights'), timedDay = firstDay('slot')
@@ -695,12 +738,6 @@ async function presentToday(
       fullScreen('cms.payments_to_collect', `/dashboard/${encodeURIComponent(viewer.slug)}/payments/unpaid`)
     } else if (category === 'follow_up' && shownCards.length === 1 && shownCards[0]?.to) {
       fullScreen(shownCards[0].id.startsWith('guest-review-feedback:') ? 'cms.guest_review_feedback' : 'cms.review', shownCards[0].to)
-    } else if (category === 'listing_issue' && administration) {
-      if (shownCards.length > 1 && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['read'] } })) {
-        fullScreen('cms.homes', catalogFilterLink(viewer.slug, 'stay').to)
-      } else if (shownCards.length === 1 && shownCards[0]?.to && await roleAllows({ organizationId: viewer.organization_id, role: viewer.role, permissions: { products: ['update'] } })) {
-        fullScreen('cms.listing_status', shownCards[0].to)
-      }
     }
   }
   const plan = todaySections(shownCards, range, locale, category)
@@ -752,7 +789,7 @@ async function presentToday(
   const document = input.document ? {
     screen: (await import('~/server/utils/agenda-layout')).businessTodayScreen(
       viewer.organization_id, viewer.slug, range, feed, notification, locale, [...cleaningAssignments.values()], plan.sections,
-      context.editorHomes, new Date(staleAt).toISOString(), { released, category, categoryLinks,
+      context.editorHomes, new Date(staleAt).toISOString(), { released, category, categoryLinks, countDestinations,
         tasksUrl: category ? undefined : webEditor(tasksPath(viewer.slug) + (range === 'upcoming' ? '?range=upcoming' : '')),
         taskControls: taskCount && taskCountControls(viewer.slug, viewer.vertical, locale, taskCount, released ? webEditor : undefined),
       },

@@ -274,13 +274,16 @@ export async function loadConversationPage(
 }
 
 /** A conversation page's one statement: the authorized conversation with its window of messages, and how its row reads for the reader. */
-export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date()) {
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date(), messageId?: string) {
   const head = window.before === null
   const workspace = organizationId !== undefined
   const access = conversationAccessQuery(userId, conversationId, organizationId)
-  const historyQuery = conversationHistorySql(window, {
-    query: workspace ? '1' : `(c.viewer_role = 'member' OR ${guestVisibleSql('m', 'c.user_id = c.viewer_user_id')})`,
-  }, 'c')
+  const visible = workspace ? '1' : `(c.viewer_role = 'member' OR ${guestVisibleSql('m', 'c.user_id = c.viewer_user_id')})`
+  const historyQuery = conversationHistorySql(window, { query: visible }, 'c')
+  // An assignment post can be older than the first page. Read it in the same authorized window without moving the Earlier messages cursor.
+  const focused = head && messageId ? conversationHistorySql({ before: null, limit: 1 }, {
+    query: `${visible} AND c.kind = 'team' AND m.id = ?`, params: [messageId],
+  }, 'c') : null
   const header: BatchQuery = {
     query: `WITH authorized AS MATERIALIZED (${access.query})
       SELECT c.*, ord.number AS order_number, CASE WHEN b.id IS NOT NULL THEN booked.kind END AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
@@ -386,7 +389,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
         ${head ? 'COALESCE(b.location_id, CASE WHEN b.id IS NOT NULL THEN home.location_id END, c.location_id)' : 'NULL'} AS place_location_id,
         -- The window of messages, read beside the conversation it is authorized for.
-        (${rowsJson({ ...historyQuery, order: 'sequence' })}) AS history_rows
+        (${rowsJson({ ...historyQuery, order: 'sequence' })}) AS history_rows${focused ? `, (${rowsJson(focused)}) AS focused_row` : ''}
       FROM authorized c
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
@@ -396,18 +399,20 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       ${head ? 'LEFT JOIN product_sessions session ON session.organization_id = c.organization_id AND session.id = c.product_session_id' : ''}
       LEFT JOIN products booked ON booked.organization_id = c.organization_id AND booked.id = ${head ? 'COALESCE(b.product_id, channel.product_id, session.product_id)' : 'b.product_id'}
       ${head ? 'LEFT JOIN product_stay_configs home ON home.organization_id = booked.organization_id AND home.product_id = booked.id' : ''}`,
-    params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
+    params: [...(access.params ?? []), ...(historyQuery.params ?? []), ...(focused?.params ?? [])],
   }
   // The first page reads its owed work against one clock.
   const queries: BatchQuery[] = [head ? withClock(now, header) : header]
   return { queries, read }
 
   async function read(db: DbClient, env: MediaLinkEnv, [headerRows]: D1Result[], userId: string): Promise<ConversationPage | ConversationEntriesPage> {
-    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext & { history_rows: string }) | undefined
+    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext & { history_rows: string; focused_row?: string }) | undefined
     if (!context) conversationAccessDenied()
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
     const messageRows = JSON.parse(context.history_rows) as HistoryRow[]
-    const history = await projectConversationHistory(env, messageRows, window.limit)
+    const focus = context.focused_row === undefined ? undefined : (JSON.parse(context.focused_row) as HistoryRow[])[0]
+    if (focused && !focus) throw new HTTPError({ statusCode: 404, statusMessage: 'Message not found in this conversation' })
+    const history = await projectConversationHistory(env, messageRows, window.limit, focus)
     const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
     const work = context.work === null ? [] : JSON.parse(context.work) as (ConversationJob & { kind: TaskKind; starts_at: string | null })[]

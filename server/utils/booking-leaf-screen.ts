@@ -77,7 +77,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
-    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
+    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], change ? 'change' : 'document')
 }
 
@@ -127,7 +127,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
   const requestedBack = query.get('back')
-  const back = (leaf === 'guest' ? workspaceTodayBack(slug, requestedBack) : undefined)
+  const back = workspaceTodayBack(slug, requestedBack)
     ?? bookingScreenBase(event, slug, bookingId, requestedBack)
   const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
     ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
@@ -260,6 +260,10 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const stay = night?.total_minor !== undefined && !isChannelManagedStay(night) ? night : null
     const session = timed?.balance ? timed : null
     const rentAction = query.get('rent_action')
+    const todayBack = workspaceTodayBack(slug, requestedBack)
+    const reservation = todayBack ? bookingEditorPath(slug, bookingId) : back
+    const paymentAddress = (options: Record<string, string> = {}) =>
+      childAddress(reservation, 'payment', todayBack ? { ...options, back: todayBack } : options)
     const { row: owing, ask = null, asked = null } = asking ?? {}
     const guest = stayGuestFirstName(night?.guest_name ?? null) ?? platformText(locale, 'cms_metadata.today.the_guest')
     const requestFrom: CatalogScreenDocument['intro'] = night && 'home' in read ? { title: t('request_money'), rows: [{ id: 'guest', ...(night.guest_name ? { avatar: true as const, avatar_name: night.guest_name } : {}), image: ('guest_image_url' in night ? night.guest_image_url : null) ?? null, label: guest,
@@ -304,7 +308,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
             label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: least }) : t('request_money_at_least', { value_1: least }) } }) },
         { key: 'note', label: t('note'), hint: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
           character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true },
-      ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment', { rent_action: 'history' }) },
+      ], { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: paymentAddress({ rent_action: 'history' }) },
       { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [
         { id: 'request', title, progress: '', fields: ['amount_minor', 'note'], next_label: t('next') },
         { id: 'review', title, progress: '', back_label: t('back'), fields: [], review: {
@@ -330,7 +334,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
           min: 2, max: 31, optional: true, omit_empty: true, visible_when: [contractual] },
         { key: 'rent_second_amount_minor', label: t('rent_second_amount'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency),
           value: schedule?.second_amount_minor ? minorAmountToMajor(schedule.second_amount_minor, currency) : '', optional: true, omit_empty: true, visible_when: [contractual] },
-      ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: stay.version }, return_to: childAddress(back, 'payment') },
+      ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: stay.version }, return_to: paymentAddress() },
       { lead: t('confirm_lease_terms_help') })
     }
     if (lease && stay && periods && (rentAction === 'autopay' || rentAction === 'collection')) {
@@ -352,7 +356,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         }),
       }, { key: 'reviewed', label: t('rent_reviewed'), kind: 'toggle', value: 'false', accepted_value: 'true' }],
       { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation: autopay ? 'invite_autopay' : 'collect_in_blawby',
-        review_key: await rentReviewKey(stay.version, periods) }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment') },
+        review_key: await rentReviewKey(stay.version, periods) }, idempotency_key: 'idempotency_key', return_to: paymentAddress() },
       { lead: t(autopay ? 'rent_autopay_invitation_help' : 'collect_rent_in_blawby_help'), save_label: title, rows: [
         ...periods.map(period => ({
           id: period.period_start, label: date(period.due_on),
@@ -396,19 +400,19 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       } else if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && periods?.some(period => open(period) > 0)) {
         const setupQuery = { rent_action: 'collection' }
         actions.push({ id: 'rent-collect-blawby', label: t('collect_rent_in_blawby'),
-          to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
+          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
       if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at && !requestOpen) {
         const setupQuery = { rent_action: 'autopay' }
         actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay && !settings.autopay.requested_minor ? t('rent_autopay_invitation_pending') : undefined,
-          to: childAddress(back, 'payment', setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
+          to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', setupQuery) } })
       }
       if (autopayOn || settings.autopay && !settings.autopay.requested_minor) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))
     }
     if (canConfirm && !selected && !autopayOn && !settings.rent_schedule?.stopped_on) {
       const termsQuery = { rent_action: 'terms' }
       actions.push({ id: 'rent-lease-terms', label: t('confirm_lease_terms'),
-        to: childAddress(back, 'payment', termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })
+        to: paymentAddress(termsQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', termsQuery) } })
     }
     const months = periods ? [
       ...periods.map(period => ({ value: period.period_start, label: t('value_1_value_2_left', { value_1: formatCalendarDate(period.due_on, locale), value_2: formatMinorAmount(open(period), currency, locale) }),

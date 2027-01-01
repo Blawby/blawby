@@ -64,7 +64,7 @@ export function businessTodayScreen(
   sections: readonly TodayHeadingSection[],
   stayEditorHomes: StayHomeCore[] | null,
   staleAt: string,
-  { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
+  { released, category, categoryLinks, countDestinations, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; countDestinations: Partial<Record<TodayCategory, string>>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
@@ -107,8 +107,11 @@ export function businessTodayScreen(
     const children = parts.map((part, index): Node => {
       const partId = `${id}:${part.category ?? index}`
       if (!part.category) return released ? text(partId, part.text, 'count_literal') : { id: partId, kind: 'text', text: part.text }
-      const link = { accessibility_label: part.text,
-        action: { kind: 'route' as const, presentation: 'page' as const, ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) } }
+      const to = countDestinations[part.category]
+      const action = to
+        ? /^https?:\/\//.test(to) ? { kind: 'route' as const, presentation: 'external' as const, to } : route(to, 'website-content')
+        : { kind: 'route' as const, presentation: 'page' as const, ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) }
+      const link = { accessibility_label: part.text, action }
       return released
         ? { ...group('column', partId, 'count_link', [text(partId + ':words', part.text, 'count_literal'), { id: partId + ':rule', kind: 'divider', style: 'count_rule' }]), ...link }
         : { id: partId, kind: 'text', text: part.text, ...link }

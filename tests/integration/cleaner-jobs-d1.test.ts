@@ -590,7 +590,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const card = fixerToday.cards.find(item => item.id === `task:${ac.id}`)
     const repairBack = `/dashboard/${ORG}`
     assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path],
-      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
+      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack, message_id: post.id })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
     const sections = fixerToday.document?.screen.layout.body.children
     assert.equal(sections?.find(node => node.id === 'today-title')?.text, 'You have 1 task')
     const cards = sections?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
@@ -1404,6 +1404,24 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const ordinaryAfterMove = await getTask(db, ownerViewer, ordinary.id, atOrdinaryMove)
     assert.deepEqual([ordinaryAfterMove.due_at, ordinaryAfterMove.sheet.checkin?.guest], [at(day(49), '15:00').toISOString(), 'Ren · 1 guest'])
     assert.equal(ordinaryAfterMove.checklist?.items.find(item => item.title === 'Bath towels')?.required, 1)
+    // The same cleaner has two jobs for the moved stay in one conversation. Each card points to its own active post.
+    await queue.drain(env, 'stay.changed')
+    await queue.drain(env, 'jobs.changed')
+    const moveClean = await taskRow(`turnover:${movedIn.id}:${cabin.id}:${day(49)}`)
+    const checkoutClean = await taskRow(`turnover:${movedIn.id}`)
+    assert.ok(moveClean && checkoutClean)
+    const sharedThreads = (await teamThreads(cook)).filter(thread => thread.booking_id === movedIn.id)
+    assert.equal(sharedThreads.length, 1)
+    const sharedPath = `/dashboard/${ORG}/messages/${sharedThreads[0]!.id}`
+    const sharedPage = await conversationPageFor(db, env, cook, sharedThreads[0]!.id)
+    for (const [task, range] of [[moveClean, 'today'], [checkoutClean, 'upcoming']] as const) {
+      const messageId = Object.entries(sharedPage.job_actions ?? {}).find(([, taskId]) => task.id === taskId)?.[0]
+      assert.ok(messageId)
+      const { cards } = await readToday({ slug: ORG, userId: cook.userId, range, now: atOrdinaryMove, document: true })
+      const destination = cards.find(card => card.id === `task:${task.id}`)?.to
+      const back = `/dashboard/${ORG}${range === 'upcoming' ? '?range=upcoming' : ''}`
+      assert.equal(destination, `${sharedPath}?${new URLSearchParams({ back, message_id: messageId })}`)
+    }
     const moverReplay = await executeBatch(db, [turnoverTaskIdsQuery(ORG, movedIn)])
     assert.ok(moverReplay[0]?.results.some(row => row.changed_task_id === ordinary.id), 'redelivery sees the checkout clean preceding an in-house arrival')
     assert.equal((await getTask(db, ownerViewer, oldHomeClean.id, atOrdinaryMove)).due_at, at(day(48), '15:00').toISOString())

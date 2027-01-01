@@ -243,7 +243,7 @@ const SPECIAL = ([
       [`${root}/:conversation_id/quick-replies/manage`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), manage: true, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
       [`${root}/:conversation_id/quick-replies/manage/:template_id`, (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { under: under(context) }).endpoint, slug)],
       [`${root}/:conversation_id/scheduled`, (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
-      [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
+      [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {}, ...context.query.message_id ? { message_id: context.query.message_id } : {} }), slug)],
     ] satisfies Array<[string, Special]>
   }),
   ['messages/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams(context.query as Record<string, string>)).document.endpoint, slug)],
@@ -406,10 +406,10 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     // The conversation owns its return to Today. Its reservation uses the same document as Show reservation.
     if (entry.meta?.thirdPane) query.delete('back')
     // Every screen of a reservation returns to the reservation it was opened from: the booking's own page, the Calendar's or the conversation's pane.
-    // Today opens these two itself and is where they return.
     const depth = entry.path.split('/').length - entry.path.split('/').indexOf(':record_id') - 1
     const reservation = context.path.split('/').slice(0, -depth).join('/')
-    const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(reservation, query, entry.query)
+    const fromToday = params.conversation_id ? undefined : workspaceTodayBack(slug!, query.get('back'))
+    const back = fromToday ?? screenAddress(reservation, query, [...entry.query ?? [], 'back'])
     if (entry.component === 'agreement') {
       return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
     }
@@ -419,7 +419,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
       : bookingScreenEndpoint(slug!, bookingId, leaf, { ...scope,
         from: leaf === 'change' ? change_from : leaf === 'extension' ? extension_from : undefined,
-        back: leaf === 'detail' ? screenAddress(context.path, query, ['pane']) : back })
+        back: leaf === 'detail' ? screenAddress(context.path, query, ['pane', 'back']) : back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -527,13 +527,17 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
       if (length === segments.length) return []
       continue
     }
-    const { route, flags, under, over, fromParent } = resolved
+    const { route, flags, under, fromParent } = resolved
+    const todayBack = route.org && length > 2 && length === segments.length && segments[2] !== 'messages'
+      ? workspaceTodayBack(route.org, target.searchParams.get('back')) : undefined
+    const over = todayBack ?? resolved.over
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
     const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
     if ((flags.sheet || fromParent) && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     for (const key of flags.query ?? []) target.searchParams.delete(key)
+    if (todayBack && resolved.over !== todayBack) target.searchParams.delete('back')
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under === null) break
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)

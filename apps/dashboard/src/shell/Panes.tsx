@@ -314,7 +314,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const capped = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : column
   const maxWidth = !capped ? undefined : capped === 'record' ? COLUMN.record : at('lg', undefined, COLUMN[capped])
   const gutter = at('sm', 16, 24)
-  const backTo = head?.back_to ?? up
+  const backTo = level.over ?? head?.back_to ?? up
   const large = at('lg', 24, 32)
   // A title takes focus only to move the keyboard into its pane; it is no control, so it draws no focus ring, as the sheet's own frame does not.
   const heading = { color: ink.text, outlineStyle: 'solid' as const, outlineWidth: 0, fontWeight: '600' as const }
@@ -398,9 +398,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
-  const closeControl = (sheetable || aside || leaf && head?.in_steps) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  const closeControl = (sheetable || aside || leaf && (head?.in_steps || level.over)) && labels && exit ? <Round ink={ink} fill={roundFill} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // A panel and a form in steps close at every width; any other leaf only where it is a sheet.
-  const closeShown = aside || head?.in_steps ? 'flex' : sheet
+  const closeShown = aside || head?.in_steps || level.over ? 'flex' : sheet
   const close = closeControl && closeShown !== 'flex' ? <View style={{ display: closeShown }}>{closeControl}</View> : closeControl
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
@@ -530,7 +530,6 @@ const overPlace = (at: ReturnType<typeof useAt>): ViewStyle => ({ top: 0, margin
 const stepOf = (head: Head | undefined, exit: string | null) =>
   !head?.stale && head?.back_to && exit && head.back_to.split('?')[0] !== exit.split('?')[0] ? head.back_to : null
 
-const conversationBackOf = (level: DashboardLevel | undefined) => level?.id === CONVERSATION_LEVEL_ID ? level.over : undefined
 
 /**
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
@@ -628,8 +627,8 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   }
   const end = levels.length - 1
   const last = levels[end]
-  const conversationBack = conversationBackOf(last)
-  const backdrop = conversationBack === undefined ? last?.over : undefined
+  const opener = last?.over
+  const backdrop = opener && levels.some(level => level.path === opener.split('?')[0]) ? opener : undefined
   const active = levels[foreground]
   const activeHead = active && headFor(active)
   const scope = active?.org ? organizationName : undefined
@@ -690,7 +689,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
       frame={native ? inside : frameOf(index)} addressed={index === end} foreground={index === foreground}
       interactive={!hidden && shown && (dialog ? index === arrangement.sheet : arrangement.inline.includes(index))}
-      backShown={modal || conversationBackOf(level) !== undefined || (firsts[1] && firsts[2]) ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
+      backShown={modal || level.over !== undefined || (firsts[1] && firsts[2]) ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
       up={upOf(index)} exit={exitOf(index)}
       besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} route={index < end ? backdrop ?? url : url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier ?? pending} served={served !== undefined}
@@ -732,7 +731,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
 
   const exit = lastLeaf ? exitOf(end) : null
   const hardwareBack = native && !hidden
-    ? conversationBack ?? (dialog || last?.aside || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
+    ? last?.over ?? (dialog || last?.aside || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
     : null
   useEffect(() => {
     // A linked conversation or sheet can name a return address different from the preceding visit.

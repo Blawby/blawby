@@ -7,11 +7,12 @@ import { responseStatus } from '../../../../shared/error-telemetry'
 
 interface Held { value: unknown; opened: number; presented: boolean }
 interface Reading { promise: Promise<unknown>; controller: AbortController; discard(): void; waiting: number; speculative: boolean }
-interface SelectedNightsRefresh { origin: symbol; summary: string; grid: string }
-type ChangeListener = (scope: DocumentChange, paired?: SelectedNightsRefresh) => void
+interface SelectedNightsRefresh { summary: string; grid: string }
+interface LocalChange { origin: symbol; returnTo?: string; paired?: SelectedNightsRefresh }
+type ChangeListener = (scope: DocumentChange, local?: LocalChange) => void
 const changes = new Set<ChangeListener>()
-export function changeDocuments(scope: DocumentChange, paired?: SelectedNightsRefresh) {
-  for (const listener of changes) listener(scope, paired)
+export function changeDocuments(scope: DocumentChange, local?: LocalChange) {
+  for (const listener of changes) listener(scope, local)
 }
 export function subscribeChanges(listener: ChangeListener) { changes.add(listener); return () => { changes.delete(listener) } }
 
@@ -135,7 +136,7 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     const calendar = url.searchParams.get('calendar')
     const grid = calendar && resolveDashboardRoute(calendar)
     if (!grid || !scope.documents.includes(grid.documentPath) || ![...listeners].some(listener => listener.path === grid.documentPath)) return
-    return { origin, summary: summaryPath, grid: grid.documentPath }
+    return { summary: summaryPath, grid: grid.documentPath }
   }
 
   function refreshSelectedNights({ summary, grid }: SelectedNightsRefresh) {
@@ -239,14 +240,18 @@ export function createDocuments(request: () => DashboardHost['request'], report:
     changed(scope: DocumentChange, returnTo?: string) {
       const paired = selectedNightsRefresh(scope, returnTo)
       const change = paired && !scope.documents.includes(paired.summary) ? { ...scope, documents: [...scope.documents, paired.summary] } : scope
-      changeDocuments(change, paired)
+      changeDocuments(change, { origin, returnTo, paired })
       return change
     },
     connect() {
-      if (!connections++) disconnect = subscribeChanges((scope, paired) => {
+      if (!connections++) disconnect = subscribeChanges((scope, local) => {
         store.invalidate(scope)
-        if (paired?.origin === origin) refreshSelectedNights(paired)
-        store.refresh(scope)
+        const own = local?.origin === origin ? local : undefined
+        if (own?.paired) refreshSelectedNights(own.paired)
+        // After deleting an article, the pane behind its settings is still mounted while the Blog opens.
+        const returning = own?.returnTo ? new Set(resolveDashboardLevels(own.returnTo, lists).map(level => level.documentPath)) : undefined
+        if (own?.paired) returning?.add(own.paired.grid)
+        store.refresh(scope, returning)
       })
       return () => { if (!--connections) { disconnect?.(); disconnect = undefined; closeOpening() } }
     },
@@ -298,9 +303,9 @@ export function createDocuments(request: () => DashboardHost['request'], report:
         outdated?.discard()
       }
     },
-    refresh(scope: DocumentChange) {
+    refresh(scope: DocumentChange, returning?: ReadonlySet<string>) {
       for (const listener of listeners) {
-        if (listener.id !== scope.writer && affectedDocument(scope, listener.path)) listener.refresh()
+        if (listener.id !== scope.writer && (!returning || returning.has(listener.path)) && affectedDocument(scope, listener.path)) listener.refresh()
       }
     },
     subscribe(id: symbol, path: string, refresh: () => void) {

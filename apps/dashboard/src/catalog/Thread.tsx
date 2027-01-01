@@ -169,7 +169,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [unsent, setUnsent] = useState<SendAttempt[]>([])
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const nearEnd = useRef(!data.message_id)
-  const focusedMessage = useRef<React.ComponentRef<typeof View>>(null)
+  const focusedMessage = useRef<Pick<React.ComponentRef<typeof View>, 'measureLayout'>>(null)
+  const attachFocusedMessage = useCallback((node: typeof focusedMessage.current) => { focusedMessage.current = node }, [])
+  const focusRef = (id: string) => id === data.message_id ? attachFocusedMessage : undefined
   const revealedMessage = useRef<string>(undefined)
   const revealMessage = () => {
     const messageId = data.message_id
@@ -522,7 +524,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const team = conversation.kind === 'team'
     const person = first.author_user_id === null ? undefined : conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
-      ? <View key={entry.id} testID="conversation-job-card" ref={entry.id === data.message_id ? focusedMessage : undefined} style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
+      ? <View key={entry.id} testID="conversation-job-card" ref={focusRef(entry.id)} style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
         {/* The job's state follows its name in the same words' colour; a job nobody has accepted has none to say. */}
         <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{[L('cms.job'), entry.job_status === 'done' ? L('cms.done') : entry.job_status === 'cancelled' ? L('cms.cancelled') : entry.job_status === 'skipped' ? L('cms.skipped')
@@ -533,7 +535,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {page.job_actions?.[entry.id] && !page.job_responses?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
         {renderNotificationFailures(entry, row.mine)}
       </View>
-      : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
+      : <Text key={entry.id} ref={focusRef(entry.id)} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
     const face = airbnbSupport && first.side === 'guest' ? supportFace : { name: first.author, image: person?.image ?? null }
     return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
@@ -551,7 +553,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
               } }] : []),
             ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
           ]
-        return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
+        return <View key={entry.id} ref={focusRef(entry.id)} collapsable={entry.id === data.message_id ? false : undefined} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
         {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><View role="img" accessibilityLabel={face.name}><Avatar label={face.name} image={face.image} ink={ink} size={32} /></View></View>}
@@ -626,7 +628,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
       </View> : null}
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
-        : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
+        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>

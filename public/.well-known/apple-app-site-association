@@ -4,6 +4,7 @@
       {
         "appIDs": ["WDXU8XZ7J6.com.krabiclaw.app"],
         "components": [
+          { "/": "/dashboard" },
           { "/": "/dashboard/*" },
           { "/": "/accept-invitation/*" },
           { "/": "/auth/team-notification/*" }

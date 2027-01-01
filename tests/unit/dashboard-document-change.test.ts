@@ -313,6 +313,33 @@ test('a refused background refresh evicts the held screen for each terminal stat
   }
 })
 
+test('deleting an article refreshes the Blog without rereading the article behind its settings', async () => {
+  const blog = '/dashboard/fixture/website/blog'
+  const levels = resolveDashboardLevels(`${blog}/draft/settings`)
+  const settings = levels.at(-1)!
+  const article = levels.at(-2)!.documentPath
+  const index = resolveDashboardLevels(blog).at(-1)!.documentPath
+  const reads: string[] = []
+  const store = createDocuments(() => async path => {
+    reads.push(path)
+    return { path }
+  }, unexpectedReport)
+  store.seed({ [article]: { path: article }, [index]: { path: index } })
+  const refreshed: Promise<unknown>[] = []
+  const disconnect = store.connect()
+  const unsubscribe = [article, index].map(path => store.subscribe(Symbol(), path, () => { refreshed.push(store.read(path)) }))
+  try {
+    store.changed(writeDocuments(settings, levels.slice(0, -1), 'fixture'), blog)
+    await Promise.all(refreshed)
+    assert.deepEqual(reads, [index])
+    assert.equal(store.held(article), undefined)
+    assert.deepEqual(store.held(index), { path: index })
+  } finally {
+    unsubscribe.forEach(stop => stop())
+    disconnect()
+  }
+})
+
 test('a product write expires its calendar and catalog filters within its workspace', () => {
   const calendar = (product_id?: string, org = 'fixture') => businessCalendarLink(org, { product_id }).document.endpoint
   const change = { documents: [calendar('first-product'), '/api/dashboard/catalog?org=fixture&document=true'] }

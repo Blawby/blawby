@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
-import { apiPath, networkFetch } from '@blawby/dashboard/host'
+import { apiPath, networkFetch, Said } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
 
 function readScope() {
@@ -108,7 +108,11 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   if (!response.ok) {
     const failure: Error & typeof responseDetails & { field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), responseDetails)
     if (isJson) {
-      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; code?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      // #2381: The media and avatar routes write this refusal for the photo editor.
+      if (response.status === 503 && value?.code === 'IMAGE_UPLOAD_UNAVAILABLE' && typeof value.error === 'string') {
+        throw Object.assign(new Said(value.error), responseDetails, { code: value.code })
+      }
       const message = value?.message ?? value?.error
       if (typeof message === 'string' && message.trim()) { failure.message = message; failure.worded = true }
       // An HTTPError names the field in its data; a JSON response names it beside its error.

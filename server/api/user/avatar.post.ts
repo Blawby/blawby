@@ -8,7 +8,7 @@
 
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { createAuth, getAuthSession } from '~/server/utils/auth'
-import { assertCloudflareImagesConfigured, deleteImage, deleteImageOwnedBy, uploadImageBuffer } from '~/server/utils/cloudflare-images'
+import { cloudflareImagesConfigured, deleteImage, deleteImageOwnedBy, imageUploadUnavailableResponse, uploadImageBuffer } from '~/server/utils/cloudflare-images'
 import { sniffMediaMimeType, POSTER_IMAGE_MIME_TYPES } from '~/server/utils/media-mime'
 
 import { ACCOUNT_AVATAR_MAX_BYTES } from '~/shared/account-screen'
@@ -17,7 +17,6 @@ export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
   const session = await getAuthSession(event, env)
   if (!session?.user?.id) return jsonResponse({ error: 'Authentication required' }, { status: 401 })
-  assertCloudflareImagesConfigured(env)
 
   const form = await readFormData(event)
   const file = form.get('file')
@@ -28,8 +27,9 @@ export default defineHandler(async (event) => {
   const buffer = new Uint8Array(await file.arrayBuffer())
   const mimeType = sniffMediaMimeType(buffer)
   if (!POSTER_IMAGE_MIME_TYPES.has(mimeType)) {
-    return jsonResponse({ error: 'Upload a JPEG, PNG, WebP, AVIF or GIF image' }, { status: 415 })
+    return jsonResponse({ error: 'Upload a JPEG, PNG, WebP or GIF image' }, { status: 415 })
   }
+  if (!cloudflareImagesConfigured(env)) return imageUploadUnavailableResponse()
 
   // The filename is this account's id, so ownership can be checked against
   // Cloudflare later rather than guessed from a URL a client can set.

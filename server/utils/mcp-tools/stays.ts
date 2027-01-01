@@ -1,3 +1,6 @@
+import { CONDITION_KINDS, CONDITION_PHOTO_LIMIT, CONDITION_RATINGS, type ConditionKind } from '~/shared/condition-report'
+import { conditionReportView, missingReport, readConditionReports } from '~/server/domain/condition-reports'
+import { saveConditionReport } from '~/server/domain/condition-report-invitations'
 import { negotiatePlatformLocale } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -13,7 +16,7 @@ import { STAY_MAP_SHARING_MODES, stayAmenities, stayCancellationPolicies, stayCh
 import { MAX_STAY_BEDS_PER_TYPE, stayBedTypes, stayPhotoRoomTypes } from '~/shared/stay-photos'
 import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
 import { deleteSeasonalRule, listSeasonalRules, saveSeasonalRule } from '~/server/domain/seasonal-rules'
 import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
@@ -283,7 +286,18 @@ export function nightBookingMutation(stay: StayDetail, extension?: StayExtension
     ...extension && { extension, total_minor: stay.total_minor, monthly_rate_minor: stay.monthly_rate_minor } }
 }
 
+const conditionScope = { booking_id: stayId, kind: { type: 'string', enum: CONDITION_KINDS } }
+const conditionResult = { type: 'object', properties: { report: { type: ['object', 'null'] }, rooms: { type: 'array', items: { type: 'object' } },
+  tenants: { type: ['array', 'null'], items: { type: 'object' } }, photo_urls: { type: 'object' }, proposed_deductions: { type: 'array', items: { type: 'object' } } }, required: ['report', 'rooms', 'tenants', 'photo_urls', 'proposed_deductions'] }
+
 export const STAYS_TOOLS: McpToolDefinition[] = [
+  organizationTool({ name: 'get_lease_condition_report', domain: 'stays', minimumRole: 'member', description: 'Read a lease inspection, the available rooms and tenants, and suggested deductions for a submitted move-out report. Compare by room and item with the move_in report.',
+    inputSchema: conditionScope, required: ['booking_id', 'kind'], outputSchema: conditionResult }),
+  organizationTool({ name: 'save_lease_condition_report', domain: 'stays', minimumRole: 'member', description: 'Change a lease inspection. Start with select_tenants (version 0 for a new report), confirm_spaces, save_item for each item, then submit to lock the report and email the chosen tenants. Use the version returned by the last read. Use remove_item for an item the room does not have. Removing a room deletes its saved item conditions. Photos must be uploaded in the report screen.',
+    inputSchema: { ...conditionScope, action: { type: 'string', enum: ['select_tenants', 'confirm_spaces', 'save_item', 'remove_item', 'submit'] }, version: { type: 'integer', minimum: 0 },
+      tenant_keys: { type: 'array', items: text, minItems: 1 }, rooms: { type: 'array', items: text, minItems: 1 }, room: text, item: text, name: { ...text, maxLength: 100 },
+      rating: { type: 'string', enum: CONDITION_RATINGS }, note: { ...nullableText, maxLength: 2000 }, cost_minor: { ...minor, type: ['integer', 'null'] },
+      photo_ids: { type: 'array', items: text, maxItems: CONDITION_PHOTO_LIMIT } }, required: ['booking_id', 'kind', 'action', 'version'], outputSchema: conditionResult }),
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
   organizationTool({ name: 'record_stay_payment', title: 'Record an offline payment or refund', domain: 'stays', minimumRole: 'admin', description: 'Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.',
@@ -330,6 +344,17 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
     tool: toolName, oauth_client_id: organization.oauthClientId ?? null,
   }
   switch (toolName) {
+    case 'get_lease_condition_report':
+    case 'save_lease_condition_report': {
+      const bookingId = requiredString(args, 'booking_id')
+      const kind = requiredString(args, 'kind') as ConditionKind
+      if (!CONDITION_KINDS.includes(kind)) throw missingReport()
+      await assertAssignedBookingAccess(db, { ...memberAccessPrincipal(organization.membership, { env }), bookingId, action: 'update' })
+      const read = toolName === 'save_lease_condition_report'
+        ? await saveConditionReport(env, access.organizationId, access.actorId, bookingId, kind, args)
+        : await readConditionReports(db, access.organizationId, bookingId)
+      return conditionReportView(env, read, kind)
+    }
     case 'get_stay_calendar': return readHomeCalendar(db, access, { productId: requiredString(args, 'product_id'), from: args.from, to: args.to })
     case 'update_home_rooms': {
       const home = await saveStayPhotoRooms(db, env, access, requiredString(args, 'product_id'), { rooms: args.rooms, removed_room_ids: args.removed_room_ids })

@@ -1,3 +1,8 @@
+import { PDFDocument } from 'pdf-lib'
+import { acknowledgeConditionReport, conditionReportToken, readTenantConditionReport } from '../../server/domain/condition-report-invitations.ts'
+import { changeConditionReport, proposedDeductions, readConditionReports, uploadConditionPhoto } from '../../server/domain/condition-reports.ts'
+import { finishLease } from '../../server/domain/lease-terms.ts'
+import { createStayPhotoRoom } from '../../server/domain/stays.ts'
 import { readFile } from 'node:fs/promises'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
@@ -20,7 +25,7 @@ import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/ho
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
-import { readBookingAgreement } from '../../server/domain/agreements.ts'
+import { readBookingAgreement, storeAgreement } from '../../server/domain/agreements.ts'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
@@ -74,7 +79,7 @@ import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/re
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { prepareHomesQuote } from '../../server/utils/billing.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, membershipByIdQuery, resolveMembership, resolveOrganizationMembership, withViewer } from '../../server/utils/member-access.ts'
-import { assertConversationAccess } from '../../server/domain/conversations.ts'
+import { assertConversationAccess, readConversation } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
@@ -3599,6 +3604,113 @@ test('an arrival is readied by the preceding confirmed stay’s clean while a re
     assert.equal(declined.ok, true)
     assert.equal((await getStay(db, manager, held.id)).status, 'cancelled')
     assert.equal((await getStay(db, manager, arriving.id)).readiness?.task_id, clean)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+async function signedLease(db: D1Database, env: CloudflareEnv, productId: string) {
+  await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
+  const stay = await createStay(db, env, manager, { ...guest, total_minor: undefined, monthly_rate_minor: 120000, product_id: productId,
+    idempotency_key: 'signed-lease', check_in_date: '2026-11-01', check_out_date: '2027-02-01' })
+  const seat = await db.prepare("SELECT id FROM conversations WHERE booking_id = ? AND kind = 'booking'").bind(stay.id).first<{ id: string }>()
+  assert.ok(seat)
+  const conversation = await readConversation(db, ORG, seat.id)
+  assert.ok(conversation)
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  await storeAgreement(env, conversation, { userId: OWNER, name: 'Host' }, new File([new Uint8Array(await pdf.save())], 'lease.pdf', { type: 'application/pdf' }))
+  return { stay, conversation }
+}
+
+test('a tenant acknowledges a submitted condition snapshot and move-out retains the matching item for deductions', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const product = await home(db, env, { name: 'Lease test', location: 'cabin-site' })
+    const { room } = await createStayPhotoRoom(db, env, manager, product.id, { type: 'bedroom' })
+    const { stay } = await signedLease(db, env, product.id)
+    const tenantKey = `email:${guest.guest_email}`
+    const initial = await readConditionReports(db, ORG, stay.id)
+    assert.deepEqual(initial.rooms.map(space => space.id), [room.id])
+    const token = await conditionReportToken(env, initial, 'move_in', tenantKey)
+    assert.equal((await readTenantConditionReport(env, token)).report, null)
+    const review = async (kind: 'move_in' | 'move_out', damaged: boolean) => {
+      await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'select_tenants', version: 0, tenant_keys: [tenantKey] })
+      const chosen = await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'confirm_spaces', version: 1, rooms: [room.id] })
+      const draft = chosen.reports.find(report => report.kind === kind)!
+      assert.ok(draft.items.some(item => item.item === 'walls'))
+      const pixels = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#f0a' } }).avif().toBuffer()
+      const photo = damaged ? await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'damage.avif', { type: 'image/avif' })) : null
+      let version = draft.version
+      for (const item of draft.items) {
+        const damage = damaged && item.item === 'walls'
+        await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: item.item,
+          rating: damage ? 'repair' : 'good', ...(damage ? { cost_minor: 3500, note: 'Repaint the wall', photo_ids: [photo!.asset_id] } : {}) })
+      }
+      await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'submit', version })
+    }
+    await review('move_in', false)
+    assert.equal((await readTenantConditionReport(env, token)).report?.items.find(item => item.item === 'walls')?.rating, 'good')
+    await acknowledgeConditionReport(env, token)
+    const stored = await db.prepare("SELECT status, submitted_by, acknowledgements FROM condition_reports WHERE booking_id=? AND kind='move_in'").bind(stay.id).first<{ status: string; submitted_by: string; acknowledgements: string }>()
+    assert.equal(stored?.status, 'submitted')
+    assert.equal(stored?.submitted_by, OWNER)
+    assert.deepEqual(JSON.parse(stored.acknowledgements), { [tenantKey]: NOW })
+    await review('move_out', true)
+    const read = await readConditionReports(db, ORG, stay.id)
+    const out = read.reports.find(report => report.kind === 'move_out')!
+    assert.deepEqual(proposedDeductions(out).map(item => [item.room, item.item, item.cost_minor, item.photo_ids.length]), [[room.id, 'walls', 3500, 1]])
+    await assert.rejects(changeConditionReport(db, ORG, OWNER, stay.id, 'move_in', { action: 'select_tenants', version: 1, tenant_keys: [tenantKey] }), /already submitted/)
+    await assert.rejects(readTenantConditionReport(env, token.slice(0, -64) + 'a'.repeat(64)), /Condition report not found/)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a renewal ends the old term and keeps its signed PDF while reserving the next term', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const product = await home(db, env, { name: 'Renewal test', location: 'cabin-site' })
+    const { stay, conversation } = await signedLease(db, env, product.id)
+    const reader = { userId: OWNER, canManage: true, verifiedEmail: null, guest: false }
+    const actor = { userId: OWNER, name: 'Host' }
+    const before = (await readBookingAgreement(env, conversation, reader, actor)).agreement
+    assert.equal(before?.status, 'stored')
+    const hub = env.GUEST_INBOX_HUBS!.get(env.GUEST_INBOX_HUBS!.idFromName(ORG))
+    const deadlines = await (await hub.fetch('https://inbox.test/deadlines')).json() as { kind: string; due_at: number }[]
+    assert.deepEqual(deadlines.filter(deadline => deadline.kind === 'rent'), [{ kind: 'rent', due_at: Date.parse('2027-01-18T17:00:00.000Z') }])
+    const input = { version: stay.version, operation: 'renew', check_out_date: '2027-01-15', next_check_in_date: '2027-01-15', next_check_out_date: '2027-04-15', monthly_rate_minor: 130000 }
+    await assert.rejects(finishLease(env, manager, stay.id, input, 'en'), /notified the tenant/)
+    assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
+    await createStay(db, env, manager, { ...guest, product_id: product.id, idempotency_key: 'occupied', check_in_date: '2027-04-02', check_out_date: '2027-04-05' })
+    await assert.rejects(finishLease(env, manager, stay.id, { ...input, tenant_notified: true }, 'en'), code('STAY_OVERLAP'))
+    assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
+    const next = await finishLease(env, manager, stay.id, { ...input, next_check_out_date: '2027-03-15', tenant_notified: true }, 'en')
+    assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-01-15')
+    const linked = await db.prepare('SELECT lease_renewal_of, monthly_rate_minor FROM bookings WHERE id=? AND organization_id=?').bind(next.id, ORG).first()
+    assert.deepEqual(linked, { lease_renewal_of: stay.id, monthly_rate_minor: 130000 })
+    assert.equal((await readBookingAgreement(env, conversation, reader, actor)).agreement?.document_id, before.document_id)
+    const ended = await getStay(db, manager, stay.id)
+    await assert.rejects(finishLease(env, manager, stay.id, { ...input, version: ended.version, tenant_notified: true }, 'en'), /renewal already exists/)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+
+test('ending a fixed lease records the decision while keeping the current term and agreement readable', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const product = await home(db, env, { name: 'Ending lease test', location: 'cabin-site' })
+    const { stay } = await signedLease(db, env, product.id)
+    await finishLease(env, manager, stay.id, { version: stay.version, operation: 'end', check_out_date: stay.check_out_date }, 'en')
+    const end = await db.prepare('SELECT lease_end_confirmed_at, status FROM bookings WHERE organization_id=? AND id=?').bind(ORG, stay.id).first()
+    assert.deepEqual(end, { lease_end_confirmed_at: NOW, status: 'confirmed' })
+    assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
+    assert.equal((await readConditionReports(db, ORG, stay.id)).reports.length, 0)
   } finally {
     await runtime.dispose()
   }

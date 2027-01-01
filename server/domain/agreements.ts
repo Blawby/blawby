@@ -125,10 +125,34 @@ function bookingQuery(target: AgreementTarget): BatchQuery {
 function signersQuery(target: AgreementTarget): BatchQuery {
   const conversation = BOOKING_CONVERSATION(target)
   return {
-    query: `SELECT p.user_id, u.name, u.isAnonymous AS anonymous, CASE WHEN u.emailVerified = 1 THEN lower(u.email) END AS email, json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email
+    query: `WITH current_guests AS (
+      SELECT p.user_id, u.name, u.isAnonymous AS anonymous, CASE WHEN u.emailVerified = 1 THEN lower(u.email) END AS email,
+        json_extract(c.payload_json, '$.guest.name') AS booked_name, json_extract(c.payload_json, '$.guest.email') AS booked_email,
+        p.created_at AS position
       FROM conversation_participants p JOIN user u ON u.id = p.user_id JOIN conversations c ON c.id = p.conversation_id
-     WHERE p.conversation_id = ${conversation.sql} AND p.role = 'guest' ORDER BY p.created_at`,
-    params: conversation.params,
+      WHERE p.conversation_id = ${conversation.sql} AND p.role = 'guest'
+    ), previous_lease AS (
+      SELECT m.event_name, m.payload_json, c.payload_json AS contact
+      FROM bookings b JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.lease_renewal_of AND c.kind='booking'
+      JOIN messages m ON m.conversation_id=c.id AND m.event_name IN ('agreement.sent','agreement.stored')
+      WHERE b.id=${target.booking.sql} AND b.organization_id=${target.organization.sql} ORDER BY m.sequence DESC LIMIT 1
+    ), renewal_guests AS (
+      SELECT '' AS user_id, NULL AS name, 1 AS anonymous, NULL AS email,
+        json_extract(s.value, '$.name') AS booked_name, lower(CASE WHEN substr(json_extract(s.value, '$.key'), 1, 6)='email:'
+          THEN substr(json_extract(s.value, '$.key'), 7) ELSE u.email END) AS booked_email, s.key AS position
+        FROM previous_lease l JOIN json_each(l.payload_json, '$.signers') s
+        LEFT JOIN user u ON 'user:' || u.id=json_extract(s.value,'$.key')
+        WHERE l.event_name='agreement.sent' AND json_extract(s.value,'$.role')='guest'
+      UNION ALL
+      SELECT '', NULL, 1, NULL, json_extract(contact,'$.guest.name'), lower(json_extract(contact,'$.guest.email')), 0
+        FROM previous_lease WHERE event_name='agreement.stored'
+    )
+    SELECT user_id, name, anonymous, email, booked_name, booked_email FROM (
+      SELECT user_id, name, anonymous, email, booked_name, booked_email, position FROM current_guests UNION ALL
+      SELECT g.user_id, g.name, g.anonymous, g.email, g.booked_name, g.booked_email, g.position FROM renewal_guests g
+        WHERE NOT EXISTS (SELECT 1 FROM current_guests c WHERE c.email=g.booked_email OR lower(c.booked_email)=g.booked_email)
+    ) ORDER BY position`,
+    params: [...conversation.params, ...target.booking.params, ...target.organization.params],
   }
 }
 
@@ -266,6 +290,18 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
   }
 }
 
+/** The people named by the finalized lease, before a condition report selects its recipients. */
+export function finalizedLeaseTenants(read: ReturnType<typeof agreementFromResults>) {
+  const { booking, records, listing, signerRows } = read
+  const state = agreementState(records, listing, booking, new Date().toISOString())
+  if (state?.request?.event_name === 'agreement.stored') {
+    const guest = signerRows?.find(row => row.booked_email && row.booked_name)
+    return guest ? [{ key: `email:${guest.booked_email!.toLowerCase()}`, name: guest.booked_name! }] : []
+  }
+  if (!state?.signers.length || state.signers.some(signer => !signer.signature)) return null
+  return state.signers.filter(signer => signer.role === 'guest').map(({ key, name }) => ({ key, name }))
+}
+
 /** The booking's agreement as this viewer reads it, from `agreementFromResults`, or null when it has none. */
 export async function presentBookingAgreement(env: AgreementLinkEnv, read: Pick<ReturnType<typeof agreementFromResults>, 'booking' | 'records' | 'listing' | 'signerRows'>, viewer: AgreementViewer | null, locale = 'en'): Promise<BookingAgreement | null> {
   // A booking's documents are read by its guests and by the business that may change them, not by a member who only works the booking.
@@ -333,6 +369,10 @@ export async function storeAgreement(env: CloudflareEnv, conversation: Conversat
   const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes) } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (booking.productKind === 'stay') {
+    const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
+    await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, writer.id)
+  }
 }
 
 /** A PDF placed on the agreement message written in the same batch: the file, its asset and the message commit together or not at all. */
@@ -540,6 +580,10 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   }
   if (!await findMessageByDedupeKey(env.DB, writer.dedupeKey)) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
+  if (completes && booking.productKind === 'stay') {
+    const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
+    await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, agreement.document_id)
+  }
 }
 
 const SIGNABLE_NAME = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\p{Script=Common}\p{Script=Inherited}]+$/u

@@ -1,3 +1,5 @@
+import { leaseEndPane } from '~/server/utils/lease-end-screen'
+import { conditionReportPane } from '~/server/utils/condition-report-screen'
 import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
@@ -47,6 +49,8 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  * First paint shares its reservation read with the visible detail pane. Standalone date and time forms read only their own fields.
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
+  if (leaf.startsWith('lease-end')) return leaseEndPane(event, slug, bookingId, leaf)
+  if (leaf.startsWith('condition-')) return conditionReportPane(event, slug, bookingId, leaf)
   if (leaf === 'guest-review') return bookingGuestReviewPane(event, slug, bookingId)
   if (leaf === 'person') return bookingPersonPane(event, slug, bookingId)
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))

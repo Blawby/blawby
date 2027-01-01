@@ -44,7 +44,7 @@ Connected assistants such as Claude can read and change data within your permiss
 
 **Send messages**
 
-`cancel_product_booking`, `complete_task`, `confirm_product_booking`, `create_inquiry`, `create_message_template`, `create_product_booking`, `create_task`, `fulfill_order`, `invite_organization_member`, `mark_order_ready`, `move_stay`, `publish_post`, `publish_website`, `reject_product_booking`, `request_money`, `request_product_booking_change`, `resend_scheduled_guest_message`, `schedule_guest_reply`, `send_article_broadcast`, `send_booking_agreement`, `send_discord_message`, `send_message`, `skip_task`, `submit_guest_review`, `update_home_team`, `update_message_template`, `update_product`, `update_product_booking`, `update_task`
+`cancel_product_booking`, `complete_task`, `confirm_product_booking`, `create_inquiry`, `create_message_template`, `create_product_booking`, `create_task`, `fulfill_order`, `invite_organization_member`, `mark_order_ready`, `move_stay`, `publish_post`, `publish_website`, `reject_product_booking`, `request_money`, `request_product_booking_change`, `resend_scheduled_guest_message`, `save_lease_condition_report`, `schedule_guest_reply`, `send_article_broadcast`, `send_booking_agreement`, `send_discord_message`, `send_message`, `skip_task`, `submit_guest_review`, `update_home_team`, `update_message_template`, `update_product`, `update_product_booking`, `update_task`
 
 **Publish and change public information**
 
@@ -52,7 +52,7 @@ Connected assistants such as Claude can read and change data within your permiss
 
 **Delete or replace data**
 
-`block_dates`, `cancel_scheduled_guest_message`, `cancel_scheduled_publication`, `delete_article_category`, `delete_blog_post`, `delete_booking_deposit_entry`, `delete_channel_post`, `delete_collection`, `delete_media_asset`, `delete_message_template`, `delete_organization_language`, `delete_post`, `delete_product`, `delete_qa`, `delete_redirect`, `delete_resource_localization`, `delete_seasonal_rule`, `delete_shipping_zone`, `delete_site_page`, `delete_stay_payment`, `open_dates`, `remove_organization_member`, `save_media_attachment`, `save_shipping_zone`, `send_booking_agreement`, `set_home_turnover_checklist`, `set_media`, `set_product_agreement_template`, `set_stay_nights`, `update_blog_post`, `update_collection`, `update_google_ads_keywords`, `update_home_rooms`, `update_location`, `update_organization_settings`, `update_product`, `update_site_page`, `upsert_google_ads_sitelinks`
+`block_dates`, `cancel_scheduled_guest_message`, `cancel_scheduled_publication`, `delete_article_category`, `delete_blog_post`, `delete_booking_deposit_entry`, `delete_channel_post`, `delete_collection`, `delete_media_asset`, `delete_message_template`, `delete_organization_language`, `delete_post`, `delete_product`, `delete_qa`, `delete_redirect`, `delete_resource_localization`, `delete_seasonal_rule`, `delete_shipping_zone`, `delete_site_page`, `delete_stay_payment`, `open_dates`, `remove_organization_member`, `save_lease_condition_report`, `save_media_attachment`, `save_shipping_zone`, `send_booking_agreement`, `set_home_turnover_checklist`, `set_media`, `set_product_agreement_template`, `set_stay_nights`, `update_blog_post`, `update_collection`, `update_google_ads_keywords`, `update_home_rooms`, `update_location`, `update_organization_settings`, `update_product`, `update_site_page`, `upsert_google_ads_sitelinks`
 
 **Payments and refunds**
 

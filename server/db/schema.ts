@@ -1259,6 +1259,8 @@ export const bookings = sqliteTable("bookings", {
 	// Not part of total_minor. What was received, returned or kept is its
 	// offline_payments rows (purpose deposit / deposit_withheld).
 	// server/domain/deposits.ts writes it; >0 when set.
+	lease_renewal_of: text().references((): AnySQLiteColumn => bookings.id),
+	lease_end_confirmed_at: text(),
 	deposit_minor: integer(),
 	idempotency_key: text(),
 	version: integer().default(1).notNull(),
@@ -1316,6 +1318,7 @@ export const bookings = sqliteTable("bookings", {
 	foreignKey({ columns: [table.organization_id, table.product_id, table.product_session_id], foreignColumns: [product_sessions.organization_id, product_sessions.product_id, product_sessions.id], name: "bookings_session_scope_fk" }).onDelete("no action"),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.product_variant_id], foreignColumns: [product_variants.organization_id, product_variants.product_id, product_variants.id], name: "bookings_variant_scope_fk" }).onDelete("no action"),
 	foreignKey({ columns: [table.organization_id, table.booked_product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "bookings_booked_home_scope_fk" }).onDelete("no action"),
+	uniqueIndex("bookings_lease_renewal_unique").on(table.lease_renewal_of).where(sql`lease_renewal_of IS NOT NULL`),
 	unique("bookings_org_id_unique").on(table.organization_id, table.id),
 	// Parent key for night claims, which name the home they hold.
 	unique("bookings_org_product_id_unique").on(table.organization_id, table.product_id, table.id),
@@ -1329,6 +1332,46 @@ export const bookings = sqliteTable("bookings", {
 	index("bookings_product_window_idx").on(table.product_id, table.starts_at, table.ends_at),
 	index("bookings_org_created_idx").on(table.created_at),
 	index("bookings_org_user_idx").on(table.organization_id, table.user_id),
+]);
+
+// Each inspection is a snapshot of its own rooms and tenants. Move-out matches
+// items by the saved room and item keys even when the listing changes later.
+export const condition_reports = sqliteTable("condition_reports", {
+	id: text().primaryKey(),
+	organization_id: text().notNull(),
+	booking_id: text().notNull(),
+	kind: text().notNull(),
+	status: text().notNull(),
+	tenant_keys: text().notNull(),
+	rooms: text().notNull(),
+	acknowledgements: text().notNull(),
+	version: integer().notNull(),
+	submitted_at: text(),
+	submitted_by: text(),
+}, table => [
+	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "condition_reports_booking_fk" }).onDelete("cascade"),
+	unique("condition_reports_booking_kind_unique").on(table.organization_id, table.booking_id, table.kind),
+	check("condition_reports_kind_check", sql`kind IN ('move_in', 'move_out')`),
+	check("condition_reports_status_check", sql`status IN ('draft', 'submitted') AND (status = 'submitted') = (submitted_at IS NOT NULL AND submitted_by IS NOT NULL)`),
+	check("condition_reports_json_check", sql`json_type(tenant_keys) = 'array' AND json_type(rooms) = 'array' AND json_type(acknowledgements) = 'object'`),
+	check("condition_reports_version_check", sql`version > 0`),
+]);
+
+export const condition_report_items = sqliteTable("condition_report_items", {
+	id: text().primaryKey(),
+	report_id: text().notNull().references(() => condition_reports.id, { onDelete: "cascade" }),
+	room: text().notNull(),
+	item: text().notNull(),
+	name: text(),
+	rating: text(),
+	note: text(),
+	cost_minor: integer(),
+	photo_ids: text().notNull(),
+}, table => [
+	unique("condition_report_item_room_unique").on(table.report_id, table.room, table.item),
+	check("condition_report_items_rating_check", sql`rating IN ('good', 'cosmetic', 'repair')`),
+	check("condition_report_items_cost_check", sql`cost_minor >= 0`),
+	check("condition_report_items_photos_check", sql`json_type(photo_ids) = 'array' AND json_array_length(photo_ids) <= 8`),
 ]);
 
 // Keep the insert atomic across booking paths, including the Worker still

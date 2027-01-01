@@ -960,6 +960,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Replaces the home's checklist and its reference photos; a new item gets a new id each time.
   set_home_turnover_checklist: { ...D, effects: ['delete'] },
   get_turnover_requirements: R,
+  get_lease_condition_report: R,
+  save_lease_condition_report: { ...send, effects: ['send', 'delete'] },
   list_turnover_submissions: R,
   get_turnover_submission_photos: R,
   get_home_team: R,

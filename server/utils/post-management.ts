@@ -319,6 +319,12 @@ export async function getPost(db: DbClient, env: CloudflareEnv, organizationId: 
 
 type PostListFilter = { status?: string | null; locationId?: string | null }
 
+/** Scheduled posts first, the soonest ahead; then published posts, newest first; then drafts, the last edited first. */
+const SCHEDULED_POST_SQL = "json_extract(p.metadata_json, '$.publication_schedule.status') IS 'scheduled'"
+const POST_LIST_ORDER_SQL = `CASE WHEN ${SCHEDULED_POST_SQL} THEN 0 WHEN p.status = 'published' THEN 1 ELSE 2 END,
+  CASE WHEN ${SCHEDULED_POST_SQL} THEN COALESCE(json_extract(p.metadata_json, '$.publication_schedule.published_at'), p.published_at) END,
+  CASE WHEN p.status = 'published' THEN p.published_at ELSE p.updated_at END DESC, p.id DESC`
+
 function postListQuery(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }): BatchQuery {
   if (filter.status && !['draft', 'published', 'scheduled'].includes(filter.status)) throw new PostValidationError('status must be draft, published or scheduled')
   return { query: `SELECT ${POST_COLUMNS} FROM content_documents p
@@ -326,7 +332,7 @@ function postListQuery(organizationId: string | { sql: string }, filter: PostLis
     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
       ${filter.status === 'scheduled' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') = ?" : filter.status ? 'AND p.status = ?' : ''}
       ${filter.status === 'draft' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') IS NOT 'scheduled'" : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
-    ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
+    ORDER BY ${POST_LIST_ORDER_SQL} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
 }
 
 export function preparePostList(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }, viewer: ViewerTerms) {
@@ -368,10 +374,7 @@ export function preparePostList(organizationId: string | { sql: string }, filter
   }
 }
 
-/**
- * One page of an organization's posts, newest change first, read from the
- * database a page at a time. There is no lifetime ceiling.
- */
+/** One page of an organization's posts, read from the database a page at a time. There is no lifetime ceiling. */
 export async function listPosts(
   db: DbClient,
   env: CloudflareEnv,
@@ -757,6 +760,15 @@ export function preparePublicPostBlocks(organization: { sql: string }, document:
   } }
 }
 
+export function preparePublicPostFeed(organizationId: string, input: { locale: string; locationId?: string | null; window: { limit: number; offset: number } }) {
+  return preparePublicPostProjection({
+    query: `${publicPostSelect('?')} WHERE root.organization_id = ? AND ${listedPostSql}
+      ${input.locationId ? 'AND root.location_id = ?' : ''}
+      ORDER BY root.published_at DESC, root.id DESC LIMIT ? OFFSET ?`,
+    params: [input.locale, organizationId, ...(input.locationId ? [input.locationId] : []), input.window.limit + 1, input.window.offset],
+  })
+}
+
 /**
  * The organization's published, listed posts in one locale, newest first, a
  * page at a time. This is the feed `/posts` and every `social_posts` block read.
@@ -767,12 +779,7 @@ export async function listPublicSocialPosts(
   organizationId: string,
   input: { locale: string; locationId?: string | null; window: { limit: number; offset: number }; resource: string },
 ): Promise<{ posts: PublicSocialPost[]; page_info: McpPageInfo }> {
-  const plan = preparePublicPostProjection({
-    query: `${publicPostSelect('?')} WHERE root.organization_id = ? AND ${listedPostSql}
-      ${input.locationId ? 'AND root.location_id = ?' : ''}
-      ORDER BY root.published_at DESC, root.id DESC LIMIT ? OFFSET ?`,
-    params: [input.locale, organizationId, ...(input.locationId ? [input.locationId] : []), input.window.limit + 1, input.window.offset],
-  })
+  const plan = preparePublicPostFeed(organizationId, input)
   const rows = await executeBatch(db, plan.queries, { operation: 'Read published posts' })
   const pageInfo = (count: number, more: boolean) => mcpPageInfo(input.window, count, more, { resource: input.resource })
   if (!rows[0]!.results.length) return { posts: [], page_info: pageInfo(0, false) }
@@ -780,6 +787,15 @@ export async function listPublicSocialPosts(
   const localizations = input.locale === sourceLocale ? null : await loadExactPublicLocalizations(env, db, organizationId, input.locale)
   const posts = plan.read(rows, { env, organizationId, sourceLocale, locale: input.locale, localizations }).slice(0, input.window.limit).map(item => item.post)
   return { posts, page_info: pageInfo(posts.length, rows[0]!.results.length > input.window.limit) }
+}
+
+export function preparePublicPost(organizationId: string, slug: string, locale: string, sourceLocale: string, previewAuthorized = false) {
+  return preparePublicPostProjection({
+    query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?
+      AND root.slug = ? ${locale === sourceLocale ? '' : "AND p.row_role = 'representation'"}
+      ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1`,
+    params: [locale, organizationId, slug],
+  })
 }
 
 /**
@@ -795,12 +811,7 @@ export async function getPublicSocialPost(
   previewAuthorized = false,
 ) {
   const sourceLocale = await getSourceLocale(db, organizationId)
-  const plan = preparePublicPostProjection({
-    query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?
-      AND root.slug = ? ${locale === sourceLocale ? '' : "AND p.row_role = 'representation'"}
-      ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1`,
-    params: [locale, organizationId, slug],
-  })
+  const plan = preparePublicPost(organizationId, slug, locale, sourceLocale, previewAuthorized)
   const rows = await executeBatch(db, plan.queries, { operation: 'Read published post' })
   if (!rows[0]!.results.length) return null
   const localizations = locale === sourceLocale ? null : await loadExactPublicLocalizations(env, db, organizationId, locale)

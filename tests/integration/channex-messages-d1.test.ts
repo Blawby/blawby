@@ -207,6 +207,11 @@ function booking(id = 'booking'): ChannelBooking {
     guest_name: 'Actual', guest_surname: 'Guest', guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD' }
 }
 
+/** A stay still to come: a move keeps the nights already slept where they were, and no channel is told about a past night. */
+const today = Date.now()
+const ahead = (days: number) => new Date(today + days * 86_400_000).toISOString().slice(0, 10)
+const upcomingBooking = (): ChannelBooking => ({ ...booking(), check_in_date: ahead(30), check_out_date: ahead(32) })
+
 /** A member reply these tests expect to complete reports nothing; a report fails the test with its error. */
 
 test('empty greenfield collections are valid; inquiries mirror into the canonical inbox without invented guest contact or clock', async () => {
@@ -510,7 +515,7 @@ test('an Airbnb reservation moved to another home keeps its listing: both stay c
     } })
     await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES (?, ?, 'channex', 'lake-property', 'lake-room', 'lake-rate', 'complete', 1)`).bind(ORG, lake.id).run()
-    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
+    const stay = await applyChannelBooking(db, env, ORG, productId, upcomingBooking())
     provider.bookingId = 'booking'
     await mirrorChannexThread(db, env, 'thread', 'property')
     const conversation = await db.prepare('SELECT conversation_id FROM channel_threads').first<string>('conversation_id')
@@ -528,19 +533,19 @@ test('an Airbnb reservation moved to another home keeps its listing: both stay c
       headers: { 'content-type': 'application/json', 'accept-language': 'en', ...(signedIn ? { authorization: `Bearer ${login.headers.get('set-auth-token')}` } : {}) },
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     // Choosing nights by dates is a member's: someone signed out is refused, the host is sent to the selection.
-    const dates = { product_ids: [productId], ranges: [['2027-02-01', '2027-02-02'], ['2027-02-10', '2027-02-11']] }
+    const dates = { product_ids: [productId], ranges: [[ahead(60), ahead(61)], [ahead(70), ahead(71)]] }
     assert.equal((await post('/api/dashboard/stay-homes/nights/dates', dates, false)).status, 401)
     const chosen = await post('/api/dashboard/stay-homes/nights/dates', dates)
     assert.equal(chosen.status, 200, await chosen.clone().text())
     // Each start and last night chosen is a range of nights, its end the morning after the last.
-    assert.deepEqual(JSON.parse(new URL((await chosen.json() as { to: string }).to, 'https://proof.example').searchParams.get('ranges')!), [['2027-02-01', '2027-02-03'], ['2027-02-10', '2027-02-12']])
+    assert.deepEqual(JSON.parse(new URL((await chosen.json() as { to: string }).to, 'https://proof.example').searchParams.get('ranges')!), [[ahead(60), ahead(62)], [ahead(70), ahead(72)]])
     const response = await post(`/api/dashboard/bookings/${stay.id}/home`, { version: stay.version, product_id: lake.id })
     assert.equal(response.status, 200, await response.clone().text())
     assert.equal((await response.json() as { booking: { booking_id: string } }).booking.booking_id, stay.id)
     const moved = (await db.prepare('SELECT product_id, booked_product_id FROM bookings WHERE id = ?').bind(stay.id).first<{ product_id: string; booked_product_id: string | null }>())!
     // The guest sleeps at the lake; the reservation stays on the cabin's listing, which Airbnb booked.
     assert.deepEqual([moved.product_id, moved.booked_product_id], [lake.id, productId])
-    const nights = ['2027-01-01', '2027-01-02']
+    const nights = [ahead(30), ahead(31)]
     for (const home of [productId, lake.id]) {
       assert.deepEqual((await db.prepare('SELECT date FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY date').bind(ORG, home).all()).results.map(row => row.date), nights)
       // Each home's channel is sent those nights again: the cabin's stay closed, the lake's close.
@@ -574,33 +579,33 @@ test('Airbnb\'s revisions of a moved reservation reach the listing it was booked
     } })
     await db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
       VALUES (?, ?, 'channex', 'lake-property', 'lake-room', 'lake-rate', 'complete', 1)`).bind(ORG, lake.id).run()
-    const stay = await applyChannelBooking(db, env, ORG, productId, booking())
+    const stay = await applyChannelBooking(db, env, ORG, productId, upcomingBooking())
     await moveStay(db, env, { organizationId: ORG, actorId: OWNER, manage: true }, stay.id, { version: stay.version, product_id: lake.id }, 'en')
     await queue.drain(env, 'stay.changed')
     const occupied = async (home: string) => (await db.prepare('SELECT date FROM occupied_stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY date').bind(ORG, home).all()).results.map(row => row.date)
     // What each home's channel was last told about each night, once the revision's change is delivered.
-    const told = async (home: string) => Object.fromEntries((await db.prepare("SELECT date, state, json_extract(sent_json, '$.availability') AS availability FROM channel_night_pushes WHERE product_id = ? AND date BETWEEN '2027-01-01' AND '2027-01-05' ORDER BY date")
-      .bind(home).all<{ date: string; state: string; availability: number }>()).results.map(row => [row.date, `${row.state}:${row.availability}`]))
+    const told = async (home: string) => Object.fromEntries((await db.prepare("SELECT date, state, json_extract(sent_json, '$.availability') AS availability FROM channel_night_pushes WHERE product_id = ? AND date BETWEEN ? AND ? ORDER BY date")
+      .bind(home, ahead(30), ahead(34)).all<{ date: string; state: string; availability: number }>()).results.map(row => [row.date, `${row.state}:${row.availability}`]))
 
-    // Airbnb moves the reservation to Jan 2-5 on the cabin's listing: the guest stays at the lake, and both homes hold the new nights and free Jan 1.
-    const changed = await applyChannelBooking(db, env, ORG, productId, { ...booking(), revision_id: 'revision-2', provider_updated_at: '2026-10-17T00:00:00Z', check_in_date: '2027-01-02', check_out_date: '2027-01-05' })
+    // Airbnb moves the reservation a night later and lengthens it on the cabin's listing: the guest stays at the lake, and both homes hold the new nights and free the first.
+    const changed = await applyChannelBooking(db, env, ORG, productId, { ...upcomingBooking(), revision_id: 'revision-2', provider_updated_at: '2026-10-17T00:00:00Z', check_in_date: ahead(31), check_out_date: ahead(34) })
     assert.deepEqual([changed.product_id, changed.booked_product_id], [lake.id, productId])
     const event = queue.pending.find(item => item.body.type === 'stay.changed')?.body
     assert(event?.type === 'stay.changed')
     assert.deepEqual([event.product_id, event.prior_homes?.map(home => home.product_id)], [lake.id, [productId]])
     await queue.drain(env, 'stay.changed')
-    const held = ['2027-01-02', '2027-01-03', '2027-01-04']
+    const held = [ahead(31), ahead(32), ahead(33)]
     for (const home of [productId, lake.id]) {
       assert.deepEqual(await occupied(home), held, home)
-      assert.deepEqual(await told(home), { '2027-01-01': 'pushed:1', '2027-01-02': 'pushed:0', '2027-01-03': 'pushed:0', '2027-01-04': 'pushed:0' }, home)
+      assert.deepEqual(await told(home), { [ahead(30)]: 'pushed:1', [ahead(31)]: 'pushed:0', [ahead(32)]: 'pushed:0', [ahead(33)]: 'pushed:0' }, home)
     }
 
     // The guest cancels on Airbnb: both the lake and the cabin's listing are free again and told so.
-    await applyChannelBooking(db, env, ORG, productId, { ...booking(), revision_id: 'revision-3', provider_updated_at: '2026-10-18T00:00:00Z', check_in_date: '2027-01-02', check_out_date: '2027-01-05', cancelled: true })
+    await applyChannelBooking(db, env, ORG, productId, { ...upcomingBooking(), revision_id: 'revision-3', provider_updated_at: '2026-10-18T00:00:00Z', check_in_date: ahead(31), check_out_date: ahead(34), cancelled: true })
     await queue.drain(env, 'stay.changed')
     for (const home of [productId, lake.id]) {
       assert.deepEqual(await occupied(home), [], home)
-      assert.deepEqual(await told(home), { '2027-01-01': 'pushed:1', '2027-01-02': 'pushed:1', '2027-01-03': 'pushed:1', '2027-01-04': 'pushed:1' }, home)
+      assert.deepEqual(await told(home), { [ahead(30)]: 'pushed:1', [ahead(31)]: 'pushed:1', [ahead(32)]: 'pushed:1', [ahead(33)]: 'pushed:1' }, home)
     }
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })

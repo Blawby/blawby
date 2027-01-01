@@ -2,7 +2,7 @@ import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, readCachedHtml } from '
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from "~/server/db";
+import { executeBatch, queryFirst, readAhead, type BatchQuery, type DbClient } from "~/server/db";
 import { TENANT_TYPES, normalizedPath } from "~/server/utils/tenant-routing";
 import { cloudflareEnv, readRequiredBody } from "../utils/api-response";
 import {
@@ -14,13 +14,13 @@ import {
   usesTenantHeader,
 } from "../utils/tenant-hosts";
 import { clearPreviewAuthorization, previewSecretOf, PREVIEW_COOKIE_NAME, PREVIEW_TOKEN_QUERY, PUBLIC_WEBSITE_QUERY, resolvePreviewAuthorization } from "../utils/preview-token";
-import { hasPublicLocationPages, PLATFORM_THEME_IDS, resolvePublicSite } from "~/utils/site-routing";
+import { PLATFORM_THEME_IDS, resolvePublicSite, TENANT_NON_INDEXABLE_EXACT_PATHS } from "~/utils/site-routing";
 import { organizationSocialMediaFromJson } from '~/server/utils/public-social-image'
 import { resolveOrganizationFontPreset } from '~/shared/organization-fonts'
 import { parseSitePalette, resolveSitePalette } from '~/shared/site-palette'
 import { parseSiteRecipe } from '~/shared/site-recipe'
 import { LOGO_SLOTS, ORIGINAL_LOGO_PRESENTATION, parseLogoPresentation, type SiteLogo } from '~/shared/media-placement-contract'
-import { pageRepresentationQuery, publicTenantPageSql } from '~/server/utils/content/pages'
+import { publicTenantPageSql } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { type CloudflareEnv, dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
@@ -32,10 +32,10 @@ import { requestNow } from '~/server/utils/request-scope'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
-import { applicationLocale, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { preparePublicLocationDocument, type PublicLocationDocument } from '~/server/utils/public-route'
-import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
-import { preparePublicInquiryForm } from '~/server/domain/form-questions'
+import { applicationLocale, publishedTranslatedLocalesQuery, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { publicDocumentMissing, publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicRedirectQueries } from '~/server/utils/public-redirects'
+import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
 import { publicBaseColumns, publicTenantVisibilitySql, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
@@ -48,8 +48,6 @@ import { readBearerToken } from '~/server/utils/reservation-cancel-token'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { isPublicWebsite } from '~/shared/onboarding-flow'
 import { platformLocale } from '~/shared/platform-locales'
-import { publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
-import { preparePublicShellRows, publicDocumentCollectionKind, type PublicDocumentShell } from '~/server/utils/public-shell-query'
 import { isRecord } from '~/server/utils/type-guards'
 import { readAnalyticsConsent } from '~/utils/zaraz-consent'
 import type { PaymentAccount } from '~/utils/stripe-client'
@@ -121,7 +119,7 @@ function tenantSelectFor(_event: H3Event) {
   return { query: TENANT_SELECT_SQL, params: [] as unknown[] }
 }
 
-async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }) {
+async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain: string, selection: string, parameters: string[], servedHere?: { sql: string; params: unknown[] }, platform = false) {
   const read = tenantSelectFor(event)
   const host = { query: `${read.query}, ${canonicalDomain} AS canonical_domain ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   if ((event.url.searchParams.has(PREVIEW_TOKEN_QUERY) || getCookie(event, PREVIEW_COOKIE_NAME))
@@ -245,28 +243,23 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const routing = splitLocalePrefix(path)
   const requestedLocale = routing.localeSegment && platformLocale(routing.localeSegment)?.locale
   const sourcePath = (requestedLocale ? routing.sourcePath : path).replace(/\/$/, '') || '/'
-  const collectionKind = publicDocumentCollectionKind(sourcePath)
-  const includeReviews = sourcePath === '/reviews'
-  const privateCheckout = /^\/(?:pay\/[^/]+|bookings\/(?:confirmed|stay))$/.test(sourcePath)
   const authoredApi = path === '/api/public/pages'
+  if (path.startsWith('/api/') && !authoredApi) return queryFirst<TenantRow>(db, host.query, host.params)
   const apiPath = authoredApi ? event.url.searchParams.get('path') : null
-  const authoredPath = authoredApi ? apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
-    : path.startsWith('/api/') ? null : normalizeTenantPagePath(sourcePath)
-  if (!collectionKind && !includeReviews && !privateCheckout && !authoredPath) {
-    return queryFirst<TenantRow>(db, host.query, host.params)
-  }
+  const pagePath = !authoredApi ? normalizeTenantPagePath(sourcePath)
+    : apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
 
-  // Check public existence beside the tenant. Hits read the representation and its
-  // content together in the ordinary document batch, including publication predicates.
-  const document = servedHere && !path.startsWith('/api/')
+  // The records the path names and its redirect rule are read beside the tenant: a cached page, a
+  // redirect and an unknown address stop here, and any other page is read in the one batch below.
+  const document = servedHere && !authoredApi
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
-  const presenceLocale = documentLocale || { sql: '(SELECT locale FROM organization_locales WHERE organization_id = (SELECT id FROM viewer) AND is_source = 1)' }
-  const representation = authoredPath ? pageRepresentationQuery({ path: authoredPath, locale: presenceLocale, preview: false }, { sql: '(SELECT id FROM viewer)' }) : null
-  const presenceQuery = representation ? [withViewer(authorized, { query: `SELECT 1 FROM (${representation.query})`, params: representation.params })] : []
-  const [hostRows, presence] = await executeBatch(db, [document, ...presenceQuery], {
-    operation: 'Read public tenant and page existence',
+  const rules = authoredApi ? [] : publicRedirectQueries({ sql: '(SELECT id FROM viewer)' }, path, platform)
+  const [hostRows, targetRows, ...ruleRows] = await executeBatch(db, [document,
+    withViewer(authorized, publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null)),
+    ...rules.map(rule => withViewer(authorized, rule))], {
+    operation: 'Read public tenant, the records its path names and its redirect',
   })
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (!tenant || !isPublicWebsite(tenant) || !tenant.served_here) return tenant ?? null
@@ -279,63 +272,30 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     return tenant
   }
 
-  const viewer = { query: 'SELECT ? AS id', params: [tenant.id] }
-  const organization = { sql: '(SELECT id FROM viewer)' }
-  const locale = { sql: `(SELECT locale FROM organization_locales WHERE organization_id = ${organization.sql} AND is_source = 1)` }
-  const authored = authoredPath ? preparePublicAuthoredPage(organization, authoredPath, documentLocale || locale) : null
-  const hasPage = Boolean(presence?.results.length)
-  const locationRoute = /^\/locations\/([a-z0-9_-]+)(?:\/(menu|reviews))?$/.exec(sourcePath)
-  const locationRequest = locationRoute && hasPublicLocationPages(tenant.vertical) ? {
-    slug: locationRoute[1]!, page: locationRoute[2] ?? 'location', locale: requestedLocale || source[0]!.locale,
-  } : null
-  const supportingDocument = collectionKind || includeReviews || locationRequest || privateCheckout
-  const plan = authoredApi || (!hasPage && !supportingDocument) ? null : preparePublicShellRows(organization, requestedLocale || locale, { collectionKind, includeReviews, previewMenu: false })
-  const localizations = documentLocale && (hasPage || supportingDocument) ? [publicLocalizationsQuery(organization, documentLocale)] : []
-  const location = locationRequest ? preparePublicLocationDocument(organization, locationRequest, source[0]!.locale) : null
-  const inquiry = hasPage && !authoredApi && authoredPath === '/contact' ? preparePublicInquiryForm(organization, documentLocale || locale) : null
+  const target = readPublicDocumentTarget(targetRows!.results[0] as Parameters<typeof readPublicDocumentTarget>[0])
+  const locale = documentLocale || source[0]!.locale
+  const now = requestNow(event)
+  const request = { tenant, sourcePath, pagePath, locale, sourceLocale: source[0]!.locale, target, now }
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
     ? await preparePaymentReturn(tenantScope, returningId, claim) : null
-  const queries = [
-    ...[...plan?.queries ?? [], ...localizations, ...location?.queries ?? [], ...(hasPage ? authored?.queries ?? [] : []), ...inquiry ? [inquiry.statement] : []]
-      .map(query => withViewer(viewer, query)),
-    ...(returnPlan ? [returnPlan] : []),
-  ]
-  const results = queries.length ? await executeBatch(db, queries, { operation: 'Read the public tenant document' }) : []
-  const shellLength = plan?.queries.length ?? 0
-  const locationStart = shellLength + localizations.length
-  const authoredStart = locationStart + (location?.queries.length ?? 0)
-  if (plan) {
-    const shellResults = results.slice(0, shellLength)
-    event.context.publicDocumentShell = {
-      organizationId: tenant.id, locale: requestedLocale || source[0]!.locale, collectionKind, includeReviews, plan,
-      results: shellResults,
-    } satisfies PublicDocumentShell
-    if (location && locationRequest) {
-      const locations = shellResults[plan.indexes.locations]!.results as NonNullable<PublicLocationDocument['location']>[]
-      event.context.publicLocationDocument = {
-        ...locationRequest, organization_id: tenant.id, plan: location,
-        location: locations.find(row => row.slug === locationRequest.slug),
-        results: results.slice(locationStart, authoredStart),
-      } satisfies PublicLocationDocument
-    }
-  }
-  if (localizations.length) event.context.publicDocumentLocalizations = {
-    organizationId: tenant.id, locale: documentLocale,
-    rows: results[shellLength]!.results as StoredPublicLocalizationRow[],
-  }
-  if (authored) event.context.publicAuthoredPage = {
-    organizationId: tenant.id, locale: documentLocale || source[0]!.locale, path: authoredPath!, exists: hasPage, plan: authored,
-    rows: hasPage ? results.slice(authoredStart, authoredStart + authored.queries.length) : [],
-  }
-  if (inquiry) event.context.publicInquiryForm = {
-    organizationId: tenant.id, locale: documentLocale || source[0]!.locale,
-    value: results[authoredStart + (authored?.queries.length ?? 0)]!.results[0],
-  }
+  const published = JSON.parse(tenant.published_locales) as string[]
+  // A private guest page is worded in any supported language; every other address needs one the site publishes.
+  const guestPage = TENANT_NON_INDEXABLE_EXACT_PATHS.has(sourcePath) || sourcePath.startsWith('/booking-changes/')
+  const redirected = ruleRows.some(rule => rule.results.length)
+  const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
+  if (missing) event.context.publicDocumentMissing = true
+  await readAhead(db, [...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+    operation: 'Read the public tenant document', at: now, known: [
+      { ...sourceLocaleQuery(tenant.id), rows: source },
+      { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
+      ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
+    ],
+  })
+  if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
-    const resolvedLocale = requestedLocale || source[0]!.locale
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,
-      event.url.host, claim, results.at(-1)?.results[0], { locale: resolvedLocale, source: resolvedLocale === source[0]!.locale })
+      event.url.host, claim, await queryFirst(db, returnPlan.query, returnPlan.params), { locale, source: locale === source[0]!.locale })
   }
   return tenant
 }
@@ -363,7 +323,7 @@ async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<Tena
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
     WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
       AND ${publicTenantVisibilitySql('o', false)}
-  `, [...PLATFORM_THEME_IDS])
+  `, [...PLATFORM_THEME_IDS], undefined, true)
 }
 
 type DashboardPanes = ReturnType<typeof prepareDashboardPanes>
@@ -658,6 +618,11 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const host = (event.req.headers.get("host")) || "";
   const env = cloudflareEnv(event);
   const dashboard = tenantPath === '/dashboard' || tenantPath.startsWith('/dashboard/')
+  // A dashboard address answers its own invalid segment (server/plugins/path-decoding.ts); H3's answer to any other undecodable path is a bad request.
+  if (!dashboard) {
+    // The result is assigned: the bundler drops a bare decodeURI call.
+    try { tenantPath = decodeURI(tenantPath) } catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Bad Request', cause }) }
+  }
 
   // The local harness and the staging alias name the tenant explicitly.
   // An unresolvable selector must never become the platform's homepage.

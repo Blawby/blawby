@@ -51,8 +51,8 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
   if (leaf === 'dates' && readMode === 'standalone') {
     const booking = prepareDashboardBookingDatesRead(bookingId)
-    return { slug, statements: [booking.query], read: async member =>
-      bookingLeafDocument(event, slug, bookingId, leaf, await booking.read(event, member, member.rows[0]!), query, null) }
+    return { slug, statements: booking.queries, read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, await booking.read(event, member, member.rows), query, null) }
   }
   // The days a change offers are thirty from the booking's own day, or from a later day the address names (`from`), never before today;
   // local midnight anywhere falls within two days of an instant in UTC.
@@ -65,8 +65,8 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
       AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update', 'b')}) AS may_move`, params: [bookingId] }]) : null
   if (change && readMode === 'standalone') {
     const booking = prepareDashboardBookingChangeRead(bookingId)
-    return { slug, statements: [booking.query, change.query], read: async member =>
-      bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
+    return { slug, statements: [...booking.queries, change.query], read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows.slice(0, -1)) }, query, change.read(member.rows.at(-1)!)) }
   }
   // The homes a stay can move to are read beside it: whoever changes stays, or holds a listing grant to change the home.
   const homes = leaf === 'home' ? stayMoveOptionsQuery({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
@@ -78,7 +78,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
-  change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], Boolean(change))
+  change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], change ? 'change' : 'document')
 }
 
 /** Who an upcoming consultation or experience is with, and the members who can hold it instead: a booking manager's choice, read in the booking's batch. */
@@ -151,7 +151,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
     const here = bookingChangeSessionsFrom(slots, booked, window)
     // A table may move to the business's tables at another of its locations.
-    const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
+    const elsewhere = timed.product_kind === 'table' ? timed.locations!.filter(location => location.id !== timed.location_id) : []
     const others = elsewhere.map(location => bookingChangeSessionsFrom(slots, booked, { ...window, locationId: location.id }))
     const sessions = [...here, ...others.flat()]
     const choices = sessions.map(row => {
@@ -171,7 +171,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       ...from > timed.booking_date ? [{ id: 'earlier', label: t('earlier_times'), summary: formatCalendarRange(earlier, addLocalDays(from, -1), locale), icon: 'i-lucide-chevron-left', to: changeAt(earlier) }] : [],
       ...window.to < horizon ? [{ id: 'later', label: t('later_times'), icon: 'i-lucide-chevron-right', to: changeAt(window.to),
         summary: formatCalendarRange(window.to, addLocalDays(window.to, 30) < horizon ? addLocalDays(window.to, 29) : addLocalDays(horizon, -1), locale) }] : []],
-      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations.find(location => location.id === timed.location_id)?.image_url ?? null }] },
+      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations!.find(location => location.id === timed.location_id)?.image_url ?? null }] },
       lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }
 

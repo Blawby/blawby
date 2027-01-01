@@ -182,6 +182,10 @@ export function faqBlockSource(block: { type: string; data: Record<string, unkno
 }
 
 /** The published records a FAQ block with `source` lists on `pagePath`. */
+export function faqBlockQaQuery(organizationId: string, pagePath: string, source: FaqBlockSource, locale: string): BatchQuery {
+  return qaListQuery(organizationId, null, locale, true, source === 'page_qa' ? pagePath : null)
+}
+
 export function listFaqBlockQa(db: DbClient, organizationId: string, pagePath: string, source: FaqBlockSource, locale?: string) {
   return listQa(db, organizationId, null, true, source === 'page_qa' ? pagePath : null, locale)
 }

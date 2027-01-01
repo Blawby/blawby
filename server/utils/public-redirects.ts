@@ -1,3 +1,5 @@
+import type { BatchQuery } from '~/server/db'
+
 export interface PublicTenantRedirect {
   toPath: string | null
   statusCode: number | null
@@ -26,3 +28,43 @@ export function publicTenantRedirectQuery(organization: string | { sql: string }
    )
    LIMIT 1`, params: [...(typeof organization === 'string' ? [organization] : []), path, path.split('/')[1] ?? ''] }
 }
+
+/**
+ * Blawby's own articles used to carry their category between the prefix and
+ * the slug — /blog/{category}/{slug}, /docs/{category}/{slug}, and the same
+ * shape for both markdown mirrors. They are addressed by slug now, so any URL
+ * published under the old shape keeps working by dropping the segment that
+ * stopped meaning anything. Listing the moved articles instead would go stale
+ * the first time one is renamed. `/{blog,docs}/category/{slug}` is a category's
+ * own page now, and no old category was named "category", so it is not one.
+ */
+const ARTICLE_CATEGORY_PATH = /^\/(blog|docs|blog-md|docs-md)\/(?!category\/)[^/]+\/([^/]+)$/
+
+export function articlePathWithoutCategory(pathname: string): string | null {
+  const match = ARTICLE_CATEGORY_PATH.exec(pathname)
+  return match ? `/${match[1]}/${match[2]}` : null
+}
+
+/** Blawby's own redirect rows, by the address an old categorized article URL shortens to. */
+export function platformRedirectQuery(organization: string | { sql: string }, pathname: string): BatchQuery {
+  const id = typeof organization === 'string' ? '?' : organization.sql
+  return { query: `SELECT to_path FROM organization_redirects
+    WHERE organization_id = ${id} AND locale = (SELECT locale FROM organization_locales WHERE organization_id = ${id} AND is_source = 1) AND from_path = ? AND behavior = 'redirect' LIMIT 1`,
+  params: [...typeof organization === 'string' ? [organization, organization] : [], articlePathWithoutCategory(pathname) ?? pathname] }
+}
+
+/** The offering an old location-scoped product address names, when its page is now the site's own; none for any other path. */
+export function retiredProductQuery(organization: string | { sql: string }, path: string): BatchQuery[] {
+  const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
+  if (!moved) return []
+  // Product kind owns the route. A service can take bookings while retaining
+  // its branch's product URL.
+  return [{ query: `SELECT p.slug, p.kind FROM products p
+      JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND pp.published = 1
+     WHERE p.slug = ? AND p.active = 1 AND p.kind IN ('experience', 'stay', 'item')
+     LIMIT 1`, params: [...typeof organization === 'string' ? [organization] : [], decodeURIComponent(moved[1]!)] }]
+}
+
+/** The redirect rules a public page's URL is checked against before the page is read. */
+export const publicRedirectQueries = (organization: string | { sql: string }, path: string, platform: boolean): BatchQuery[] =>
+  platform ? [platformRedirectQuery(organization, path)] : [publicTenantRedirectQuery(organization, path), ...retiredProductQuery(organization, path)]

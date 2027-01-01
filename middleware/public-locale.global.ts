@@ -80,6 +80,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!sourceCatalog) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
   state.value = source.locale
   await $setAppLocale(source.locale)
+  // The tenant's read already found that this address names nothing the site has.
+  if (event.context.publicDocumentMissing) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
   if (!candidate || !platformLocale(candidate)) return
   // Guest capabilities use supported UI copy; the host's public language publication does not authorize the token.
   if (privateGuestRoute) {

@@ -3,8 +3,8 @@ import { OPEN_TERMS_JSON } from './support/booking-terms.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { claimSessionCapacity } from '../../server/utils/availability.ts'
-import { executeBatch, withCte } from '../../server/db/index.ts'
-import { prepareStaffBookingDetails, bookedResourcePhotosQuery } from '../../server/utils/dashboard-booking-details.ts'
+import { executeBatch } from '../../server/db/index.ts'
+import { mergeBookingFacts, prepareStaffBookingDetails, bookedResourcePhotosQuery } from '../../server/utils/dashboard-booking-details.ts'
 import { nameConversationBooking, setBookingStatus } from './support/booking-state.ts'
 import { CalendarSelectionConflict, calendarSubjects, runCalendarCleanupJobs, disconnectCalendar, readCalendarIntegration, storeCalendarSelection, syncCalendarOrganization } from '../../server/utils/google-calendar.ts'
 import { createAuth, requireIntegrationAccount, type CloudflareEnv } from '../../server/utils/auth.ts'
@@ -39,13 +39,13 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     const env = { ...await mf.getBindings<CloudflareEnv>(), DB: db, EVENTS: queue.binding, BETTER_AUTH_URL: 'https://proof.example', BETTER_AUTH_SECRET: 'local-proof-secret-long-enough-for-auth', STRIPE_SECRET_KEY: 'sk_test_local_d1_no_stripe_requests', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://blawby.test' } as CloudflareEnv
     const { bookingId } = await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env, organizationId: 'org', productId: 'p', sessionId: 's', productVariantId: 'v', partySize: 1 })
     await nameConversationBooking(db, 'thread', bookingId)
-    const source = { query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.location_id, c.id AS conversation_id,
-      p.kind AS product_kind, 0 AS can_read_payments FROM bookings b
+    const booked = { query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.location_id, c.id AS conversation_id,
+      p.kind AS product_kind FROM bookings b
       JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
       JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       WHERE b.organization_id = ? AND b.id = ?`, params: ['org', bookingId] }
-    const photos = withCte('selected_booking', source, bookedResourcePhotosQuery('selected_booking'))
-    const detail = prepareStaffBookingDetails(source, photos, new Date().toISOString())
+    const detail = prepareStaffBookingDetails(new Date().toISOString(), true)
+    const facts = mergeBookingFacts(booked, [bookedResourcePhotosQuery(), ...detail.queries])
     await storeCalendarSelection(db, 'org', { account_id: 'linked-account', calendar_id: 'chosen', calendar_name: 'Calendar' })
     const integration = (await readCalendarIntegration(db, 'org'))!
     assert.equal((await calendarSubjects(db, 'other', integration)).length, 0)
@@ -100,7 +100,8 @@ test('committed consultation projection is tenant scoped, private, idempotent an
     assert.equal(events.size, 1)
     const confirmed = events.get(String(link?.event_id))
     assert.equal(confirmed?.summary, 'Consultation')
-    const booking = await detail.read(db, env, await executeBatch(db, detail.queries), false)
+    const [photos, ...rows] = facts.read((await executeBatch(db, [facts.query]))[0]!)
+    const booking = await detail.read(db, env, rows, photos!, false)
     assert.deepEqual({
       detail: booking.assigned_member_id, name: booking.assigned_member_name,
       calendar: confirmed?.description, attendees: confirmed?.attendees,

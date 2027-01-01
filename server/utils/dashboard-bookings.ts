@@ -16,9 +16,10 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManage
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
-import { bound, executeBatch, mergeStatements, withCte, type BatchQuery } from '~/server/db'
+import { executeBatch, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
-import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
+import { guestReviewQuery } from '~/server/utils/review-management'
+import { bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, desktopDashboardRequest, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
 import { localDatesAt, requestNow } from '~/server/utils/request-scope'
@@ -31,7 +32,7 @@ import { TIMED_BOOKING_FIELDS } from '~/server/domain/bookings'
 import { calendarStays, canReleaseStayNights, stayEditQueries, prepareStayReservationHome, prepareStayHomeCores, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayAccess, type StayCalendarDue, type StayDetail, type StayExtension, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
-import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingChangeSessions, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { bookedAgreementQueries, bookedResourcePhotosQuery, mergeBookingFacts, prepareStaffBookingChangeDetails, prepareStaffBookingChangeSessions, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { dashboardStayHomeContext, isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsJsonSql, productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
@@ -122,8 +123,7 @@ export function bookingAccessPane(event: H3Event, slug: string, bookingId: strin
   } }
 }
 
-function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
-  const booking = bound(bookingId)
+function bookingAccessQuery(bookingId: string): BatchQuery {
   return {
     query: `SELECT b.id AS booking_id, b.organization_id, b.unit,
         ${JOINED_VIEWER.organizationWide} AS manages,
@@ -135,8 +135,8 @@ function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
         ${listingGrantSql('b.organization_id', 'b.product_id', JOINED_VIEWER.member, 'update', JOINED_VIEWER.role)} AS operates
       FROM ${JOINED_VIEWER.join}${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
-      WHERE b.organization_id = ${JOINED_VIEWER.organization} AND b.id = ${booking.query}`,
-    params: booking.params,
+      WHERE b.organization_id = ${JOINED_VIEWER.organization} AND b.id = ?`,
+    params: [bookingId],
   }
 }
 
@@ -159,38 +159,33 @@ export async function dashboardBookingMoveOptions(event: H3Event) {
   return options()
 }
 
-/** What the reservation's own reads take from the access row. */
-const BOOKING_SOURCE_COLUMNS = ['booking_id', 'organization_id', 'conversation_id', 'product_id', 'location_id', 'product_kind', 'can_read_payments'] as const
-
-function bookingDetailReadParts(booking: string | BatchQuery, allowCleaningCalendar = false) {
-  const access = bookingAccessQuery(booking)
-  // The access row is read once, the one row every part is a column of, and a part names its columns: D1 plans a CTE again at each reference.
-  // It remains one row even without a matching booking. What the viewer may read of it is decided here, beside it.
-  const readable = '(access.manages = 1 OR access.assigned = 1 OR access.granted = 1)'
-  const accessRow = { query: `access_row AS MATERIALIZED (SELECT access.*, ${readable} AS readable, ${allowCleaningCalendar ? `(${readable} OR access.cleaning = 1)` : readable} AS turnover,
-      (access.unit = 'nights' AND (access.manages = 1 OR (access.operates = 1 AND (access.assigned = 1 OR access.granted = 1)))) AS managed
-    FROM (SELECT 1) one LEFT JOIN (${access.query}) access ON 1)`, params: access.params }
-  /** The booking as a table a part joins, for a viewer the condition holds for. */
-  const booked = (condition: string) => `SELECT ${BOOKING_SOURCE_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} WHERE ${condition}`
-  /** One of its columns, for a viewer the condition holds for. */
-  const term = (condition: string, column: typeof BOOKING_SOURCE_COLUMNS[number]) => `CASE WHEN ${condition} THEN access_row.${column} END`
-  const photos = withCte('booked', { query: booked('access_row.turnover') }, bookedResourcePhotosQuery('booked'))
-  const merge = (parts: BatchQuery[]) => mergeStatements(null, [
-    { query: `SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} FROM (SELECT 1) one WHERE access_row.booking_id IS NOT NULL` }, ...parts], [accessRow], ['access_row'])
-  return { booked, term, photos, merge }
+/**
+ * The reservation's reads: the viewer's access to it (`bookingAccessFrom` decides what of the rest they are shown), then its facts, of the viewer's
+ * business alone. The facts are statements of their own, since D1 plans one statement of them all slower than the same parts apart.
+ */
+function bookingReads(bookingId: string, ...facts: BatchQuery[][]) {
+  const booked = { query: `SELECT b.id AS booking_id, b.organization_id, c.id AS conversation_id, p.kind AS product_kind, b.product_id, b.location_id
+    FROM ${JOINED_VIEWER.join}bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+    JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
+    WHERE b.organization_id = ${JOINED_VIEWER.organization} AND b.id = ?`, params: [bookingId] }
+  const merged = facts.map(parts => mergeBookingFacts(booked, parts))
+  return {
+    queries: [bookingAccessQuery(bookingId), ...merged.map(({ query }) => query)],
+    /** The access row, and each group of facts where there is such a booking. */
+    read: ([access, ...results]: D1Result[]) => ({ access: access!, facts: access!.results.length ? merged.map((group, at) => group.read(results[at]!)) : [] }),
+  }
 }
 
 /** The standalone Change form reads the same access row and timed display data as a reservation. */
 export function prepareDashboardBookingChangeRead(bookingId: string) {
-  const { booked, photos, merge } = bookingDetailReadParts(bookingId)
-  const timed = prepareStaffBookingChangeDetails({ query: booked("access_row.readable AND access_row.unit = 'slot'") }, photos)
-  const facts = merge(timed.queries)
+  const timed = prepareStaffBookingChangeDetails()
+  const plan = bookingReads(bookingId, timed.queries)
   return {
-    query: facts.query,
-    async read(event: H3Event, { env, organization }: Pick<MemberResources, 'env' | 'organization'>, result: D1Result) {
-      const [access, ...details] = facts.read(result)
+    queries: plan.queries,
+    async read(event: H3Event, { env, organization }: Pick<MemberResources, 'env' | 'organization'>, rows: D1Result[]) {
+      const { access, facts: [details] } = plan.read(rows)
       const { booking } = await bookingAccessFrom(event, env, organization, access, 'read')
-      return booking.unit === 'slot' ? timed.read(details, applicationLocale(event)) : null
+      return booking.unit === 'slot' ? timed.read(details!, applicationLocale(event)) : null
     },
   }
 }
@@ -200,17 +195,15 @@ type StayDatesRow = Pick<Stay, 'starts_at' | 'ends_at' | 'timezone' | 'adults' |
 
 /** The dates editor reads the stay's current terms and its home's check-in time. */
 export function prepareDashboardBookingDatesRead(bookingId: string) {
-  const { booked, merge } = bookingDetailReadParts(bookingId)
-  const facts = merge([{ query: `WITH stay AS (${booked("access_row.readable AND access_row.unit = 'nights'")})
-    SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, b.rent_settings_json, c.check_in_time
-    FROM stay
-    JOIN bookings b ON b.organization_id = stay.organization_id AND b.id = stay.booking_id
-    JOIN product_stay_configs h ON h.organization_id = stay.organization_id AND h.product_id = stay.product_id
-    JOIN product_booking_configs c ON c.organization_id = stay.organization_id AND c.product_id = stay.product_id` }])
+  const queries: BatchQuery[] = [bookingAccessQuery(bookingId), {
+    query: `SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, b.rent_settings_json, c.check_in_time
+    FROM ${JOINED_VIEWER.join}bookings b
+    JOIN product_stay_configs h ON h.organization_id = b.organization_id AND h.product_id = b.product_id
+    JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+    WHERE b.organization_id = ${JOINED_VIEWER.organization} AND b.id = ? AND b.product_session_id IS NULL`, params: [bookingId] }]
   return {
-    query: facts.query,
-    async read(event: H3Event, member: Pick<MemberResources, 'env' | 'organization'>, result: D1Result) {
-      const [accessRows, dates] = facts.read(result)
+    queries,
+    async read(event: H3Event, member: Pick<MemberResources, 'env' | 'organization'>, [accessRows, dates]: D1Result[]) {
       const { access, booking: scope } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
       const row = dates?.results[0] as StayDatesRow | undefined
       if (!access.manage || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
@@ -224,67 +217,63 @@ export function prepareDashboardBookingDatesRead(bookingId: string) {
   }
 }
 
-/** The staff reservation in one round trip: membership, the access row and every reservation fact. */
-export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string, timedOnly = false, allowCleaningCalendar = false) {
-  const { booked, term, photos, merge } = bookingDetailReadParts(booking, allowCleaningCalendar)
-  const timed = prepareStaffBookingDetails({ query: booked("access_row.readable AND access_row.unit = 'slot'") }, photos, now)
-  // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
-  const stay = (column: Parameters<typeof term>[1]) => term("access_row.turnover AND access_row.unit = 'nights'", column)
-  const managed = (column: Parameters<typeof term>[1]) => ({ sql: term('access_row.managed', column) })
-  const home = timedOnly ? undefined : prepareStayReservationHome({ organizationId: { sql: stay('organization_id') }, productId: { sql: stay('product_id') } })
-  const organizationId = managed('organization_id')
-  const conversationId = managed('conversation_id')
-  const stayQueries = home ? [
-    stayDetailSelection({ query: stay('organization_id') }, { query: stay('booking_id') }, true), home.queries[0]!,
+/**
+ * The staff reservation in one round trip: the access row and every reservation fact. `change` is the timed booking the Change form is drawn over, and
+ * `document` a reservation's own screens, which draw none of the places it may move to; the API answers with everything.
+ */
+export function prepareDashboardBookingRead(bookingId: string, now: string, surface: 'api' | 'document' | 'change') {
+  const timed = prepareStaffBookingDetails(now, surface !== 'document')
+  const home = surface === 'change' ? undefined : prepareStayReservationHome({ organizationId: { sql: 'booked.organization_id' }, productId: { sql: 'booked.product_id' } })
+  const organizationId = { sql: 'booked.organization_id' }
+  const conversationId = { sql: 'booked.conversation_id' }
+  const stay = home ? [
+    stayDetailSelection({ query: 'booked.organization_id' }, { query: 'booked.booking_id' }, true), home.queries[0]!,
     guestRequestQuery(conversationId, organizationId, 'booking'),
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
-    { query: `SELECT CASE WHEN access_row.managed AND access_row.status = 'pending' AND access_row.respond_by IS NOT NULL
-      THEN NOT ${noStayRequestPaymentInFlightSql('access_row.conversation_id')} END AS payment_processing`, params: [now] },
-    // Only a viewer who may open the conversation reads the changes asked for in it.
-    pendingStayChangesQuery(term('access_row.managed AND access_row.can_open_conversation', 'conversation_id')),
+    { query: `SELECT NOT ${noStayRequestPaymentInFlightSql(conversationId.sql)} AS payment_processing`, params: [now] },
+    pendingStayChangesQuery(conversationId.sql),
   ] : []
-  // The booking's agreement rides in the same round trip, for any booking the viewer may read.
-  const agreement = agreementQueries({ booking: { sql: term('access_row.readable', 'booking_id'), params: [] }, organization: { sql: term('access_row.readable', 'organization_id'), params: [] } }, true)
-  const facts = merge([...timed.queries, ...stayQueries, ...agreement])
-  // The statement reads the viewer through BATCH_VIEWER, whose membership the caller's batch reads; the access row is its first part.
-  return {
-    queries: [facts.query],
-    read: ([merged]: D1Result[]) => facts.read(merged!),
-    timed, home, photosAt: 1 + timed.queries.indexOf(photos), stayOffset: 1 + timed.queries.length, agreementOffset: 1 + timed.queries.length + stayQueries.length,
-  }
+  // The photos and the booking's agreement are read for either kind of booking.
+  const plan = bookingReads(bookingId, timed.queries, [bookedResourcePhotosQuery(), ...bookedAgreementQueries(), ...stay,
+    ...surface === 'document' ? [guestReviewQuery({ query: 'booked.organization_id' }, null, { query: 'booked.booking_id' })] : []])
+  return { queries: plan.queries, timed, home, surface, read(rows: D1Result[]) {
+    const { access, facts: [timedRows = [], [photos, ...rest] = []] } = plan.read(rows)
+    const stayAt = rest.length - stay.length - Number(surface === 'document')
+    return { access, timedRows, photos: photos!, agreement: rest.slice(0, stayAt), stay: rest.slice(stayAt, stayAt + stay.length), guestReview: surface === 'document' ? rest.at(-1) : undefined }
+  } }
 }
+type BookingRead = ReturnType<typeof prepareDashboardBookingRead>
 
 export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug: string; bookingId: string }) {
   const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
-  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), false, true)
+  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), 'api')
   const resources = await readDashboardMemberResources(event, { slug: record?.orgSlug }, plan.queries)
-  return dashboardBookingDetailsFrom(event, resources, bookingId, plan, plan.read(resources.rows), 'api')
+  return dashboardBookingDetailsFrom(event, resources, bookingId, plan, plan.read(resources.rows))
 }
 
 /** The staff reservation from its plan's rows (`plan.read`) under the viewer's membership, whether this request's batch read them or the dashboard page's. */
 export async function dashboardBookingDetailsFrom(
   event: H3Event, { env, db, session, organization }: Pick<MemberResources, 'env' | 'db' | 'session' | 'organization'>,
-  bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[], surface: 'api' | 'document',
+  bookingId: string, plan: Pick<BookingRead, 'timed' | 'home' | 'surface'>, rows: ReturnType<BookingRead['read']>,
 ) {
-  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read', undefined, surface === 'api')
+  const { access, booking } = await bookingAccessFrom(event, env, organization, rows.access, 'read', undefined, plan.surface === 'api')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
-  const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
+  const agreementOf = () => bookingAgreementFromRows(env, rows.agreement, viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
   if (booking.unit === 'slot') {
-    const facts = rows.slice(1, plan.stayOffset)
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
-    return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
+    return { booking: { ...await plan.timed.read(db, env, rows.timedRows, rows.photos, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
   if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
-  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, requestPayment, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
+  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, requestPayment, changes] = rows.stay
   // The released booking API uses a managed-stay decoder with required payment fields and a separate turnover decoder.
-  if (!access.manage || (surface === 'api' && !booking.can_read_payments)) {
+  if (!access.manage || (plan.surface === 'api' && !booking.can_read_payments)) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
     const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
-    const photos = productPhotosFromPlacements(groupMediaPlacements(rows[plan.photosAt]!.results, [booking.product_id]))
+    const photos = productPhotosFromPlacements(groupMediaPlacements(rows.photos.results, [booking.product_id]))
     const cleaning = booking.cleaning && !booking.granted && !booking.assigned && !access.manage
     const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time,
       check_in_method: cleaning ? null : check_in_method, check_in_instructions: cleaning ? null : check_in_instructions,
@@ -293,7 +282,7 @@ export async function dashboardBookingDetailsFrom(
     return { booking: nightBooking(stayDetailFrom({ ...access, manage: false, userId: session.user.id }, stayRows!.results[0], requestNow(event), applicationLocale(event))), manage: false as const, home }
   }
   const stay = stayDetailFrom(access, stayRows!.results[0], requestNow(event), applicationLocale(event))
-  const home = await plan.home.read(env, [houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
+  const home = await plan.home.read(env, [houseRows!, rows.photos], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')
   const thread = await validateGuestRequest(db, threadRow, Boolean(mapping!.results.length))
@@ -309,7 +298,8 @@ export async function dashboardBookingDetailsFrom(
   const available_actions = releaseNights ? ['release_nights', ...movable] : stay.request_status
     ? requestActions({ ...stay, unit: 'nights', payment_processing: (requestPayment!.results[0] as { payment_processing: number }).payment_processing === 1 }, new Date().toISOString())
     : stay.status === 'cancelled' ? [] : channelOwned ? movable : ['edit', 'cancel', ...movable]
-  const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
+  // Only a viewer who may open the conversation is shown the changes asked for in it.
+  const pending_changes = booking.can_open_conversation && stay.channel === 'airbnb' && channelOwned && changes!.results.length
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event), Boolean(booking.can_read_payments))
     : []
   const { deposit, ...agreement } = await agreementOf()
@@ -557,8 +547,8 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
         total_label = formatMinorAmount(total_minor, currency, locale)
         // What is owed now reads "$2,912 due"; a part not yet due names its day, "$2,912 due Feb 15".
         dues = unpaid?.map(({ amount_minor, due_on, ...due }) => ({ ...due, label: due.owed
-          ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'compact') })
-          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'compact'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
+          ? platformText(locale, 'stay.value_due', { value: formatMinorAmount(amount_minor, currency, locale, 'omit_whole_fraction') })
+          : platformText(locale, 'stay.value_due_on_date', { value: formatMinorAmount(amount_minor, currency, locale, 'omit_whole_fraction'), date: formatCalendarDate(due_on, locale, { month: 'short', day: 'numeric' }) }) }))
       }
       return { ...shown, ...(total_minor !== undefined ? { total_minor } : {}), ...(record.segments_json ? { version: record.version } : {}), accessibility_label: stay.guest_name || platformText(locale, 'cms.reserved'), label: stayGuestFirstName(stay.guest_name) || platformText(locale, 'cms.reserved'), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { status_label, total_label, ...(dues?.length ? { dues } : {}), to: (native ? bookingEditorPath : calendarReservationPath)(slug, stay.booking_id) }
@@ -594,7 +584,7 @@ function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string)
     const prices = labels[currency] ??= {}
     for (const { price_minor, booking_id } of nights) {
       if (price_minor === null || booking_id || prices[price_minor]) continue
-      prices[price_minor] = { visible: formatMinorAmount(price_minor, currency, locale, 'compact'), spoken: formatMinorAmount(price_minor, currency, locale, 'spoken') }
+      prices[price_minor] = { visible: formatMinorAmount(price_minor, currency, locale, 'omit_whole_fraction'), spoken: formatMinorAmount(price_minor, currency, locale, 'spoken') }
     }
   }
   return labels

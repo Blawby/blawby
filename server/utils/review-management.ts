@@ -16,7 +16,7 @@ import { platformText } from '~/shared/platform-locales'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertDemoOrganizationWriteAccess } from '~/server/utils/platform-admin-users'
-import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
+import { preparePublicSocialMedia } from '~/server/utils/public-social-image'
 import { notifyOwner } from '~/server/utils/notifications'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -26,8 +26,9 @@ import { DEMO_SUBDOMAINS, isDemoOrganization } from '~/shared/demo'
 import { publicLocationIsProtected } from '~/shared/location-sharing'
 import { projectPublicLocationReview, publicReviewLocationProtectedSql } from '~/server/utils/public-location-privacy'
 
-export async function getPublicReview(db: DbClient, organizationId: string, locationSlug: string, reviewId: string) {
-  const review = await queryFirst<QueryResultRow>(db, `
+export function preparePublicReview(organizationId: string, locationSlug: string, reviewId: string) {
+  const media = preparePublicSocialMedia(organizationId, 'review', [reviewId])
+  return { queries: [{ query: `
     SELECT r.id, r.author_name, r.rating, r.title, r.content,
            r.owner_reply, r.owner_reply_at, r.source, r.created_at, r.original_review_date, r.original_reference, r.google_review_metadata,
            r.helpful_count, bl.title AS location_title, bl.slug AS location_slug,
@@ -40,17 +41,19 @@ export async function getPublicReview(db: DbClient, organizationId: string, loca
       AND bl.slug = ?
       AND r.status = 'approved'
     LIMIT 1
-  `, [reviewId, organizationId, locationSlug])
-  if (!review) return null
+  `, params: [reviewId, organizationId, locationSlug] }, ...media.queries],
+  read([reviews, ...mediaRows]: D1Result[]) {
+    const review = reviews!.results[0] as QueryResultRow | undefined
+    if (!review) return null
+    const { media: pictures, social_image } = media.read(mediaRows).get(reviewId)!
+    const { is_stay_location, ...publicReview } = review
+    return { ...projectPublicLocationReview(publicReview, publicLocationIsProtected(is_stay_location)), media: pictures, social_image }
+  } }
+}
 
-  const socialMedia = (await loadPublicSocialMedia(db, organizationId, 'review', [reviewId])).get(reviewId)
-
-  const { is_stay_location, ...publicReview } = review
-  return {
-    ...projectPublicLocationReview(publicReview, publicLocationIsProtected(is_stay_location)),
-    media: socialMedia?.media ?? [],
-    social_image: socialMedia?.social_image ?? null,
-  }
+export async function getPublicReview(db: DbClient, organizationId: string, locationSlug: string, reviewId: string) {
+  const plan = preparePublicReview(organizationId, locationSlug, reviewId)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read public review' }))
 }
 
 export const guestReviewCategories = ['respect_house_rules', 'communication', 'cleanliness'] as const
@@ -524,9 +527,10 @@ export interface GuestReviewRow {
   subdomain: string | null
 }
 
-export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string }, booking: string | BatchQuery | Date): BatchQuery {
+/** `userId` is the member who reviews; null where the statement's caller has already decided who that is (the staff reservation's access row). */
+export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string } | null, booking: string | BatchQuery | Date): BatchQuery {
   const opportunities = booking instanceof Date
-  const user = typeof userId === 'string' ? '?' : userId.sql
+  const user = typeof userId === 'string' ? '?' : userId?.sql
   const target = opportunities ? {
     query: guestReviewOpenSql('b', '?'),
     params: [booking.toISOString()],
@@ -549,11 +553,11 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
     WHERE b.organization_id = ${organization.query} AND ${opportunities ? '' : 'b.id = '}${target.query}
       AND b.provider = 'channex' AND b.channel = 'airbnb'
       AND (b.guest_review_submitted_at IS NOT NULL
-        OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))
+        OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))${user === undefined ? '' : `
       AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
         AND reviewer.userId = ${user}
         AND ${reviewerSql('reviewer')})
-      AND ${conversationMemberSql('c', user, 'booking')}`,
+      AND ${conversationMemberSql('c', user, 'booking')}`}`,
     params: [...(organization.params ?? []), ...target.params, ...(typeof userId === 'string' ? [userId, userId] : [])],
   }
 }

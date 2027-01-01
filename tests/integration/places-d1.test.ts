@@ -101,7 +101,9 @@ async function boot() {
 const state = (days: PlaceDay[]) => days.map(day => [day.date.slice(-2), day.closed ? 'blocked' : 'open', day.held?.kind ?? null, day.booked, day.free].join(':'))
 const code = (expected: string) => (error: unknown) => (error as { data?: { code?: string } }).data?.code === expected
 
-test('the places calendar reads each location, experience and consultation with every day held, booked or free', { timeout: 120_000 }, async () => {
+test('the places calendar reads each location, experience and consultation with every day held, booked or free', { timeout: 120_000 }, async t => {
+  // The window it reads and edits is still to come on this day.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(NOW) })
   const { runtime, db, env, owner, staff } = await boot()
   try {
     const calendar = await readPlacesCalendar(db, owner, 'en', { from: FROM, to: TO })

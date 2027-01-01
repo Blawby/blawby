@@ -188,8 +188,8 @@ export function turnoverTitleForms(locale: string) {
 export const turnoverTitleFormSql = (name: string, party: string) => `(2 * (NULLIF(${name}, '') IS NOT NULL) + (${party} > 1))`
 
 /** The active team conversation. A reader must sit in it with the current assignee. */
-export function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
-  return `SELECT ${reader.existsOnly ? '1' : 'c.id'} FROM conversations c
+export function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean; includeMessage?: boolean }): string {
+  return `SELECT ${reader.existsOnly ? '1' : reader.includeMessage ? "json_object('conversation_id', c.id, 'message_id', m.id)" : 'c.id'} FROM conversations c
     CROSS JOIN conversation_participants reader_seat ON reader_seat.conversation_id = c.id AND reader_seat.organization_id = c.organization_id
       AND reader_seat.user_id = ${reader.user} AND reader_seat.role = 'member'
     CROSS JOIN member reader ON reader.organizationId = reader_seat.organization_id AND reader.userId = reader_seat.user_id
@@ -199,7 +199,7 @@ export function jobConversationSql(task: string, reader: { booking: string; user
       AND ${jobAssigneeSeatedSql(task, 'c')}
       AND ${jobPostMatchSql(task, 'm')}
       ${reader.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
-    ${reader.existsOnly ? '' : 'ORDER BY m.created_at DESC, m.id DESC LIMIT 1'}`
+    ${reader.existsOnly ? '' : 'ORDER BY m.created_at DESC, m.sequence DESC, m.id DESC LIMIT 1'}`
 }
 
 /**
@@ -1775,8 +1775,8 @@ export interface OpenWorkRow {
   /** The guest's account picture, for a card about them. */
   guest_image_url: string | null; product_kind: ProductKind | null; product_name: string | null; location_title: string | null
   guest_conversation_id: string | null; viewer_seated: number; viewer_can_read_booking: number
-  /** The team conversation this job was posted in, when the viewer sits in it. */
-  team_conversation_id: string | null
+  /** The active assignment post and its conversation, when the viewer sits in it. */
+  team_job: string | null
   /** An order waiting to be sent or collected: its number, conversation, how it goes and who bought it. */
   order_number: number | null; order_conversation_id: string | null; order_delivery_method: 'shipping' | 'pickup' | null; order_guest_name: string | null
 }
@@ -1835,6 +1835,12 @@ const viewerDoesSql = (viewer: WorkViewer, t = 't', canClaim = claimAudienceSql(
   WHEN 'booking_review' THEN ${viewer.organizationWide} = 1 OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${t}.organization_id AND b.id = ${t}.subject_id
     AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', viewer.member, viewer.role, 'update', 'b')})
   ELSE 1 END`
+
+/** A pending booking whose open request is still answerable by this Calendar viewer. */
+export function bookingReviewFilter(viewer: WorkViewer, now: string): BatchQuery {
+  return { query: `EXISTS (SELECT 1 FROM tasks t WHERE ${openTaskSql(viewer)} AND t.kind = 'booking_review'
+    AND t.subject_id = b.id AND ${nonPaymentWorkScopeSql(viewer)} AND ${viewerDoesSql(viewer)})`, params: [now, now] }
+}
 
 /** When open work falls. An untimed clean still starts on its checkout day. */
 const WORK_AT_SQL = `CASE WHEN t.kind NOT IN ('message_delivery', 'booking_change', 'booking_review', 'order_fulfillment')
@@ -1903,11 +1909,9 @@ export function openWorkQuery(viewer: WorkViewer, { wideFrom, wideTo }: { wideFr
         CASE WHEN ${guestCard} THEN ${conversationMemberSql('r', viewer.user, 'booking')} ELSE 0 END AS viewer_seated,
         CASE WHEN ${guestCard} AND b.id IS NOT NULL THEN ${conversationBookingDetailsSql('b', viewer.member, viewer.role!)} ELSE 0 END AS viewer_can_read_booking,
         ${viewerDoesSql(viewer, 'x', 'x.can_claim')} AS viewer_does,
-        CASE WHEN x.kind IN ('maintenance', 'turnover') THEN (
-          SELECT c.id FROM conversations c JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.user_id = ${viewer.user} AND seat.role = 'member'
-          WHERE c.organization_id = x.organization_id AND c.kind = 'team' AND c.booking_id IS x.booking_id
-            AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:' || x.id || ':') = 1)
-          ORDER BY c.created_at DESC, c.id LIMIT 1) END AS team_conversation_id
+        CASE WHEN x.kind IN ('maintenance', 'turnover') THEN
+          (${jobConversationSql('x', { booking: 'x.booking_id', user: viewer.user, requireCurrentPost: true, includeMessage: true })})
+        END AS team_job
       FROM ${viewer.join ?? ''}(-- LIMIT keeps SQLite from flattening this work into the query around it, which would plan each column again at every place it is read.
         SELECT t.id, t.organization_id, t.kind, t.version, t.subject_type, t.subject_id, t.product_id, t.location_id, t.title, t.timezone, t.starts_at, t.due_at, ${WORK_AT_SQL} AS work_at, t.claim_role, t.assigned_member_id, t.accepted_member_id,
           ${claimAudienceSql('t', viewer.member, viewer.role)} AS can_claim, ${hostHoldsCleanSql('t')} AS host_held,

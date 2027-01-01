@@ -143,9 +143,10 @@ export async function readConversationHistory(db: DbClient, env: MediaLinkEnv, c
   return await projectConversationHistory(env, await queryAll<HistoryRow>(db, query, params), window.limit)
 }
 
-export async function projectConversationHistory(env: MediaLinkEnv, rows: HistoryRow[], limit: number) {
+export async function projectConversationHistory(env: MediaLinkEnv, rows: HistoryRow[], limit: number, focus?: HistoryRow) {
   const hasOlder = rows.length > limit
-  const entries = hasOlder ? rows.slice(1) : rows
+  const window = hasOlder ? rows.slice(1) : rows
+  const entries = focus && !window.some(row => row.id === focus.id) ? [focus, ...window] : window
   const actors = new Map<string, string>()
   const messagePhotos: MessagePhotoRow[] = []
   const taskOutcomes = new Set<string>()
@@ -174,9 +175,9 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
     actors,
     deliveriesByMessage: groupMessageDeliveries(deliveries),
     page: {
-      before: hasOlder ? entries[0]!.sequence : null,
-      oldest: entries[0]?.sequence ?? null,
-      newest: entries.at(-1)?.sequence ?? null,
+      before: hasOlder ? window[0]!.sequence : null,
+      oldest: window[0]?.sequence ?? null,
+      newest: window.at(-1)?.sequence ?? null,
     },
   }
 }

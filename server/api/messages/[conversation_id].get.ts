@@ -12,7 +12,7 @@ export default defineHandler(async event => {
   const read = await timeTranscriptPhase(event, 'message_session', () => messageBatch(event, 'Read conversation', viewer =>
     prepareConversationPage({
       conversationId: conversationIdParam(event), userId: { query: viewer }, locale: applicationLocale(event), installedApp: query.get('view') !== 'thread',
-    }, parseTranscriptWindow(query))))
+    }, parseTranscriptWindow(query), undefined, query.get('message_id') ?? undefined)))
   const page = await timeTranscriptPhase(event, 'transcript', read)
   return jsonResponse(finalizeRequestMetrics(event, 'conversation-page', page), { headers: { 'cache-control': 'private, no-store' } })
 })

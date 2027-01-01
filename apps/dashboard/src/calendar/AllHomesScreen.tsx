@@ -1,4 +1,4 @@
-import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
@@ -30,6 +30,7 @@ import { inkOf } from '../ink'
 import { formatCalendarRange } from '../../../../utils/timezone'
 import { Button } from '../agreement/ui'
 import { useScreenRead } from '../useScreenRead'
+import { SurfaceBack } from '../SaveBar'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type HomeCalendarScope = ReturnType<typeof homeCalendarScopeSchema.parse>
@@ -272,6 +273,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: NonNullable<Props['views']>['choices']; activeView?: string; actions?: Props['actions']; reload?: Props['reload']
 }) {
   const say = useMessage(undefined, host)
+  const paneDismiss = useContext(SurfaceBack)
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
   const theme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -897,6 +899,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     <View style={styles.header}>
       <View style={styles.headerLine}>
           <View style={styles.period}>
+            {paneDismiss}
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
               accessibilityState={{ expanded: picker }} style={[styles.monthButton, { minHeight: controlSize }]}
               onPress={() => { setPickerYear(monthDate.getUTCFullYear()); setPicker(true) }}>

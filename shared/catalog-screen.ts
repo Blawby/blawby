@@ -597,6 +597,7 @@ const threadSchema = z.object({
   conversation_id: z.string(), path: z.string().check(z.startsWith('/dashboard/')), api_path: z.string().check(z.startsWith('/api/messages/')), personal: z.boolean(), org_slug: z.nullable(z.string()), viewer_user_id: z.string(),
   /** What the business calls the people it serves: invitations and reports name them. */
   party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
+  message_id: z.optional(z.string()),
   labels: z.record(z.string(), z.string()), scheduled_to: z.optional(z.string()), quick_replies_to: z.optional(z.string()), reservation_to: z.optional(z.string()),
   page: z.custom<ConversationPage>(value => typeof value === 'object' && value !== null && 'conversation' in value && 'entries' in value),
 })

@@ -29,6 +29,7 @@ import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayout, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
+import threadScreenRoute from '../../server/api/messages/[conversation_id]/screen.get.ts'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayCategory, TodayItem, TodayRange } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
@@ -122,6 +123,7 @@ async function boot(calendarInstant?: Date, overrides?: Partial<CloudflareEnv>) 
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
+  app.get('/api/messages/:conversation_id/screen', threadScreenRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   app.post('/api/organizations/:organization_id/tasks', createTaskRoute)
   app.post('/api/organizations/:organization_id/tasks/:task_id/complete', completeTaskRoute)
@@ -412,7 +414,7 @@ test('Today shows every booking type as one card for its own business, with the 
       { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: turnoverPath },
     ])
-    assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
+    assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming cleaning job')
     const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
     assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
@@ -455,47 +457,50 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(reservationLink(upcomingLayout).to, `${reservationPath}&${new URLSearchParams({ back: upcomingBack })}`)
     const turnoverAction = upcomingItem(upcomingLayout, `task:${turnover}`)?.action
     assert.ok(turnoverAction?.kind === 'route')
-    assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack })}`)
+    const [turnoverPost] = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.job.task_id') = ?").bind(turnoverConversation, turnover).all<{ id: string }>().then(result => result.results)
+    assert.ok(turnoverPost)
+    assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack, message_id: turnoverPost.id })}`)
     assert.equal(resolveDashboardRoute(turnoverAction.to)?.over, upcomingBack)
     const upcomingHeading = upcomingLayout.body.children?.find(node => node.id === 'today-title')
     assert.ok(upcomingHeading?.children)
     assert.equal(upcomingHeading?.role, 'heading')
-    assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming home to clean'])
+    assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming cleaning job'])
     const countLinks = upcomingHeading.children.filter(part => part.action !== undefined)
-    assert.deepEqual(countLinks.map(part => part.accessibility_label), ['1 upcoming reservation', '1 upcoming home to clean'])
-    for (const [index, category, cardId] of [[0, 'reservation', `booking:${stay.id}`], [1, 'clean', `task:${turnover}`]] as const) {
-      const countLink = countLinks[index]!
-      const action = countLink.action
-      assert.ok(action?.kind === 'route' && action.document?.kind === 'agenda')
-      assert.equal(action.to, `/dashboard/inn?range=upcoming&category=${category}`)
-      const endpoint = new URL(action.document.endpoint, 'https://proof.example')
-      assert.equal(endpoint.pathname, '/api/dashboard/today')
-      assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', category])
-      const layout = todayScreenResponseSchema.parse(await readDocument(action.document.endpoint, { cookie })).screen.layout
-      assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, `You have ${countLink.text}`)
-      const cards = layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
-      assert.deepEqual(cards?.map(card => card.id), [`today-item:${cardId}`])
-      const open = cards?.[0]?.action
-      assert.ok(open?.kind === 'route')
-      const destination = resolveDashboardRoute(open.to)
-      if (category === 'clean') {
-        const back = '/dashboard/inn?range=upcoming&category=clean'
-        assert.equal(open.to, `${turnoverPath}?${new URLSearchParams({ back })}`)
-        assert.equal(destination?.over, back)
-      } else {
-        const back = '/dashboard/inn?range=upcoming&category=reservation'
-        assert.equal(open.to, `${reservationPath}&${new URLSearchParams({ back })}`)
-        assert.equal(resolveDashboardLevels(open.to).find(level => level.id === CONVERSATION_LEVEL_ID)?.over, back)
-        assert.equal(destination?.documentPath, resolveDashboardRoute(reservationPath)?.documentPath)
-      }
-      assert.equal(destination?.org, 'inn')
-    }
+    assert.deepEqual(countLinks.map(part => part.accessibility_label), ['1 upcoming reservation', '1 upcoming cleaning job'])
+    const reservationCount = countLinks[0]!.action
+    assert.ok(reservationCount?.kind === 'route')
+    const todayInZone = localDateAt(new Date(), ZONE)
+    const calendarTo = '/dashboard/inn/calendar?' + new URLSearchParams({ view: 'homes', from: todayInZone, to: addLocalDays(todayInZone, 30), back: upcomingBack })
+    assert.equal(reservationCount.to, calendarTo)
+    const calendar = resolveDashboardRoute(reservationCount.to)
+    assert.ok(calendar)
+    assert.equal(calendar.over, upcomingBack)
+    const calendarDocument = await readDocument(calendar.documentPath, { cookie })
+    assert.equal(calendarDocument.business_calendar.view, 'homes')
+    const cleanCount = countLinks[1]!.action
+    assert.ok(cleanCount?.kind === 'route' && cleanCount.document?.kind === 'agenda')
+    assert.equal(cleanCount.to, '/dashboard/inn?range=upcoming&category=clean')
+    const endpoint = new URL(cleanCount.document.endpoint, 'https://proof.example')
+    assert.equal(endpoint.pathname, '/api/dashboard/today')
+    assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', 'clean'])
+    const layout = todayScreenResponseSchema.parse(await readDocument(cleanCount.document.endpoint, { cookie })).screen.layout
+    assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, 'You have 1 upcoming cleaning job')
+    const cards = layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
+    assert.deepEqual(cards?.map(card => card.id), [`today-item:task:${turnover}`])
+    const cleanAction = cards?.[0]?.action
+    assert.ok(cleanAction?.kind === 'route')
+    assert.equal(cleanAction.to, `${turnoverPath}?${new URLSearchParams({ back: cleanCount.to, message_id: turnoverPost.id })}`)
+    assert.equal(resolveDashboardRoute(cleanAction.to)?.over, cleanCount.to)
     const androidDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}` })
     const androidLayout = todayScreenResponseSchema.parse(androidDocument).screen.layout
     const androidAction = upcomingItem(androidLayout, reservationId)?.action
     assert.equal(androidAction?.kind, 'route')
     assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(androidAction.draft?.includes(directions))
+    const androidCount = androidLayout.body.children?.find(node => node.id === 'today-title')?.children?.[1]?.action
+    assert.ok(androidCount?.kind === 'route')
+    assert.equal(androidCount.presentation, 'external')
+    assert.equal(new URL(androidCount.to).searchParams.get('redirect'), calendarTo)
     const swiftDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}`, 'x-blawby-app-version': '1.9.8 (76)' })
     const swiftAction = reservationLink(todayScreenResponseSchema.parse(swiftDocument).screen.layout)
     assert.equal(swiftAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
@@ -505,9 +510,9 @@ test('Today shows every booking type as one card for its own business, with the 
     const swiftHeading = swiftScreen.body.children?.find(node => node.id === 'today-title')
     assert.deepEqual(swiftHeading?.children?.map(part => [part.kind, part.style, part.text ?? part.children?.map(child => child.text ?? child.style)]), [
       ['text', 'count_literal', 'You have '], ['column', 'count_link', ['1 upcoming reservation', 'count_rule']],
-      ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming home to clean', 'count_rule']]])
+      ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming cleaning job', 'count_rule']]])
     assert.deepEqual(swiftHeading.children.flatMap(part => part.action?.kind === 'route' ? [part.action.to] : []),
-      ['/dashboard/inn?range=upcoming&category=reservation', '/dashboard/inn?range=upcoming&category=clean'])
+      [calendarTo, '/dashboard/inn?range=upcoming&category=clean'])
     assert.deepEqual([swiftScreen.styles.count_literal?.foreground, swiftScreen.styles.count_rule?.background], ['text', 'text'])
     const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
@@ -699,6 +704,28 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
     const schedule = await calendarOf({ product_id: paddle.product.id, month: inTwoDays.slice(0, 7) })
     assert.deepEqual([shows(schedule), schedule!.title], [['month', undefined], 'Sunset paddle'])
+
+    // A host reads the table's reservation through a listing grant without being its assignee.
+    await db.batch([
+      db.prepare("UPDATE member SET role = 'host' WHERE id = 'bistro-owner'"),
+      db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES ('bistro', ?, 'bistro-owner', 'calendar_and_messaging')").bind(tables.id),
+    ])
+    const hostedToday = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=bistro&range=upcoming&document=true', { cookie }))
+    const hostedCount = hostedToday.screen.layout.body.children?.find(node => node.id === 'today-title')
+      ?.children?.find(part => part.accessibility_label === '1 upcoming reservation')?.action
+    assert.ok(hostedCount?.kind === 'route')
+    const hostedCalendar = resolveDashboardRoute(hostedCount.to)
+    assert.ok(hostedCalendar)
+    const hostedDocument = catalogScreenDocumentSchema.parse(await readDocument(hostedCalendar.documentPath, { cookie }))
+    assert.deepEqual(hostedDocument.rows.map(row => row.id), [`booking:${table.body.conversation_id}`])
+    const picker = hostedDocument.business_calendar?.date_picker
+    assert.ok(picker)
+    const pickedMonth = new URL(picker.to, 'https://proof.example')
+    assert.deepEqual([pickedMonth.searchParams.get('from'), pickedMonth.searchParams.get('to')], [null, null])
+    pickedMonth.searchParams.set('month', inTwoDays.slice(0, 7))
+    const pickedCalendar = resolveDashboardRoute(pickedMonth.pathname + pickedMonth.search)
+    assert.ok(pickedCalendar)
+    assert.equal(catalogScreenDocumentSchema.parse(await readDocument(pickedCalendar.documentPath, { cookie })).business_calendar?.view, 'list')
   } finally {
     await runtime.dispose()
   }
@@ -946,14 +973,18 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const taskKinds = tasksDocument.screen.layout.body.children?.find(node => node.id === 'task-kinds')
     assert.equal(taskKinds?.children?.find(node => node.id === 'task-kind-booking_change')?.selected, true)
 
-    const requestList = await openFromCount('law', token!, 'today', 'request', '1 request', `booking:${ian.body.booking_id}`)
-    const fullCalendar = requestList.filtered.at(-1)?.action
-    assert.ok(fullCalendar?.kind === 'route')
-    assert.equal(fullCalendar.to, `/dashboard/law/calendar?view=list&date=${day}&kinds=booking`)
-    const calendar = resolveDashboardRoute(fullCalendar.to)
+    const requests = todayScreenResponseSchema.parse(await read('/api/dashboard/today?document=true&org=law', token!, { 'x-blawby-app-platform': 'ios' }))
+    const headings = requests.screen.layout.body.children?.filter(node => node.role === 'heading')
+    const requestLinks = headings?.flatMap(node => node.children ?? []).filter(part => part.accessibility_label === '1 request')
+    assert.equal(requestLinks?.length, 1)
+    const requestLink = requestLinks?.[0]?.action
+    assert.ok(requestLink?.kind === 'route')
+    assert.equal(requestLink.to, `/dashboard/law/calendar?view=list&date=${localDateAt(new Date(), ZONE)}&status=pending&back=%2Fdashboard%2Flaw`)
+    const calendar = resolveDashboardRoute(requestLink.to)
     assert.ok(calendar?.screen === 'business_calendar')
+    assert.equal(calendar.over, '/dashboard/law')
     const calendarDocument = catalogScreenDocumentSchema.parse(await read(calendar.documentPath, token!))
-    assert.ok(calendarDocument.rows.some(row => row.id === `booking:${ian.body.conversation_id}`))
+    assert.deepEqual(calendarDocument.rows.map(row => row.id), [`booking:${ian.body.conversation_id}`])
 
     // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
@@ -1003,13 +1034,22 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       const conversationPath = `/dashboard/${org}/messages/${conversationId}`
       const back = `/dashboard/${org}?range=upcoming`
       const filteredBack = `${back}&category=${category}`
-      assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back })}`)
+      const page = await loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
+      const job = category === 'clean' ? Object.entries(page.job_actions ?? {}).find(([, taskId]) => cardId === `task:${taskId}`) : undefined
+      const focus = job ? { message_id: job[0] } : {}
+      assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back, ...focus })}`)
       assert.equal(resolveDashboardRoute(unfiltered.to)?.over, back)
-      assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack })}` })
+      assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack, ...focus })}` })
       assert.equal(destination.over, filteredBack)
       const path = new URL(destination.documentPath, 'https://proof.example')
       assert.equal(path.pathname, `/api/messages/${encodeURIComponent(conversationId)}/screen`)
-      return loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
+      if (job) {
+        const result = await read(destination.documentPath, bearer) as { thread: { message_id: string; page: typeof page } }
+        assert.equal(result.thread.message_id, job[0])
+        assert.equal(result.thread.page.entries.find(entry => entry.id === job[0])?.type, 'message')
+        assert.equal(result.thread.page.job_actions?.[job[0]], job[1])
+      }
+      return page
     }
     // Unanswered, the proposal expires: the wake closes its work, and Today no longer lists it.
     const expiresAt = String(await db.prepare('SELECT starts_at FROM tasks WHERE id = ?').bind(proposal).first('starts_at'))
@@ -1018,7 +1058,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
 
     const consultation = await openUpcomingConversation('law', adminToken, 'consultation', '1 upcoming consultation', `booking:${evaId}`, 'sam', String(eva.body.conversation_id))
     assert.equal(consultation.conversation.booking_id, evaId)
-    const job = await openUpcomingConversation('inn', miaToken, 'clean', '1 upcoming home to clean', `task:${clean}`, 'mia', cleanConversation)
+    const job = await openUpcomingConversation('inn', miaToken, 'clean', '1 upcoming cleaning job', `task:${clean}`, 'mia', cleanConversation)
     assert.equal(job.conversation.kind, 'team')
     assert.deepEqual(Object.values(job.job_actions ?? {}), [clean])
 
@@ -1117,7 +1157,7 @@ test('every read of the dashboard first paint and Messages still runs inside 20 
 })
 
 test('the dot is on exactly when the member has a task due today or earlier', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events } = await boot()
+  const { runtime, db, env, events, app, cookie } = await boot()
   try {
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
     const day = localDateAt(new Date(), ZONE)
@@ -1197,6 +1237,20 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
     const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
       guest: { name: 'Ana Ruiz', email: 'ana@proof.example', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const requests = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const requestAgenda = todayScreenResponseSchema.parse((await requests.read(await db.batch(requests.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document)
+    const requestLink = requestAgenda.screen.layout.body.children?.find(node => node.id === 'today-title')?.children?.find(node => node.accessibility_label === '1 request')?.action
+    assert.ok(requestLink?.kind === 'route')
+    assert.equal(requestLink.to, `/dashboard/inn/calendar?view=list&date=${day}&status=pending&back=%2Fdashboard%2Finn`)
+    const requestCalendar = resolveDashboardRoute(requestLink.to)
+    assert.ok(requestCalendar)
+    assert.equal(requestCalendar.over, '/dashboard/inn')
+    const calendarResponse = await app.request(Object.assign(new Request(`https://proof.example${requestCalendar.documentPath}`, { headers: { cookie } }), {
+      runtime: { name: 'cloudflare', cloudflare: { env } },
+    }))
+    assert.equal(calendarResponse.status, 200, await calendarResponse.clone().text())
+    const calendar = await calendarResponse.json()
+    assert.deepEqual(calendar.rows.map((row: { to: string }) => row.to.split('?')[0]), [`/dashboard/inn/calendar/reservation/${request.id}`])
     const owner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
     const grant = (access: 'calendar_and_messaging' | 'operations') => setListingAccess(db, env, { ...owner!, env }, { listingId: home.id, memberId: 'inn-hana', access })
     await grant('calendar_and_messaging')

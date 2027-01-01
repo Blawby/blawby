@@ -1,3 +1,4 @@
+import { bookingReviewFilter } from '~/server/domain/tasks'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, localDateTimeToInstant, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
@@ -87,6 +88,8 @@ export interface AgendaQuery {
   organizationSlug?: string
   /** Today alone includes currently hosted guests for managers. Calendar keeps dated moments. */
   currentStaysAt?: Date
+  bookingStatus?: 'pending' | 'confirmed'
+  reviewAt?: Date
 }
 
 export interface AgendaLocation {
@@ -290,8 +293,10 @@ export function prepareAgenda(
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
   const booked = bookedRecordsInRange(document ? { ...JOINED_VIEWER, organizationWide: roleMatchesSql(JOINED_VIEWER.role, rolesAllowing({ operations: ['read'] })) } : BATCH_VIEWER, {
-    from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
-    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: wants('stay'), timedOnly: !wants('stay'), sessionConversations: false,
+    from: query.from, to: query.to, guest: Boolean(scope.buyerUserId), status: query.bookingStatus,
+    pending: query.reviewAt !== undefined,
+    bookingFilter: query.reviewAt ? bookingReviewFilter(JOINED_VIEWER, query.reviewAt.toISOString()) : undefined,
+    includeAssignedStays: true, includeCalendarGrants: query.bookingStatus !== 'confirmed', includeOverbooking: wants('stay'), timedOnly: !wants('stay') && !query.reviewAt, sessionConversations: false,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
@@ -349,11 +354,11 @@ export function prepareAgenda(
     const requestedKinds = new Set(availableKinds.filter(wants))
 
     const records = (results[bookingIndex]?.results ?? []) as BookedRecordInRange[]
-    const visible = records.filter(record => record.conversation_id !== null && (!query.locationId || record.location_id === query.locationId))
-    const bookings = !requestedKinds.has('booking') ? [] : visible.filter(record => record.unit === 'slot').map((record): SourceRow => {
+    const visible = records.filter(record => (record.conversation_id !== null || query.reviewAt) && (!query.locationId || record.location_id === query.locationId))
+    const bookings = !requestedKinds.has('booking') ? [] : visible.filter(record => record.unit === 'slot' || query.reviewAt).map((record): SourceRow => {
       const table = record.product_kind === 'table'
       return {
-        assigned_member_id: record.assigned_member_id, assigned_member_name: record.assigned_member_name, id: record.conversation_id!, operational_id: record.id,
+        assigned_member_id: record.assigned_member_id, assigned_member_name: record.assigned_member_name, id: record.conversation_id ?? record.id, operational_id: record.id,
         product_id: record.product_id, product_kind: record.product_kind, kind: 'booking', starts_at: record.starts_at, ends_at: record.ends_at, title: record.guest_name ?? '',
         party_size_is_minimum: record.party_size_is_minimum, party_size: record.party_size, status: record.status, organization_id: record.organization_id, viewer_seated: record.viewer_seated,
         viewer_can_read_details: record.viewer_can_read_details,
@@ -407,9 +412,10 @@ export function prepareAgenda(
       const timezone = row.timezone
       if (!isValidTimezone(timezone)) throw new Error(`Timezone is not configured for agenda item ${row.id}`)
       if (!row.starts_at) throw new Error(`Start time is missing for agenda item ${row.id}`)
-      const starts_at = instantDate(row.starts_at).toISOString()
-      const day_key = localDateAt(instantDate(starts_at), timezone)
-      if (day_key < query.from || day_key > query.to) return []
+      const stayRequest = query.reviewAt && row.product_kind === 'stay'
+      const starts_at = stayRequest ? row.starts_at : instantDate(row.starts_at).toISOString()
+      const day_key = bookingDay(starts_at, timezone)
+      if (!query.reviewAt && (day_key < query.from || day_key > query.to)) return []
       // The business reads who is coming; the buyer reads where they are going.
       const to = scope.buyerUserId !== undefined
         ? guestConversationPath('account', row.id)
@@ -421,7 +427,7 @@ export function prepareAgenda(
         id: `${row.kind}:${row.kind === 'booking' && !row.viewer_can_read_details ? row.operational_id : row.id}`,
         conversation_id: scope.buyerUserId || row.viewer_can_read_details ? row.id : null, booking_id: row.kind === 'booking' ? row.operational_id : null, product_id: row.product_id, stay_channel: null, stay_moment: null, kind: row.kind, starts_at,
         ...(row.kind === 'booking' ? { product_kind: row.product_kind } : {}),
-        ends_at: row.ends_at === null ? null : instantDate(row.ends_at).toISOString(),
+        ends_at: row.ends_at === null || stayRequest ? row.ends_at : instantDate(row.ends_at).toISOString(),
         day_key, timezone, show_time_zone: false,
         title: scope.buyerUserId || (row.kind === 'booking' && !row.viewer_can_read_details) ? row.resource_title ?? row.title : row.title,
         subtitle: scope.buyerUserId ? row.organization_name : row.party_size === null ? null : partyLabel(row.vertical, row.party_size, row.party_size_is_minimum === 1),

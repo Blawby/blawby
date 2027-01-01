@@ -44,7 +44,7 @@ Connected assistants such as Claude can read and change data within your permiss
 
 **Send messages**
 
-`cancel_product_booking`, `complete_task`, `confirm_product_booking`, `create_inquiry`, `create_message_template`, `create_product_booking`, `create_task`, `fulfill_order`, `invite_organization_member`, `mark_order_ready`, `move_stay`, `publish_post`, `publish_website`, `reject_product_booking`, `request_money`, `request_product_booking_change`, `resend_scheduled_guest_message`, `schedule_guest_reply`, `send_article_broadcast`, `send_booking_agreement`, `send_discord_message`, `send_message`, `skip_task`, `submit_guest_review`, `update_home_team`, `update_message_template`, `update_product`, `update_product_booking`, `update_task`
+`cancel_product_booking`, `complete_task`, `confirm_product_booking`, `create_inquiry`, `create_message_template`, `create_product_booking`, `create_task`, `delete_booking_deposit_entry`, `fulfill_order`, `invite_organization_member`, `mark_order_ready`, `move_stay`, `publish_post`, `publish_website`, `record_booking_deposit`, `reject_product_booking`, `request_money`, `request_product_booking_change`, `resend_scheduled_guest_message`, `schedule_guest_reply`, `send_article_broadcast`, `send_booking_agreement`, `send_discord_message`, `send_message`, `set_booking_deposit`, `skip_task`, `submit_guest_review`, `update_home_team`, `update_message_template`, `update_product`, `update_product_booking`, `update_task`
 
 **Publish and change public information**
 

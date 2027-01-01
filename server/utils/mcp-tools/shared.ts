@@ -786,9 +786,10 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   request_product_booking_change: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
   // Sending makes it the booking's agreement, replacing one still being signed.
   send_booking_agreement: { ...publicEdit, effects: ['send', 'delete'] },
-  set_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
-  record_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
-  delete_booking_deposit_entry: { ...D, effects: ['delete', 'payment'] },
+  // A change to the deposit can replace its payment request: the guest is messaged, and a saved payment method is charged the new amount.
+  set_booking_deposit: { ...publicEdit, idempotentHint: true, effects: ['send', 'payment'] },
+  record_booking_deposit: { ...publicEdit, idempotentHint: true, effects: ['send', 'payment'] },
+  delete_booking_deposit_entry: { ...publicEdit, effects: ['send', 'delete', 'payment'] },
   get_stay_calendar: R,
   // A receipt change can replace a Stripe invoice for the remaining monthly rent.
   record_stay_payment: { ...publicEdit, idempotentHint: true, effects: ['payment'] },

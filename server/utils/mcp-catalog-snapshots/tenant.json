@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:5a72a35bda7516b9eeb780a637b47ee916ec43414cb013d295bb7636e1f9520c",
-  "documentationFingerprint": "sha256:bddeef89df04a36282f78ac82894da7409cf2843a0c9ececaa5a5b824fbaa1bc",
+  "fingerprint": "sha256:6096ecc6bd47963211390d7cbc4ff450524022386baba70cbf893743e479fafe",
+  "documentationFingerprint": "sha256:89fd1fdde99757bfcddb89ff9153d170f4446ba4591f1d046f032e43ea3dc5a1",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -30711,7 +30711,7 @@
     {
       "name": "delete_booking_deposit_entry",
       "title": "Delete booking deposit entry",
-      "description": "Remove a deposit entry recorded by mistake.",
+      "description": "Remove a deposit entry recorded by mistake. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -30757,7 +30757,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete booking deposit entry"
       },
@@ -30771,6 +30771,7 @@
       ],
       "domain": "bookings",
       "effects": [
+        "send",
         "delete",
         "payment"
       ],
@@ -85696,7 +85697,7 @@
     {
       "name": "record_booking_deposit",
       "title": "Record booking deposit",
-      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue. A deposit paid through Blawby is refunded from its dashboard page.",
+      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Does not itself move the amount recorded; withheld becomes revenue. Money received changes what is still asked for. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun. A deposit paid through Blawby is refunded from its dashboard page.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -85806,7 +85807,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Record booking deposit"
       },
@@ -85820,6 +85821,7 @@
       ],
       "domain": "bookings",
       "effects": [
+        "send",
         "payment"
       ],
       "minimumRole": "admin",
@@ -89341,7 +89343,7 @@
     {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
-      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received.",
+      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -89398,7 +89400,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set booking deposit"
       },
@@ -89412,6 +89414,7 @@
       ],
       "domain": "bookings",
       "effects": [
+        "send",
         "payment"
       ],
       "minimumRole": "admin",

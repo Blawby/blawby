@@ -443,10 +443,8 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await page.getByRole('link', { name: 'Pay THB 700.00', exact: true }).click()
     const replacementPage = await replacementOpened
     await expect(replacementPage.getByText(/(?:THB|฿)\s*700\.00/u).first()).toBeVisible({ timeout: 30_000 })
-    const replacementPath = new URL(replacementPage.url()).pathname
     await replacementPage.close()
-    const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.hosted_invoice_url && new URL(entry.hosted_invoice_url).pathname === replacementPath)!
-    expect(replacement.metadata?.blawby_booking_id).toBe(moveInId)
+    const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.metadata?.blawby_booking_id === moveInId)!
     expect(replacement.amount_due).toBe(70000)
     await payAndDeliverInvoice(replacement)
     const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`

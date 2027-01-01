@@ -1092,8 +1092,15 @@ test('every read of the dashboard first paint and Messages still runs inside 20 
     return typeof value === 'function' ? value.bind(target) : value
   } })
   env.DB = binding(db)
-  // The page's HTML is the web build's, and is not read here.
-  await useStorage('assets:expo-web').setItem('page.json', { html: '<script src="/_expo/static/js/web/entry-0.js" defer></script>' })
+  // Request resolution reads the Expo manifest. This SQL check does not serve its browser assets.
+  await useStorage('assets:expo-web').setItem('page.json', {
+    html: '<script src="/_expo/static/js/web/entry-0.js" defer></script>',
+    fonts: '',
+    font_preloads: [],
+    layouts: [],
+    routes: {},
+    screens: {},
+  })
   // A page's reads start where its request is resolved (server/middleware), before its handler.
   app.get('/dashboard/**', async event => await resolveRequestTenant(event, event.url.pathname) ?? await readDashboardAnswer(event))
   app.get('/api/messages', messagesRoute)

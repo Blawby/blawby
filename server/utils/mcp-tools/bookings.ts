@@ -23,7 +23,7 @@ import { TIMED_BOOKING_FIELDS, updateTimedBooking } from '~/server/domain/bookin
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { NOT_HANDLED, requiredString, optionalString, resolveUserUploadedMediaFile, toolFileReference, type McpExecutorContext } from './execution'
 import { MAX_AGREEMENT_BYTES, readBookingAgreement, sendAgreement } from '~/server/domain/agreements'
-import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '~/server/domain/deposits'
+import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '~/server/domain/deposit-changes'
 import { readStayMoney, readUnpaid, sessionBalance } from '~/server/domain/unpaid'
 import { generateAgreementFromTemplate } from '~/server/domain/agreement-templates'
 import type { ConversationRow } from '~/server/domain/conversations'

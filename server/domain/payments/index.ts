@@ -42,7 +42,7 @@ export async function paidOnline(db: DbClient, organizationId: string, bookingId
 export interface PaidOnline { amount: number; captured_amount: number; refunded_amount: number; refunding_amount: number; currency: CurrencyCode }
 
 export function paidOnlineQuery(organization: BatchQuery, booking: BatchQuery): BatchQuery {
-  return { query: `SELECT SUM(captured_amount - refunded_amount) AS amount, SUM(${earnedSql('p')}) AS captured_amount, SUM(${earnedRefundedSql('p')}) AS refunded_amount, SUM(${paidLinesSql('p', 'deposit')}) AS deposit_amount, SUM(${depositRefundedSql('p')}) AS deposit_returned_amount,
+  return { query: `SELECT SUM(captured_amount - refunded_amount) AS amount, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
     SUM((SELECT COALESCE(SUM(COALESCE(r.amount, payments.captured_amount - payments.refunded_amount)), 0) FROM payment_refunds r
       WHERE r.payment_id = payments.id AND r.status IN ('pending','requires_action'))) AS refunding_amount, currency FROM payments
     WHERE organization_id=${organization.query} AND subject_type='booking' AND subject_id=${booking.query} AND captured_amount>0 GROUP BY currency`,

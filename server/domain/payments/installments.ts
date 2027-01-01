@@ -991,7 +991,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   const covers: Covered = [...rent.covers, ...(deposit ? [{ kind: 'deposit' as const, period_start: null, label: deposit.label, note: null, amount_minor: deposit.owed_minor }] : []), ...fees]
   const amountMinor = rentMinor + (deposit?.owed_minor ?? 0) + fees.reduce((sum, line) => sum + line.amount_minor!, 0)
   if (rentMinor < 0) refuse('Request a whole amount.')
-  if (amountMinor < ask.minimum_minor) refuse(`The smallest amount we can charge is ${money(ask.minimum_minor)}.`)
+  if (amountMinor < ask.minimum_minor) refuse(`Stripe’s minimum charge amount is ${money(ask.minimum_minor)}.`)
   if (rentMinor > ask.owed_minor) refuse(`Request at most ${money(ask.owed_minor)}.`)
   for (const line of [rentMinor, ...fees.map(fee => fee.amount_minor!)]) if (line % ask.step_minor) refuse(`Request a multiple of ${money(ask.step_minor)}.`)
   const gap = ask.gaps.find(entry => rentMinor >= entry.from && rentMinor <= entry.to)

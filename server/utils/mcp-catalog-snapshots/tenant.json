@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:168ec695fa1479a2db5bfe48a8783b54c4e74a158ee61325cb5129d453dd336a",
-  "documentationFingerprint": "sha256:89ec07a8989e11f56796427fff5f3973f1ef059e4b14bf218ace82210967bc45",
+  "documentationFingerprint": "sha256:325b5cc2cb92695c0ce95a46845edf77cbcc46e201abfe0a18e460b48760a70b",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -43437,7 +43437,7 @@
                   "type": "string"
                 },
                 "deposit_amount": {
-                  "description": "Deposits collected, held for guests and left out of captured_amount.",
+                  "description": "Deposits in these payments, left out of captured_amount.",
                   "type": "integer"
                 },
                 "deposit_returned_amount": {

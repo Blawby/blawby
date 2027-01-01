@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
 import { depositRequest } from '~/server/utils/deposit-request'
-import { deleteDepositEntry } from '~/server/domain/deposits'
+import { deleteDepositEntry } from '~/server/domain/deposit-changes'
 
 /** Remove a deposit entry recorded by mistake. */
 export default defineHandler(async event => {

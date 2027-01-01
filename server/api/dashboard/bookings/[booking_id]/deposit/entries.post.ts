@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { depositRequest } from '~/server/utils/deposit-request'
-import { recordDepositEntry } from '~/server/domain/deposits'
+import { recordDepositEntry } from '~/server/domain/deposit-changes'
 
 /** Deposit money received, returned or kept, recorded by the business. */
 export default defineHandler(async event => {

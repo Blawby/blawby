@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { depositRequest } from '~/server/utils/deposit-request'
-import { setBookingDeposit } from '~/server/domain/deposits'
+import { setBookingDeposit } from '~/server/domain/deposit-changes'
 
 /** The deposit the business asks for on this booking and its nonrefundable part, or null for none. */
 export default defineHandler(async event => {

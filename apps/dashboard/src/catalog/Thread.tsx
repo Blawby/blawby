@@ -96,9 +96,9 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
 
 /** A moment as this device's wall clock, YYYY-MM-DDTHH:MM, which a date-and-time field shows and `new Date` reads back as local time. */
 const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
-/** A web link in a message opens: text is split around https:// addresses, never rendered as markup. Blawby's own link is drawn as its label. */
+/** A web link in a message opens: text is split around web addresses, never rendered as markup. Blawby's own link is drawn as its label. */
 const linkParts = (text: string, links: ConversationMessage['links'] = []) => links.reduce((body, { label, url }) => body.replace(`${label}:\n${url}`, () => url), text)
-  .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: part.startsWith('https://') ? part : undefined }))
+  .split(/(https?:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: /^https?:\/\//u.test(part) ? part : undefined }))
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
 export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {

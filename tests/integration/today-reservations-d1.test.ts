@@ -12,7 +12,7 @@ import { createSession, listBookableSessions, setProductBookingConfig } from '..
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
 import { cancelStay, createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
-import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
+import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposit-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { addHomePhotos } from './support/home-photos.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'

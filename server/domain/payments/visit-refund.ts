@@ -15,7 +15,7 @@ export const guestVisitRefundKey=(bookingId:string)=>`${guestVisitRefundPrefix}$
 const authorizationActionFor=(action:VisitRefundAction)=>action==='reject'?'reject_booking':'cancel_booking'
 
 export type RefundablePayment = Payment & { refundable_minor: number }
-/** Every payment of the booking still holding money for the booking, its checkout payment first. A deposit held in one is returned on its own (deposit-return.ts). */
+/** Every payment of the booking still holding money for the booking, its checkout payment first. A deposit held in one is returned on its own (deposit-changes.ts). */
 export function visitRefundPaymentQuery(organizationId: string, bookingId: string): BatchQuery {
  return {query:`SELECT * FROM (SELECT *, ${refundableSql('payments')} AS refundable_minor FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?) WHERE refundable_minor>0 ORDER BY created_at, id`,params:[organizationId,bookingId]}
 }

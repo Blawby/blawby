@@ -3,7 +3,7 @@ import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { applicationLocale } from '~/server/utils/localization'
 import { depositRequest } from '~/server/utils/deposit-request'
-import { requestDepositReturn } from '~/server/domain/deposit-return'
+import { requestDepositReturn } from '~/server/domain/deposit-changes'
 
 /** Prepares the refund that returns a deposit; approving it is the refund approval every refund has. */
 export default defineHandler(async event => {

@@ -32,7 +32,7 @@ import type { RentRequestPage } from '~/server/domain/payments/installments'
 definePageMeta({ layout: 'access', auth: false })
 const { t, locale } = useI18n()
 const route = useRoute()
-const { data: request, error } = await useFetch<RentRequestPage | { status: 'replaced' }>(() => `/api/public/rent-requests/${encodeURIComponent(String(route.query.booking_id ?? ''))}`, { query: { session_id: route.query.session_id } })
+const { data: request, error } = await useFetch<RentRequestPage | { status: 'replaced' }, Error, string>(() => `/api/public/rent-requests/${encodeURIComponent(String(route.query.booking_id ?? ''))}`, { query: { session_id: route.query.session_id } })
 const details = computed(() => request.value && request.value.status !== 'replaced' ? request.value : null)
 const day = (date: string) => formatCalendarDate(date, locale.value, { month: 'long', day: 'numeric', year: 'numeric' })
 const money = (minor: number) => {

@@ -60,7 +60,7 @@
         <button type="button" class="py-2 text-sm underline" @click="removeVoucher">{{ t('gift_vouchers.remove') }}</button>
       </section>
       <template v-else>
-        <UFormField :label="t('gift_vouchers.code')">
+        <UFormField :label="t('gift_vouchers.code')" :ui="{ label: 'text-default' }">
           <div class="flex items-center gap-2">
             <UInput v-model="voucherDraft" autocomplete="off" maxlength="40" class="min-w-0 flex-1" />
             <TenantButton type="button" variant="outline" :loading="checkingVoucher" :disabled="!voucherDraft.trim() || checkingVoucher" @click="applyVoucher">{{ t('gift_vouchers.apply') }}</TenantButton>
@@ -84,7 +84,7 @@ import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import type { CountryCode } from '~/utils/phone'
 import type { FormQuestion } from '~/shared/form-questions'
 import type { VoucherCheckout } from '~/composables/useGiftVoucher'
-import { formatMinorAmount } from '~/shared/prices'
+import { paymentMoney } from '~/shared/payment-display'
 import { getErrorMessage } from '~/utils/errors'
 import { unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
 
@@ -133,7 +133,7 @@ const checkingVoucher = ref(false)
 const checkout = computed(() => form.value.voucher?.checkout)
 const voucherCoversCheckout = computed(() => checkout.value?.card_minor === 0)
 const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher.purchase) : null)
-const money = (minor: number) => formatMinorAmount(minor, checkout.value!.currency, locale.value)
+const money = (minor: number) => paymentMoney(minor, checkout.value!.currency, locale.value)
 watch(voucherTerms, removeVoucher)
 onMounted(() => {
   if (!form.value.voucher) return

@@ -296,22 +296,29 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
 
     // A one-time request sent by mistake is withdrawn; another is marked as paid. Neither changes the rent.
-    const expense = async (amount_minor: number) => {
-      const asked = await page.request.post(`/api/dashboard/bookings/${bookingId}/rent-link`, { params: { org: tenant.slug },
-        data: { operation: 'request_money', one_time_category: 'utilities', note: 'Electricity', amount_minor, idempotency_key: crypto.randomUUID() } })
-      expect(asked.status(), await asked.text()).toBe(200)
-      const { payment_id: requestId } = await asked.json() as { payment_id: string }
-      await page.goto(`${bookingEditorPath(tenant.slug, bookingId!)}/payment?${new URLSearchParams({ rent_action: 'rent_timeline', payment: requestId })}`)
+    const payments = page.locator('#dashboard-panel-booking-payment')
+    const expense = async (baht: string) => {
+      await page.goto(`${bookingEditorPath(tenant.slug, bookingId!)}/payment?${new URLSearchParams({ rent_tab: 'upcoming', rent_action: 'one_time' })}`)
+      await payments.getByRole('combobox', { name: 'What’s it for?', exact: true }).click()
+      await page.getByRole('option', { name: 'Utilities', exact: true }).click()
+      await payments.getByRole('textbox', { name: 'Note', exact: true }).fill('Electricity')
+      await payments.getByRole('textbox', { name: /^Amount/ }).fill(baht)
+      const asked = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+      await payments.getByTestId('catalog-save').click()
+      const answer = await asked
+      expect(answer.status(), await answer.text()).toBe(200)
+      const { payment_id: requestId } = await answer.json() as { payment_id: string }
+      await expect(payments.getByTestId(`catalog-${requestId}`)).toBeVisible()
+      await payments.getByTestId(`catalog-${requestId}`).getByText('Utilities', { exact: true }).click()
       return requestId
     }
-    const payments = page.locator('#dashboard-panel-booking-payment')
     const evidence = async (name: string) => {
       for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         await page.setViewportSize({ width, height })
         await captureWholePage(page, info.outputPath(`lease-rent-${name}-${width}.png`))
       }
     }
-    const withdrawnId = await expense(50_000)
+    const withdrawnId = await expense('500')
     await expect(payments.getByText('Withdraw request', { exact: true })).toBeVisible()
     await evidence('request-unpaid')
     await payments.getByText('Withdraw request', { exact: true }).click()
@@ -323,7 +330,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await expect(payments.getByRole('tab', { name: /^Completed/ })).toBeVisible()
     await expect(payments.getByTestId(`catalog-${withdrawnId}`)).toHaveCount(0)
 
-    await expense(60_000)
+    await expense('600')
     await payments.getByText('Mark as paid', { exact: true }).click()
     await expect(payments.getByText('Method', { exact: true }).first()).toBeVisible()
     await evidence('request-mark-paid')

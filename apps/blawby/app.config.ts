@@ -82,7 +82,10 @@ export default (): ExpoConfig => withAndroidActivity(withEarlierAppScenes({
     intentFilters: associationHost ? [{
       action: 'VIEW',
       autoVerify: true,
-      data: ['/dashboard/', '/accept-invitation/', '/auth/team-notification/'].map(pathPrefix => ({ scheme: 'https', host: associationHost, pathPrefix })),
+      data: [
+        { scheme: 'https', host: associationHost, path: '/dashboard' },
+        ...['/dashboard/', '/accept-invitation/', '/auth/team-notification/'].map(pathPrefix => ({ scheme: 'https', host: associationHost, pathPrefix })),
+      ],
       category: ['BROWSABLE', 'DEFAULT'],
     }] : [],
   },

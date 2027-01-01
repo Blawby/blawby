@@ -3,6 +3,7 @@ import { z } from 'zod/mini'
 import './zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
+import { addLocalDays } from './calendar-date'
 import type { TaskPerson } from '~/server/domain/tasks'
 
 /** One of the visits a guest account has booked, as the account's Today lists it. The business's Today is `TodayItem`. */
@@ -36,6 +37,11 @@ export function agendaToTodayCard(item: AgendaItem, input: { resolved_at: string
 export const UPCOMING_RESERVATION_DAYS = 30
 
 export type TodayRange = 'today' | 'upcoming'
+
+/** Which civil dates a booking contributes to the business's reservation count. */
+export function todayIncludesBookingDay(day: string, today: string, range: TodayRange) {
+  return range === 'today' ? day === today : day > today && day <= addLocalDays(today, UPCOMING_RESERVATION_DAYS)
+}
 
 export const todayCountKeys = {
   reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },

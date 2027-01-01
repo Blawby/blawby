@@ -76,6 +76,9 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   })
 
   const calendarLoads = new Map<string, Promise<void>>()
+  const calendarLoadByNight = new Map<string, number>()
+  let calendarLoadOrder = 0
+  let calendarHomeLoadOrder = 0
   const horizon = computed(() => calendar.value ? addLocalDays(calendar.value.home.today, STAY_CALENDAR_DAYS) : null)
 
   function loadCalendar(start: string, end: string, refresh = false) {
@@ -101,14 +104,22 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
     calendarPending.value = true
     calendarError.value = ''
+    const loadOrder = ++calendarLoadOrder
     const loading: Promise<void> = publicApiRequest<PublicStayCalendar>(`/api/public/products/${encodeURIComponent(slug)}/availability`, {
       query: { from, to },
       validate: (value): value is PublicStayCalendar => isRecord(value) && value.unit === 'nights' && isRecord(value.home) && Array.isArray(value.nights),
     }).then((incoming) => {
       if (calendarLoads.get(key) !== loading || slug !== context.value.product.slug) return
       const nights = new Map(nightsByDate.value)
-      for (const night of incoming.nights) nights.set(night.date, night)
-      calendar.value = { home: incoming.home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
+      for (const night of incoming.nights) {
+        // A quotation or booking refresh can overlap a wider calendar load.
+        if ((calendarLoadByNight.get(night.date) ?? 0) > loadOrder) continue
+        nights.set(night.date, night)
+        calendarLoadByNight.set(night.date, loadOrder)
+      }
+      const home = loadOrder < calendarHomeLoadOrder ? calendar.value!.home : incoming.home
+      calendarHomeLoadOrder = Math.max(calendarHomeLoadOrder, loadOrder)
+      calendar.value = { home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
     }).catch((error) => {
       if (calendarLoads.get(key) === loading && slug === context.value.product.slug) {
         calendarError.value = normalizeApiError(error).message

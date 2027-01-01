@@ -42,13 +42,20 @@ function channelMark(channel: StayChannel) {
 }
 
 /** A stretch of a stay's bar, as the live grid's ReservationBar draws it. */
-function barStretch({ left, right, state, amount, anatomy }: BarStretch, partLeft: number, stay: CalendarStay) {
+function barStretch({ left, right, state, amount, anatomy, room, amountWidth }: BarStretch, partLeft: number, stay: CalendarStay) {
   const size = visual.reservation.icon
+  const width = right - left
+  const opacity = (needed: number) => `clamp(0,calc(1 + tan(atan2(calc(var(--cf-visible) - ${px(needed)}),1px))),1)`
+  const visible = `--cf-visible:clamp(0px,calc(100cqw - ${px(left)}),${px(width)})`
+  const travel = anatomy.status && !anatomy.alone ? Math.max(0, width - room.status) : 0
+  const paymentOffset = `clamp(${px(-travel)},calc(100cqw - ${px(right)}),0px)`
   const name = anatomy.name === 'name' ? text(stay.label, 'cf-guest') : anatomy.name ? `<span class="cf-avatar">${text(Array.from(stay.label)[0]?.toLocaleUpperCase() ?? '', 'cf-initial')}</span>` : ''
   const caption = `${anatomy.alert ? icon('triangle-alert', size) : ''}${anatomy.mark ? channelMark(stay.channel!) : ''}${name}${
-    anatomy.guests ? `<span class="cf-pair">${icon('users', size)}${text(String(stay.adults + stay.children), 'cf-figure')}</span>` : ''}`
+    anatomy.guests ? `<span class="cf-pair" style="opacity:${opacity(room.guests)}">${icon('users', size)}${text(String(stay.adults + stay.children), 'cf-figure')}</span>` : ''}`
   const payment = anatomy.status ? `<span class="cf-end"><span class="cf-pair cf-payment">${icon(state === 'overdue' ? 'circle-alert' : 'clock', size)}${anatomy.amount ? text(amount!, 'cf-figure') : ''}</span></span>` : ''
-  return `<span class="cf-stretch cf-${state}${anatomy.alone ? ' cf-alone' : ''}" style="left:${px(left - partLeft)};width:${px(right - left)}">${caption ? `<span class="cf-caption">${caption}</span>` : ''}${payment}</span>`
+  const paymentStyle = anatomy.status
+    ? `;--cf-priced:${opacity(room.amount)};--cf-payment-offset:calc(${paymentOffset} + (1 - var(--cf-priced)) * ${px(amountWidth)})` : ''
+  return `<span class="cf-stretch cf-${state}${anatomy.alone ? ' cf-alone' : ''}" style="left:${px(left - partLeft)};width:${px(width)};${visible}${paymentStyle}">${caption ? `<span class="cf-caption">${caption}</span>` : ''}${payment}</span>`
 }
 
 /** Paint only the calendar inventory carried by the opening document. CSS selects the width and clips the track and homes to the viewport. */
@@ -140,13 +147,13 @@ ${root}[data-calendar-fonts]>.dashboard-nav,${root}[data-calendar-fonts]>.ds-con
 ${root} .cf-calendar{--cf-cell:${cellWidth}px;--cf-home:${compact}px;--cf-row:${rowHeight}px;--cf-control:${p.filter_control_height}px;align-self:stretch;flex:1;min-height:0;overflow:hidden}
 ${root} .cf-wide{display:none}
 ${root} .cf-header{${css(visual.header)}}
-${root} .cf-header-line,${root} .cf-period,${root} .cf-actions,${root} .cf-date-controls{display:flex;flex-direction:row;align-items:center}
+${root} .cf-header-line,${root} .cf-period,${root} .cf-actions{display:flex;flex-direction:row;align-items:center}
 ${root} .cf-header-line{gap:4px;justify-content:space-between}
 ${root} .cf-period{${css(visual.period)}}
 ${root} .cf-actions{${css(visual.headerActions)}}
 ${root} .cf-month{display:flex;align-items:center;${css(visual.monthButton)};${css(visual.month)};height:var(--cf-control)}
-${root} .cf-header>.cf-compact{${css(visual.compactDates)}}
-${root} .cf-date-controls{justify-content:center}
+${root} .cf-header>.cf-compact{display:flex;${css(visual.compactDates)}}
+${root} .cf-date-controls{display:flex;${css(visual.dateControls)}}
 ${root} .cf-control{display:flex;justify-content:center;align-items:center;min-height:var(--cf-control);min-width:var(--cf-control);${css(visual.control)};${css(visual.controlLabel)}}
 ${roundButtonRule}
 ${root} .cf-control svg,${root} .cf-month svg,${root} .cf-channel svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
@@ -155,6 +162,7 @@ ${root} .cf-row{height:var(--cf-row);content-visibility:auto;contain-intrinsic-h
 ${root} .cf-dates{height:${dayHeaderHeight}px}
 ${root} .cf-dates>.cf-track{margin-left:var(--cf-home)}
 ${root} .cf-track{position:relative;display:flex;min-width:0;overflow:hidden;flex:1}
+${root} .cf-row>.cf-track{container-type:inline-size}
 ${root} .cf-date,${root} .cf-night{width:var(--cf-cell);flex:none;display:flex;flex-direction:column;border-left:1px solid var(--ink-border)}
 ${root} .cf-date{${css(visual.day)}}
 ${root} .cf-weekday{${css(visual.weekday)};color:var(--ink-secondary)}
@@ -199,9 +207,10 @@ ${root} .cf-caption b{width:${bar.mark}px;text-align:center;font-size:13px;font-
 ${root} .cf-caption img{width:${bar.mark}px;height:${bar.mark}px;border-radius:${bar.mark / 2}px;object-fit:contain}
 /* The payment stays in view, beside the caption, while its end is past the last date on screen. */
 ${root} .cf-end{display:flex;flex:1 0 auto;align-self:stretch}
-${root} .cf-payment{position:sticky;right:0;margin-left:auto;padding-left:${bar.gap}px;padding-right:${bar.padding}px;background:var(--cf-fill)}
+${root} .cf-payment{margin-left:auto;padding-left:${bar.gap}px;padding-right:${bar.padding}px;background:var(--cf-fill);transform:translateX(var(--cf-payment-offset))}
+${root} .cf-payment .cf-figure{opacity:var(--cf-priced)}
 ${root} .cf-alone .cf-end{flex:none}
-${root} .cf-alone .cf-payment{position:static;margin:0;padding:0}
+${root} .cf-alone .cf-payment{margin:0;padding:0;transform:none}
 ${root} .cf-avatar{width:${bar.initial}px;height:${bar.initial}px;border-radius:${bar.initial / 2}px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:currentColor}
 ${root} .cf-initial{color:var(--cf-fill)}
 ${root} .cf-crowd{display:flex;align-items:center;justify-content:center;border-radius:5px;background:var(--ink-secondary);color:var(--ink-background);font-size:12px;font-weight:600}
@@ -209,7 +218,7 @@ ${root} .cf-crowd{display:flex;align-items:center;justify-content:center;border-
 @media(min-width:${allHomesBreakpoints.wide}px){
   ${root} .cf-calendar{--cf-home:min(${p.home_column_width}px,round(down,${allHomesBreakpoints.wideHomeRatio * 100}dvw,1px))}
   ${root} .cf-wide{display:block}
-  ${root} .cf-compact{display:none}
+  ${root} .cf-compact,${root} .cf-header>.cf-compact{display:none}
   ${root} .cf-dates{border-top:1px solid var(--ink-border)}
   ${root} .cf-home{${css(visual.home)};flex:none}
   ${root} .cf-cover{width:${visual.cover.width}px;height:${visual.cover.height}px}

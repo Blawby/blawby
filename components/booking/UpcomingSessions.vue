@@ -1,7 +1,7 @@
 <template>
   <!-- Airbnb's dates: each upcoming session is a card the guest presses to book that time. -->
   <ul class="space-y-3">
-    <li v-for="session in sessions" :key="session.id">
+    <li v-for="{ session, day, time } in cards" :key="session.id">
       <!-- A label for the booking dialog's checkbox, like every booking control: it opens before hydration too. -->
       <component
         :is="controlId ? 'label' : 'div'"
@@ -10,14 +10,14 @@
         :tabindex="controlId ? 0 : undefined"
         class="block w-full rounded-xl border border-default bg-default px-5 py-4 text-left"
         :class="{ 'cursor-pointer transition-colors hover:border-inverted': controlId }"
-        :aria-label="controlId ? `${pickLabel} ${dayLabel(session)} ${timeLabel(session)}` : undefined"
+        :aria-label="controlId ? `${pickLabel} ${day} ${time}` : undefined"
         @click="controlId && $emit('pick', session)"
         @keydown.enter="controlId && press($event)"
         @keydown.space="controlId && press($event)"
       >
-        <span class="block font-semibold text-default">{{ dayLabel(session) }}</span>
+        <span class="block font-semibold text-default">{{ day }}</span>
         <span class="mt-0.5 block text-sm text-muted">
-          {{ timeLabel(session) }}<template v-if="showRemaining && session.remaining !== null"> · {{ t('site.experience_detail.left', { count: session.remaining }) }}</template>
+          {{ time }}<template v-if="showRemaining && session.remaining !== null"> · {{ t('site.experience_detail.left', { count: session.remaining }) }}</template>
         </span>
       </component>
     </li>
@@ -27,7 +27,7 @@
 <script setup lang="ts">
 import type { PublicProductSession } from '~/server/utils/public-products'
 
-defineProps<{
+const props = defineProps<{
   sessions: PublicProductSession[]
   dayLabel: (session: PublicProductSession) => string
   timeLabel: (session: PublicProductSession) => string
@@ -37,6 +37,11 @@ defineProps<{
 }>()
 defineEmits<{ pick: [session: PublicProductSession] }>()
 const { t } = useI18n()
+const cards = computed(() => props.sessions.map(session => ({
+  session,
+  day: props.dayLabel(session),
+  time: props.timeLabel(session),
+})))
 function press(event: KeyboardEvent) {
   event.preventDefault()
   ;(event.currentTarget as HTMLElement).click()

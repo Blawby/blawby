@@ -620,7 +620,8 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const dashboard = tenantPath === '/dashboard' || tenantPath.startsWith('/dashboard/')
   // A dashboard address answers its own invalid segment (server/plugins/path-decoding.ts); H3's answer to any other undecodable path is a bad request.
   if (!dashboard) {
-    try { decodeURI(tenantPath) } catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Bad Request', cause }) }
+    // The result is assigned: the bundler drops a bare decodeURI call.
+    try { tenantPath = decodeURI(tenantPath) } catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Bad Request', cause }) }
   }
 
   // The local harness and the staging alias name the tenant explicitly.

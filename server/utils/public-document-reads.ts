@@ -21,6 +21,7 @@ import type { ProductSurface } from '~/server/types/products'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import type { FaqBlockSource } from '~/shared/faq-block'
 import type { ProductKind } from '~/shared/product-details'
+import { isLocalizedPublicAliasPath } from '~/shared/public-locale-routes'
 import type { ArticleCollection } from '~/utils/article-collections'
 import { productSurfaceOf, resolveProductPresentation } from '~/utils/product-presentation'
 import { getPublicPageRequest } from '~/utils/public-page-request'
@@ -45,7 +46,7 @@ const DATASET_PAGES = new Set(['locations', 'location', 'contact', 'reservations
 /** Pages the app draws inside the site's layout whether or not the site has written one there. */
 const LAYOUT_PAGE = new RegExp(`^/(?:${[
   'contact(?:/confirmed)?', 'reservations', 'qa', 'reviews', 'photos', 'menu', 'cart', 'help', '(?:posts|products|experiences|stays|templates)(?:/[^/]+)?',
-  '(?:blog|docs)(?:/(?:category/)?[^/]+)?', 'careers/[^/]+', 'locations(?:/[^/]+(?:/(?:contact|experiences|photos|posts|qa|(?:reviews|menu|products)(?:/[^/]+)?))?)?',
+  '(?:blog|docs)(?:/(?:category/)?[^/]+)?', 'careers(?:/[^/]+)?', 'locations(?:/[^/]+(?:/(?:contact|experiences|photos|posts|qa|(?:reviews|menu|products)(?:/[^/]+)?))?)?',
   'bookings/[^/]+', '(?:pay|memberships)/[^/]+', 'orders/confirmed', 'booking-changes/[^/]+/[^/]+',
 ].join('|')})$`)
 
@@ -126,12 +127,15 @@ export function publicPageDocumentQueries({ tenant, pagePath, locale, sourceLoca
 }
 
 /** Whether the address names a record or a page this site does not have. Its 404 draws only the site's identity, so nothing else is read. */
-export function publicDocumentMissing({ tenant, sourcePath, target }: Pick<PublicDocumentRequest, 'tenant' | 'sourcePath' | 'target'>): boolean {
+export function publicDocumentMissing({ tenant, sourcePath, locale, sourceLocale, target }: PublicDocumentRequest): boolean {
   if (target.page) return false
   const route = parsePublicDocumentPath(sourcePath)
   const platform = PLATFORM_THEME_IDS.some(id => id === tenant.theme_id)
   const [first, template] = sourcePath.slice(1).split('/')
   if (first === 'help' || first === 'templates') return !platform || Boolean(template && !findPublishedTemplateMarketing(template))
+  if (first === 'careers' && platform) return true
+  // Only these routes have a language prefix (build/localized-public-routes.ts); under one, any other address is a page document or a career.
+  if (locale !== sourceLocale && first !== 'careers' && !isLocalizedPublicAliasPath(sourcePath)) return true
   return Boolean((route.article && !target.article)
     || (route.product && (!target.product || (!route.product.location && productSurfaceOf(null, target.product) !== route.product.surface)))
     || (first === 'locations' && !hasPublicLocationPages(tenant.vertical))

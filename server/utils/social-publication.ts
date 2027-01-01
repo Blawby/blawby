@@ -869,12 +869,13 @@ export async function reconcilePostPublication(env: CloudflareEnv, organizationI
   const postId = providerPostId ?? publication.provider_post_id
   if (!postId) return { publication: receipt(publication), state: publication.state, message: `Supply the ${CHANNEL_NAMES[publication.channel]} post id to read.` }
   const record = async (state: 'published' | 'failed', fields: { providerPostId: string; permalink?: string | null; publishedAt?: string | null; code?: string; message?: string }) => {
-    const result = await execute(db, `UPDATE post_publications SET state = ?, provider_post_id = ?, provider_permalink = COALESCE(?, provider_permalink),
+    const [result] = await executeBatch(db, [{ query: `UPDATE post_publications SET state = ?, provider_post_id = ?, provider_permalink = COALESCE(?, provider_permalink),
         published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END, error_code = ?, error_message = ?, updated_at = ?
       WHERE id = ? AND updated_at = ?`,
-    [state, fields.providerPostId, validPermalink(fields.permalink ?? null), state, instantOf(fields.publishedAt),
-      state === 'failed' ? fields.code ?? 'not_published' : null, state === 'failed' ? fields.message ?? null : null, nowIso(), publication.id, publication.updated_at])
-    if (Number(result.meta?.changes ?? 0) !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'The publication changed while it was being reconciled; read it again' })
+    params: [state, fields.providerPostId, validPermalink(fields.permalink ?? null), state, instantOf(fields.publishedAt),
+      state === 'failed' ? fields.code ?? 'not_published' : null, state === 'failed' ? fields.message ?? null : null, nowIso(), publication.id, publication.updated_at] },
+    publicResourceCacheInvalidationQuery(organizationId, 'channel-post-reconciled', { query: 'changes() = 1', params: [] })], { operation: 'Record the reconciled publication' })
+    if (Number(result!.meta.changes) !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'The publication changed while it was being reconciled; read it again' })
   }
   if (publication.channel === 'facebook') {
     const target = await facebookTargetFor(env, connection)

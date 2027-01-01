@@ -14,7 +14,7 @@ import {
   setProductLocation, updateProduct,
 } from '~/server/utils/product-management'
 import { PRODUCT_LIMITS, requireTrimmedProductString } from '~/server/utils/product-validation'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import {
   currencySymbol, invalidOfferingAnswer, offeringDestination, offeringField, offeringScreen, offeringSetupChanged,
@@ -290,7 +290,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
           const session = location?.id === id ? partial.session : undefined
           await saveProgress('first_experience_partial', session ? { product_id: product.id, session } : null)
         }
-        await purgePublicResourceCacheNow(env, organizationId)
+        await publishBusinessInvalidation(env, organizationId)
         return exit ? { to: exitTo } : { to: stepPath(editAddress ? 'venue-street' : undefined), guide: true }
       }
       case 'venue-address': {
@@ -326,7 +326,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
           : step === 'duration' ? { duration_minutes: positiveInteger(value, t('offering_setup_positive_integer', { label: t('duration') })), ...(!booking && host ? { assigned_member_id: host.id } : {}) }
             : { default_capacity: positiveInteger(value, t('offering_setup_positive_integer', { label: t('offering_setup_places_per_session') })) }
         await setProductBookingConfig(db, { ...target, actorId, patch })
-        await purgePublicResourceCacheNow(env, organizationId)
+        await publishBusinessInvalidation(env, organizationId)
         break
       }
       case 'session': {

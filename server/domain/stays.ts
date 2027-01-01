@@ -76,7 +76,7 @@ import { CHECK_IN_UPLOAD_SLOT, mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
-import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { requireStays } from '~/server/utils/cms-capabilities'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -1879,7 +1879,7 @@ export async function updateStayHomePhoto(db: DbClient, env: GuestInboxPublicati
   if (!await updateMediaAssetMetadata(db, photoId, access.organizationId, { alt_text: alt === null ? null : (alt as string).trim() }, placedOn)) {
     fail(409, 'PHOTOS_CHANGED', 'The photo was taken off the home before its description was saved; reload the photos', 'photo_id')
   }
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, productId)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated
@@ -1913,7 +1913,7 @@ export async function removeStayHomePhotos(db: DbClient, env: CloudflareEnv & Gu
 
 
 async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, home: StayHome): Promise<StayHome> {
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, home.product_id)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: home.product_id, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated

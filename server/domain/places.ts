@@ -5,7 +5,8 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { assertLocationAccess, assertProductAccess, locationAccessSql, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { loadLocation, prepareLocationUpdate, publishLocationHomes } from '~/server/utils/location-management'
 import { organizationEventQuery } from '~/server/utils/organization-events'
-import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { bookingBatchWriteRefused, prepareScheduleDays, readSlots, scheduleSessions, slotCalendars, slotReadQueries, type BookableSession } from '~/server/utils/availability'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { platformText } from '~/shared/platform-locales'
@@ -333,7 +334,7 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
     if ('prepared' in plan) {
       statements.push(...plan.statements)
       after = async () => {
-        await purgePublicResourceCacheNow(principal.env, principal.organizationId)
+        await publishBusinessInvalidation(principal.env, principal.organizationId)
         const saved = await loadLocation(db, principal.organizationId, row.id)
         if (!saved) throw new Error('The saved location could not be read')
         await publishLocationHomes(db, principal.env, principal.organizationId, row.id, saved.updated_at)

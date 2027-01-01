@@ -222,7 +222,9 @@ export async function deleteShippingZone(db: DbClient, organizationId: string, z
 
 export async function setLocationPickup(db: DbClient, organizationId: string, locationId: string, enabled: boolean): Promise<void> {
   if (typeof enabled !== 'boolean') fail(400, 'VALIDATION_ERROR', 'pickup_enabled must be true or false', 'pickup_enabled')
-  const [written] = await executeBatch(db, [{ query: 'UPDATE business_locations SET pickup_enabled = ?, updated_at = ? WHERE organization_id = ? AND id = ?', params: [enabled ? 1 : 0, new Date().toISOString(), organizationId, locationId] }], { operation: 'Set pickup' })
+  const [written] = await executeBatch(db, [{ query: 'UPDATE business_locations SET pickup_enabled = ?, updated_at = ? WHERE organization_id = ? AND id = ?', params: [enabled ? 1 : 0, new Date().toISOString(), organizationId, locationId] },
+    // A dish's page offers the cart where the location takes pickup orders.
+    publicResourceCacheInvalidationQuery(organizationId, 'location-pickup', { query: 'changes() = 1', params: [] })], { operation: 'Set pickup' })
   if (written?.meta.changes !== 1) fail(404, 'LOCATION_NOT_FOUND', 'Location not found')
 }
 

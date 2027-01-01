@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMessage } from '../catalog/ink'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
 import { Text } from '../Typography'
 import type { DashboardHost } from '../host'
@@ -12,6 +11,7 @@ import { dateTimeFormat } from '../../../../utils/timezone'
 import { ReadFailure } from '../ReadFailure'
 import { EmptyPanel } from '../catalog/Chrome'
 import { inkOf } from '../ink'
+import { useScreenRead } from '../useScreenRead'
 
 type Places = NonNullable<Extract<NonNullable<NonNullable<CatalogScreenDocument['business_calendar']>['operation']>, { kind: 'inventory' }>['places']>
 type Selected = { rows: string[]; start: string; end: string }
@@ -22,34 +22,22 @@ const cellId = (row: string, date: string) => `place-${row}-${date}`
 type Props = { host: DashboardHost; endpoint: string; config: Places; colorScheme?: 'light' | 'dark' }
 
 export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
-  const say = useMessage(undefined, host)
   const scheme = useColorScheme()
   // The week and month steps share a phone's header with Today; the month jumps join them where there is room, as Vue's did.
   const wide = useWindowDimensions().width >= 640
-  const [state, setState] = useState<{ path: string; window: ReturnType<typeof placesCalendarWindowSchema.parse> }>()
-  const [failure, setFailure] = useState<{ path: string; message: string }>()
-  const [attempt, setAttempt] = useState(0)
+  const { value: current, revision, error: failed, reload } = useScreenRead(host, endpoint, placesCalendarWindowSchema.parse, undefined, reason => reason !== 'message')
   const [selected, select] = useState<Selected | null>(null)
   const [anchor, setAnchor] = useState<{ row: string; date: string } | null>(null)
-  const retry = useCallback(() => setAttempt(value => value + 1), [])
   // Shift+arrow grows a range from where it started; a drag does the same with the pointer, and the click that ends it is not a tap.
   const keyAnchor = useRef<Position | undefined>(undefined)
   const dragStart = useRef<Position | null>(null)
   const dragged = useRef(false)
-  useEffect(() => host.subscribeRefresh(retry), [host, retry])
   useEffect(() => {
-    const controller = new AbortController()
-    void (async () => {
-      try {
-        const window = placesCalendarWindowSchema.parse(await host.request(endpoint, 'GET', undefined, controller.signal))
-        if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: endpoint, window }); setFailure(undefined) }
-      } catch (cause) {
-        if (!controller.signal.aborted) setFailure({ path: endpoint, message: say(cause, 'document') })
-      }
-    })()
-    return () => controller.abort()
-  }, [host, endpoint, attempt, say])
-  const current = state?.path === endpoint ? state : undefined
+    select(null)
+    setAnchor(null)
+    keyAnchor.current = undefined
+    dragStart.current = null
+  }, [revision])
   const colors = inkOf(config.presentation.theme, (colorScheme ?? scheme) === 'dark' ? 'dark' : 'light')
   const format = useMemo(() => {
     const at = (options: Intl.DateTimeFormatOptions) => dateTimeFormat(config.locale, { ...options, calendar: 'gregory', timeZone: 'UTC' })
@@ -57,8 +45,8 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
     const date = (key: string) => new Date(`${key}T00:00:00Z`)
     return { day: (key: string) => day.format(date(key)), year: (key: string) => year.format(date(key)), weekday: (key: string) => weekday.format(date(key)), month: (key: string) => month.format(date(key)) }
   }, [config.locale])
-  const dates = useMemo(() => current && 'window' in current ? Array.from({ length: Math.max(0, Math.round((Date.parse(current.window.to) - Date.parse(current.window.from)) / 86_400_000)) }, (_, index) => addLocalDays(current.window.from, index)) : [], [current])
-  const error = failure?.path === endpoint && failure.message ? <ReadFailure message={failure.message} retry={retry} color={colors.text} label={config.labels.retry} /> : null
+  const dates = useMemo(() => current ? Array.from({ length: Math.max(0, Math.round((Date.parse(current.to) - Date.parse(current.from)) / 86_400_000)) }, (_, index) => addLocalDays(current.from, index)) : [], [current])
+  const error = failed ? <ReadFailure message={failed} retry={reload} color={colors.text} label={config.labels.retry} /> : null
   if (!current) return <View style={styles.notice}>{error ?? <ActivityIndicator />}</View>
   const { labels, step, edit_to: editTo, presentation } = config
   // Today in the business's time zone is the date its Today step opens on.
@@ -67,7 +55,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const placeLink = (place: { kind: string; id: string }) => `${step.today.split('?')[0]}?${new URLSearchParams(place.kind === 'location' ? { location_id: place.id } : { product_id: place.id })}`
   const dayLink = (place: { kind: string; id: string }, date: string) => placeLink(place).replace('?', `/${date}?`)
   const go = (to: string, replace = true) => void host.openRoute({ to, presentation: 'page', replace })
-  const rows = current.window.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
+  const rows = current.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
   const selectRange = (start: Position, target: Position) => {
     const first = rows.findIndex(entry => entry.id === start.row)
     const last = rows.findIndex(entry => entry.id === target.row)

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:89bd6bf5e54e66f5b4887c2448396d79b0346fe3186c76a4376063a731d90c69",
-  "documentationFingerprint": "sha256:6579607ec019c15b0ac89012a76d1f806a6ae706d1538a924c76710db9e716fa",
+  "fingerprint": "sha256:f640f600ce89a150891475aa0e6835534e6349c80dfb6a0df184985e060be118",
+  "documentationFingerprint": "sha256:370d852fd268aef02c55d5c8de77d6551540b6e0c1c5e380b180372fb389e496",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -20700,7 +20700,7 @@
     {
       "name": "create_product_booking",
       "title": "Create product booking",
-      "description": "Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. Use voucher_code to apply a gift voucher to a session. If card payment is needed, finish in the browser.",
+      "description": "Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. Use voucher_code to apply a gift voucher to either. If the booking has to be paid online, finish in the browser.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -20915,7 +20915,7 @@
             "type": "integer"
           },
           "voucher_code": {
-            "description": "Gift voucher supplied by the guest, for a session.",
+            "description": "Gift voucher supplied by the guest.",
             "maxLength": 40,
             "minLength": 40,
             "type": "string"

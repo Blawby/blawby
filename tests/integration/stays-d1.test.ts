@@ -1,5 +1,5 @@
 import { tokenHash } from '../../server/domain/payments/buyer.ts'
-import { giftVoucherCode } from '../../server/domain/gift-vouchers.ts'
+import { giftVoucherCode, listGiftVouchers } from '../../server/domain/gift-vouchers.ts'
 import { readFile } from 'node:fs/promises'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
@@ -2193,11 +2193,6 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(await scheduledReservationMessage(), null)
     assert.equal((await read()).home.location, null)
     assert.equal((await call(payPath, {}, ownerCookie, 'POST', true)).status, 404)
-    // The guest reads what the voucher pays and its tax before they confirm it.
-    assert.equal((await (await call(payPath, {}, cookie, 'POST', true)).json()).data.code, 'review_required')
-    const reviewed = await call(payPath, { review: true }, cookie, 'POST', true)
-    assert.equal(reviewed.status, 200, await reviewed.clone().text())
-    assert.deepEqual((await read()).voucher, { review: { voucher_minor: 30_000, card_minor: 1_000, tax_minor: 1_000, tax_included_minor: 0 } })
     await db.prepare("INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,status,created_at,updated_at) VALUES('voucher-refund','voucher-sale','voucher-refund',30000,'business','pending',?,?)").bind(NOW, NOW).run()
     const pay = await call(payPath, {}, cookie, 'POST', true)
     assert.equal(pay.status, 200, await pay.clone().text())
@@ -2314,6 +2309,20 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const { results: repeatedStays } = await db.prepare("SELECT idempotency_key, status FROM bookings WHERE organization_id=? AND idempotency_key LIKE 'repeat-stay-%' ORDER BY idempotency_key").bind(ORG).all()
     assert.deepEqual(repeatedStays, Array.from({ length: 4 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
     assert.deepEqual(await submitStayRequest(cookie, toWithdraw), cancelledReplay)
+
+    // The host applies the voucher to a stay they add: the guest owes the rest, one voucher pays once, and cancelling returns it.
+    await db.prepare("UPDATE payment_refunds SET status='failed' WHERE id='voucher-refund'").run()
+    const balance = async () => (await listGiftVouchers(db, ORG, 'request-voucher'))[0]!.balance
+    assert.equal(await balance(), 30_000)
+    const staffStay = { ...guest, product_id: cabin.id, idempotency_key: 'staff-voucher-stay', check_in_date: date(44), check_out_date: date(46), total_minor: 45_000 }
+    const vouched = await createStay(db, env, manager, { ...staffStay, voucher_code: voucherCode })
+    assert.equal(await balance(), 0)
+    assert.deepEqual([(await createStay(db, env, manager, { ...staffStay, voucher_code: voucherCode })).id, await balance()], [vouched.id, 0])
+    await assert.rejects(createStay(db, env, manager, staffStay), code('IDEMPOTENCY_CONFLICT'))
+    await assert.rejects(createStay(db, env, manager, { ...staffStay, idempotency_key: 'staff-voucher-again', check_in_date: date(48), check_out_date: date(50), voucher_code: voucherCode }), code('GIFT_VOUCHER_UNAVAILABLE'))
+    assert.partialDeepStrictEqual(await getStay(db, manager, vouched.id), { total_minor: 45_000, balance_minor: 15_000 })
+    await cancelStay(db, env, manager, vouched.id, { version: vouched.version, reason: 'Guest changed plans' })
+    assert.equal(await balance(), 30_000)
     await db.prepare('DELETE FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?').bind(ORG, `stay:${bookingId}:request-paid`).run()
     const withoutConfirmation = await read()
     assert.equal(withoutConfirmation.booking.status, 'confirmed')

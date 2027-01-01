@@ -855,7 +855,7 @@ export async function readOrder(db: DbClient, organizationId: string, where: { o
 }
 
 /** Money still pays for the order: a card's capture, or the voucher that paid it whole. */
-const paidFor = `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
+const paidFor = () => `EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = orders.organization_id
   AND p.subject_type = 'order' AND p.subject_id = orders.id AND (p.captured_amount > p.refunded_amount OR ${voucherPaidSql('p')}))`
 
 function fulfillmentRefusal(order: OrderRecord): { code: string; message: string } | null {
@@ -890,7 +890,7 @@ export async function cancelVoucherOrder(db: DbClient, env: CloudflareEnv, input
   const payment = { id: order.payment!.id, organization_id: input.organizationId, subject_id: order.id }
   try {
     await executeBatch(db, [
-      assertBookingBatchWrite({ query: `EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ${paidFor})`, params: [input.organizationId, order.id] }),
+      assertBookingBatchWrite({ query: `EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ${paidFor()})`, params: [input.organizationId, order.id] }),
       ...cancelUncapturedOrderQueries(payment, new Date().toISOString()),
     ], { operation: 'Cancel voucher order' })
   } catch (error) {
@@ -919,7 +919,7 @@ export async function markOrderReady(db: DbClient, input: { organizationId: stri
   })
   const results = await executeBatch(db, [
     { query: `UPDATE orders SET ready_at = ?, updated_at = ? WHERE organization_id = ? AND id = ?
-        AND delivery_method = 'pickup' AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS NULL AND ${paidFor}`,
+        AND delivery_method = 'pickup' AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS NULL AND ${paidFor()}`,
       params: [now, now, input.organizationId, order.id] },
     ...message.queries,
     orderRecordQuery(input.organizationId, { orderId: order.id }),
@@ -957,7 +957,7 @@ export async function fulfillOrder(db: DbClient, env: CloudflareEnv, input: { or
   try {
     await executeBatch(db, [
       { query: `UPDATE orders SET carrier = ?, tracking_number = ?, tracking_url = ?, fulfilled_at = ?, updated_at = ?
-        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS ? AND ${paidFor}`,
+        WHERE organization_id = ? AND id = ? AND status = 'paid' AND fulfilled_at IS NULL AND ready_at IS ? AND ${paidFor()}`,
         params: [carrier, tracking, url, now, now, input.organizationId, order.id, order.ready_at] },
       assertBookingBatchWrite({ query: 'changes() = 1', params: [] }),
       { query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND dedupe_key = ? AND status = 'open'`,

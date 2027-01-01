@@ -1,7 +1,8 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { dashboardMemberQuery } from '~/server/utils/dashboard-context'
+import { dashboardMemberQuery, dashboardOrgQueryParam } from '~/server/utils/dashboard-context'
 import { createMemberBooking } from '~/server/domain/product-bookings'
+import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 import { nightBooking } from '~/server/utils/dashboard-bookings'
 
 export default defineHandler(async event => {
@@ -15,5 +16,15 @@ export default defineHandler(async event => {
     operator: { idempotencyKey: idempotency_key, source: 'dashboard', externalReference: null, guestAcknowledgement: body.guest_acknowledgement === true },
   })
   if (result.kind === 'stay') return jsonResponse({ booking: nightBooking(result.stay) }, { status: result.status })
-  return jsonResponse(result.status < 400 ? { booking: result.body } : result.body, { status: result.status })
+  if (result.status >= 400) return jsonResponse(result.body, { status: result.status })
+  const { body: booking } = result
+  // A booking paid online is finished on the business's payment page, where its card and tax are taken.
+  if (booking.status === 'checkout') {
+    const origin = await resolvePublicTenantOrigin(dashboard.env.DB, dashboard.env, result.organizationId)
+    if (!origin) throw new HTTPError({ statusCode: 409, message: 'This business’s website is unavailable for payment' })
+    const pay = new URL(String(booking.pay_path), origin)
+    pay.hash = String(booking.purchase_claim)
+    return jsonResponse({ booking, return_to: pay.href }, { status: result.status, headers: { 'cache-control': 'private, no-store' } })
+  }
+  return jsonResponse({ booking, return_to: `/dashboard/${encodeURIComponent(dashboardOrgQueryParam(event)!)}/bookings/${encodeURIComponent(String(booking.booking_id))}` }, { status: result.status })
 })

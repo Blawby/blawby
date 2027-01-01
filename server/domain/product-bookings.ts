@@ -48,7 +48,7 @@ import { accountActivityPath } from '~/shared/account-activity'
 import { localizeStoredFormQuestions, validateFormAnswers } from '~/server/domain/form-questions'
 import { formAnswerSnapshotsSchema, formAnswersFingerprint } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
-import { assertCanOperateBookingProduct, assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
+import { assertCanOperateBookingProduct, assertRoleAllows, assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import type { dashboardMemberQuery } from '~/server/utils/dashboard-context'
 import { conversationMemberSql, CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
@@ -412,6 +412,8 @@ export async function createMemberBooking(event: H3Event, input: {
     { ...input, idempotencyKey: operator.idempotencyKey }, input.dashboard?.membership ?? null, true)
   const principal = input.dashboard ? memberAccessPrincipal(input.dashboard.organizationFrom(facts.member), { env, event }) : input.principal
   const { organizationId, userId } = principal
+  // Spending a guest's voucher is taking payment.
+  if (body.voucher_code !== undefined) await assertRoleAllows({ ...principal, permissions: { payments: ['refund'] } })
   const product = facts.offering
   if (!product?.unit) throw new HTTPError({ statusCode: 404, message: 'Bookable offering not found' })
   const productId = product.id
@@ -425,7 +427,7 @@ export async function createMemberBooking(event: H3Event, input: {
     organizationId, slug: product.slug, productId, body,
     financialWritesAllowed: input.financialWritesAllowed, operator: { ...operator, userId },
   }, facts)
-  return { kind: 'booking' as const, ...result }
+  return { kind: 'booking' as const, organizationId, ...result }
 }
 
 /** Create a booking or checkout using the offering's canonical inventory unit. */

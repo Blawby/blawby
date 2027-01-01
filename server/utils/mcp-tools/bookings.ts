@@ -278,7 +278,6 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   }
   if (toolName === 'create_product_booking') {
     if (!event) throw new HTTPError({ statusCode: 500, message: 'Booking creation requires the request context' })
-    if (args.voucher_code !== undefined) await assertRoleAllows({ ...principal, permissions: { payments: ['refund'] } })
     const result = await createMemberBooking(event, {
       principal, productId: requiredString(args, 'product_id'), body: args, financialWritesAllowed: false,
       operator: { idempotencyKey: requiredString(args, 'idempotency_key'), source: optionalString(args, 'source') ?? 'operator',

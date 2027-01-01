@@ -1,17 +1,14 @@
 import { defineHandler } from 'nitro'
 
 import { localizationError } from '~/server/utils/localization-errors'
+import { isDashboardPath } from '~/utils/dashboard-path'
 
 export default defineHandler((event) => {
-  const url = new URL(event.req.url)
-  if (!url.searchParams.has('locale')) return
-  const path = url.pathname
-  // Allow locale query parameter for preview URLs
-  if (path.startsWith('/preview/')) return
+  const { pathname } = event.url
   // In the dashboard `locale` names the translation being edited, not the
   // language the page is shown in, and a reload must keep it.
-  if (path === '/dashboard' || path.startsWith('/dashboard/')) return
-  if (!path.startsWith('/api/')) {
+  if (isDashboardPath(pathname) || pathname.startsWith('/api/') || pathname.startsWith('/preview/')) return
+  if (event.url.searchParams.has('locale')) {
     localizationError(400, 'LOCALE_QUERY_UNSUPPORTED', 'Public locale selection must use a locale-prefixed path')
   }
 })

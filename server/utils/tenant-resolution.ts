@@ -40,6 +40,7 @@ import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
+import { isDashboardPath } from '~/utils/dashboard-path'
 import { publicBaseColumns, publicTenantVisibilitySql, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
@@ -382,7 +383,7 @@ async function readWorkspacePage(event: H3Event, slug: string, panel: string) {
     },
   }
   const session = await getDashboardSession(event, env, read)
-  if (!session?.user.id) return
+  if (!session?.user.id) return false
   if (refused) throw refused.error
   plan ??= prepareWorkspacePage(event, env, membershipBySlugQuery(slug, session.user.id), slug, panes(session.user.id))
   // What the page holds whatever its rows say is made while D1 answers.
@@ -392,6 +393,7 @@ async function readWorkspacePage(event: H3Event, slug: string, panel: string) {
     import('~/server/utils/dashboard-web-page').then(({ readPage }) => readPage()),
   ])
   await plan.present(results, session, personal)
+  return true
 }
 
 /**
@@ -419,11 +421,12 @@ async function readAccountPage(event: H3Event) {
     },
   }
   const session = await getDashboardSession(event, env, read, true)
-  if (!session?.user.id) return
+  if (!session?.user.id) return false
   if (refused) throw refused.error
   plan ??= page(session.user.id)
   plan.keep(session, read.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read the account page' }))
   setResponseHeader(event, 'cache-control', 'private, no-store')
+  return true
 }
 
 /** The page's one batch: the viewer's membership and workspace, Today or the catalog, and the statements of the panes the URL opens. */
@@ -643,7 +646,7 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const url = event.url;
   const host = (event.req.headers.get("host")) || "";
   const env = cloudflareEnv(event);
-  const dashboard = tenantPath === '/dashboard' || tenantPath.startsWith('/dashboard/')
+  const dashboard = isDashboardPath(tenantPath)
   // A dashboard address answers its own invalid segment (server/plugins/path-decoding.ts); H3's answer to any other undecodable path is a bad request.
   if (!dashboard) {
     // The result is assigned: the bundler drops a bare decodeURI call.
@@ -663,16 +666,15 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const dashboardPage = isPlatformRequest && event.method === 'GET' && dashboard
   if (dashboardPage) {
     const workspaceSlug = /^\/dashboard\/([^/]+)(?:\/|$)/.exec(tenantPath)?.[1]
-    if (workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)) await readWorkspacePage(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length))
-    else await readAccountPage(event)
-  }
-  if (event.method === 'GET' && dashboard && !(await getDashboardSession(event, env))?.user.id) {
-    return redirect(buildLoginUrl({ redirect: `${url.pathname}${url.search}` }), 302)
-  }
-
-  if (dashboardPage) {
+    const signedIn = workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)
+      ? await readWorkspacePage(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length))
+      : await readAccountPage(event)
+    if (!signedIn) return redirect(buildLoginUrl({ redirect: url.pathname + url.search }), 302)
     event.context.tenantType = TENANT_TYPES.PLATFORM
     return
+  }
+  if (event.method === 'GET' && dashboard && !(await getDashboardSession(event, env))?.user.id) {
+    return redirect(buildLoginUrl({ redirect: url.pathname + url.search }), 302)
   }
 
   const tenant = requestedSlug !== null

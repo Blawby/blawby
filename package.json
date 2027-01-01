@@ -91,6 +91,7 @@
     "react-native@npm:0.88.1": "patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch",
     "react-native-web@npm:~0.21.4": "patch:react-native-web@npm%3A0.21.4#~/patches/react-native-web-npm-0.21.4.patch",
     "kysely": "0.28.17",
+    "better-call@npm:1.4.4": "patch:better-call@npm%3A1.4.4#~/patches/better-call-npm-1.4.4.patch",
     "nitro": "patch:nitro@npm%3A3.0.260610-beta#~/patches/nitro-npm-3.0.260610-beta.patch",
     "@nuxt/fonts@npm:^0.14.0": "patch:@nuxt/fonts@npm%3A0.14.0#~/patches/nuxt-fonts-npm-0.14.0.patch",
     "env-runner@npm:^0.1.12": "patch:env-runner@npm%3A0.1.16#~/patches/env-runner-npm-0.1.16.patch",

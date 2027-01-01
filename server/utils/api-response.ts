@@ -204,7 +204,7 @@ const composeCloudflareEnv = (event: H3Event): CloudflareEnv => {
     }
     throw error
   }
-  const db = d1 ? createDb(d1) : undefined
+  let db: AppDb | undefined
   // Workers hands the request its waitUntil; where the runtime has none, a send is awaited.
   const waitUntil = event.req.waitUntil ? (promise: Promise<unknown>) => event.waitUntil(promise) : undefined
   if (d1 && rawD1) {
@@ -219,7 +219,7 @@ const composeCloudflareEnv = (event: H3Event): CloudflareEnv => {
     ...processEnv,
     ...runtimeEnv,
     DB: d1,
-    db,
+    get db() { return d1 ? (db ??= createDb(d1)) : undefined },
     waitUntil,
     announced: getRequestDataMetrics(event).announced,
   } as CloudflareEnv

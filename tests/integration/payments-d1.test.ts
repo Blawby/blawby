@@ -1712,8 +1712,8 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
  } finally { await runtime.dispose() }
 })
 
-/** A five-month lease entered by hand: three months due, two to come, with Stripe answering for the business's account. */
-async function handEnteredLease(t: TestContext) {
+/** A hand-entered lease or two-night stay, with Stripe answering for the business's account. */
+async function handEnteredLease(t: TestContext, shortStayMinor?: number) {
   // Mid-month: a month's rent is owed once its first day has passed, so on the 1st the month that starts that day is not yet counted.
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00.000Z') })
  const { db, runtime, env: bootEnv } = await boot()
@@ -1721,6 +1721,9 @@ async function handEnteredLease(t: TestContext) {
   const first = new Date()
   first.setUTCDate(1)
   const day = (offset: number) => new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + offset, 1)).toISOString().slice(0, 10)
+  const month = day(0).slice(0, 8)
+  const startsAt = shortStayMinor === undefined ? day(-2) : `${month}14`
+  const endsAt = shortStayMinor === undefined ? day(3) : `${month}16`
   const bookingId = 'hand-entered-lease'
   await db.batch([
    db.prepare("UPDATE member SET role='owner' WHERE id='host-member'"),
@@ -1732,7 +1735,7 @@ async function handEnteredLease(t: TestContext) {
    db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,default_capacity,min_nights,scheduling_mode,created_by,updated_by) VALUES('ask-home',?,'nights',2,1,'business','host','host')").bind(ORG),
    db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('ask-home',?,'Unit 4 back','ask-site','host','host')").bind(ORG),
    db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,monthly_rate_minor,currency)
-     VALUES(?,?,'ask-home','ask-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',500000,100000,'USD')`).bind(bookingId, ORG, day(-2), day(3)),
+     VALUES(?,?,'ask-home','ask-variant',?,?,'UTC',1,1,0,0,'confirmed','{}',?,?,'USD')`).bind(bookingId, ORG, startsAt, endsAt, shortStayMinor ?? 500000, shortStayMinor === undefined ? 100000 : null),
    ...requestInsertQueries({ id: 'ask-conversation', kind: 'booking', organization_id: ORG, location_id: null, user_id: null, booking_id: bookingId,
      payload: threadPayloadForGuest({ name: 'Tenant', email: 'tenant@mail-fixture.blawby.com' }), created_at: NOW }).map(write => db.prepare(write.query).bind(...write.params)),
   ])
@@ -2036,10 +2039,9 @@ test('increasing authorized move-in costs requires the tenant to approve the rev
 })
 
 test('a cash receipt replaces the hosted move-in link with the remaining balance in the same save', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, access, messages, refusal, pay } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, access, messages, refusal, pay } = await handEnteredLease(t, 50000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET monthly_rate_minor=NULL,total_minor=50000 WHERE id=?').bind(bookingId).run()
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
   const cash = { kind: 'received', amount_minor: 10000, method: 'cash', paid_on: day(0), idempotency_key: 'cash' }
@@ -2092,10 +2094,9 @@ test('a deposit is refunded only while its payment can be, and otherwise the bus
 })
 
 test('an open move-in dispute blocks returns and a lost dispute takes its deposit share once', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, dispute, pay, access } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, dispute, pay, access } = await handEnteredLease(t, 100000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET monthly_rate_minor=NULL,total_minor=100000 WHERE id=?').bind(bookingId).run()
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 50000 })
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
   await pay('in_1')
@@ -2119,10 +2120,9 @@ test('an open move-in dispute blocks returns and a lost dispute takes its deposi
 })
 
 test('a direct refund that reaches the nonrefundable deposit reverses that income', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, refunds, pay, access } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, refunds, pay, access } = await handEnteredLease(t, 10000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET monthly_rate_minor=NULL,total_minor=10000 WHERE id=?').bind(bookingId).run()
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000, deposit_nonrefundable_minor: 5000 })
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
   await pay('in_1')
@@ -2143,10 +2143,9 @@ test('a direct refund that reaches the nonrefundable deposit reverses that incom
 })
 
 test('a stale pending bank return leaves a failed refund terminal and the deposit available', { timeout: 120_000 }, async t => {
- const { db, runtime, env, bookingId, connectStripe, refunds, refunding, pay, access } = await handEnteredLease(t)
+ const { db, runtime, env, bookingId, connectStripe, refunds, refunding, pay, access } = await handEnteredLease(t, 10000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET monthly_rate_minor=NULL,total_minor=10000 WHERE id=?').bind(bookingId).run()
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 50000 })
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
   await pay('in_1')

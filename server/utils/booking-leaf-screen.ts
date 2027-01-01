@@ -574,7 +574,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         ] }
     }
     if (disputed && (leaf === 'deposit-return' || leaf === 'deposit-entry-returned')) {
-      return { title: t('return_deposit'), lead: t('deposit_return_wait_for_dispute'), presentation: dashboardPresentation, fields: [], back_to: index }
+      return { title: t('return_deposit'), lead: t('deposit_return_wait_for_dispute'), presentation: dashboardPresentation, rows: [], fields: [], back_to: index }
     }
     // Giving it back: what was received, each amount kept, and the one way what is left can go back, decided from how it was paid before anything is confirmed.
     if (leaf === 'deposit-return') {

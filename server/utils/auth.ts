@@ -25,7 +25,7 @@ import { setCookieCache } from 'better-auth/cookies'
 import { HTTPError, type H3Event } from 'nitro';
 import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
-import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatTimestamp, isValidTimezone } from '~/utils/timezone'
@@ -44,7 +44,7 @@ import { PRODUCT_NEWS_ELIGIBILITY_FIELDS } from '~/server/domain/product-news-co
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
-import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { bookingHandoversSql, bookingPersonCanTakeSql, canHandOverBookingsSql, departedResponsibilityQueries, handedBookings, offeringHandoversSql, offeringPersonEligibleSql, publishBookingHandovers, reconcileResponsibilities } from '~/server/utils/member-access'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import { changedTaskIds, publishChangedJobs, publishEvent } from '~/server/events'
@@ -1233,7 +1233,8 @@ function buildAuth(env: CloudflareEnv) {
           const ended = await returnExtrasToDraftsForPlanEnd(env, d1, event)
           // The plan screens an owner came back to from Stripe read the subscription again, and what its end returned to drafts.
           const changed = organizationId ?? ended
-          if (changed) await publishBusinessInvalidation(env, changed)
+          // The plan also decides what the site's pages offer.
+          if (changed) await purgePublicResourceCacheNow(env, changed)
           await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
           const { notifySubscriptionPlanForEvent } = await loadPaymentNotifications()
           await notifySubscriptionPlanForEvent(env, db, event, loadStripePlans)
@@ -1242,7 +1243,7 @@ function buildAuth(env: CloudflareEnv) {
             const referenceId = checkout.client_reference_id ?? checkout.metadata?.referenceId
             if (checkout.mode === 'subscription' && checkout.metadata?.subscriptionId && referenceId) {
               await publishEvent(env, { type: 'calendar.changed', organization_id: referenceId, booking_id: null })
-              await publishBusinessInvalidation(env, referenceId)
+              await purgePublicResourceCacheNow(env, referenceId)
             }
           }
         },

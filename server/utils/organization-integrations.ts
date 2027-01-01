@@ -1,6 +1,7 @@
 import { HTTPError } from 'nitro'
 import type { IntegrationProvider, OrganizationIntegration } from '~/shared/organization-settings'
-import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 
 /**
  * What an organization connected, one row per provider in
@@ -120,7 +121,9 @@ export async function storeIntegration(
           ${ads ? ', created_at = CASE WHEN organization_integrations.target_id IS NOT excluded.target_id THEN excluded.created_at ELSE organization_integrations.created_at END' : ''}`, params: [...fields, now, crypto.randomUUID(), organizationId, provider, now] }
   let changes: number | undefined
   try {
-    changes = (await execute(db, statement.query, statement.params)).meta?.changes
+    // The site's pages link the Facebook Page and Instagram account.
+    const [written] = await executeBatch(db, [statement, publicResourceCacheInvalidationQuery(organizationId, 'integration', { query: 'changes() = 1', params: [] })], { operation: 'Save the integration' })
+    changes = written!.meta?.changes
   } catch (error) {
     if (/UNIQUE constraint failed: organization_integrations\.provider, organization_integrations\.target_id/.test(messages(error))) {
       throw new HTTPError({ statusCode: 409, message: `${TARGETS[provider]} is already connected to another Blawby site. Disconnect it there first.` })
@@ -140,9 +143,10 @@ function messages(error: unknown): string {
 
 /** Removes the selection; true when there was one. The linked account is its user's and stays. */
 export async function deleteIntegration(db: DbClient, organizationId: string, provider: IntegrationProvider, expected?: { revision: string }): Promise<boolean> {
-  const result = await execute(db, `DELETE FROM organization_integrations WHERE organization_id = ? AND provider = ?${expected ? ' AND revision = ?' : ''}`,
-    expected ? [organizationId, provider, expected.revision] : [organizationId, provider])
-  return (result.meta?.changes ?? 0) > 0
+  const [result] = await executeBatch(db, [{ query: `DELETE FROM organization_integrations WHERE organization_id = ? AND provider = ?${expected ? ' AND revision = ?' : ''}`,
+    params: expected ? [organizationId, provider, expected.revision] : [organizationId, provider] },
+  publicResourceCacheInvalidationQuery(organizationId, 'integration', { query: 'changes() = 1', params: [] })], { operation: 'Remove the integration' })
+  return (result!.meta?.changes ?? 0) > 0
 }
 
 /** What the dashboard shows of a connection: names and ids, never the verification token. */

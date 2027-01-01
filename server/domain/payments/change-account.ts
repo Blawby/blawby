@@ -1,4 +1,5 @@
 import { executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishedPaymentTermsQuery } from '~/server/utils/content/pages'
 import {
@@ -78,6 +79,7 @@ export async function moveStripeConnectedAccount(db: DbClient, env: CloudflareEn
         WHERE organization_id = ? AND stripe_account_id = ?`,
     params: [stripeAccountId, agreement.fee_mode, agreement.fee_terms_version, agreement.fee_terms_accepted_by, agreement.fee_terms_accepted_at, projection.country, status,
       projection.cardPaymentsStatus, JSON.stringify(projection.requirements), projection.stripeRefreshedAt, now, ...from] },
+    publicResourceCacheInvalidationQuery(organizationId, 'payments-account', { query: 'changes() = 1', params: [] }),
   ], { operation: 'Move payments to another Stripe account' })
   if (writes[2]?.meta.changes !== 1) throw new Error('The business’s Stripe account changed during the move')
   return (await getStripeConnectedAccount(db, organizationId))!

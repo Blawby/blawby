@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { HTTPError, type H3Event } from 'nitro'
 import { queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -63,7 +62,7 @@ export function publicHtmlEdgesQuery(organizationId: string, now: Date): BatchQu
     params: [organizationId, at, at, organizationId, at, organizationId, at, organizationId, organizationId, at, organizationId, organizationId] }
 }
 
-/** Keeps a page for up to a day when its every fact is in its cache key, in the committed site changes, or ends at a named instant. */
+/** Keeps a page for up to a day when its every fact changes with a recorded site change or ends at a named instant. */
 export async function keepSteadyHtml(event: H3Event, db: DbClient, organizationId: string, now: Date) {
   const { query, params } = publicHtmlEdgesQuery(organizationId, now)
   const row = (await queryFirst<{ homes: number; instants: string; timezones: string }>(db, query, params))!
@@ -93,19 +92,16 @@ function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subd
       || isNonProductionHost(host) || isNonIndexableHost(hostnameOf(host))
       || isDemoOrganization({ subdomain }) || [...url.searchParams.keys()].some(name => !LINK_PARAMETERS.has(name)) || isUnsharedHtmlPath(url.pathname)) return null
     const cookies = req.headers.get('cookie') ?? ''
-    const tenantRow = getEventContext(event).publicTenantRow
-    if (getSessionCookie(req.headers) || isPreviewRequest(url, cookies) || !tenantRow) return null
+    if (getSessionCookie(req.headers) || isPreviewRequest(url, cookies)) return null
 
     // The active Worker build owns the assets named by the document. The committed
-    // tenant revision makes old documents unreachable as soon as a site edit commits. The tenant's
-    // own row covers what Stripe, Meta and domain checks change without one.
+    // tenant revision makes old documents unreachable as soon as a site edit commits.
     const buildId = useRuntimeConfig().app?.buildId
     if (!buildId) throw new Error('The public HTML cache requires a Nuxt build ID')
     if (!env.DB) throw new Error('DB is not bound; the public cache revision cannot be read')
     const revision = await publicCacheRevision(event, env.DB, organizationId)
     // Cache rules can ignore query strings, so the generation lives in the path.
-    const facts = createHash('sha256').update(JSON.stringify(tenantRow)).digest('hex')
-    const generation = encodeURIComponent(JSON.stringify([buildId, organizationId, revision, facts]))
+    const generation = encodeURIComponent(JSON.stringify([buildId, organizationId, revision]))
     url.pathname = `/.blawby-cache/${generation}${url.pathname}`
     // A page drawn for a tagged link may carry its tags, so it is answered from the cache and never kept.
     const keep = !req.url.includes('?')

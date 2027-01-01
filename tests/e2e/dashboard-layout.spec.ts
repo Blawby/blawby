@@ -770,19 +770,19 @@ test('All Homes keeps its grid and settings while a burst queues one document re
   const visibleNight = grid.locator('[data-testid^="night-"]:not([aria-disabled="true"])').first()
   await expect(visibleNight).toBeEnabled()
   const cell = grid.getByTestId((await visibleNight.getAttribute('data-testid'))!)
-  const windowStarted = Promise.withResolvers<void>()
-  const windowRelease = Promise.withResolvers<void>()
+  const windowStarted = Promise.withResolvers<undefined>()
+  const windowRelease = Promise.withResolvers<undefined>()
   await page.route(inventoryRead, async route => {
-    windowStarted.resolve()
+    windowStarted.resolve(undefined)
     await windowRelease.promise
     await route.continue()
   })
-  const started = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-  const release = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const started = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()]
+  const release = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()]
   let reads = 0
   await page.route(screenRead, async route => {
     const index = reads++
-    started[index]?.resolve()
+    started[index]?.resolve(undefined)
     await release[index]?.promise
     const response = await route.fetch()
     expect(response.status()).toBe(200)
@@ -802,22 +802,22 @@ test('All Homes keeps its grid and settings while a burst queues one document re
     await expect(grid).toBeVisible()
     await expect(settings).toBeEnabled()
     expect(reads).toBe(1)
-    release[0]!.resolve()
+    release[0]!.resolve(undefined)
     await started[1]!.promise
     await windowStarted.promise
     await expect(grid).toBeVisible()
     await expect(page.getByRole('button', { name: 'Calendar settings (read 1)', exact: true })).toBeEnabled()
     await expect(cell).toBeEnabled()
-    windowRelease.resolve()
+    windowRelease.resolve(undefined)
     const settled = page.waitForResponse(response => screenRead(new URL(response.url())))
-    release[1]!.resolve()
+    release[1]!.resolve(undefined)
     expect((await settled).status()).toBe(200)
     await expect(grid).toBeVisible()
     await expect(page.getByRole('button', { name: 'Calendar settings (read 2)', exact: true })).toBeEnabled()
     expect(reads).toBe(2)
   } finally {
-    windowRelease.resolve()
-    for (const pending of release) pending.resolve()
+    windowRelease.resolve(undefined)
+    for (const pending of release) pending.resolve(undefined)
   }
 })
 

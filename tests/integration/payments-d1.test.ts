@@ -858,6 +858,12 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   const trip=prepareAccountBookingScreen(tripEvent,'verified',opening.id)
   const tripScreen=await trip.read({id:'verified',email:'verified@example.com',emailVerified:true},await executeBatch(db,trip.queries))
   assert.equal(tripScreen.rows.find(row=>row.id==='itinerary')?.action?.kind,'print_itinerary')
+  await db.prepare("UPDATE payments SET refunded_amount=1000 WHERE id='visit-payment'").run()
+  const refundedTrip=prepareAccountBookingScreen(tripEvent,'verified',opening.id)
+  const {itinerary}=await refundedTrip.read({id:'verified',email:'verified@example.com',emailVerified:true},await executeBatch(db,refundedTrip.queries))
+  const captured=detail.payments![0]!.payment.captured_amount
+  assert.deepEqual([itinerary?.paid,itinerary?.refunded,itinerary?.net].map(lines=>lines?.map(line=>line.amount)),[[captured],[1000],[captured-1000]])
+  await db.prepare("UPDATE payments SET refunded_amount=0 WHERE id='visit-payment'").run()
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',booking.bookingId),error=>error instanceof HTTPError&&error.statusCode===404)
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'other',verifiedEmail:null},'booking',opening.id),error=>error instanceof HTTPError&&error.statusCode===404)
   await db.batch([
@@ -2376,6 +2382,11 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
   }
   const due = `${sessionDay}T00:00:00.000Z`
   assert.deepEqual(await state(), { total: 20000, owed: 15000, task: { status: 'open', due_at: due }, unpaid: 15000 })
+  // A deposit given back in full is not "Unpaid": the booking screen reads this status.
+  const standing = async () => { const balance = sessionBalance((await readStayMoney(db, ORG, table))!); return [balance.payment_status, balance.paid_minor, balance.refunded_minor] }
+  await db.prepare("UPDATE payments SET refunded_amount = 5000 WHERE id = 'table-deposit'").run()
+  assert.deepEqual(await standing(), ['partial', 0, 5000])
+  await db.prepare("UPDATE payments SET refunded_amount = 0 WHERE id = 'table-deposit'").run()
   // The host records the rest received at the table: the balance closes on Today; deleting the receipt owes it again.
   const manager = { organizationId: ORG, actorId: 'host', manage: true } as const
   const recorded = await recordSessionPayment(db, env, manager, table, { amount_minor: 15000, method: 'cash', paid_on: sessionDay, idempotency_key: 'table-cash' })

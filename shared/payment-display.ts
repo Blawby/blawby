@@ -56,6 +56,22 @@ export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|
  return platformText(locale, 'cms_metadata.registry.not_paid_1e6a78')
 }
 
+type BookingMoney = { paid_minor: number; refunded_minor: number; payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null }
+
+/** A booking that is paid up but has money refunded reads Refunded or Partially refunded, never Paid; null where the ledger's own status says it. */
+export function refundedBookingLabel(money: BookingMoney, locale: string): string | null {
+ if(!money.refunded_minor||(money.payment_status!=='paid'&&money.payment_status!=='overpaid'))return null
+ return paymentStateLabel({captured_amount:money.paid_minor+money.refunded_minor,refunded_amount:money.refunded_minor},locale)
+}
+
+/** What a booking's ledger shows as paid. With a refund it is Stripe's three figures: the amount paid, what was refunded and the net after refunds. */
+export function bookingPaidRows(money: Pick<BookingMoney,'paid_minor'|'refunded_minor'>, locale: string): { id: 'paid' | 'refunded' | 'net'; label: string; minor: number }[] {
+ if(!money.refunded_minor)return [{id:'paid',label:platformText(locale,'cms.paid'),minor:money.paid_minor}]
+ return [{id:'paid',label:platformText(locale,'cms.amount_paid'),minor:money.paid_minor+money.refunded_minor},
+  {id:'refunded',label:platformText(locale,'cms.refunded'),minor:money.refunded_minor},
+  {id:'net',label:platformText(locale,'cms.net_after_refunds'),minor:money.paid_minor}]
+}
+
 export const paymentReceiptLabel = (locale = 'en') => platformText(locale, 'cms.get_receipt')
 
 export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRefundDisplay[], locale: string, timeZone: string) {

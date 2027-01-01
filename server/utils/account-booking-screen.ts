@@ -17,7 +17,7 @@ import { bookedPolicyTerms, stayRefundSentence } from '~/shared/stay-cancellatio
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
-import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
 import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
@@ -187,11 +187,10 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
     const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
-    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
+    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [refundedBookingLabel(stay, locale) ?? t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
     if (channel === 'direct') {
       const split = stay.ongoing_rent || paidInPart(stay)
-      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
-      if (stay.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(stay.refunded_minor) })
+      if (split || stay.refunded_minor > 0) for (const row of bookingPaidRows(stay, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
@@ -252,7 +251,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (balance && isCurrencyCode(balance.currency)) {
     const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), balance.currency as never, locale)}`
     add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor) })
-    add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+    for (const row of bookingPaidRows(balance, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
     add({ id: 'balance', group: 'payments', label: t('due_at_the_start'), value: money(balance.owed_minor) })
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${methods[receipt.method as StayPaymentMethod]}`, summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}` })
   }

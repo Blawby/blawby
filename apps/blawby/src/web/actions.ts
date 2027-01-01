@@ -123,6 +123,8 @@ export async function printItinerary(itinerary: CatalogItinerary, messages: Read
     ...names.length ? [[text('cms_metadata.itinerary.guest_names'), names.join(', ')] as const] : [],
     ...itinerary.host_name ? [[text('cms_metadata.itinerary.hosted_by'), itinerary.host_name] as const] : [],
     ...itinerary.paid.length ? [[text('cms.amount_paid'), itinerary.paid.map(money).join(' · ')] as const] : [],
+    ...itinerary.refunded?.length ? [[text('cms.refunded'), itinerary.refunded.map(money).join(' · ')] as const] : [],
+    ...itinerary.net?.length ? [[text('cms.net_after_refunds'), itinerary.net.map(money).join(' · ')] as const] : [],
   ]
   const heading = text('cms.travel_itinerary')
   const manual = itinerary.house_manual ? text('cms.house_manual') : null

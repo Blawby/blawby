@@ -4,7 +4,7 @@ import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
 import assert from 'node:assert/strict'
 import { nameConversationBooking } from './support/booking-state.ts'
 import { captureEvents } from './support/events.ts'
-import { PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
+import { PAYMENTS_FEE_REFUND_TERMS_VERSION, PAYMENTS_FEE_TERMS_VERSION } from '../../shared/billing-model.ts'
 import { publishFinalizedVolumeRefunds, reconcilePaymentFeeCredits } from '../../server/domain/payments/refund-fees.ts'
 import { paymentsBillingBasis } from '../../server/domain/payments/fx.ts'
 import test, { type TestContext } from 'node:test'
@@ -1415,7 +1415,7 @@ function fakeStripe(t: TestContext, handle: (url: URL, init: RequestInit | undef
    calls.billed.push(`${body.get('event_name')}:${body.get('payload[value]')}`)
    return Response.json({ object: 'billing.meter_event', event_name: body.get('event_name'), identifier: body.get('identifier'), payload: {}, timestamp: 1, created: 1, livemode: false })
   }
-  assert.equal(new Headers(init?.headers).get('stripe-account'), 'acct_seller')
+  assert.equal(new Headers(init?.headers).get('stripe-account'), url.pathname.startsWith('/v1/application_fees') ? null : 'acct_seller')
   const handled = await handle(url, init)
   if (handled) return handled
   const [, , resource, id, action] = url.pathname.split('/')
@@ -1891,6 +1891,7 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
  const { db, runtime, env, day, bookingId, connectStripe, invoices, refunds, feeReturns, pay, authorize, access } = await handEnteredLease(t)
  try {
   await connectStripe()
+  await db.prepare('UPDATE stripe_connected_accounts SET fee_terms_version=?').bind(PAYMENTS_FEE_REFUND_TERMS_VERSION).run()
   const actor = { organizationId: ORG, actorId: 'host' }, principal = { organizationId: ORG, userId: 'host', role: 'owner' }
   // The lease starts next month and is set as the host sets it: first month, a deposit with a nonrefundable part.
   await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()

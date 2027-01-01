@@ -108,7 +108,7 @@ const stayAt = (stays: StayParts, bookingId: string, productId: string, date: st
 
 function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
   return {
-    size: { width: cellWidth, height: rowHeight, borderColor: colors.border },
+    size: { width: cellWidth, height: rowHeight - StyleSheet.hairlineWidth, borderColor: colors.border },
     normal: { backgroundColor: colors.background },
     selected: { backgroundColor: colors.accent },
     today: { backgroundColor: colors.today_fill },
@@ -1065,7 +1065,7 @@ const styles = StyleSheet.create({
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   period: allHomesVisual.period,
   headerActions: allHomesVisual.headerActions,
-  dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  dateControls: allHomesVisual.dateControls,
   compactDates: allHomesVisual.compactDates,
   control: allHomesVisual.control,
   iconControl: { paddingHorizontal: 0 },

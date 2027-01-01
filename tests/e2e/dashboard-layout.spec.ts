@@ -913,6 +913,7 @@ test('All Homes and selected-night pricing render from the calendar at phone and
         return {
           date, heading: await staticDate.innerText(), night: await staticNight.innerText(),
           home: await staticHome.innerText(), stay: await staticStay.innerText(),
+          todayBox: await box(firstFrame.locator('.cf-date-controls:visible').getByText('Today', { exact: true })),
           row: await box(homeFrame), dateBox: await box(staticDate), nightBox: await box(staticNight), stayBox: await box(staticStay),
         }
       } finally {
@@ -927,7 +928,8 @@ test('All Homes and selected-night pricing render from the calendar at phone and
     for (const [before, after] of [[first.heading, liveDate], [first.night, liveNight], [first.home, liveHome], [first.stay, compact]] as const) {
       expect((await after.innerText()).replace(/\s/g, '')).toBe(before.replace(/\s/g, ''))
     }
-    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)]]) {
+    const liveToday = page.getByRole('button', { name: 'Today', exact: true })
+    for (const [before, after] of [[first.dateBox, await box(liveDate)], [first.nightBox, await box(liveNight)], [first.todayBox, await box(liveToday)]]) {
       for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(before![key] - after![key])).toBeLessThanOrEqual(1)
     }
     expect(Math.abs(first.row.y - (await box(liveHome)).y)).toBeLessThanOrEqual(1)

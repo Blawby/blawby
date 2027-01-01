@@ -25,6 +25,7 @@ import { ThreadOrder } from './ThreadOrder'
 import { ThreadSheet } from './ThreadSheet'
 import { Avatar } from './Rows'
 import { stayChannelBadge } from '../../../../shared/stay-channels'
+import { responseStatus } from '../../../../shared/error-telemetry'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isPage = (value: unknown): value is ConversationPage => isRecord(value) && isRecord(value.conversation) && Array.isArray(value.entries) && isRecord(value.page)
@@ -102,7 +103,7 @@ const linkParts = (text: string, links: ConversationMessage['links'] = []) => li
   .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: part.startsWith('https://') ? part : undefined }))
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
-export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+export function Thread({ doc, host, ink, route, reload }: { doc: CatalogScreenDocument; reload(): Promise<void>; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
   const say = useMessage(undefined, host)
   const data = doc.thread!
   const back = useContext(SurfaceBack)
@@ -209,9 +210,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       } while (olderCount.current !== count)
       setPage(head); setOlder(pages); setRefreshFailure('')
     } catch (cause) {
+      // A reader who left the conversation reads its document again: it says why, or that the page is gone.
+      if (responseStatus(cause) === 404) { await reload(); return }
       if (latest.current === read) setRefreshFailure(say(cause, 'document', L('cms.loaded_messages_could_not_be_refreshed')))
     }
-  }, [host, data.api_path, data.message_id, L, say])
+  }, [host, data.api_path, data.message_id, L, say, reload])
 
   useEffect(() => host.subscribeRefresh(() => void refresh()), [host, refresh])
   useEffect(() => host.subscribeConversation?.(data.conversation_id, () => void refresh()), [host, data.conversation_id, refresh])

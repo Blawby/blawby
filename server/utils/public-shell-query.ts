@@ -2,7 +2,7 @@ import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { parseSiteNavigation } from '~/utils/site-navigation'
 import { parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
-import { executeBatch, queryAll, statementsOverSet, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, executeBatch, queryAll, statementsOverSet, type BatchQuery, type DbClient } from '~/server/db'
 import { publicReviewListQuery } from '~/server/utils/organization-reviews'
 import { publicReviewAggregateQuery } from '~/server/utils/public-review-aggregate'
 import type { PublicBase } from '~/server/utils/public-base'
@@ -195,7 +195,7 @@ function appendPublicShellQueries(
     content: push(PUBLIC_CONTENT_SECTIONS.map(section =>
       `SELECT '${section}' AS section, location_id, site FROM (${PUBLIC_CONTENT_SECTION_QUERIES[section].replace('?', org)})`
     ).join(' UNION ALL '), params(PUBLIC_CONTENT_SECTIONS.length)),
-    careerJobs: push(`SELECT 1 FROM career_jobs WHERE organization_id = ${org} AND status = 'published' LIMIT 1`, params()),
+    careerJobs: push(`SELECT 1 AS has_jobs FROM career_jobs WHERE organization_id = ${org} AND status = 'published' LIMIT 1`, params()),
     // The organization's own placements and its locations' heroes and cards,
     // in one read: the shell's logo and favicon, and each location's og:image.
     media: push(`SELECT mp.owner_type, mp.owner_id, mp.slot, ma.id AS asset_id,
@@ -243,6 +243,7 @@ export function preparePublicShellRows(
   const queries: BatchQuery[] = []
   const indexes = appendPublicShellQueries(queries, organizationId, previewMenu)
   indexes.pageLinks = queries.push(publishedTenantPagePathsQuery(organizationId, locale)) - 1
+  const facts = combineReadRows(queries.slice(0, 5))
   // Only routes identified after resolving the tenant carry a collection or reviews.
   if (includeReviews || collectionKind) {
     if (typeof organizationId !== 'string') throw new Error('A collection requires a resolved organization')
@@ -253,19 +254,20 @@ export function preparePublicShellRows(
   }
   const collection = collectionKind && typeof organizationId === 'string' ? preparePublicCollectionRows(organizationId, collectionKind, previewMenu) : null
   const experiences = homeExperiences ? null : preparePublicExperiences(organizationId)
-  const shellLength = queries.length
-  const experienceStart = shellLength + (collection?.queries.length ?? 0)
+  const shellReads = [facts.query, ...queries.slice(5)]
+  const experienceStart = shellReads.length + (collection?.queries.length ?? 0)
   return {
     indexes,
-    queries: [...queries, ...collection?.queries ?? [], ...experiences?.queries ?? []],
+    queries: [...shellReads, ...collection?.queries ?? [], ...experiences?.queries ?? []],
     async read(db: DbClient, env: CloudflareEnv, organization: PublicBase['organization'], results: D1Result[], readHomeExperiences?: () => Promise<Product[]>) {
       const products = readHomeExperiences ? await readHomeExperiences()
         : await experiences!.read(results.slice(experienceStart), db, env, organization.id, organization.default_currency)
+      const shell = [...facts.read(results[0]!), ...results.slice(1, shellReads.length)]
       return {
         indexes,
-        results: results.slice(0, shellLength),
-        collection: collection?.read(results.slice(shellLength, experienceStart)),
-        experiences: publicSiteExperiences(organization.vertical, products, results[indexes.locations]!.results as { id: string }[]),
+        results: shell,
+        collection: collection?.read(results.slice(shellReads.length, experienceStart)),
+        experiences: publicSiteExperiences(organization.vertical, products, shell[indexes.locations]!.results as { id: string }[]),
       }
     },
   }

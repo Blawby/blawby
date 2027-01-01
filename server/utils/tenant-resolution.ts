@@ -35,7 +35,8 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { preparePublicHomeReads, publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { preparePublicDetailReads, preparePublicHomeReads, publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicConsultationSettingsQuery } from '~/server/utils/professional-services'
 import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -68,6 +69,7 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   name: string;
   brand_description: string | null;
   media_json: string;
+  consultation_settings_json: string | null;
   address_visibility: string | null;
   vertical: string | null;
   timezone: string;
@@ -98,7 +100,7 @@ const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
 
 const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              ${PUBLIC_CACHE_REVISION_SQL} AS public_cache_revision, o.subdomain, o.status, o.onboarding_status,
-             ${TENANT_MEDIA_SELECT_SQL} AS media_json, o.timezone,
+             ${TENANT_MEDIA_SELECT_SQL} AS media_json, o.timezone, o.consultation_settings_json,
              json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
              (SELECT json_object('stripe_account_id', account.stripe_account_id, 'livemode', account.livemode)
                FROM stripe_connected_accounts account WHERE account.organization_id = o.id AND account.status = 'ready') AS payment_account,
@@ -263,31 +265,38 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   // The home address already names the source document. Its readers can use the
   // same host predicate without bringing the tenant ID back first.
   const homeRequest = !authoredApi && !platform && sourcePath === '/'
-  const homeHtml = homeRequest ? await findCachedHtml(event) : null
-  const candidate = homeHtml?.candidate
+  const htmlCache = authoredApi ? null : await findCachedHtml(event)
+  const candidate = htmlCache?.candidate
   const candidateCurrent = candidate && !isDemoOrganization(candidate)
     ? { sql: `(o.id = ? AND o.subdomain IS ? AND ${PUBLIC_CACHE_REVISION_SQL} IS ?)`,
         params: [candidate.organizationId, candidate.subdomain, candidate.revision] } : null
-  const home = homeRequest ? preparePublicHomeReads({
-    query: `SELECT o.id, o.vertical, ${requestedLocale ? '?' : '(SELECT locale FROM organization_locales WHERE organization_id = o.id AND is_source = 1)'} AS locale,
+  const viewer = {
+    query: `SELECT o.id, o.theme_id, o.vertical, ${requestedLocale ? '?' : '(SELECT locale FROM organization_locales WHERE organization_id = o.id AND is_source = 1)'} AS locale,
       json_type(o.settings_json, '$.compliance') = 'object' AS has_compliance,
       o.consultation_settings_json ->> '$.mode' AS consultation_mode
       ${visible} ${servedHere ? `AND ${servedHere.sql}` : ''}
-      AND lower(trim(o.theme_id)) NOT IN (${PLATFORM_THEME_IDS.map(id => `'${id}'`).join(', ')})
       ${candidateCurrent ? `AND NOT ${candidateCurrent.sql}` : ''}
       ${requestedLocale ? `AND EXISTS (SELECT 1 FROM organization_locales l
         WHERE l.organization_id = o.id AND l.locale = ? AND l.is_source = 0 AND l.status = 'published')` : ''}
-      AND EXISTS (SELECT 1 FROM content_documents d
-        WHERE d.organization_id = o.id AND d.path = '/' AND d.row_role = 'root' AND d.kind = 'page'
-          AND d.product_id IS NULL)
       LIMIT 1`,
     params: [...requestedLocale ? [requestedLocale] : [], ...parameters, ...servedHere?.params ?? [],
       ...candidateCurrent?.params ?? [], ...requestedLocale ? [requestedLocale] : []],
-  }, now, { locale: requestedLocale || null, keepHtml: homeHtml?.keep === true }) : null
+  }
+  const home = homeRequest ? preparePublicHomeReads({
+    query: `SELECT * FROM (${viewer.query}) site
+      WHERE lower(trim(site.theme_id)) NOT IN (${PLATFORM_THEME_IDS.map(id => `'${id}'`).join(', ')})
+        AND EXISTS (SELECT 1 FROM content_documents d
+          WHERE d.organization_id = site.id AND d.path = '/' AND d.row_role = 'root' AND d.kind = 'page'
+            AND d.product_id IS NULL)`,
+    params: viewer.params,
+  }, now, { locale: requestedLocale || null, keepHtml: htmlCache?.keep === true }) : null
+  const targetQuery = publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null)
+  const detail = !authoredApi && !platform && !homeRequest
+    ? preparePublicDetailReads(viewer, sourcePath, pagePath, requestedLocale || null, now, htmlCache?.keep === true) : null
   const [hostRows, targetRows, ...reads] = await executeBatch(db, [document,
-    withViewer(authorized, publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null)),
+    withViewer(authorized, targetQuery),
     ...rules.map(rule => withViewer(authorized, rule)),
-    ...home?.queries ?? [],
+    ...(home ?? detail)?.queries ?? [],
   ], { operation: 'Read public tenant document' })
   const ruleRows = reads.slice(0, rules.length)
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
@@ -295,7 +304,6 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
   await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
-  const htmlCache = homeRequest ? homeHtml : await findCachedHtml(event)
   const html = htmlCache?.candidate
   if (html?.organizationId === tenant.id && html.subdomain === tenant.subdomain
     && html.revision === tenant.public_cache_revision && !isDemoOrganization(tenant)) {
@@ -319,6 +327,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const known = [
     { ...sourceLocaleQuery(tenant.id), rows: source },
     { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
+    { ...publicConsultationSettingsQuery(tenant.id), rows: [{ consultation_settings_json: tenant.consultation_settings_json }] },
     ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
   ]
   if (home && target.page && !target.page.identity.product_id && !missing && !redirected
@@ -329,6 +338,8 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     if (!record) throw new Error('Published home page is missing from its document batch')
     event.context.publicHomePage = record
     await readAhead(db, [], { operation: 'Read public home', at: now, known: [...known, ...homeReads] })
+  } else if (detail?.matches(request) && !missing && !redirected) {
+    await readAhead(db, [], { operation: 'Read public offering', at: now, known: [...known, ...detail.read(reads.slice(rules.length), request)] })
   } else {
     await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
       operation: 'Read the public tenant document', at: now, known,

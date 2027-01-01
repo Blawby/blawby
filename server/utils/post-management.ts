@@ -6,7 +6,7 @@ import { HTTPError } from 'nitro'
 import { platformText } from '~/shared/platform-locales'
 import { createContentDocumentWithBlocks, documentOfRootSql, prepareContentDocumentDeletion, updateContentDocument, type ContentDocumentChanges, type ContentDocumentRow } from '~/server/utils/content/documents'
 import { parsePostInput, PostValidationError, type PostCallToAction, type PostMediaRef, type PostMutation } from '~/shared/posts'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, executeBatch, queryAll, queryFirst, selectedColumnNames, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
 import { creationDedupeKey, creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { normalizePostSlug, postPublicPath } from '~/server/utils/post-slugs'
@@ -671,7 +671,7 @@ interface PublicPostRow {
   location_slug: string | null
 }
 
-function preparePublicPostProjection(records: BatchQuery) {
+function preparePublicPostProjection(records: BatchQuery, blockColumns?: string[]) {
   const organization = { sql: '(SELECT organization_id FROM post_scope LIMIT 1)' }
   const media = mediaPlacementsQuery({
     organizationId: organization, ownerType: 'content_document',
@@ -680,14 +680,17 @@ function preparePublicPostProjection(records: BatchQuery) {
   const publications: BatchQuery = { query: `SELECT post_id, channel, provider_permalink, provider_target_id
     FROM post_publications WHERE organization_id = ${organization.sql} AND state = 'published'
       AND channel IN ('facebook', 'instagram') AND post_id IN (SELECT id FROM post_scope) ORDER BY channel` }
+  const related = [postOriginsQuery(organization), media, publications, integrationsQuery(organization)]
+  const blockRead = blockColumns && combineReadRows([
+    { query: `SELECT ${blockColumns.join(', ')} FROM post_scope ORDER BY block_id, rank` }, ...related,
+  ])
   return {
-    queries: [records, ...[postOriginsQuery(organization), media, publications, integrationsQuery(organization)].map(statement => ({
-      query: `WITH post_scope AS MATERIALIZED (${records.query}) ${statement.query}`,
-      params: [...records.params ?? [], ...statement.params ?? []],
-    }))],
-    read([records, domains, media, publications, integrations]: D1Result[], context: {
+    queries: blockRead ? [withCte('post_scope', records, blockRead.query, true)]
+      : [records, ...related.map(statement => withCte('post_scope', records, statement, true))],
+    read(results: D1Result[], context: {
       env: CloudflareEnv; organizationId: string; sourceLocale: string; locale: string; localizations: readonly ExactPublicLocalization[] | null,
     }) {
+      const [records, domains, media, publications, integrations] = blockRead ? blockRead.read(results[0]!) : results
       const rows = records!.results as Array<PublicPostRow & { block_id?: string }>
       const hosts = postOrigins(domains!.results[0] as PostOriginRow | undefined, context.env)
       const placements = groupMediaPlacements(media!.results)
@@ -736,10 +739,11 @@ const publicPostSelect = (locale: string, block = false) => `SELECT ${block ? "b
 const listedPostSql = "root.kind = 'social_post' AND root.row_role = 'root' AND root.status = 'published' AND root.visibility = 'listed'"
 
 export function preparePublicPostBlocks(organization: { sql: string }, document: { sql: string }, locale: { sql: string }) {
+  const posts = publicPostSelect(locale.sql, true)
   const records = {
     query: `WITH ranked AS (
       SELECT selected.*, ROW_NUMBER() OVER (PARTITION BY block_id ORDER BY published_at DESC, id DESC) AS rank
-      FROM (${publicPostSelect(locale.sql, true)}
+      FROM (${posts}
         JOIN content_blocks block ON block.document_id = ${document.sql} AND block.type = 'social_posts'
           AND (NULLIF(json_extract(block.data_json, '$.location_id'), '') IS NULL
             OR root.location_id = json_extract(block.data_json, '$.location_id'))
@@ -748,7 +752,7 @@ export function preparePublicPostBlocks(organization: { sql: string }, document:
     )
     SELECT * FROM ranked WHERE rank <= COALESCE(block_limit, ${SOCIAL_POSTS_BLOCK_DEFAULT}) + 1 ORDER BY block_id, rank`,
   }
-  const plan = preparePublicPostProjection(records)
+  const plan = preparePublicPostProjection(records, selectedColumnNames(posts))
   return { queries: plan.queries, read(rows: D1Result[], context: Parameters<typeof plan.read>[1]) {
     const byBlock = new Map<string, PublicSocialPost[]>()
     for (const { row, post } of plan.read(rows, context)) {

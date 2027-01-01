@@ -128,7 +128,7 @@ export function prepareStatement(db: DbClient, query: string) {
   }
 }
 
-export type BatchQuery = { query: string; params?: unknown[]; event?: DomainEvent }
+export type BatchQuery = { query: string; params?: unknown[]; event?: DomainEvent; combinedRows?: true }
 
 /** A value a statement binds, or the SQL that reads it in the statement's batch, as SQL with its parameters. */
 export function bound(value: string | BatchQuery): { query: string; params: unknown[] } {
@@ -219,6 +219,7 @@ export function withCte(name: string, source: BatchQuery, statement: BatchQuery,
   return {
     query: /^WITH\s/i.test(query) ? `WITH ${cte}, ${query.slice(5)}` : `WITH ${cte} ${query}`,
     params: [...source.params ?? [], ...statement.params ?? []],
+    ...statement.combinedRows ? { combinedRows: true } : {},
   }
 }
 
@@ -232,12 +233,48 @@ export function rowsJson(statement: BatchQuery & { order?: string }): string {
 }
 
 /**
+ * Read several relations without collecting a site's rows into one D1 value.
+ * The ordinal preserves each SELECT's order across the compound query.
+ */
+export function combineReadRows(parts: BatchQuery[]) {
+  const names = parts.map(part => selectedColumnNames(part.query))
+  const query: BatchQuery = {
+    combinedRows: true,
+    query: parts.map((part, index) =>
+      `SELECT ${index} AS part, row_number() OVER () AS ordinal,
+        json_array(${names[index]!.map(name => part.combinedRows && name === 'row' ? 'json("row")' : `"${name}"`).join(', ')}) AS row FROM (${part.query})`,
+    ).join(' UNION ALL ') + ' ORDER BY part, ordinal',
+    params: parts.flatMap(part => part.params ?? []),
+  }
+  return { query, read(result: D1Result): D1Result[] {
+    const rows: unknown[][] = names.map(() => [])
+    for (const { part, row } of result.results as { part: number; row: string | unknown[] }[]) {
+      const values = typeof row === 'string' ? JSON.parse(row) as unknown[] : row
+      rows[part]!.push(Object.fromEntries(names[part]!.map((name, index) => [name, values[index]])))
+    }
+    return rows.map(results => ({ ...result, results }))
+  } }
+}
+
+/**
  * Statements that read one set of rows, each selecting the set itself. A set that grows with the business is read this way: merged into one row
  * its parts would meet D1's 2,000,000-byte row limit.
  */
 export function statementsOverSet(set: BatchQuery, parts: BatchQuery[]): BatchQuery[] {
   return parts.map(part => part.query.includes(MERGED_SET)
     ? withCte('merged_set', set, { ...part, query: part.query.replaceAll(MERGED_SET, 'merged_set') }, true) : part)
+}
+
+export function combineReadsOverSet(set: BatchQuery, parts: BatchQuery[]) {
+  const groups: ReturnType<typeof combineReadRows>[] = []
+  for (let start = 0; start < parts.length; start += 5) {
+    const group = combineReadRows(parts.slice(start, start + 5))
+    groups.push({ ...group, query: statementsOverSet(set, [group.query])[0]! })
+  }
+  return {
+    queries: groups.map(group => group.query),
+    read: (rows: D1Result[]) => groups.flatMap((group, index) => group.read(rows[index]!)),
+  }
 }
 
 /**

@@ -7,7 +7,7 @@ import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { assertExactCanonicalLocale, publicTenantLocaleNames, readPublicSourceLocale } from '~/server/utils/localization'
 import { platformLocale } from '~/shared/platform-locales'
-import { indexStoredPublicLocalizations, preloadedPublicLocalizations, publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
+import { indexStoredPublicLocalizations, publicLocalizationsQuery, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { isRecord } from '~/server/utils/type-guards'
 
 export interface OrganizationConfig extends SiteRecipe {
@@ -86,23 +86,23 @@ export async function getPublicConfig(event: H3Event, organizationId: string, re
   let published = !secondary || (publishedLocales ? publishedLocales.includes(locale) : null)
   const preloaded = event.context.tenantConfigRow as (PublicConfigRow & { id: string }) | undefined
   let organization: PublicConfigRow | null = preloaded?.id === organizationId ? preloaded : null
-  let localizations = secondary ? preloadedPublicLocalizations(event, organizationId, locale) : []
   const queries = [
     ...organization ? [] : [{ query: `SELECT ${PUBLIC_CONFIG_COLUMNS}, o.default_currency FROM organization o
       WHERE o.id = ? AND ${publicTenantVisibilitySql('o', event.context.previewAuthorized === true)} LIMIT 1`, params: [organizationId] }],
     ...published === null ? [{ query: "SELECT status FROM organization_locales WHERE organization_id = ? AND locale = ?", params: [organizationId, locale] }] : [],
-    ...localizations ? [] : [publicLocalizationsQuery(organizationId, locale, ['organization', 'business_location'])],
+    ...secondary ? [publicLocalizationsQuery(organizationId, locale)] : [],
   ]
+  let localizations: StoredPublicLocalizationRow[] = []
   if (queries.length) {
     const rows = await executeBatch(db, queries, { operation: 'Read localized public configuration' })
     let index = 0
     if (!organization) organization = rows[index++]?.results[0] as PublicConfigRow | undefined ?? null
     if (published === null) published = (rows[index++]?.results[0] as { status: string } | undefined)?.status === 'published'
-    if (!localizations) localizations = rows[index]!.results as StoredPublicLocalizationRow[]
+    if (secondary) localizations = rows[index]!.results as StoredPublicLocalizationRow[]
   }
   if (!organization) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
   const words = secondary
-    ? published ? indexStoredPublicLocalizations(localizations ?? []).find(item => item.resourceType === 'organization' && item.resourceId === organizationId)?.values.announcement ?? {} : {}
+    ? published ? indexStoredPublicLocalizations(localizations, ['organization']).find(item => item.resourceId === organizationId)?.values.announcement ?? {} : {}
     : undefined
   return publicConfigFromRow(organization, isRecord(words) ? words : undefined)
 }

@@ -85,9 +85,14 @@ export function getCareerJob(db: DbClient, input: { organizationId: string; jobI
   return queryFirst<CareerJob>(db, query, params)
 }
 
+export function publishedCareerJobQuery(organizationId: string, slug: string): BatchQuery {
+  return { query: `SELECT ${CAREER_JOB_COLUMNS}
+    FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, params: [organizationId, slug] }
+}
+
 export function getPublishedCareerJob(db: DbClient, input: { organizationId: string; slug: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT ${CAREER_JOB_COLUMNS}
-    FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, [input.organizationId, input.slug])
+  const { query, params } = publishedCareerJobQuery(input.organizationId, input.slug)
+  return queryFirst<CareerJob>(db, query, params)
 }
 
 export async function createCareerJob(db: DbClient, input: { organizationId: string; job: unknown }): Promise<CareerJob> {

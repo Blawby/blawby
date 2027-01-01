@@ -8,7 +8,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
-import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/timezone'
+import { formatCalendarDate, localDateAt } from '~/utils/timezone'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
@@ -58,7 +58,7 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
   if (step === 'summary') {
     const completed = leaseSetupCompletion(facts)
     const values = {
-      term: setup.term === 'monthly' ? `${t('lease_month_to_month')} · ${date(facts.check_in_date)}` : formatCalendarRange(facts.check_in_date, facts.check_out_date, locale),
+      term: setup.term === 'monthly' ? `${t('lease_month_to_month')} · ${date(facts.check_in_date)}` : `${date(facts.check_in_date)} – ${date(facts.check_out_date)}`,
       tenants: [facts.guest_name, ...setup.additional_tenants?.map(person => person.name) ?? []].filter(Boolean).join(', '),
       host: [member.session.user.name, setup.co_owner?.name].filter(Boolean).join(', '),
       rent: facts.monthly_rate_minor === null ? '' : money(facts.monthly_rate_minor),

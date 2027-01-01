@@ -9,7 +9,7 @@ import { INBOX_FILTER_KEYS } from '../../../../shared/inbox-screen'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { newRequestId } from '../requestId'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, isAirbnbSupport, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage, type MessageLink } from '../../../../shared/messages-contract'
 import { groupConversationEntries, messageTimes } from '../../../../shared/message-times'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
@@ -34,7 +34,7 @@ export type ThreadWords = (key: ThreadLabelKey, values?: Record<string, string |
 
 type Row =
   | { type: 'day'; key: string; label: string }
-  | { type: 'event'; key: string; text: string; agreement?: true }
+  | { type: 'event'; key: string; text: string; agreement?: true; link?: MessageLink }
   | { type: 'reservation'; key: string; to: string; text: string | null }
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
@@ -84,7 +84,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     }
     if (reservationPending && item.id === reservation?.confirmation?.message_id) { placeReservation(); continue }
     if (reservation && item.sent_at > reservation.at) placeReservation()
-    if (item.type === 'event') { out.push({ type: 'event', key: item.id, text: item.text, ...(item.agreement ? { agreement: true as const } : {}) }); continue }
+    if (item.type === 'event') { out.push({ type: 'event', key: item.id, text: item.text, ...(item.agreement ? { agreement: true as const } : {}), ...(item.link ? { link: item.link } : {}) }); continue }
     const last = out.at(-1)
     const mine = item.author_user_id === viewerId
     if (item.time === null && last?.type === 'run' && last.mine === mine && last.runs[0]!.author_user_id === item.author_user_id && last.runs[0]!.author === item.author) last.runs.push(item)
@@ -99,10 +99,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
 const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 /** A web link in a message opens: text is split around https:// addresses, never rendered as markup. Blawby's own link is drawn as its label. */
 const linkParts = (text: string, links: ConversationMessage['links'] = []) => links.reduce((body, { label, url }) => body.replace(`${label}:\n${url}`, () => url), text)
-  .split(/(https:\/\/[^\s]+|http:\/\/localhost(?::\d+)?\/[^\s]*)/u).filter(Boolean).map(part => {
-    const link = links.find(({ url }) => url === part)
-    return { text: link?.label ?? part, to: link?.url ?? (part.startsWith('https://') ? part : undefined) }
-  })
+  .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: part.startsWith('https://') ? part : undefined }))
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
 export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
@@ -619,7 +616,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
       </View> : null}
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
-        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
+        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}{row.link ? <Text accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: row.link!.url, presentation: 'external' })}>{` · ${row.link.label}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>

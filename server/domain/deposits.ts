@@ -152,17 +152,29 @@ export async function settleDeposit(db: DbClient, input: {
   const active = (JSON.parse(debits) as DepositDebit[]).filter(entry => entry.id !== debit.id)
   if (settled) active.push(debit)
   active.sort((left, right) => Number(right.deposit_only) - Number(left.deposit_only) || left.occurred_at.localeCompare(right.occurred_at) || left.id.localeCompare(right.id))
+  // Ignore this payment’s previous projection. Other receipts, returns and amounts kept still affect what the booking holds.
+  const basisSql = `SELECT json_array(COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0),
+      COALESCE(SUM(CASE WHEN payment_id = ? AND purpose = 'deposit_nonrefundable' THEN amount_minor ELSE 0 END), 0)) AS basis
+    FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND purpose IN ${LEDGER_PURPOSES}
+      AND NOT (payment_id IS ? AND purpose IN ('deposit', 'deposit_nonrefundable') AND amount_minor < 0)`
+  const basisParams = [paymentId, organizationId, stay?.id, paymentId]
+  const basis = stay ? (await queryFirst<{ basis: string }>(db, basisSql, basisParams))!.basis : null
+  let [held, nonrefundable] = (basis ? JSON.parse(basis) : [depositMinor, 0]) as [number, number]
   let depositLeft = depositMinor, earnedLeft = capturedMinor - depositMinor
   const allocations = active.flatMap(entry => {
     const earned = entry.deposit_only ? 0 : Math.min(earnedLeft, entry.amount)
     earnedLeft -= earned
-    const amount = Math.min(depositLeft, entry.amount - earned)
+    const refundable = Math.max(0, depositLeft - nonrefundable)
+    const amount = Math.min(entry.refund_id ? depositLeft : Math.max(0, Math.min(refundable, held)), entry.amount - earned)
+    held -= Math.min(refundable, amount)
+    nonrefundable -= Math.max(0, amount - refundable)
     depositLeft -= amount
     return amount > 0 ? [{ ...entry, amount }] : []
   })
   // Refuse a projection whose source changed before this batch. A Stripe
   // redelivery reads the committed state before trying the event again.
-  const unchanged: BatchQuery = { query: `SELECT CASE WHEN (${depositDebits}) = ? THEN 1 ELSE json_extract('{}', 'DEPOSIT_SETTLEMENT_CHANGED') END`, params: [...params, debits] }
+  const unchanged: BatchQuery = { query: `SELECT CASE WHEN (${depositDebits}) = ?${stay ? ` AND (${basisSql}) = ?` : ''}
+    THEN 1 ELSE json_extract('{}', 'DEPOSIT_SETTLEMENT_CHANGED') END`, params: [...params, debits, ...stay ? [...basisParams, basis] : []] }
   const queries: BatchQuery[] = stay ? [
     { query: "DELETE FROM offline_payments WHERE payment_id = ? AND purpose = 'deposit' AND amount_minor < 0", params: [paymentId] },
     { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_at, created_by)

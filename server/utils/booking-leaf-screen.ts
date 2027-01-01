@@ -323,8 +323,9 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true }
       const commit = { kind: 'submit_request' as const, path: endpoint, method: 'POST' as const, base: { operation: 'request_money', ...(!moveIn && charges.length ? { charges } : {}) }, idempotency_key: 'idempotency_key', return_to: paymentAddress({ rent_action: 'history' }) }
       if (moveIn) return form(title, [
+        { key: 'deposit', label: `${moveIn.label} · ${formatMinorAmount(moveIn.owed_minor, currency, locale)}`, kind: 'toggle', inline_toggle: true, value: String(!asked || lineMinor('deposit') > 0),
+          hint: t('move_in_deposit_due_on', { date: formatCalendarDate(moveIn.due_on, locale, { month: 'short', day: 'numeric', year: 'numeric' }) }) },
         ...(ask.owed_minor ? [amountField] : []),
-        { key: 'deposit', label: `${moveIn.label} · ${formatMinorAmount(moveIn.owed_minor, currency, locale)}`, kind: 'toggle', value: String(!asked || lineMinor('deposit') > 0) },
         { key: 'charges', label: t('one_time_charges'), kind: 'records', optional: true,
           value: JSON.stringify(charges.map(charge => ({ ...charge, amount_minor: minorAmountToMajor(charge.amount_minor, currency), note: charge.note ?? '' }))),
           records: { item_label: t('charge_value_1'), remove_label: t('remove_value_1'), add_label: t('add_a_charge'), columns: [
@@ -332,8 +333,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
             { key: 'note', label: t('note'), kind: 'text', optional: true, hint: t('optional') },
           ] } },
         noteField,
-      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom,
-        rows: [{ id: 'due', label: t('due_date'), value: formatCalendarDate(moveIn.due_on, locale, { month: 'short', day: 'numeric', year: 'numeric' }) }] })
+      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom })
       return form(title, [amountField, noteField], commit,
       { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [
         { id: 'request', title, progress: '', fields: ['amount_minor', 'note'], next_label: t('next') },
@@ -564,7 +564,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         rows: [
           ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           ...(deposit.deposit_nonrefundable_minor || deposit.nonrefundable_minor ? [{ id: 'nonrefundable', group: 'summary', label: t('nonrefundable_part'), value: money(deposit.entries.length ? deposit.nonrefundable_minor : deposit.deposit_nonrefundable_minor!) }] : []),
-          { id: 'held', group: 'summary', label: t('held_now'), value: paymentMoney(deposit.held_minor, currency, locale) },
+          { id: 'held', group: 'summary', label: t(deposit.held_minor < 0 ? 'deposit_amount_owed' : 'held_now'), value: paymentMoney(Math.abs(deposit.held_minor), currency, locale) },
           ...(disputed ? [{ id: 'disputed', group: 'summary', label: t('deposit_return_wait_for_dispute') }] : []),
           ...(deposit.returning_minor ? [{ id: 'returning', group: 'summary', label: t('on_its_way_back'), value: money(deposit.returning_minor) }] : []),
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
@@ -596,7 +596,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         ...(deposit.nonrefundable_minor ? [row('nonrefundable', t('nonrefundable_part'), `-${money(deposit.nonrefundable_minor)}`)] : []),
         ...deposit.entries.flatMap(entry => entry.kind === 'withheld' ? [row(entry.id, t('kept'), `-${money(entry.amount_minor)}`, entry.note ? { summary: entry.note } : {})] : []),
         ...(returned ? [row('returned', t('returned'), `-${money(returned)}`)] : []),
-        row('total', t('to_return'), money(amount)),
+        row('total', t('to_return'), money(amount), { ledger: 'total' }),
         { id: 'keep', group: 'statement', label: kinds.withheld.action, icon: kinds.withheld.icon, ...link('deposit/withheld') },
         { id: 'path', group: 'path', label: deposit.returning_minor ? t('deposit_return_on_its_way', { amount: money(deposit.returning_minor) }) : refund ? refund.until ? t('deposit_return_refund_until', { amount: money(refund.amount_minor), date: formatTimestamp(refund.until, locale, timezone, { dateStyle: 'medium' }) }) : t('deposit_return_refund', { amount: money(refund.amount_minor) }) : t(barriers[barrier!]) },
         ...(refund ? [{ id: 'other-way', group: 'path', label: t('record_money_returned_another_way'), ...link('deposit/returned') }] : [])]
@@ -612,9 +612,9 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     }
     if (leaf === 'deposit-required') {
       return form(t('amount_you_ask_for'), [{ key: 'deposit_minor', label: t('amount'), kind: 'money', suffix: currency, value: deposit.required_minor === null ? '' : minorAmountToMajor(deposit.required_minor, currency), optional: true,
-        minor_digits: currencyFractionDigits(currency), hint: platformText(locale, 'cms_semantics.no_deposit') },
+        minor_digits: currencyFractionDigits(currency), hint: kind === 'stay' ? t('deposit_match_lease') : platformText(locale, 'cms_semantics.no_deposit') },
         { key: 'deposit_nonrefundable_minor', label: t('nonrefundable_part'), kind: 'money', suffix: currency, value: deposit.deposit_nonrefundable_minor === null ? '' : minorAmountToMajor(deposit.deposit_nonrefundable_minor, currency), optional: true,
-          minor_digits: currencyFractionDigits(currency), hint: t('optional') }],
+          minor_digits: currencyFractionDigits(currency), hint: kind === 'stay' ? t('deposit_nonrefundable_help') : t('optional') }],
       { kind: 'submit_request', path: `${path}/deposit?org=${org}`, method: 'PUT', return_to: index }, { title: label, back_to: index })
     }
     const entry = leaf.slice('deposit-entry-'.length)
@@ -623,8 +623,9 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     // Received opens with what is still owed; returned with what is held.
     const suggested = kindOfEntry === 'received' ? Math.max((deposit.required_minor ?? 0) - deposit.held_minor - deposit.nonrefundable_minor - deposit.returned_minor - deposit.withheld_minor, 0) : kindOfEntry === 'returned' ? deposit.held_minor - deposit.returning_minor : 0
     const kept = kindOfEntry === 'withheld'
+    const available = deposit.held_minor - deposit.returning_minor
     const fields: CatalogField[] = [{ key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, value: suggested > 0 ? minorAmountToMajor(suggested, currency) : '', minor_digits: currencyFractionDigits(currency),
-      ...(kindOfEntry === 'received' ? {} : { hint: t('value_1_held', { value_1: money(deposit.held_minor - deposit.returning_minor) }) }) }]
+      ...(kindOfEntry === 'received' ? {} : { hint: available < 0 ? `${t('deposit_amount_owed')} · ${money(-available)}` : t('value_1_held', { value_1: money(available) }) }) }]
     if (!kept) fields.push({ key: 'method', label: t('how'), kind: 'select', value: 'bank_transfer', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: methods[value] })) })
     fields.push({ key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) })
     if (!kept) fields.push({ key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, hint: t('optional') })

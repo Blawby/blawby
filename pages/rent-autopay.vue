@@ -2,8 +2,9 @@
   <UCard>
     <p v-if="error" class="text-error">{{ t('cms.rent_page_unavailable') }}</p>
     <template v-else-if="request">
-      <h1 class="text-xl font-semibold">{{ details ? t('cms.rent_page_from_value_1', { value_1: details.organization_name }) : t('cms.rent_page_link_replaced') }}</h1>
+      <h1 class="text-xl font-semibold">{{ details?.move_in ? t('cms.move_in_costs') : details ? t('cms.rent_page_from_value_1', { value_1: details.organization_name }) : t('cms.rent_page_link_replaced') }}</h1>
       <template v-if="details">
+        <p v-if="details.move_in" class="mt-1 text-muted">{{ details.organization_name }}</p>
         <p class="mt-1 text-muted">{{ details.home_name }}</p>
         <dl v-if="details.lines.length" class="mt-5 divide-y divide-default border-y border-default">
           <div v-for="(line, index) in details.lines" :key="index" class="flex justify-between gap-4 py-3">
@@ -14,6 +15,10 @@
             <dt>{{ t('cms.total') }}</dt>
             <dd class="tabular-nums">{{ money(details.total_minor) }}</dd>
           </div>
+        </dl>
+        <dl v-if="details.move_in" class="mt-5 flex justify-between gap-4">
+          <dt>{{ t('cms.due_date') }}</dt>
+          <dd>{{ day(details.due_on) }}</dd>
         </dl>
         <p class="mt-4">{{ stands }}</p>
         <p v-if="details.rent && details.status !== 'expired'" class="mt-2 text-sm text-muted">{{ t('cms.rent_page_then_next', { amount: money(details.rent.amount_minor), date: day(details.rent.starts_on) }) }}</p>

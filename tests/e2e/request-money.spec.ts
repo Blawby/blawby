@@ -16,6 +16,11 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
   const fixture = 'request-money-connected'
   const directory = '.github/pr-evidence/dashboard-fixes-10'
+  const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }]
+  const depositEndpoint = (id: string) => `/api/dashboard/bookings/${id}/deposit`
+  const setDeposit = (id: string, amount: number, nonrefundable?: number) => page.request.put(depositEndpoint(id), {
+    params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: amount, deposit_nonrefundable_minor: nonrefundable },
+  })
   const picture = async (name: string) => {
     for (const [suffix, viewport] of [['-1280', { width: 1280, height: 800 }], ['', { width: 375, height: 812 }]] as const) {
       await page.setViewportSize(viewport)
@@ -309,6 +314,40 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await expect(invite.getByRole('link', { name: 'Save your payment method', exact: true })).toBeVisible()
     await expect(invite).not.toContainText('https://')
     await picture('conversation-autopay')
+    const leaseDeposit = await setDeposit(bookingId, 30000, 5000)
+    expect(leaseDeposit.status(), await leaseDeposit.text()).toBe(200)
+    const lease = bookingEditorPath(tenant.slug, bookingId)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${lease}/deposit/required`)
+      await expect(page.getByText('Enter the part your lease says the tenant won’t get back. We show this beside the deposit before they pay.', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-terms-${size.width}.png`)
+      await page.goto(`${lease}/payment?rent_action=request`)
+      await expect(page.getByRole('switch', { name: /^Security deposit/ })).toBeVisible()
+      await expect(page.getByText('One-time charges', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-move-in-form-${size.width}.png`)
+    }
+    const moveInRequest = await page.request.post(`/api/dashboard/bookings/${bookingId}/rent-link`, {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: {
+        operation: 'request_money', deposit: true, charges: [{ label: 'Spare key', amount_minor: 2500 }], note: 'Move-in payment for your stay.', idempotency_key: crypto.randomUUID(),
+      },
+    })
+    expect(moveInRequest.status(), await moveInRequest.text()).toBe(200)
+    expect(await moveInRequest.json()).toMatchObject({ autopay_requested: true })
+    await page.goto(`${dashboard}/messages/${conversationId}`)
+    const moveInMessage = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'Move-in payment for your stay.' })
+    const moveInUrl = new URL((await moveInMessage.getByRole('link', { name: /^Pay THB/ }).getAttribute('href'))!, baseURL)
+    const tenantPreview = await context.newPage()
+    try {
+      for (const size of sizes) {
+        await tenantPreview.setViewportSize(size)
+        await tenantPreview.goto(`${baseURL}${moveInUrl.pathname}${moveInUrl.search}`)
+        await expect(tenantPreview.getByRole('heading', { name: 'Move-in costs', exact: true })).toBeVisible()
+        await expect(tenantPreview.locator('dl').first().locator('dt').first()).toContainText('Security deposit')
+        await expect(tenantPreview.locator('dt', { hasText: 'Spare key' })).toBeVisible()
+        await captureWholePage(tenantPreview, `${directory}/lease-deposit-tenant-costs-${size.width}.png`)
+      }
+    } finally { await tenantPreview.close() }
 
     // The host returns the entire invoice payment before cancelling the reservation.
     await page.goto(paymentPath)
@@ -344,11 +383,6 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     })
     await picture('reservation-cancelled')
 
-    const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }]
-    const depositEndpoint = (id: string) => `/api/dashboard/bookings/${id}/deposit`
-    const setDeposit = (id: string, amount: number, nonrefundable?: number) => page.request.put(depositEndpoint(id), {
-      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: amount, deposit_nonrefundable_minor: nonrefundable },
-    })
     const originalDeposit = await setDeposit(upcomingId, 30000)
     expect(originalDeposit.status(), await originalDeposit.text()).toBe(200)
     // The authorization and dispute fixtures supply provider-owned states for the dashboard screenshots.
@@ -398,6 +432,13 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.metadata?.blawby_booking_id === moveInId)!
     expect(replacement.amount_due).toBe(70000)
     await payAndDeliverInvoice(replacement)
+    const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${depositPath}/return`)
+      await expect(page.locator('#dashboard-panel-booking-deposit-return').getByText('To return', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-return-review-${size.width}.png`)
+    }
     for (const size of sizes) {
       await page.setViewportSize(size)
       await page.goto(`${dashboard}/earnings/transactions?q=Move-in`)
@@ -413,7 +454,6 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     await localSql(baseURL!, `INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,updated_at)
       SELECT '${disputeId}',id,'du_evidence',captured_amount,currency,'general','needs_response',updated_at
       FROM payments WHERE id='${replacement.metadata!.blawby_payment_id}' AND captured_amount > 0`)
-    const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`
     for (const size of sizes) {
       await page.setViewportSize(size)
       await page.goto(depositPath)

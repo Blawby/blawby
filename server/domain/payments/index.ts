@@ -362,14 +362,18 @@ async function returnFeeShare(db: DbClient, stripe: Stripe, payment: Payment, de
 }
 
 /** Native refund state is independent of booking and fulfillment state. */
-export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv, requestedInStripe = false, bankReturnedFunds = false) {
- const refund=typeof source==='string'?await stripe.refunds.retrieve(source,{}, {stripeAccount:payment.stripe_account_id}):source
+export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv, requestedInStripe = false) {
+ const refundId=typeof source==='string'?source:source.id
+ const retrieve=()=>stripe.refunds.retrieve(refundId,{}, {stripeAccount:payment.stripe_account_id})
+ let refund=typeof source==='string'?await retrieve():source
+ const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;note:string|null;created_by:string|null;status:string}>(db,'SELECT id,amount,idempotency_key,note,created_by,status FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refundId,stripeMetadataId('refund', refund.metadata)??''])
+ // A pending observation can arrive after the bank's terminal result. Resolve the conflict from Stripe's current object.
+ if(matched&&['succeeded','failed','canceled'].includes(matched.status)&&matched.status!==refund.status)refund=await retrieve()
  const intentId=typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
- if((typeof source==='string'&&refund.id!==source)||refund.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Native refund identity does not match payment')
+ if(refund.id!==refundId||refund.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Native refund identity does not match payment')
  assertMinorAmount(refund.amount)
  const kind=refund.status==='pending'||refund.status==='requires_action'?'refund_pending':refund.status==='succeeded'?'refund_succeeded':refund.status==='failed'?'refund_failed':refund.status==='canceled'?'refund_canceled':null
  if(!kind)throw new Error('Native refund status is missing or unsupported')
- const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;note:string|null;created_by:string|null;status:string}>(db,'SELECT id,amount,idempotency_key,note,created_by,status FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
  const applicationRequest = matched && !matched.idempotency_key.startsWith('provider:')
  const voluntary = refund.reason !== 'expired_uncaptured_charge' && (applicationRequest
    ? !matched.idempotency_key.startsWith('unfulfillable:')
@@ -386,8 +390,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  const depositMinor=depositPart(snapshot)
  const returnsDeposit=matched?.idempotency_key.startsWith(DEPOSIT_RETURN_KEY)??false
  // Stripe can ask the customer for new bank details after a successful refund.
- // Only the verified transition can reopen that refund. A stale pending result cannot.
- const reopened=refund.status==='requires_action'&&bankReturnedFunds&&matched?.status==='succeeded'
+ const reopened=refund.status==='requires_action'&&matched?.status==='succeeded'
  const changesBalance=kind!=='refund_pending'||reopened
  const stay=changesBalance&&payment.subject_type==='booking'&&payment.subject_id?await readStayMoney(db,payment.organization_id,payment.subject_id):null
  if(changesBalance&&depositMinor&&!stay&&!await retainedWithoutTenant(db,payment))throw new Error('A refunded move-in payment has no stay')

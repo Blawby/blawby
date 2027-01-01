@@ -606,8 +606,7 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       if (!intentId) return
       const payment = await invoicePaymentForEvent(db,stripe,event.account,event.livemode,intentId,'refund')
       if (!payment) return
-      const bankReturnedFunds = event.type === 'refund.updated' && object.status === 'requires_action' && event.data.previous_attributes?.status === 'succeeded'
-      await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id),bankReturnedFunds)
+      await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id))
       return
     }
     if (event.type.startsWith('charge.dispute.')) {

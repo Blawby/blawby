@@ -1913,7 +1913,7 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   const page = async () => readRentRequestPage(db, env, bookingId, 'cs_1') as Promise<Exclude<Awaited<ReturnType<typeof readRentRequestPage>>, { status: 'replaced' }>>
   const opened = await page()
   assert.deepEqual([opened.status, opened.pay_url, opened.due_on, opened.total_minor, opened.lines.map(line => [line.amount_minor, line.note])],
-   ['open', 'https://checkout.stripe.com/c/setup/cs_1', day(1), 252500, [[100000, null], [150000, '$300.00 is nonrefundable'], [2500, 'One remote']]])
+   ['open', 'https://checkout.stripe.com/c/setup/cs_1', day(1), 252500, [[150000, '$300.00 is nonrefundable'], [100000, null], [2500, 'One remote']]])
   assert.deepEqual(await readRentRequestPage(db, env, bookingId, 'cs_other'), { status: 'replaced' })
   // Authorized today, it is charged only when the stay starts, with the fee on everything but the deposit.
   await authorize('cs_1')
@@ -2014,7 +2014,9 @@ test('move-in costs stay due on move-in and a failed finalization resumes the sa
   assert.deepEqual(moveIn(), [[200000, 'open', null]])
   refusal.finalize = true
   await assert.rejects(deleteDepositEntry(db, env, actor, bookingId, secondCash.entry.id), /Invoice finalization refused/)
-  assert.deepEqual(moveIn(), [[220000, 'draft', null]])
+  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 20000)
+  assert.deepEqual(await page(), ['processing', 200000, day(1)])
+  assert.deepEqual(moveIn().sort((left, right) => Number(left[0]) - Number(right[0])), [[200000, 'open', null], [220000, 'draft', null]])
   refusal.finalize = false
   await deleteDepositEntry(db, env, actor, bookingId, secondCash.entry.id)
   await assert.rejects(deleteDepositEntry(db, env, actor, bookingId, 'unknown-entry'), /That deposit entry is not on this booking/)
@@ -2077,7 +2079,8 @@ test('a cash receipt replaces the hosted move-in link with the remaining balance
   const sent = await messages()
   assert.equal(sent.length, 2)
   assert.ok(sent.some(message => message.endsWith(`Pay $725.00:\nhttps://invoice.stripe.com/i/${replacement!.id}`)))
-  for (let attempt = 0; attempt < 2; attempt++) await deleteDepositEntry(db, env, access, bookingId, entry.id)
+  await deleteDepositEntry(db, env, access, bookingId, entry.id)
+  await assert.rejects(deleteDepositEntry(db, env, access, bookingId, entry.id), /That deposit entry is not on this booking/)
   const restored = (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!
   assert.equal(restored.money_requested?.amount_minor, 82500)
   assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 0)
@@ -2137,12 +2140,13 @@ test('an open move-in dispute blocks returns and a lost dispute takes its deposi
   assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 50000)
   await assert.rejects(requestDepositReturn(db, principal, bookingId, undefined), /Wait until the payment dispute is resolved/)
   await assert.rejects(recordDepositEntry(db, env, access, bookingId, returnCash), /Wait until the payment dispute is resolved/)
+  await recordDepositEntry(db, env, access, bookingId, { kind: 'withheld', amount_minor: 12000, paid_on: day(0), note: 'Replaced a broken blind', idempotency_key: 'repair' })
   t.mock.timers.tick(86_400_000)
   dispute.status = 'lost'
   for (const id of ['evt_dispute_lost', 'evt_dispute_lost_again']) await dispatch(id, 'charge.dispute.closed')
   await dispatch('evt_dispute_open_delayed', 'charge.dispute.created', openedAt, 'needs_response')
   const deposit = (await readBookingDeposit(db, ORG, bookingId))!
-  assert.deepEqual([deposit.held_minor, deposit.returned_minor, deposit.entries.map(entry => entry.amount_minor)], [0, 50000, [50000, 50000]])
+  assert.deepEqual([deposit.held_minor, deposit.returned_minor, deposit.withheld_minor], [0, 38000, 12000])
   assert.equal(deposit.entries.find(entry => entry.kind === 'returned')!.paid_on, new Date((openedAt + 86400) * 1000).toISOString().slice(0, 10))
   await assert.rejects(requestDepositReturn(db, principal, bookingId, undefined), /Nothing is held/)
   await assert.rejects(recordDepositEntry(db, env, access, bookingId, returnCash), /Only what is held/)
@@ -2218,8 +2222,8 @@ test('a direct refund that reaches the nonrefundable deposit reverses that incom
    return [row.paid, row.refunded]
   }
   assert.deepEqual(await earnings(), [15000, 0])
-  const refundEvent = (id: string, number: number, type = 'refund.created', action = false) => processPaymentEvent(db, getStripe(env), {
-   id, type, livemode: false, account: 'acct_seller', data: { object: { id: `re_${number}`, ...(action ? { status: 'requires_action' } : {}) }, ...(action ? { previous_attributes: { status: 'succeeded' } } : {}) },
+  const refundEvent = (id: string, number: number, type = 'refund.created') => processPaymentEvent(db, getStripe(env), {
+   id, type, livemode: false, account: 'acct_seller', data: { object: { id: `re_${number}`, status: 'pending' } },
   } as unknown as Stripe.Event, env)
   for (const number of [1, 2]) {
    refunds.push({ amount: 15000, status: 'succeeded', fee: false, payment_intent: 'pi_in_1', metadata: {} })
@@ -2230,7 +2234,7 @@ test('a direct refund that reaches the nonrefundable deposit reverses that incom
   assert.deepEqual([deposit.held_minor, deposit.nonrefundable_minor, deposit.returned_minor], [0, 0, 20000])
   assert.deepEqual(await earnings(), [15000, 15000])
   refunds[0]!.status = 'requires_action'
-  await refundEvent('evt_refund_needs_bank_details', 1, 'refund.updated', true)
+  await refundEvent('evt_refund_needs_bank_details', 1, 'refund.updated')
   const reopened = (await readBookingDeposit(db, ORG, bookingId))!
   assert.deepEqual([reopened.held_minor, reopened.nonrefundable_minor, reopened.returned_minor], [10000, 5000, 5000])
   assert.deepEqual(await earnings(), [15000, 10000])

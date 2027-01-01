@@ -33,7 +33,7 @@ import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
-import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
+import { bookingGuestReviewFrom, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -107,12 +107,12 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
 /** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
 const openerOf = (slug: string, base: string) => base === `/dashboard/${encodeURIComponent(slug)}` ? 'today' : base.slice(`/dashboard/${encodeURIComponent(slug)}/`.length)
 
-/** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
-export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
+/** What a screen of a reservation draws from: the staff read of the booking, its Airbnb guest review for whoever writes it, the query of the document path it is drawn at and its own rows. */
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; guestReview?: D1Result; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
 
 /** What requesting money for a booking is decided from, read in the page's batch: what it owes, and whether the business takes payments. */
-export const moneyRequestQueries = (booking: string | BatchQuery): BatchQuery[] => [
-  unpaidQuery({ sql: BATCH_VIEWER.organization }, typeof booking === 'string' ? { sql: '?', params: [booking] } : { sql: booking.query, params: booking.params }),
+export const moneyRequestQueries = (bookingId: string): BatchQuery[] => [
+  unpaidQuery({ sql: BATCH_VIEWER.organization }, { sql: '?', params: [bookingId] }),
   checkoutSellerQuery({ query: BATCH_VIEWER.organization, params: [] }),
 ]
 
@@ -135,40 +135,41 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
 }
 
 /**
- * A screen of one reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch, and `statements`
+ * A screen of one reservation as a pane of the business's page; `statements`
  * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
  * and both draw from one staff read of those rows.
  */
-export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], timedOnly = false): MemberPane<T> {
-  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString(), timedOnly)
+export function bookingPane<T>(event: H3Event, slug: string, bookingId: string, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], surface: 'document' | 'change' = 'document'): MemberPane<T> {
+  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), surface)
   return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
     const own = rows.slice(0, plan.queries.length)
     let read = staffReads.get(own[0]!)
     if (!read) {
       const results = plan.read(own)
-      const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
-      if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results, 'document').then(details => ({ bookingId, details }))
+      const viewer = results.access.results[0] as { can_open_conversation: number; manages: number; assigned: number; operates: number } | undefined
+      if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      // Whoever may change the booking and open its conversation reviews its guest, as guestReviewQuery decides for the review's own screen.
+      const guestReview = viewer.can_open_conversation && (viewer.manages || viewer.assigned || viewer.operates) ? results.guestReview : undefined
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ details, guestReview }))
       staffReads.set(own[0]!, read)
     }
-    const { bookingId, details } = await read
+    const { details, guestReview } = await read
     // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
     const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
       : new URL(at, 'https://dashboard.local').searchParams
-    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length), member })
+    return draw({ read: details, guestReview, query, rows: rows.slice(plan.queries.length), member })
   } }
 }
-const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
+const staffReads = new WeakMap<D1Result, Promise<{ details: BookingDraw['read']; guestReview?: D1Result }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
-export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, async ({ read, bookingId, query, rows, member }) => {
+export const bookingDetailPane = (event: H3Event, slug: string, bookingId: string, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, bookingId, async ({ read, guestReview, query, rows, member }) => {
     const back = query.get('back') ?? undefined
     const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows) : undefined
-    const guestReview = view === 'record' ? bookingGuestReviewFrom(event, rows[0]) : undefined
     const reassigns = await roleAllows({ organizationId: member.organization.id, role: member.organization.role, permissions: { operations: ['update'] } })
-    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, guestReview, request?.action, reassigns)
-  }, view === 'manage' ? moneyRequestQueries(booking) : timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, view === 'record' ? bookingGuestReviewFrom(event, guestReview) : undefined, request?.action, reassigns)
+  }, view === 'manage' ? moneyRequestQueries(bookingId) : [], timedOnly ? 'change' : 'document')
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
 function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null, reassigns = false): CatalogScreenDocument {

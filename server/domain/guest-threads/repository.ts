@@ -21,7 +21,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { foldedTextSql, searchIndexMatch, searchMatchSql } from '~/server/domain/search'
-import { jobLineText, type JobLine, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, taskScopeSql, withClock, taskStatusLabelKey, TURNOVER_TITLE_MARKERS, turnoverDetail, turnoverGuestSql, turnoverTitleForms, turnoverTitleFormSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
+import { jobLineText, type JobLine, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, OWED_FIRST_SQL, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, taskScopeSql, withClock, taskStatusLabelKey, TURNOVER_TITLE_MARKERS, turnoverDetail, turnoverGuestSql, turnoverTitleForms, turnoverTitleFormSql, turnoverWindow, type TaskKind, type TaskStatus } from '~/server/domain/tasks'
 import { isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import { BATCH_VIEWER, conversationBookingDetailsSql, ownConversationBookingSql } from '~/server/utils/member-access'
 import { foldSearchText, searchWords } from '~/shared/search'
@@ -414,7 +414,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'page.viewer_is_buyer')}` : ''
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
   const candidate = `gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at, me.muted_at AS viewer_muted_at, me.last_read_message_id AS viewer_read_message_id, ${scope.user} AS viewer_user_id, ${placedAtSql(scope.user)} AS placed_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}`
-  // The access rule is planned once for the page and the conversation kept beside it, and each is projected once.
+  // The page and the conversation kept beside it are picked in one pass: D1 plans the access rule again wherever a CTE is named, materialized or not.
   const page = beside === undefined ? { query: `page AS MATERIALIZED (
       SELECT ${candidate}
       FROM ${scope.from}
@@ -426,12 +426,10 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       SELECT ${scope.listed.sql} AS listed, gt.id = ? AS beside, gt.id, gt.last_message_at, ${candidate}
       FROM ${scope.from}
       WHERE ${scope.where}
-    ), first_page AS MATERIALIZED (SELECT * FROM candidate WHERE listed ORDER BY placed_at DESC, last_message_at DESC, id LIMIT ? OFFSET ?),
-    page AS MATERIALIZED (
-      SELECT *, 0 AS off_page FROM first_page
-      UNION ALL
-      SELECT *, 1 FROM candidate WHERE beside AND thread_rowid NOT IN (SELECT thread_rowid FROM first_page)
-    )`, params: [...scope.listed.params, beside, ...scope.params, limit, opts.offset ?? 0] }
+    ), page AS MATERIALIZED (
+      SELECT * FROM (SELECT *, listed IS NOT TRUE OR ROW_NUMBER() OVER (PARTITION BY listed ORDER BY placed_at DESC, last_message_at DESC, id) NOT BETWEEN ? AND ? AS off_page FROM candidate)
+      WHERE beside OR NOT off_page
+    )`, params: [...scope.listed.params, beside, ...scope.params, (opts.offset ?? 0) + 1, (opts.offset ?? 0) + limit] }
   const statement = withClock(now, { query: `
     WITH ${page.query}
     SELECT gt.*, page.placed_at, page.viewer_archived_at, page.viewer_muted_at, ${beside === undefined ? '' : 'page.off_page, '}
@@ -455,7 +453,8 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       -- A class date's row says how many are booked on it, as its roster counts them.
       CASE WHEN ps.id IS NOT NULL THEN (SELECT COALESCE(SUM(sb.party_size), 0) FROM bookings sb WHERE sb.organization_id = gt.organization_id AND sb.product_session_id = ps.id AND sb.status = 'confirmed') END AS session_booked,
       -- The work the viewer owes in this conversation, which takes its row as Airbnb's Priority does.
-      ${opts.buyerAudience ? 'NULL' : owedTaskSql('gt', 'ord.id', jobVisibleSql('t', 'page.viewer_user_id', PRIORITY_TASK_KINDS))} AS owed_task,
+      ${opts.buyerAudience ? 'NULL' : `(SELECT json_array(t.kind, t.starts_at) FROM tasks t WHERE t.organization_id = gt.organization_id AND t.status = 'open' AND ${owedTaskSql('gt', 'ord.id')}
+        AND ${jobVisibleSql('t', 'page.viewer_user_id', PRIORITY_TASK_KINDS)} ORDER BY ${OWED_FIRST_SQL}, t.id LIMIT 1)`} AS owed_task,
       ${opts.buyerAudience ? '0' : `CASE WHEN gt.kind = 'team' THEN 0 ELSE ${notDeliveredSql('gt')} END`} AS not_delivered,
       booked_product.kind AS product_kind, o.vertical,
       job_task.id AS job_id, job_task.kind AS job_kind, job_task.status AS job_status, job_task.title AS job_title, job_task.starts_at AS job_starts_at, job_task.due_at AS job_due_at, job_task.notes AS job_notes,

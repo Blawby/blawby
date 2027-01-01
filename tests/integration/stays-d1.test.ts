@@ -3090,7 +3090,7 @@ test('standing stay restrictions survive a calendar save and use the home’s we
       return { value, struck_value }
     }
     const nightly = guestQuote.total_minor / 3
-    const shown = (minor: number) => formatMinorAmount(minor, 'USD', 'en', 'compact')
+    const shown = (minor: number) => formatMinorAmount(minor, 'USD', 'en', 'omit_whole_fraction')
     assert.deepEqual(await nightPrice(), { value: shown(nightly), struck_value: undefined })
     // A selection can be refused without taking its still-readable calendar away.
     for (const id of [cabin.id, 'unavailable-home']) {

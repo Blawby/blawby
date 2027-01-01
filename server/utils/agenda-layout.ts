@@ -227,7 +227,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     art: { width: 72, height: 72, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
-    body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
+    body_text: { ...type(p.body_size, 400, 21), text_align: 'center', fill_width: true }, detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
     caption: { ...type(p.body_size, 400, 21), foreground: 'secondary', text_align: 'center', fill_width: true },
     action_row: { fill_width: true, gap: p.gap, align: 'center', justify: 'between', min_height: 44 },
     divider: { fill_width: true, height: 1, background: 'border' }, labels: { grow: true, align: 'start', gap: 2 },

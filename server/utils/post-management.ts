@@ -319,6 +319,12 @@ export async function getPost(db: DbClient, env: CloudflareEnv, organizationId: 
 
 type PostListFilter = { status?: string | null; locationId?: string | null }
 
+/** Scheduled posts first, the soonest ahead; then published posts, newest first; then drafts, the last edited first. */
+const SCHEDULED_POST_SQL = "json_extract(p.metadata_json, '$.publication_schedule.status') IS 'scheduled'"
+const POST_LIST_ORDER_SQL = `CASE WHEN ${SCHEDULED_POST_SQL} THEN 0 WHEN p.status = 'published' THEN 1 ELSE 2 END,
+  CASE WHEN ${SCHEDULED_POST_SQL} THEN COALESCE(json_extract(p.metadata_json, '$.publication_schedule.published_at'), p.published_at) END,
+  CASE WHEN p.status = 'published' THEN p.published_at ELSE p.updated_at END DESC, p.id DESC`
+
 function postListQuery(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }): BatchQuery {
   if (filter.status && !['draft', 'published', 'scheduled'].includes(filter.status)) throw new PostValidationError('status must be draft, published or scheduled')
   return { query: `SELECT ${POST_COLUMNS} FROM content_documents p
@@ -326,7 +332,7 @@ function postListQuery(organizationId: string | { sql: string }, filter: PostLis
     WHERE p.kind = 'social_post' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
       ${filter.status === 'scheduled' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') = ?" : filter.status ? 'AND p.status = ?' : ''}
       ${filter.status === 'draft' ? "AND json_extract(p.metadata_json, '$.publication_schedule.status') IS NOT 'scheduled'" : ''} ${filter.locationId ? 'AND p.location_id = ?' : ''}
-    ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
+    ORDER BY ${POST_LIST_ORDER_SQL} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(filter.status ? [filter.status] : []), ...(filter.locationId ? [filter.locationId] : []), window.limit + 1, window.offset] }
 }
 
 export function preparePostList(organizationId: string | { sql: string }, filter: PostListFilter, window: { limit: number; offset: number }, viewer: ViewerTerms) {
@@ -368,10 +374,7 @@ export function preparePostList(organizationId: string | { sql: string }, filter
   }
 }
 
-/**
- * One page of an organization's posts, newest change first, read from the
- * database a page at a time. There is no lifetime ceiling.
- */
+/** One page of an organization's posts, read from the database a page at a time. There is no lifetime ceiling. */
 export async function listPosts(
   db: DbClient,
   env: CloudflareEnv,

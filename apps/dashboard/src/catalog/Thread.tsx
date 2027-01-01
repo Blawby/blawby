@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
@@ -38,6 +38,8 @@ type Row =
   | { type: 'reservation'; key: string; to: string; text: string | null }
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
+
+type SendAttempt = { key: string; body: string; photos: PickedPhoto[]; suggestion?: { generation_id: string; index: number } }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null, times: ReturnType<typeof messageTimes>): Row[] {
@@ -149,7 +151,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [menuFor, setMenuFor] = useState<string | null>(null)
   // A message action that names a document opens it over the thread; leaving it by save, cancel or back closes it.
   const [opened, setOpened] = useState<string | null>(null)
-  const attempt = useRef<{ key: string; body: string; photos: PickedPhoto[] } | null>(null)
+  const attempt = useRef<SendAttempt | null>(null)
+  // Photo messages the server would not take: each stays in the conversation as Not delivered until Try again sends it.
+  const [unsent, setUnsent] = useState<SendAttempt[]>([])
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const nearEnd = useRef(true)
   const readThrough = useRef<string | null>(null)
@@ -221,7 +225,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending, messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), data.locale, { today: L('cms.today'), yesterday: L('cms_metadata.messages.yesterday') })), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
-  const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
+  const empty = before == null && !unsent.length && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
   const newest = page.entries.findLast(entry => entry.type !== 'day')
@@ -243,7 +247,18 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, active, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
-  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])
+  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id, unsent.length])
+
+  // Opening the keyboard to write shows the newest message above the composer, as iOS Messages does: the keyboard is up by now, so the end is final.
+  useEffect(() => {
+    if (Platform.OS === 'web') return
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      if (!composer.current?.isFocused()) return
+      nearEnd.current = true
+      scroller.current?.scrollToEnd({ animated: true })
+    })
+    return () => shown.remove()
+  }, [])
 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10
@@ -312,33 +327,52 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     setSendAt(instant.toISOString()); setScheduling(null); setFailure('')
   }
   const incompatible = channel === 'airbnb' && Boolean(draft.trim()) && photos.length > 0
-  const send = async () => {
-    const body = draft.trim()
-    if ((!body && !photos.length) || sending || incompatible || (sendAt && photos.length)) return
+  const send = async (again?: SendAttempt) => {
+    const body = again ? again.body : draft.trim()
+    const sendingPhotos = again ? again.photos : photos
+    if ((!body && !sendingPhotos.length) || sending || (!again && (incompatible || Boolean(sendAt && photos.length)))) return
     const suggestion = usedSuggestion ? { suggestion: usedSuggestion } : {}
     setSending(true); setFailure(''); setNotice('')
     nearEnd.current = true
+    // A photo that finished joining while this was sending stays for the next message.
+    const clearComposer = () => {
+      const sentPhotos = new Set(sendingPhotos)
+      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
+    }
+    // A retry borrows the attempt: a message still waiting in the composer keeps its own key.
+    const composed = again ? attempt.current : null
     try {
-      if (sendAt) {
+      if (sendAt && !again) {
         const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
         if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Said(L('cms.the_message_could_not_be_scheduled'))
         host.changed?.()
         setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
         return
       }
-      if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: newRequestId(), body, photos }
-      const current = attempt.current
-      const sent = await (photos.length
-        ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
-        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion }))
+      if (again) {
+        attempt.current = again
+        setUnsent(current => current.filter(item => item.key !== again.key))
+      } else if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) {
+        attempt.current = { key: newRequestId(), body, photos, ...usedSuggestion ? { suggestion: usedSuggestion } : {} }
+      }
+      const current = attempt.current!
+      const sent = await (current.photos.length
+        ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: JSON.stringify(current.suggestion) } : {}) }, current.photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
+        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: current.suggestion } : {}) }))
       if ((!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
-      attempt.current = null
-      // A photo that finished joining while this was sending stays for the next message.
-      const sentPhotos = new Set(photos)
-      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
+      attempt.current = composed
+      if (!again) clearComposer()
       if (requestingChange) setChangeSent(true)
       await refresh(true)
-    } catch (cause) { setFailure(say(cause)) } finally { setSending(false) }
+    } catch (cause) {
+      const refused = attempt.current
+      if (refused?.photos.length) {
+        attempt.current = composed
+        setUnsent(current => [...current, refused])
+        if (!again) clearComposer()
+      }
+      setFailure(say(cause))
+    } finally { setSending(false) }
   }
 
   const reportKeys = useRef(new Map<string, string>())
@@ -441,7 +475,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {marked ? <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View> : null}
     </Pressable>
-    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null, 'conversation-try-again') : null}
+    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null || sending, 'conversation-try-again') : null}
   </View>
 
   const renderNotificationFailures = (entry: ConversationMessage, mine: boolean) => {
@@ -572,6 +606,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id), row.send.not_delivered === true)}
         </View>
         : renderRun(row))}
+      {unsent.map(item => <View key={item.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
+        <ThreadPhotos photos={item.photos.map((photo, at) => ({ id: `${item.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null }))}
+          label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: item.photos.length })} open={at => setViewer({ photos: item.photos.map(photo => photo.preview), at })} ink={ink} />
+        {item.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{item.body}</Text></View> : null}
+        {notDelivered(`unsent:${item.key}`, L('cms_metadata.messages.not_delivered'), () => void send(item))}
+      </View>)}
       {/* The work the member owes here, at the conversation's foot and seen by them alone, as Airbnb's suggestion card. */}
       {page.owed && !data.personal ? <View testID="conversation-owed" style={{ alignSelf: 'center', width: '100%', maxWidth: 448, marginTop: 12, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 8,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>

@@ -52,7 +52,7 @@ const roomName = (room: ConditionRoom) => {
 }
 const endpoint = `/api/condition-report/${encodeURIComponent(String(route.params.token))}`
 type Report = Awaited<ReturnType<typeof readTenantConditionReport>>
-const fetchReport: (path: string, options?: { method: 'POST'; body: { acknowledge: true } }) => Promise<Report> = useRequestFetch()
+const fetchReport = useRequestFetch() as unknown as (path: string, options?: { method: 'POST'; body: { acknowledge: true } }) => Promise<Report>
 const { data: report, pending, error } = await useAsyncData<Report>(endpoint, () => fetchReport(endpoint))
 const sending = ref(false)
 const failed = ref(false)

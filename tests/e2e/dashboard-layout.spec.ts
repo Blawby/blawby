@@ -1880,6 +1880,31 @@ for (const status of [500, 503]) test(`a failed dashboard first paint uses the E
   await expect(page.getByTestId('today-title')).toBeVisible()
 })
 
+test('a screen whose code did not download is reported and Try again loads it', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await open(page, `/dashboard/${tenant.slug}`)
+  await expect(page.getByTestId('today-title')).toBeVisible()
+  await page.route(/\/_expo\/static\/js\/web\/products-[a-f0-9]+\.js$/, route => route.abort('internetdisconnected'), { times: 1 })
+  const report = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH)
+  await page.getByRole('link', { name: 'Catalog', exact: true }).filter({ visible: true }).click()
+  const failure = page.getByTestId('app-failure')
+  await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
+  const recorded = await report
+  expect(recorded.request().postDataJSON()).toMatchObject({ context: 'Expo Router error boundary', error_chain: [{ name: 'AsyncRequireError' }] })
+  expect(recorded.status()).toBe(200)
+  // A browser refresh here loads the page that failed, as Try again does.
+  const products = new RegExp(`/dashboard/${tenant.slug}/products`)
+  await expect(page).toHaveURL(products)
+  await saveDashboardFixesEvidence(page, testInfo, 'screen-code-not-downloaded.png')
+  await failure.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.locator('[id^="dashboard-panel-"]').first()).toBeVisible()
+  await expect(failure).toHaveCount(0)
+  await expect(page).toHaveURL(products)
+  await saveDashboardFixesEvidence(page, testInfo, 'screen-code-retried.png')
+})
+
 test.describe(() => {
   let restore: (() => Promise<unknown>) | undefined
   let release: (() => Promise<void>) | undefined

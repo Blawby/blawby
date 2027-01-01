@@ -11,8 +11,8 @@ import {
   usePublicPageRequest,
   usePublicPageKey,
   buildPublicPageUrl,
-  type PublicPageDataset,
 } from "~/composables/usePublicPageRequest";
+import type { PublicPageDataset } from "~/utils/public-page-request";
 import { useOrganizationShellState } from "~/composables/useOrganizationShell";
 import type { Product } from '~/server/types/products'
 import {

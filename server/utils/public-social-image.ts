@@ -77,27 +77,28 @@ export function organizationSocialMediaFromJson(mediaJson: string) {
 export function preparePublicSocialMedia(
   organization: string | { sql: string },
   ownerType: MediaPlacementOwnerType,
-  ownerIds: readonly string[],
+  /** The owners' ids, or a subquery naming them; its reader then says which owners it read. */
+  owners: readonly string[] | { sql: string; params?: unknown[] },
 ) {
-  const uniqueOwnerIds = [...new Set(ownerIds)]
+  const uniqueOwnerIds = 'sql' in owners ? [] : [...new Set(owners)]
   // The organization's placements are read for its `social_share`, which is
   // the picture of an owner that has none of its own — never its logo.
   return {
     queries: [
-      mediaPlacementsQuery({ organizationId: organization, ownerType, owners: uniqueOwnerIds, includeOrganizationFallback: true }),
+      mediaPlacementsQuery({ organizationId: organization, ownerType, owners: 'sql' in owners ? owners : uniqueOwnerIds, includeOrganizationFallback: true }),
       ...(ownerType === 'business_location' ? [{ query: `
         SELECT bl.id, ${publicLocationProtectedSql('bl')} AS is_stay_location FROM business_locations bl
          WHERE bl.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND bl.id IN (SELECT value FROM json_each(?))
       `, params: [...(typeof organization === 'string' ? [organization] : []), d1JsonStringSet(uniqueOwnerIds)] }] : []),
     ],
-    read([placements, privacy]: D1Result[], resolvedId?: string): Map<string, PublicSocialMedia> {
+    read([placements, privacy]: D1Result[], resolvedId?: string, ownerIds: readonly string[] = uniqueOwnerIds): Map<string, PublicSocialMedia> {
       const organizationId = resolvedId ?? (typeof organization === 'string' ? organization : null)
       if (!organizationId) throw new Error('Media read requires its resolved organization')
       const ownerPlacements = groupMediaPlacements(placements!.results)
       const organizationMedia = (ownerPlacements.get(organizationId) ?? []).filter(item => item.owner_type === 'organization')
       const locationPrivacy = new Map((privacy?.results as { id: string; is_stay_location: number }[] | undefined ?? [])
         .map(location => [location.id, location]))
-      return new Map(uniqueOwnerIds.map((ownerId): [string, PublicSocialMedia] => {
+      return new Map(ownerIds.map((ownerId): [string, PublicSocialMedia] => {
         const media = (ownerPlacements.get(ownerId) ?? []).filter(item => item.owner_type === ownerType)
         if (ownerType !== 'business_location') return [ownerId, publicSocialMediaFromPlacements(ownerType, media, organizationMedia)]
         const source = locationPrivacy.get(ownerId)

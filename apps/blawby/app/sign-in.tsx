@@ -19,6 +19,7 @@ interface SignInScreen {
   presentation: DashboardPresentation
   title: string; name: string; email: string; email_placeholder: string; password: string
   sign_in_with_email: string; sign_in_with_google: string; sign_in_with_apple: string; or: string; failed: string
+  email_required: string; password_required: string; wrong_credentials: string
   create_account: string; sign_up: string; sign_up_failed: string; verify_email: string; no_account: string; have_account: string
   forgot_password: Linked
   support: Linked
@@ -38,6 +39,8 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const dark = useColorScheme() === 'dark'
   const [screen, setScreen] = useState<SignInScreen>()
   const [error, setError] = useState('')
+  // The fields a press of the button found empty, until each is typed in.
+  const [missing, setMissing] = useState({ email: false, password: false })
   const [loadError, setLoadError] = useState<{ cause: unknown }>()
   const [busy, setBusy] = useState(false)
   const [signUp, setSignUp] = useState(false)
@@ -69,15 +72,18 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   }
   useEffect(load, [])
 
-  async function run(operation: () => Promise<{ error?: { message?: string } | null } | undefined>) {
+  async function run(operation: () => Promise<{ error?: { message?: string; code?: string } | null } | undefined>) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       const result = await operation()
-      if (result?.error) setError(signUp ? screen!.sign_up_failed : screen!.failed)
-    } catch {
-      setError(signUp ? screen!.sign_up_failed : screen!.failed)
+      // The auth response says why: its own sentence, in the reader's language where the screen has it.
+      const refusal = result?.error
+      if (refusal) setError(refusal.code === 'INVALID_EMAIL_OR_PASSWORD' ? screen!.wrong_credentials : refusal.code === 'EMAIL_NOT_VERIFIED' ? screen!.verify_email
+        : refusal.message ?? (signUp ? screen!.sign_up_failed : screen!.failed))
+    } catch (cause) {
+      setError(isUnreachable(cause) ? appWords().unreachable : signUp ? screen!.sign_up_failed : screen!.failed)
     } finally {
       setBusy(false)
     }
@@ -105,7 +111,13 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const theme = inkOf(screen.presentation, dark ? 'dark' : 'light')
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const radius = screen.presentation.corner_radius
-  const submit = () => { if (!busy) void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password })) }
+  const submit = () => {
+    if (busy) return
+    const empty = { email: !email.trim(), password: !password }
+    setMissing(empty)
+    if (empty.email || empty.password) { setError(''); return }
+    void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))
+  }
   return <SafeAreaView style={[styles.page, ink]}>
     <KeyboardSpace>
       {/* A tap outside the fields puts the keyboard away; the first tap on a button still presses it. */}
@@ -133,15 +145,17 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
           </View>}
           <View style={styles.field}>
             <Text style={ink}>{screen.email}</Text>
-            <TextInput ref={emailField} style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
+            <TextInput ref={emailField} style={[styles.input, ink]} value={email} onChangeText={value => { setEmail(value); setMissing(current => ({ ...current, email: false })) }} placeholder={screen.email_placeholder}
               autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" textContentType="username" keyboardType="email-address" editable={!busy}
               returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordField.current?.focus()} onFocus={focused} onBlur={blurred} />
+            {missing.email && <Text accessibilityRole="alert" style={{ color: theme.accent }}>{screen.email_required}</Text>}
           </View>
           <View style={styles.field}>
             <Text style={ink}>{screen.password}</Text>
-            <TextInput ref={passwordField} style={[styles.input, ink]} value={password} onChangeText={setPassword}
+            <TextInput ref={passwordField} style={[styles.input, ink]} value={password} onChangeText={value => { setPassword(value); setMissing(current => ({ ...current, password: false })) }}
               secureTextEntry autoComplete={signUp ? 'new-password' : 'current-password'} editable={!busy}
               returnKeyType="go" onSubmitEditing={submit} onFocus={focused} onBlur={blurred} />
+            {missing.password && <Text accessibilityRole="alert" style={{ color: theme.accent }}>{screen.password_required}</Text>}
           </View>
           <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, { backgroundColor: theme.accent, borderRadius: radius }]} onPress={submit}
             onLayout={event => { action.current = event.nativeEvent.layout.y + event.nativeEvent.layout.height; reveal() }}>

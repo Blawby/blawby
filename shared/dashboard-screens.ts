@@ -145,7 +145,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', take: ['?booking_id', '?location_id'], meta: { tab: 'messages' } },
 
-  { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', blank: true, meta: { tab: 'menu', back: 'earnings' } },
+  { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method', sheet: 'opened', take: ['?return_to', '?country', '?from', '?stripe_connect', '?success'],
     query: ['return_to', 'country', 'from', 'stripe_connect', 'tab', 'success', 'plan'] },
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },

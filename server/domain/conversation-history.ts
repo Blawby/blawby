@@ -31,7 +31,7 @@ import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingConfirmedAtSql, bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
-import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, jobLineText, type JobLine, jobReminderText, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
+import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, jobLineText, type JobLine, jobReminderText, OWED_FIRST_SQL, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, type PriorityTaskKind, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TaskKind, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -44,7 +44,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; not_delivered: number; source_locales: string | null; manages_messages: number }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; work: string | null; review: number | null; reservation: string | null; failed_sends: string | null; not_delivered: number; source_locales: string | null; manages_messages: number }
 
 type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
@@ -313,11 +313,12 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         CASE WHEN c.kind = 'session' THEN (SELECT json_group_array(json_object('booking_id', sb.id, 'user_id', bc.user_id, 'name', NULLIF(TRIM(json_extract(bc.payload_json, '$.guest.name')), '')))
           FROM bookings sb JOIN conversations bc ON bc.organization_id = sb.organization_id AND bc.booking_id = sb.id AND bc.kind = 'booking'
           WHERE sb.organization_id = c.organization_id AND sb.product_session_id = c.product_session_id) END AS session_guests,
+        -- The open work here this member may see, by one read of the task list's rule: its jobs and, on the first page, what the conversation owes.
         -- A job action belongs to its latest assignment post in the current team's conversation.
-        CASE WHEN c.viewer_role = 'member' AND (${head ? "c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)" : "c.kind = 'team' AND c.booking_id IS NOT NULL"}) THEN (
-          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'post', json(job.post), 'respond', job.respond, 'has_checklist', job.has_checklist))
+        CASE WHEN c.viewer_role = 'member'${head ? '' : " AND c.kind = 'team' AND c.booking_id IS NOT NULL"} THEN (
+          SELECT json_group_array(json_object('kind', job.kind, 'starts_at', job.starts_at, 'task_id', job.task_id, 'version', job.version, 'post', json(job.post), 'respond', job.respond, 'has_checklist', job.has_checklist))
           FROM (
-            SELECT t.id AS task_id, t.version,
+            SELECT t.kind, t.starts_at, t.id AS task_id, t.version,
               t.kind = 'turnover' AND EXISTS (
                 SELECT 1 FROM product_stay_configs home WHERE home.product_id = t.product_id
                   AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
@@ -337,19 +338,18 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                   AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS post
             FROM tasks t WHERE t.organization_id = c.organization_id AND t.status = 'open'
               -- A booking's jobs, or a repair in its place's team conversation.
-              AND ((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
-                OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
-              AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin')))
+              AND ((((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
+                  OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
+                AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin'))))
+                ${head ? `OR (${owedTaskSql('c', 'ord.id')})` : ''})
               AND ${taskScopeSql('t', () => ({
                 organization: 'c.organization_id', user: 'c.viewer_user_id', member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles),
-              }), JOB_TASK_KINDS)}
-            ORDER BY t.created_at, t.id
+              }), head ? [...JOB_TASK_KINDS, ...PRIORITY_TASK_KINDS] : JOB_TASK_KINDS)}
+            ORDER BY ${head ? `CASE WHEN t.kind IN (${JOB_TASK_KINDS.map(kind => `'${kind}'`).join(', ')}) THEN t.created_at ELSE ${OWED_FIRST_SQL} END` : 't.created_at'}, t.id
           ) job
-        ) END AS jobs,
+        ) END AS work,
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' THEN COALESCE(b.status = 'pending', 0) OR EXISTS (SELECT 1 FROM tasks ch
           WHERE ch.organization_id = c.organization_id AND ch.kind = 'booking_change' AND ch.status = 'open' AND ch.subject_id = c.booking_id) END` : 'NULL'} AS review,
-        -- The work this member owes in the conversation, the card only they see, as the inbox's Priority row.
-        ${head ? `CASE WHEN c.viewer_role = 'member' THEN ${owedTaskSql('c', 'ord.id', taskScopeSql('t', () => ({ organization: 'c.organization_id', user: 'c.viewer_user_id', member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles) }), PRIORITY_TASK_KINDS))} END` : 'NULL'} AS owed,
         ${head ? `CASE WHEN b.id IS NOT NULL THEN json_object(
           'created_at', b.created_at, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'timezone', b.timezone,
           'party_size', b.party_size, 'status', b.status, 'stay', b.product_session_id IS NULL, 'vertical', o.vertical,
@@ -411,7 +411,11 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     const history = await projectConversationHistory(env, messageRows, window.limit)
     const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
-    const owed = context.owed === null ? null : JSON.parse(context.owed) as OwedTask
+    const work = context.work === null ? [] : JSON.parse(context.work) as (ConversationJob & { kind: TaskKind; starts_at: string | null })[]
+    const isJob = (kind: TaskKind) => (JOB_TASK_KINDS as readonly TaskKind[]).includes(kind)
+    // The card only this member sees, as the inbox's Priority row: the oldest work the conversation owes.
+    const first = work.find(task => !isJob(task.kind))
+    const owed: OwedTask | null = first ? [first.kind as PriorityTaskKind, first.starts_at] : null
     const consultation = thread?.kind === 'booking' && context.vertical === 'service'
     const participantName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
     const unnamedClient = consultation && !participantName.trim()
@@ -433,7 +437,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
     // Office repairs can come from contact messages. Consultation threads are for client intake and booking activity.
     const reportsMaintenance = role === 'member' && membership && !context.social && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
-    const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
+    const jobs = work.filter(task => isJob(task.kind))
     const turnovers = new Map(jobs.flatMap(({ post }) => post?.turnover ? [[post.id, post.turnover] as const] : []))
     const result = {
       entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName, turnovers }, now, locale)

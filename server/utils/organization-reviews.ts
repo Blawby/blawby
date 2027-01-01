@@ -11,19 +11,17 @@ import { submittedReviewRequestSql } from '~/server/utils/review-requests'
 import { publicSocialMediaFromPlacements } from '~/utils/social-metadata'
 
 
-type ReviewLocationScope = string | { sql: string; params: unknown[] }
-
-export function publicReviewListQuery(organization: string | { sql: string }, locationId?: ReviewLocationScope, limit = 50): BatchQuery {
+export function publicReviewListQuery(organizationId: string, locationId?: string, limit = 50): BatchQuery {
   return {
     query: `SELECT r.id, r.author_name, r.rating, r.content, r.created_at, r.source,
         r.original_review_date, r.original_reference, r.google_review_metadata, r.owner_reply, r.owner_reply_at,
         ${locationId ? 'r.title, r.helpful_count,' : 'r.location_id, bl.title AS location_title,'}
         ${publicReviewLocationProtectedSql('r')} AS is_stay_location
       FROM reviews r ${locationId ? '' : 'LEFT JOIN business_locations bl ON bl.id = r.location_id AND bl.organization_id = r.organization_id'}
-      WHERE r.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
-        AND r.status = 'approved'${locationId ? ` AND r.location_id = ${typeof locationId === 'string' ? '?' : locationId.sql}` : ''}
+      WHERE r.organization_id = ?
+        AND r.status = 'approved'${locationId ? ` AND r.location_id = ?` : ''}
       ORDER BY COALESCE(r.original_review_date, r.created_at) DESC, r.id LIMIT ?`,
-    params: [...(typeof organization === 'string' ? [organization] : []), ...(typeof locationId === 'string' ? [locationId] : locationId?.params ?? []), limit],
+    params: [organizationId, ...(locationId ? [locationId] : []), limit],
   }
 }
 
@@ -33,21 +31,19 @@ export function visiblePublicReview({ is_stay_location, ...review }: Record<stri
 
 export async function readPublicLocationReviews(db: DbClient, organizationId: string, locationId: string, full = true) {
   const plan = preparePublicLocationReviews(organizationId, locationId, full)
-  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read public location reviews' }), organizationId)
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read public location reviews' }))
 }
 
-export function preparePublicLocationReviews(organization: string | { sql: string }, location: ReviewLocationScope, full = true) {
-  const list = publicReviewListQuery(organization, location, full ? 50 : 3)
-  const aggregate = publicReviewAggregateQuery(
-    `organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND location_id = ${typeof location === 'string' ? '?' : location.sql}`,
-    [...(typeof organization === 'string' ? [organization] : []), ...(typeof location === 'string' ? [location] : location.params)])
+export function preparePublicLocationReviews(organizationId: string, locationId: string, full = true) {
+  const list = publicReviewListQuery(organizationId, locationId, full ? 50 : 3)
+  const aggregate = publicReviewAggregateQuery('organization_id = ? AND location_id = ?', [organizationId, locationId])
   const queries = [list, aggregate, ...(full ? [mediaPlacementsQuery({
-    organizationId: organization, ownerType: 'review', owners: { sql: `SELECT id FROM (${list.query})`, params: list.params },
+    organizationId, ownerType: 'review', owners: { sql: `SELECT id FROM (${list.query})`, params: list.params },
     includeOrganizationFallback: true,
   })] : [])]
-  return { queries, read([listed, ratings, media]: D1Result[], id: string) {
+  return { queries, read([listed, ratings, media]: D1Result[]) {
     const placements = media ? groupMediaPlacements(media.results) : null
-    const fallback = placements?.get(id) ?? []
+    const fallback = placements?.get(organizationId) ?? []
     return {
       reviews: (listed!.results as Record<string, unknown>[]).map(row => {
         const review = visiblePublicReview(row)

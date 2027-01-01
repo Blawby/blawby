@@ -147,15 +147,15 @@ function localizeQuestions(questions: FormQuestion[], wording?: string | null) {
  * the visitor may see the site at all (live, or the owner's preview of a
  * private one) is decided by tenant resolution before this runs.
  */
-export function preparePublicInquiryForm(organizationId: string | { sql: string }, locale: string | { sql: string }) {
+export function preparePublicInquiryForm(organizationId: string, locale: string) {
   const statement: BatchQuery = {
     query: `SELECT o.vertical, o.theme_id, json_extract(o.settings_json, '$.inquiry.questions') AS questions,
        (SELECT json_extract(rl.values_json, '$.inquiry_questions') FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
         WHERE rl.organization_id = o.id AND rl.resource_type = 'organization' AND rl.resource_id = o.id
-          AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
+          AND rl.locale = ?
           AND NOT EXISTS (SELECT 1 FROM organization_locales l WHERE l.organization_id = o.id AND l.is_source = 1 AND l.locale = rl.locale)) AS wording
-       FROM organization o WHERE o.id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}`,
-    params: [...(typeof locale === 'string' ? [locale] : []), ...(typeof organizationId === 'string' ? [organizationId] : [])],
+       FROM organization o WHERE o.id = ?`,
+    params: [locale, organizationId],
   }
   return { statement, read(row: unknown) {
     if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })

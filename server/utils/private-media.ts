@@ -92,7 +92,7 @@ async function signedFileUrl(env: MediaLinkEnv, assetId: string, terms: LinkTerm
 }
 
 /** Whether a media route request carries a link this Worker made for this asset that has not expired. */
-export async function verifyFileLink(env: Pick<CloudflareEnv, 'BETTER_AUTH_SECRET'>, assetId: string, exp: unknown, sig: unknown, terms: LinkTerms): Promise<boolean> {
+export async function verifyFileLink(env: Pick<CloudflareEnv, 'BETTER_AUTH_SECRET'>, assetId: string, exp: unknown, sig: unknown, terms: LinkTerms = {}): Promise<boolean> {
   if (typeof exp !== 'string' || typeof sig !== 'string' || !/^\d{1,12}$/.test(exp) || !/^[0-9a-f]{64}$/.test(sig)) return false
   const expiresAt = Number(exp)
   if (expiresAt < Date.now() / 1000) return false

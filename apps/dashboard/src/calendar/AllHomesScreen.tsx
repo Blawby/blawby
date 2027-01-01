@@ -376,7 +376,7 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     const width = opening?.hasAttribute('data-calendar-frame') ? opening.clientWidth : box.offsetWidth
     if (width) setLayout({ width, height: box.offsetHeight })
   }, [])
-  const fontScale = useWindowDimensions().fontScale
+  const { fontScale, scale: density } = useWindowDimensions()
   const { wide, cellWidth, homeWidth, bodyWidth, rowHeight, dayHeaderHeight } = allHomesGeometry(layout.width, fontScale, p)
   const nightsStyle = useMemo(() => nightStyles(cellWidth, rowHeight, colors), [cellWidth, rowHeight, colors])
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
@@ -520,6 +520,15 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
     scroll.current.scrollTo({ x, animated: false })
     offset.setValue(x)
   }, [cellWidth, offset])
+  // A change of the device's display size keeps the scroller's position in pixels, so its position in points moves with no scroll event: put
+  // the grid, and the home names pinned to it, back on the date.
+  const drawnDensity = useRef(density)
+  useEffect(() => {
+    if (drawnDensity.current === density) return
+    drawnDensity.current = density
+    alignedCellWidth.current = null
+    align()
+  }, [density, align])
   const hasGridFrame = layout.width > 0 && layout.height > 0
   const hasVisibleRows = hasGridFrame && rows.length > 0
   // The editor takes its width from the grid: the first selected night is scrolled back into view when it, or the grid's width, changes.

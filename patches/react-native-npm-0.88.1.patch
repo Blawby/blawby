@@ -17,3 +17,17 @@ index 31e57d3d94d7..f747d08ff51a 100644
 +
    return textAttributes;
  }
+diff --git a/Libraries/Text/TextInput/Multiline/RCTUITextView.mm b/Libraries/Text/TextInput/Multiline/RCTUITextView.mm
+index a803387b98bfb68e0c9bbb783e25bc649566e6a3..c48e9d2b96b5bacc4bdd66cf42aa77e65cbe9328 100644
+--- a/Libraries/Text/TextInput/Multiline/RCTUITextView.mm
++++ b/Libraries/Text/TextInput/Multiline/RCTUITextView.mm
+@@ -53,6 +53,9 @@ static UIColor *defaultPlaceholderColor(void)
+     self.textColor = [UIColor blackColor];
+     // This line actually removes 5pt (default value) left and right padding in UITextView.
+     self.textContainer.lineFragmentPadding = 0;
++    // Draw lines as high as they are measured: Yoga sizes this view with TextKit's font leading off, and text taller than its frame scrolls
++    // inside it and hides its last lines.
++    self.textLayoutManager.usesFontLeading = NO;
+ #if !TARGET_OS_TV
+     self.scrollsToTop = NO;
+ #endif

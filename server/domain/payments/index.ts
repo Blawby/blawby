@@ -8,7 +8,7 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { assertRoleAllows } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishPaymentNotification } from './notifications'
-import { depositPart, DEPOSIT_RETURN_KEY, depositReturnableSql, depositReturnSql, disputedSql, earnedRefundedSql, earnedSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
+import { depositPart, DEPOSIT_RETURN_KEY, depositRefundedSql, depositReturnableSql, depositReturnSql, disputedSql, earnedRefundedSql, earnedSql, paidLinesSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
 import { depositDisputedSql, depositHeldSql, settleDeposit, returningSql } from '~/server/domain/deposits'
 import { refundWindow } from '~/shared/deposits'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
@@ -253,7 +253,7 @@ export async function requestRefundAuthorization(db: DbClient, principal: Financ
   const id = crypto.randomUUID()
   const paymentKey = [principal.organizationId, paymentId]
   // A refund and a deposit's return each take only their own part of a payment that carries both.
-  const available = action === 'return_deposit' ? `(${paidLinesSql('payments', 'deposit')} - ${depositRefundedSql('payments')})` : refundableSql('payments')
+  const available = action === 'return_deposit' ? depositReturnableSql('payments') : refundableSql('payments')
   const eligible = "stripe_payment_intent_id IS NOT NULL AND stripe_payment_intent_id <> '' AND captured_amount <> 0"
   const [found] = await executeBatch(db, [
     { query: `SELECT currency, ${available} AS available, ${eligible} AS refundable FROM payments WHERE organization_id = ? AND id = ?`, params: paymentKey },

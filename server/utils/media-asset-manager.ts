@@ -316,6 +316,28 @@ export function stayAccessibilityEvidenceWriteError(error: unknown): unknown {
   return error
 }
 
+/**
+ * A deleted photo leaves the draft condition reports that show it. One in a submitted report stays: the tenant
+ * was sent it, so the required column refuses the whole deletion.
+ */
+function conditionReportPhotoQuery(organizationId: string, assetId: string): BatchQuery {
+  return {
+    query: `UPDATE condition_report_items SET photo_ids = CASE WHEN (SELECT r.status FROM condition_reports r WHERE r.id = report_id) = 'draft'
+        THEN (SELECT json_group_array(photo.value) FROM json_each(condition_report_items.photo_ids) photo WHERE photo.value <> ?) END
+      WHERE report_id IN (SELECT id FROM condition_reports WHERE organization_id = ?)
+        AND EXISTS (SELECT 1 FROM json_each(condition_report_items.photo_ids) photo WHERE photo.value = ?)`,
+    params: [assetId, organizationId, assetId],
+  }
+}
+
+function mediaDeletionError(error: unknown): unknown {
+  if (error instanceof Error && error.message.includes('NOT NULL constraint failed: condition_report_items.photo_ids')) {
+    const message = 'This photo is part of a submitted condition report, so it can’t be deleted.'
+    return new HTTPError({ statusCode: 409, statusMessage: message, message, data: { code: 'CONDITION_REPORT_SUBMITTED', field: 'asset_id' }, cause: error })
+  }
+  return stayAccessibilityEvidenceWriteError(error)
+}
+
 type ResolvableMediaAsset = Pick<MediaAsset,
   'id' | 'public_url' | 'status' | 'kind' | 'thumbnail_url' | 'mime_type' | 'width' | 'height' | 'duration' | 'alt_text' | 'provider'>
 
@@ -827,10 +849,10 @@ export async function deleteMediaAsset(db: DbClient, env: MediaProviderEnv, id: 
         provider: pendingAsset.provider,
       },
       onlyIfPreviousChangedOneRow: true,
-    }), ...stayAccessibilityEvidenceGuardQueries(organizationId, { assetId: pendingAsset.id }), {
+    }), conditionReportPhotoQuery(organizationId, pendingAsset.id), ...stayAccessibilityEvidenceGuardQueries(organizationId, { assetId: pendingAsset.id }), {
       query: 'DELETE FROM media_placements WHERE organization_id = ? AND asset_id = ?',
       params: [organizationId, pendingAsset.id],
-    }, publicResourceCacheInvalidationQuery(organizationId, 'media-delete')]).catch((error: unknown) => { throw stayAccessibilityEvidenceWriteError(error) })
+    }, publicResourceCacheInvalidationQuery(organizationId, 'media-delete')]).catch((error: unknown) => { throw mediaDeletionError(error) })
     if (Number(result?.meta?.changes ?? 0) !== 1) {
       throw new Error(`Media asset ${pendingAsset.id} changed during deletion`)
     }

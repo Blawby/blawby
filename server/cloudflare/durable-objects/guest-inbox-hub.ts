@@ -238,10 +238,13 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
     if (kind === 'rent' || kind === 'delivery_expiry') {
       let next: string | null
       let changed: boolean
+      let failures: Error[] = []
       const instant = new Date(now).toISOString()
       if (kind === 'rent') {
         const { maintainOngoingRent } = await import('~/server/domain/rent-reminders')
-        next = await maintainOngoingRent(this.env.DB, this.env, organizationId, instant)
+        const result = await maintainOngoingRent(this.env.DB, this.env, organizationId, instant)
+        next = result.next
+        failures = result.failures
         changed = next !== null
       } else {
         const { expireDueTasks } = await import('~/server/domain/tasks')
@@ -250,13 +253,15 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
         changed = result.changed
       }
       const deadline = next === null ? null : Date.parse(next)
-      if (!changed && !retry) return deadline
-      try {
-        if (kind === 'rent') await this.scheduleWake(organizationId, 'outbox', now)
-        await publishBusinessInvalidation(this.env, organizationId)
-      } catch (cause) {
-        throw new BusinessWakeFailure([cause], `${kind} changes could not be announced: ${describeFailure(cause)}`, deadline)
+      if (changed || retry) {
+        try {
+          if (kind === 'rent') await this.scheduleWake(organizationId, 'outbox', now)
+          await publishBusinessInvalidation(this.env, organizationId)
+        } catch (cause) {
+          failures.push(new Error(`${kind} changes could not be announced`, { cause }))
+        }
       }
+      if (failures.length) throw new BusinessWakeFailure(failures, `${kind}: ${failures.map(failure => describeFailure(failure)).join('; ')}`, deadline)
       return deadline
     }
     if (kind === 'checkout') {

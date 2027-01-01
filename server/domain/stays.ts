@@ -1,5 +1,5 @@
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
-import { rentSettings } from '~/server/domain/rent-settings'
+import { rentSettings, type RentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
@@ -37,7 +37,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { MONEY_REQUEST, cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
+import { MONEY_REQUEST, cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, requestsPastLeaseEnd, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -64,6 +64,8 @@ import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/serv
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { BusinessWakeFailure, publishAccessInvalidation, publishBusinessInvalidation, publishConversationEvent, publishStayInvalidation, scheduleBusinessWake, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { homeMessagesQuery, requireUnusedHomeVariables, type HomeMessageRow } from '~/server/domain/guest-message-variables'
+import { depositFromCancelledRenewalQueries, depositToRenewalQueries, renewalEventKey } from '~/server/domain/lease-deposit'
+import { rentReminderQueries } from '~/server/domain/rent-reminders'
 import { planHomeMessages, planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import { listingCalendar, minorUnits, lockedListingAttributes } from '~/server/integrations/channex/airbnb-listing'
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
@@ -3415,7 +3417,7 @@ export function stayCreationHomeQuery(organization: BatchQuery, product: BatchQu
     params: [...clock.params!, typeof checkIn === 'string' ? checkIn : null, key.trim(), ...organization.params ?? [], ...product.params ?? []] }
 }
 
-type LeaseRenewal = { bookingId: string; version: number; endDate: string; depositMinor: number | null; dueDay: number; locale: string }
+type LeaseRenewal = { bookingId: string; version: number; endDate: string; depositMinor: number | null; settings: RentSettings; locale: string }
 
 export async function createStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, input: Record<string, unknown> & { product_id: string; idempotency_key: string }, options?: { imported: HostawayStaySource } | { home: StayCreationHome | undefined } | { renewal: LeaseRenewal }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { listingId: input.product_id })
@@ -3436,7 +3438,8 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const variants = JSON.parse(home.variant_ids) as string[]
   if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${home.product_id} has ${variants.length} variants; a home has exactly one`, 'variants')
   if (!isCurrencyCode(home.currency)) throw new Error(`The organization of home ${home.product_id} has an unsupported default currency`)
-  const fields = stayFields(input, home)
+  const { rent_due_day: renewedDueDay, rent_schedule: renewedSchedule } = renewal?.settings ?? {}
+  const fields = stayFields(input, home, null, renewedDueDay && renewedSchedule ? { day: renewedDueDay, schedule: renewedSchedule } : undefined)
   const window = stayWindow(fields, home)
   const overbook = overbookChosen(access, input)
   // A payment the guest already made is written with the stay, so a stay never exists without it.
@@ -3487,8 +3490,12 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     after: { id, product_id: home.product_id, status: 'confirmed', check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } }, [home])
   // What the new stay still owes, with the receipt taken alongside it: each unpaid month of a lease, or the rest of its total.
   const ledger = { owner: 'app' as const, channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor, timezone: home.timezone }
-  const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: { ...ledger, id, product_id: home.product_id, status: 'confirmed' },
-    money: stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null, rent_due_day: renewal?.dueDay ?? imported?.rent_due_day }) })
+  const rent = renewal?.settings ?? (imported?.rent_due_day === undefined ? null : { rent_due_day: imported.rent_due_day })
+  const money = stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null,
+    rent_due_day: rent?.rent_due_day, rent_schedule_json: renewedSchedule ? JSON.stringify(renewedSchedule) : null })
+  const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: { ...ledger, id, product_id: home.product_id, status: 'confirmed' }, money })
+  const reminders = renewal?.settings.reminders_enabled_at ? rentReminderQueries(access.organizationId, id, { stay: { product_id: home.product_id, timezone: home.timezone },
+    guest_email: fields.guest_email, settings: renewal.settings, periods: money.installments ?? [] }, now) : []
   const previous = renewal ? await prepareStayEdit(db, env, access, renewal.bookingId,
     { version: renewal.version, check_out_date: renewal.endDate }, renewal.locale, undefined, true) : null
   const preceding = previous?.statements ?? []
@@ -3502,22 +3509,25 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, 1, ?, 'app', ?, ?, ?, ?, ?, CASE WHEN ? THEN ? ELSE (SELECT deposit_minor FROM product_booking_configs WHERE organization_id = ? AND product_id = ?) END, ?)`,
         // A direct stay asks for the home's deposit; a channel's guest pays any deposit through the channel.
         params: [id, access.organizationId, null, home.product_id, variants[0]!, home.location_id, window.starts_at, window.ends_at, home.timezone, partySize, fields.adults, fields.children, fields.infants,
-          JSON.stringify(answers), fields.private_notes, JSON.stringify(policy), fields.total_minor, fields.monthly_rate_minor, home.currency, key, channel, channelBookingId, imported ? null : now, now, now, renewal || imported?.rent_due_day !== undefined ? JSON.stringify({ rent_due_day: renewal?.dueDay ?? imported?.rent_due_day }) : null,
+          JSON.stringify(answers), fields.private_notes, JSON.stringify(policy), fields.total_minor, fields.monthly_rate_minor, home.currency, key, channel, channelBookingId, imported ? null : now, now, now, rent && JSON.stringify(rent),
           Number(Boolean(renewal)), renewal?.depositMinor ?? null, channel === 'direct' ? access.organizationId : null, home.product_id, renewal?.bookingId ?? null],
       },
       ...reconcileNightsQueries(access.organizationId, id, { updated_at: now, version: 1, product_id: home.product_id, ...window, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook),
       ...bookingConversationQueries({ organizationId: access.organizationId, bookingId: id, requestId: conversationId, locationId: home.location_id, userId: null, now,
         guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.created', entityType: 'stay', entityId: id,
-        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbooking: overbook } : {}) } } : {}) }),
+        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(renewal ? { dedupeKey: renewalEventKey(id), metadata: { lease_renewal_of: renewal.bookingId, renewed_deposit_minor: renewal.depositMinor } } : imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbooking: overbook } : {}) } } : {}) }),
       ...(payment ? stayPaymentInsert(access, { id, currency: home.currency, location_id: home.location_id }, payment, `${key}:payment`, now) : []),
       ...turnovers.queries,
       ...owed,
+      ...(renewal ? depositToRenewalQueries(access.organizationId, renewal.bookingId, id, now) : []),
       depositTaskQuery(access.organizationId, { sql: '?', params: [id] }, now),
+      ...reminders,
       stayDetailQuery(access, id),
     ], { operation: 'Create stay' })
   } catch (error) {
-    if (error instanceof Error && error.message.includes('LEASE_VERSION_CONFLICT')) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again.', 'version')
+    // A term that moved on since it was read refuses in the words its own edit would.
+    if (previous && !bookingBatchWriteRefused(error)) await previous.refuse(error)
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, home.product_id, fields.check_in_date, fields.check_out_date, null)
     if (/UNIQUE constraint failed: bookings\.organization_id, bookings\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {
       const concurrent = await replay()
@@ -3528,13 +3538,8 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const stay = stayDetailFrom(access, writes.at(-1)?.results[0])
   const tasks = changedTaskIds(writes.slice(preceding.length))
   if (!previous) return publish(stay, tasks)
-  const [ended, created] = await Promise.allSettled([previous.complete(writes.slice(0, previous.statements.length)), publish(stay, tasks)])
-  if (ended.status === 'rejected' && created.status === 'rejected') {
-    throw new AggregateError([ended.reason, created.reason], 'The renewal was saved, but the stay updates could not be published.')
-  }
-  if (ended.status === 'rejected') throw ended.reason
-  if (created.status === 'rejected') throw created.reason
-  return created.value
+  return allAfterSave([previous.complete(writes.slice(0, previous.statements.length)),
+    ...reminders.length ? [scheduleBusinessWake(env, access.organizationId, 'outbox', Date.parse(now))] : []], publish(stay, tasks))
 }
 
 export function assertStayRequestEditable(stay: Pick<Stay, 'status' | 'respond_by'>): void {
@@ -3678,10 +3683,16 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
   // Another name is another tenant. A new email is the same one: what they were already sent stays payable.
   const rentChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
     || before.guest_name !== fields.guest_name
-  if (rentChanged) {
-    if (settings.autopay?.activated_at || settings.autopay?.stopping_at) {
-      fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
-    }
+  if (rentChanged && (settings.autopay?.activated_at || settings.autopay?.stopping_at)) {
+    fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
+  }
+  // Ending a term withdraws only the requests for rent it no longer owes, once it has ended; what is past due stays payable.
+  const owed = new Map(current.installments?.map(period => [period.period_start, period.amount_minor]))
+  const stillOwed = editedMoney.installments ?? [{ period_start: fields.check_in_date, amount_minor: fields.total_minor }]
+  const pastEnd = endLease ? await requestsPastLeaseEnd(db, env, access.organizationId, stayId, rentChanged ? settings.autopay : undefined, month => month === null
+    ? editedMoney.installments !== null || fields.total_minor === before.total_minor
+    : stillOwed.some(period => period.period_start === month && period.amount_minor === owed.get(month))) : null
+  if (rentChanged && !endLease) {
     if (settings.autopay) await withdrawRentInvitation(db, env, access.organizationId, stayId, settings.autopay)
     if (currentRow!.open_rent_invoice) await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
   }
@@ -3695,10 +3706,10 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
   const turnovers = await turnoverTaskQueries(db, { organizationId: access.organizationId, now, before: current,
     after: { id: stayId, product_id: current.product_id, status: current.status, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } }, homes)
   // New dates or a new total change what a lease owes each month, and what a stay paid at once still owes.
-  const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: editedMoney,
+  const paymentTasks = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: editedMoney,
     guard: { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] } })
   const statements: BatchQuery[] = [
-      ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null)] : []),
+      ...(pastEnd ? [pastEnd.unpaid] : rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null)] : []),
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?,
                   lease_end_confirmed_at = CASE WHEN ? THEN ? ELSE lease_end_confirmed_at END,
@@ -3706,10 +3717,10 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
                     WHEN ? IS NULL THEN json_remove(json_set(coalesce(rent_settings_json, '{}'), '$.rent_due_day', ?), '$.rent_schedule')
                     ELSE json_set(coalesce(rent_settings_json, '{}'), '$.rent_due_day', ?, '$.rent_schedule', json(?)) END
                 WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL
-                  ${rentChanged ? "AND json_extract(rent_settings_json,'$.autopay.session_id') IS NULL AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS ?" : ''} RETURNING id`,
+                  ${rentChanged ? "AND json_extract(rent_settings_json,'$.autopay.session_id') IS ? AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS ?" : ''} RETURNING id`,
         params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(endLease), now, Number(dueChanged || scheduleChanged),
           rentSchedule ? 1 : null, dueDay ?? null, dueDay ?? null, rentSchedule ? JSON.stringify(rentSchedule) : null,
-          access.organizationId, stayId, current.version, ...(rentChanged ? [settings.rent_schedule?.stopped_on ?? null] : [])],
+          access.organizationId, stayId, current.version, ...(rentChanged ? [endLease ? settings.autopay?.session_id ?? null : null, settings.rent_schedule?.stopped_on ?? null] : [])],
       },
       { query: "SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract('{}', 'LEASE_VERSION_CONFLICT') END", params: [] },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),
@@ -3718,7 +3729,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
         check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook) : []),
       ...turnovers.queries,
       receiptsAre(access.organizationId, stayId, current.payments),
-      ...owed,
+      ...paymentTasks,
       ...ari,
       stayDetailQuery(access, stayId),
   ]
@@ -3728,7 +3739,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, current.product_id, fields.check_in_date, fields.check_out_date, stayId)
     throw error
   }
-  const complete = async (results: Awaited<ReturnType<typeof executeBatch>>) => {
+  const publishEdit = async (results: Awaited<ReturnType<typeof executeBatch>>) => {
     const stay = stayDetailFrom(access, results.at(-1)?.results[0])
     try {
       if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
@@ -3747,7 +3758,20 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
     }
     return extension ? { ...stay, extension } : stay
   }
+  const complete = (results: Awaited<ReturnType<typeof executeBatch>>) => pastEnd
+    ? allAfterSave([pastEnd.close()], publishEdit(results)) : publishEdit(results)
   return { statements, refuse, complete }
+}
+
+/** What follows a saved lease change, each step run whatever the others do, with every failure reported. */
+async function allAfterSave<T>(steps: Promise<unknown>[], last: Promise<T>): Promise<T> {
+  const failures = (await Promise.allSettled([...steps, last])).flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : [])
+  if (failures.length > 1) {
+    throw new HTTPError({ statusCode: 502, message: 'The lease was saved, but its payment requests or calendar may not be up to date. Reload it to check.',
+      cause: new AggregateError(failures, 'Several steps after a saved lease failed') })
+  }
+  if (failures.length) throw failures[0]
+  return last
 }
 
 /**
@@ -4027,6 +4051,7 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
       ...queries,
       closedBookingPaymentTasksQuery(organizationId, stay.id, now),
       ...conversationTaskQueries(stay.conversation_id, now),
+      ...depositFromCancelledRenewalQueries(organizationId, stay.id, now),
     ],
   }
 }

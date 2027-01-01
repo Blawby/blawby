@@ -1499,7 +1499,7 @@
             "lease_renewal_of"
           ],
           "isUnique": true,
-          "where": "lease_renewal_of IS NOT NULL"
+          "where": "lease_renewal_of IS NOT NULL AND status <> 'cancelled'"
         },
         "bookings_idempotency_unique": {
           "name": "bookings_idempotency_unique",

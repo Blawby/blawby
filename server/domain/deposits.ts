@@ -22,7 +22,7 @@ export interface DepositTarget {
 
 const ENTRY_PURPOSES = `('deposit', 'deposit_withheld')`
 /** What the business holds of a booking's deposit: received less returned and kept. `organization` and `booking` are SQL terms. */
-const depositHeldSql = (organization: string, booking: string) => `(SELECT COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0)
+export const depositHeldSql = (organization: string, booking: string) => `(SELECT COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0)
   FROM offline_payments WHERE organization_id = ${organization} AND booking_id = ${booking} AND purpose IN ${ENTRY_PURPOSES})`
 const HELD_SQL = depositHeldSql('?', '?')
 /** Everything received toward a booking's deposit, whatever was later returned or kept: what is compared with what was asked for. */
@@ -83,11 +83,14 @@ export interface DepositActor { organizationId: string; actorId: string }
 
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null }>(db,
-    'SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?', [actor.organizationId, bookingId])
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null; renewed: number }>(db,
+    `SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id,
+      EXISTS (SELECT 1 FROM bookings renewal WHERE renewal.lease_renewal_of = b.id AND renewal.status <> 'cancelled') AS renewed
+      FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?`, [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
   if (booking.owner === 'channel') fail(409, 'CHANNEL_OWNED', 'This booking’s deposit is handled by the channel it came from', 'booking_id')
+  if (booking.renewed) fail(409, 'LEASE_RENEWED', 'This lease was renewed, so its deposit is on the new term. Change it there.', 'booking_id')
   if (!booking.currency) fail(409, 'BOOKING_HAS_NO_CURRENCY', 'The business has no currency to hold a deposit in', 'booking_id')
   return booking
 }

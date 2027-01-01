@@ -37,4 +37,4 @@ CREATE TABLE `condition_reports` (
 CREATE UNIQUE INDEX `condition_reports_booking_kind_unique` ON `condition_reports` (`organization_id`,`booking_id`,`kind`);--> statement-breakpoint
 ALTER TABLE `bookings` ADD `lease_renewal_of` text REFERENCES bookings(id);--> statement-breakpoint
 ALTER TABLE `bookings` ADD `lease_end_confirmed_at` text;--> statement-breakpoint
-CREATE UNIQUE INDEX `bookings_lease_renewal_unique` ON `bookings` (`lease_renewal_of`) WHERE lease_renewal_of IS NOT NULL;
+CREATE UNIQUE INDEX `bookings_lease_renewal_unique` ON `bookings` (`lease_renewal_of`) WHERE lease_renewal_of IS NOT NULL AND status <> 'cancelled';

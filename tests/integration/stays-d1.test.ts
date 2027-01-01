@@ -1,6 +1,7 @@
 import { PDFDocument } from 'pdf-lib'
 import { acknowledgeConditionReport, conditionReportToken, readTenantConditionReport } from '../../server/domain/condition-report-invitations.ts'
 import { changeConditionReport, proposedDeductions, readConditionReports, uploadConditionPhoto } from '../../server/domain/condition-reports.ts'
+import { deleteMediaAsset } from '../../server/utils/media-asset-manager.ts'
 import { finishLease } from '../../server/domain/lease-terms.ts'
 import { createStayPhotoRoom } from '../../server/domain/stays.ts'
 import { readFile } from 'node:fs/promises'
@@ -3643,6 +3644,14 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
       const pixels = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#f0a' } }).avif().toBuffer()
       const photo = damaged ? await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'damage.avif', { type: 'image/avif' })) : null
       let version = draft.version
+      if (damaged) {
+        // A draft's photo can go: the report simply no longer shows it.
+        const spare = await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'spare.avif', { type: 'image/avif' }))
+        await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: 'walls', rating: 'good', photo_ids: [spare.asset_id] })
+        await deleteMediaAsset(db, env, spare.asset_id, ORG, OWNER)
+        const walls = (await readConditionReports(db, ORG, stay.id)).reports.find(report => report.kind === kind)!.items.find(item => item.item === 'walls')
+        assert.deepEqual(walls?.photo_ids, [])
+      }
       for (const item of draft.items) {
         const damage = damaged && item.item === 'walls'
         await changeConditionReport(db, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: item.item,
@@ -3661,6 +3670,12 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
     const read = await readConditionReports(db, ORG, stay.id)
     const out = read.reports.find(report => report.kind === 'move_out')!
     assert.deepEqual(proposedDeductions(out).map(item => [item.room, item.item, item.cost_minor, item.photo_ids.length]), [[room.id, 'walls', 3500, 1]])
+    // The tenant was sent the submitted report, so its photo stays with it.
+    const [evidence] = out.items.find(item => item.item === 'walls')!.photo_ids
+    await assert.rejects(deleteMediaAsset(db, env, evidence!, ORG, OWNER), /part of a submitted condition report/)
+    const outToken = await conditionReportToken(env, read, 'move_out', tenantKey)
+    assert.equal((await readTenantConditionReport(env, outToken)).report?.items.find(item => item.item === 'walls')?.photos.length, 1)
+    assert.equal(await db.prepare('SELECT status FROM media_assets WHERE id=?').bind(evidence).first('status'), 'active')
     await assert.rejects(changeConditionReport(db, ORG, OWNER, stay.id, 'move_in', { action: 'select_tenants', version: 1, tenant_keys: [tenantKey] }), /already submitted/)
     await assert.rejects(readTenantConditionReport(env, token.slice(0, -64) + 'a'.repeat(64)), /Condition report not found/)
   } finally {
@@ -3694,6 +3709,86 @@ test('a renewal ends the old term and keeps its signed PDF while reserving the n
     assert.equal((await readBookingAgreement(env, conversation, reader, actor)).agreement?.document_id, before.document_id)
     const ended = await getStay(db, manager, stay.id)
     await assert.rejects(finishLease(env, manager, stay.id, { ...input, version: ended.version, tenant_notified: true }, 'en'), /renewal already exists/)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a deposit follows the tenancy through a renewal, its cancellation and another renewal', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const product = await home(db, env, { name: 'Deposit renewal test', location: 'cabin-site' })
+    const { stay } = await signedLease(db, env, product.id)
+    const actor = { organizationId: ORG, actorId: OWNER }
+    await setBookingDeposit(db, env, actor, stay.id, 50_000)
+    await recordDepositEntry(db, env, actor, stay.id, { kind: 'received', amount_minor: 50_000, method: 'cash', paid_on: NOW.slice(0, 10), idempotency_key: 'deposit' })
+    await db.prepare("UPDATE bookings SET rent_settings_json=? WHERE id=?").bind(JSON.stringify({ rent_due_day: 5, reminders_enabled_at: NOW, reminder_opt_out_email: 'other@example.com',
+      rent_schedule: { first_due_on: '2026-11-05', last_due_on: '2027-01-20', second_due_day: 20, second_amount_minor: 40_000 } }), stay.id).run()
+    const deposit = async (id: string) => { const read = await readBookingDeposit(db, ORG, id); return [read?.required_minor, read?.held_minor] }
+    const depositOwed = async () => (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.flatMap(booking => booking.items.filter(item => item.reason === 'deposit').map(item => [booking.booking_id, item.owed_minor]))
+    const renew = async (dates: Record<string, unknown> = {}) => finishLease(env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, operation: 'renew', check_out_date: '2027-02-01',
+      next_check_out_date: '2027-05-01', monthly_rate_minor: 120_000, ...dates }, 'en')
+    await assert.rejects(renew({ next_check_in_date: '2027-02-03' }), /starts the day the current term ends/)
+    const first = await renew()
+    assert.equal(first.check_in_date, '2027-02-01')
+    assert.deepEqual([await deposit(stay.id), await deposit(first.id)], [[null, 0], [50_000, 50_000]])
+    assert.deepEqual(await depositOwed(), [])
+    await assert.rejects(setBookingDeposit(db, env, actor, stay.id, 10_000), /deposit is on the new term/)
+    const rent = await rentState(db, ORG, first.id)
+    assert.deepEqual(rent?.settings, { rent_due_day: 5, reminders_enabled_at: NOW, reminder_opt_out_email: 'other@example.com',
+      rent_schedule: { first_due_on: '2027-02-05', last_due_on: '2027-04-20', second_due_day: 20, second_amount_minor: 40_000 } })
+    assert.deepEqual(rent.periods.map(period => [period.due_on, period.amount_minor]).slice(0, 2), [['2027-02-05', 80_000], ['2027-02-20', 40_000]])
+    const reminders = await db.prepare("SELECT COUNT(*) AS planned FROM scheduled_guest_messages WHERE booking_id=? AND status='pending'").bind(first.id).first('planned')
+    assert.equal(reminders, 12)
+    // Cancelled, the renewal leaves the deposit with the signed lease, and the host can renew again.
+    await cancelStay(db, env, manager, first.id, { version: first.version, actorRole: 'owner' })
+    assert.deepEqual([await deposit(stay.id), await deposit(first.id)], [[50_000, 50_000], [null, 0]])
+    const second = await renew()
+    assert.notEqual(second.id, first.id)
+    assert.deepEqual([await deposit(stay.id), await deposit(second.id)], [[null, 0], [50_000, 50_000]])
+    const linked = await db.prepare("SELECT id FROM bookings WHERE lease_renewal_of=? AND status<>'cancelled'").bind(stay.id).all()
+    assert.deepEqual(linked.results, [{ id: second.id }])
+    // Asking for more on the new term leaves only the difference owed.
+    await setBookingDeposit(db, env, actor, second.id, 60_000)
+    assert.deepEqual(await depositOwed(), [[second.id, 10_000]])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('ending a term withdraws only the requests for rent it no longer owes, and only once it has ended', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    Object.assign(env, { STRIPE_TEST_SECRET_KEY: 'sk_test_local_boundary' })
+    const product = await home(db, env, { name: 'Requests test', location: 'cabin-site' })
+    const { stay } = await signedLease(db, env, product.id)
+    const invoices = new Map<string, { id: string; object: 'invoice'; status: string }>()
+    for (const [month, end] of [['2026-11-01', '2026-12-01'], ['2027-01-01', '2027-02-01']] as const) {
+      const id = `in_${month}`
+      invoices.set(id, { id, object: 'invoice', status: 'open' })
+      await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, subject_id, currency, amount, captured_amount, price_snapshot_json, created_at, updated_at)
+        VALUES (?, ?, 'acct_seller', 0, 'booking', ?, 'USD', 120000, 0, ?, ?, ?)`)
+        .bind(`request-${month}`, ORG, stay.id, JSON.stringify({ rent_link: true, invoice_id: id, installment: { period_start: month, period_end: end } }), NOW, NOW).run()
+    }
+    const realFetch = globalThis.fetch
+    context.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(request instanceof Request ? request.url : String(request))
+      if (url.origin !== 'https://api.stripe.com') return realFetch(request, init)
+      const [, , , id, action] = url.pathname.split('/')
+      const invoice = invoices.get(id!)
+      assert(invoice, url.pathname)
+      if (action === 'void') invoice.status = 'void'
+      return Response.json(invoice)
+    })
+    const requests = async () => [[...invoices.values()].map(invoice => invoice.status), (await db.prepare('SELECT id FROM payments WHERE subject_id=? ORDER BY id').bind(stay.id).all<{ id: string }>()).results.map(row => row.id)]
+    await createStay(db, env, manager, { ...guest, product_id: product.id, idempotency_key: 'occupied', check_in_date: '2027-02-10', check_out_date: '2027-02-12' })
+    const renewal = { version: stay.version, operation: 'renew', check_out_date: '2026-12-15', next_check_out_date: '2027-03-15', monthly_rate_minor: 120_000 }
+    await assert.rejects(finishLease(env, manager, stay.id, renewal, 'en'), code('STAY_OVERLAP'))
+    assert.deepEqual(await requests(), [['open', 'open'], ['request-2026-11-01', 'request-2027-01-01']])
+    await finishLease(env, manager, stay.id, { ...renewal, next_check_out_date: '2027-02-10' }, 'en')
+    assert.deepEqual(await requests(), [['open', 'void'], ['request-2026-11-01']])
   } finally {
     await runtime.dispose()
   }

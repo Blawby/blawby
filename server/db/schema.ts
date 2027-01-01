@@ -1318,7 +1318,7 @@ export const bookings = sqliteTable("bookings", {
 	foreignKey({ columns: [table.organization_id, table.product_id, table.product_session_id], foreignColumns: [product_sessions.organization_id, product_sessions.product_id, product_sessions.id], name: "bookings_session_scope_fk" }).onDelete("no action"),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.product_variant_id], foreignColumns: [product_variants.organization_id, product_variants.product_id, product_variants.id], name: "bookings_variant_scope_fk" }).onDelete("no action"),
 	foreignKey({ columns: [table.organization_id, table.booked_product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "bookings_booked_home_scope_fk" }).onDelete("no action"),
-	uniqueIndex("bookings_lease_renewal_unique").on(table.lease_renewal_of).where(sql`lease_renewal_of IS NOT NULL`),
+	uniqueIndex("bookings_lease_renewal_unique").on(table.lease_renewal_of).where(sql`lease_renewal_of IS NOT NULL AND status <> 'cancelled'`),
 	unique("bookings_org_id_unique").on(table.organization_id, table.id),
 	// Parent key for night claims, which name the home they hold.
 	unique("bookings_org_product_id_unique").on(table.organization_id, table.product_id, table.id),

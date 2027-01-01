@@ -30,7 +30,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
     const priorEnd = query.get('lease_end_date')
     const date = (key: string, label: string, value: string): CatalogField => ({ key, label, kind: 'date', value, today })
     const endpoint = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/lease-term?org=${encodeURIComponent(slug)}`
-    const page = { title: t('lease_end'), presentation: dashboardPresentation, rows: [], back_to: back }
+    const page = { title: t('lease_end'), presentation: dashboardPresentation, rows: [], fields: [], back_to: back }
     const form = (title: string, fields: CatalogField[], parent: string, operation: string, extras: Record<string, unknown> = {}, save = t('continue')): CatalogScreenDocument => ({
       ...page, title, fields, back_to: parent, save_label: save, cancel_label: t('cancel'), allow_unchanged: true,
       commit: { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation, version: term.version, back, ...extras }, return_key: 'to' },

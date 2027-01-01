@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementFromResults, agreementQueries, finalizedLeaseTenants, type AgreementTarget } from '~/server/domain/agreements'
-import { createStay, getStay, updateStay, type StayAccess } from '~/server/domain/stays'
+import { createStay, getStay, requireManager, updateStay, type StayAccess } from '~/server/domain/stays'
 import { bookingDay } from '~/server/domain/requests'
 import { rentSettings } from '~/server/domain/rent-settings'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -44,6 +44,7 @@ export function checkLeaseEndDate(term: ReturnType<typeof leaseTermFrom>, value:
 }
 
 export async function finishLease(env: CloudflareEnv, access: StayAccess, bookingId: string, input: Record<string, unknown>, locale: string) {
+  requireManager(access)
   const term = await readFinalizedLease(env.DB, access.organizationId, bookingId)
   const endDate = checkLeaseEndDate(term, input.check_out_date)
   if (input.operation === 'renew' && term.renewal_id) throw new HTTPError({ statusCode: 409, message: 'A renewal already exists. Open it from the current lease.' })

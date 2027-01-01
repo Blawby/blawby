@@ -52,14 +52,15 @@ const roomName = (room: ConditionRoom) => {
 }
 const endpoint = `/api/condition-report/${encodeURIComponent(String(route.params.token))}`
 type Report = Awaited<ReturnType<typeof readTenantConditionReport>>
-const { data: report, pending, error } = await useFetch<Report>(endpoint)
+const fetchReport: (path: string, options?: { method: 'POST'; body: { acknowledge: true } }) => Promise<Report> = useRequestFetch()
+const { data: report, pending, error } = await useAsyncData<Report>(endpoint, () => fetchReport(endpoint))
 const sending = ref(false)
 const failed = ref(false)
 async function acknowledge() {
   sending.value = true
   failed.value = false
   try {
-    report.value = await $fetch<Report>(endpoint, { method: 'POST', body: { acknowledge: true } })
+    report.value = await fetchReport(endpoint, { method: 'POST', body: { acknowledge: true } })
   } catch {
     failed.value = true
   } finally {

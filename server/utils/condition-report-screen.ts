@@ -23,9 +23,9 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
   const [, kind, step] = leaf.split('-') as [string, ConditionKind, string | undefined]
   if (!CONDITION_KINDS.includes(kind)) throw missingReport()
   const statements = conditionReportQueries({ organization: { sql: BATCH_VIEWER.organization, params: [] }, booking: { sql: '?', params: [bookingId] } }, false)
-  return bookingPane(event, slug, bookingId, async ({ read: booking, rows, query, member, agreementRows }): Promise<CatalogScreenDocument> => {
+  return bookingPane(event, slug, bookingId, async ({ read: booking, rows: reportRows, query, member, agreementRows }): Promise<CatalogScreenDocument> => {
     if (!booking.manage || booking.booking.unit !== 'nights') throw missingReport()
-    const read = conditionReportFromRows([...rows, ...agreementRows])
+    const read = conditionReportFromRows([...reportRows, ...agreementRows])
     const saved = read.reports.find(report => report.kind === kind)
     const draft = saved?.status === 'draft' ? saved : null
     const moveIn = kind === 'move_out' ? read.reports.find(report => report.kind === 'move_in' && report.status === 'submitted') : undefined
@@ -37,7 +37,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     const address = (path: string, scope: Record<string, string> = {}) => childAddress(root, path, scope)
     const api = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/condition-reports/${kind}`
     const labels: Record<typeof STEPS[number], string> = { tenants: t('condition_select_tenants'), spaces: t('condition_confirm_spaces'), items: t('condition_review_items'), finish: t('condition_finish') }
-    const page = { title, presentation: dashboardPresentation, back_to: root, rows: [] }
+    const page = { title, presentation: dashboardPresentation, back_to: root, rows: [], fields: [] }
     const form = (title: string, fields: CatalogField[], action: string, next: string, back: string, extra: Record<string, unknown> = {}, save = t('next')): CatalogScreenDocument => ({
       ...page, title, fields, save_label: save, cancel_label: t('cancel'), back_to: back, allow_unchanged: action !== 'save_item',
       commit: { kind: 'submit_request', path: `${api}?org=${encodeURIComponent(slug)}`, method: 'POST', return_to: next, base: { action, version: saved?.version ?? 0, ...extra } },

@@ -367,16 +367,12 @@ function joinNames(names: string[]): string {
 
 export interface AgreementActor { userId: string; name: string }
 
-function conditionReportLink(env: CloudflareEnv, booking: AgreementBooking) {
-  return booking.moveInReport ? { condition_report_url: new URL(`/api/messages/${encodeURIComponent(booking.conversationId)}/condition-report`, platformOrigin(env)).href } : {}
-}
-
 /** A signed copy the business keeps on the booking. */
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File) {
   const { booking } = await readAgreement(env.DB, conversation)
   const pdf = await readUploadedPdf(file)
   const label = agreementLabel(booking.productKind).toLowerCase()
-  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), ...conditionReportLink(env, booking) } })
+  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), ...booking.moveInReport ? { condition_report: true } : {} } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
   if (booking.moveInReport) {
@@ -551,7 +547,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
-    payload: { ...signed, ...(completes ? conditionReportLink(env, booking) : {}) }, occurredAt,
+    payload: { ...signed, ...completes && booking.moveInReport ? { condition_report: true } : {} }, occurredAt,
     dedupeKey: `agreement-signed:${requestId ?? `listing:${booking.bookingId}`}:${signerKey}`,
     // The signature is written only while its request stands: not withdrawn, and nothing sent after it.
     ...(requestId ? { guard: { sql: `NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (

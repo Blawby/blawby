@@ -1,4 +1,6 @@
 import { defineHandler } from 'nitro'
+import { jsonResponse } from '~/server/utils/api-response'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { conversationRequest } from '~/server/utils/conversation-request'
 import { missingReport, readConditionReports } from '~/server/domain/condition-reports'
 import { conditionReportToken } from '~/server/domain/condition-report-invitations'
@@ -12,5 +14,6 @@ export default defineHandler(async event => {
   const tenant = recipients?.find(tenant => tenant.key === `user:${user.id}` || user.emailVerified && tenant.key === `email:${user.email.toLowerCase()}`)
   if (!tenant) throw missingReport()
   const token = await conditionReportToken(env, read, 'move_in', tenant.key)
-  return new Response(null, { status: 303, headers: { location: `/condition-report/${encodeURIComponent(token)}`, 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' } })
+  const url = new URL(`/condition-report/${encodeURIComponent(token)}`, platformOrigin(env)).href
+  return jsonResponse({ url }, { headers: { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' } })
 })

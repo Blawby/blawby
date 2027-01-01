@@ -355,15 +355,8 @@ export async function articleCategoryMembershipQuery(db: DbClient, input: {
   }
 }
 
-/**
- * The categories a public index shows: those with at least one published,
- * listed article, in the owner's order. In another language a category reads
- * its translation, and its own name until it has one: its articles are
- * published in that language, and an untranslated category would otherwise
- * leave them in no group and its breadcrumb pointing at no page.
- */
-export async function listPublicArticleCategories(env: CloudflareEnv, db: DbClient, organizationId: string, collection: ArticleCollection, locale: string): Promise<PublicArticleCategory[]> {
-  const direct = (await queryAll<Row>(db, `
+export function publicArticleCategoriesQuery(organizationId: string, collection: ArticleCollection): BatchQuery {
+  return { query: `
     SELECT c.*, COUNT(DISTINCT root.id) AS article_count,
       json_group_array(DISTINCT p.locale) FILTER (WHERE p.locale IS NOT NULL) AS locales
       FROM article_categories c
@@ -372,7 +365,12 @@ export async function listPublicArticleCategories(env: CloudflareEnv, db: DbClie
       LEFT JOIN content_documents p ON ${documentOfRootSql('p', 'root')}
      WHERE c.organization_id = ? AND c.collection = ?
      GROUP BY c.id
-  `, [organizationId, collection])).map(row => ({ ...mapRow(row), locales: JSON.parse(String(row.locales ?? '[]')) as string[] }))
+  `, params: [organizationId, collection] }
+}
+
+/** The public categories among the rows of `publicArticleCategoriesQuery`, in the owner's order. */
+export function publicArticleCategories(results: unknown[]): PublicArticleCategory[] {
+  const direct = (results as Row[]).map(row => ({ ...mapRow(row), locales: JSON.parse(String(row.locales ?? '[]')) as string[] }))
   // A category is public when it or anything under it holds a published
   // article, and it is read in every language anything under it is.
   const byId = new Map(direct.map(category => [category.id, { ...category, locales: new Set(category.locales), public: category.article_count > 0 }]))
@@ -383,13 +381,15 @@ export async function listPublicArticleCategories(env: CloudflareEnv, db: DbClie
       for (const language of category.locales) current.locales.add(language)
     }
   }
-  const rows = orderCategoryTree([...byId.values()].filter(category => category.public))
+  return orderCategoryTree([...byId.values()].filter(category => category.public))
     .map(({ public: _public, locales, ...category }) => ({ ...category, locales: [...locales] }))
-  if (locale === await getSourceLocale(db, organizationId)) return rows
-  const translations = new Map((await loadExactPublicLocalizations(env, db, organizationId, locale))
+}
+
+export function localizedCategoryList(categories: PublicArticleCategory[], localizations: readonly ExactPublicLocalization[]): PublicArticleCategory[] {
+  const translations = new Map(localizations
     .filter(localization => localization.resourceType === 'article_category')
     .map(localization => [localization.resourceId, localization.values]))
-  return rows.map((row) => {
+  return categories.map((row) => {
     const values = translations.get(row.id)
     return values ? {
       ...row,
@@ -397,6 +397,20 @@ export async function listPublicArticleCategories(env: CloudflareEnv, db: DbClie
       description: typeof values.description === 'string' && values.description.trim() ? values.description : row.description,
     } : row
   })
+}
+
+/**
+ * The categories a public index shows: those with at least one published,
+ * listed article, in the owner's order. In another language a category reads
+ * its translation, and its own name until it has one: its articles are
+ * published in that language, and an untranslated category would otherwise
+ * leave them in no group and its breadcrumb pointing at no page.
+ */
+export async function listPublicArticleCategories(env: CloudflareEnv, db: DbClient, organizationId: string, collection: ArticleCollection, locale: string): Promise<PublicArticleCategory[]> {
+  const { query, params } = publicArticleCategoriesQuery(organizationId, collection)
+  const rows = publicArticleCategories(await queryAll<Row>(db, query, params))
+  if (locale === await getSourceLocale(db, organizationId)) return rows
+  return localizedCategoryList(rows, await loadExactPublicLocalizations(env, db, organizationId, locale, { resourceTypes: ['article_category'] }))
 }
 
 /** An article's category as every reader returns it. */
@@ -418,9 +432,8 @@ export function attachArticleCategory<T extends Record<string, unknown>>(record:
 }
 
 /** Articles read in a language other than the source name their category in it. */
-export async function localizeArticleCategories<T extends { category: ArticleCategoryRef | null }>(env: CloudflareEnv, db: DbClient, organizationId: string, locale: string, records: T[], loaded?: ExactPublicLocalization[]): Promise<T[]> {
-  if (locale === await getSourceLocale(db, organizationId)) return records
-  const names = new Map((loaded ?? await loadExactPublicLocalizations(env, db, organizationId, locale))
+export function localizedArticleCategories<T extends { category: ArticleCategoryRef | null }>(records: T[], localizations: readonly ExactPublicLocalization[]): T[] {
+  const names = new Map(localizations
     .filter(localization => localization.resourceType === 'article_category' && typeof localization.values.name === 'string')
     .map(localization => [localization.resourceId, String(localization.values.name)]))
   return records.map(record => record.category

@@ -1,16 +1,17 @@
 import { widthNow } from '@blawby/dashboard/native'
 import { dashboardInitialUnread, type DashboardPage } from '../../../shared/dashboard-first-paint'
 import { paintedLevels, resolveDashboardLevels } from '../../../shared/dashboard-route'
+import type { UnreadMailboxes } from '../../../shared/unread-mailboxes'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import type { Realtime } from './realtime'
 
 export interface Unread {
-  /** The shell's reader, its business (the route's, otherwise Better Auth's active organization) and the dashboard path on screen. */
-  scope(reader: string | undefined, organizationId: string | null, path: string): void
+  /** The shell's reader, its business (the route's, otherwise Better Auth's active organization), the dashboard path on screen and the mailboxes the read that opened the shell found. */
+  scope(reader: string | undefined, organizationId: string | null, path: string, mailboxes?: UnreadMailboxes): void
   /** `ShellProps.unread`: a mailbox that could not be read is marked as such, never shown stale. */
   value(): boolean | 'unavailable'
-  /** `host.loaded`: an inbox says whether its mailbox holds something unread. */
-  loaded(hasUnread: boolean | undefined): void
+  /** `host.answered`: an inbox just read says whether its mailbox holds something unread. */
+  answered(hasUnread: boolean | undefined): void
   refresh(): Promise<void>
   subscribe(listener: () => void): () => void
   close(): void
@@ -32,7 +33,8 @@ function pageContext(context: unknown): { organization_id: string; user_id: stri
  */
 export function createUnread(realtime: Realtime, request: (path: string) => Promise<unknown>, page: DashboardPage | null): Unread {
   let initialContext = pageContext(page?.context)
-  let first = page?.paint?.account_shell
+  let first: { user_id: string; unread: UnreadMailboxes } | undefined = page?.paint?.account_shell
+  let opened: UnreadMailboxes | undefined
   const inboxes = new Map<string, boolean | 'unavailable' | null>()
   const personals = new Map<string, boolean | null>()
   const listeners = new Set<() => void>()
@@ -45,15 +47,13 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
   let queued = false
   let active = false
   let readConnectionEpoch = 0
+  // The inbox on screen reads the dot with its own list. Leaving before it has answered a change still owes that read.
+  let owed = false
   let shown: boolean | 'unavailable' | undefined
 
   const inboxKey = () => JSON.stringify([reader, orgId])
-  const inboxReadsBadge = () => {
-    if (orgId) return dashboardOrganizationSlug(path) !== null && path.split('/')[3] === 'messages'
-    if (!/^\/dashboard\/account\/messages(?:\/|$)/.test(path)) return false
-    // A phone can open a personal thread without drawing the inbox that supplies the dot.
-    return paintedLevels(resolveDashboardLevels(path), widthNow('lg')).some(level => level.id === 'account-messages')
-  }
+  // A phone can open a conversation without drawing the inbox that supplies the dot.
+  const inboxReadsBadge = () => paintedLevels(resolveDashboardLevels(path), widthNow('lg')).some(level => level.id === (orgId ? 'organization-messages' : 'account-messages'))
   const value = (): boolean | 'unavailable' => error || realtime.status() === 'failed' ? 'unavailable'
     : ((orgId ? inboxes.get(inboxKey()) : personals.get(reader ?? '')) ?? false)
   // A business page's HTML answers for the reader and business it was read for, so the first draw already shows its dot: scoping to them once the
@@ -86,7 +86,9 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
       do {
         started = revision
         const workspace = orgId
-        if (!reader || inboxReadsBadge()) break
+        if (!reader) break
+        if (inboxReadsBadge()) { owed = true; break }
+        owed = false
         readConnectionEpoch = realtime.reconnectEpoch()
         try {
           if (workspace) {
@@ -103,7 +105,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
           }
           if (started === revision) setError(null)
         } catch (cause) {
-          if (started === revision) setError(cause)
+          if (started === revision) { owed = true; setError(cause) }
         }
       } while (started !== revision)
     } finally {
@@ -124,7 +126,7 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
         initialContext = null
         return
       }
-      // An account page's HTML carries the mailboxes it was read for.
+      // An account page's HTML, and in the apps the read that opened the shell, carry the reader's mailboxes.
       const mailbox = orgId ? first?.unread.organizations.find(row => row.organization_id === orgId) : undefined
       if (first && reader === first.user_id && !inboxReadsBadge() && (!orgId || mailbox)) {
         setPersonal(first.unread.account_has_unread)
@@ -156,20 +158,26 @@ export function createUnread(realtime: Realtime, request: (path: string) => Prom
   })
 
   return {
-    scope(nextReader, nextOrganizationId, nextPath) {
+    scope(nextReader, nextOrganizationId, nextPath, mailboxes) {
+      if (nextReader && mailboxes && mailboxes !== opened) first = { user_id: nextReader, unread: opened = mailboxes }
       const wasInInbox = inboxReadsBadge()
       const changed = !scoped || nextReader !== reader || nextOrganizationId !== orgId
       reader = nextReader
       orgId = nextOrganizationId
       path = nextPath
       scoped = true
-      if (changed || inboxReadsBadge() !== wasInInbox) rescope()
-      else notify()
+      if (changed) rescope()
+      else if (owed && wasInInbox && !inboxReadsBadge()) void refresh()
+      else {
+        // The inbox's own read is the newer one.
+        if (!wasInInbox && inboxReadsBadge()) revision++
+        notify()
+      }
     },
     value,
-    loaded(hasUnread) {
+    answered(hasUnread) {
       if (typeof hasUnread !== 'boolean') return
-      if (inboxReadsBadge()) error = null
+      if (inboxReadsBadge()) { error = null; owed = false }
       if (dashboardOrganizationSlug(path)) setInbox(hasUnread)
       else setPersonal(hasUnread)
     },

@@ -369,7 +369,7 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
   })
   return {
     saved() { echoes = new Set(announced.splice(0)) },
-    /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. An inbox and its open conversation (`messages`) also read again on every message, read position and change of access. */
+    /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. A message list (`messages`) also reads again on every message, read position and change of access. */
     subscribeRefresh(fn: (reason?: { home: string }) => void, messages = false) {
       let listening = true
       const stop = realtime.subscribe((signal) => {
@@ -383,13 +383,13 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
       const stay = returned(() => fn())
       return () => { listening = false; stop(); stay() }
     },
-    // The thread already handles reconnects through subscribeRefresh.
+    // The thread hears reconnects and the messages that also changed the business through subscribeRefresh: each event reads it once.
     subscribeConversation(conversationId: string, fn: () => void) {
       return realtime.subscribe((signal) => {
         if (signal.kind !== 'event') return
         const event = signal.event
         if (event.type === 'access.changed') fn()
-        else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId) heard(event.event_id, fn)
+        else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !businessChanged(event) && event.conversation_id === conversationId) heard(event.event_id, fn)
       })
     },
     /** Keeps the connection in the workspace on screen. The conversation the reader has just left closes for its list. */

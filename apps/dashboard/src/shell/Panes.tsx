@@ -5,11 +5,12 @@ import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRe
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
-import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
+import type { LayoutDocument } from '../../../../shared/dashboard-layout'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { Picture } from '../Picture'
 import { Avatar } from '../catalog/Rows'
@@ -17,6 +18,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
 import { data, useAt, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
+import { KeyboardUp } from '../KeyboardSpace'
 import { FailureCard, NotFound } from '../FailureCard'
 import { SurfaceBack, SurfaceFit, SurfaceInset, SurfacePath } from '../SaveBar'
 import { OutlineButton } from '../FormControls'
@@ -67,7 +69,7 @@ const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', 
 const unitless: ReadonlySet<keyof ViewStyle> = new Set(['flexGrow', 'flexShrink', 'zIndex'])
 
 /** A pane is one screen at one path: two products are two panes of the same name. */
-const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
+const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path + (level.id === 'booking-details' && level.beside ? ' beside' : '')
 
 /** A screen's primary action beside its large title: filled, its picture and its label. */
 function Pill({ ink, label, testID, to, disabled, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void; children: ReactNode }) {
@@ -153,8 +155,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const sheetable = sheet !== 'none'
   /** A style's value as a sheet and as a pane: the page's CSS chooses where the pane is a sheet only below the pane width. */
   const asSheet = <T,>(yes: T, no: T, unitless?: boolean): T => sheet === 'flex' ? yes : sheet === 'none' ? no : at('lg', yes, no, unitless)
-  // Keep an addressed side pane warm for its explicit open while the thread occupies the phone's frame.
-  const [drawn, whenShown] = useShown(frameRef, foreground || addressed && level.beside === true)
+  const [drawn, whenShown] = useShown(frameRef, foreground || addressed && level.beside === true && level.id !== 'booking-details')
   // A hidden pane's reads (its refreshes, and the intervals its screen keeps) wait until it shows, then go out once per address.
   const held = useRef(new Map<string, Promise<unknown>>())
   const [failure, setFailure] = useState('')
@@ -175,6 +176,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const reads = useRef(0)
   const lastHead = useRef<Head>(undefined)
   const initial = useRef(seed)
   initial.current = seed
@@ -185,9 +189,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   useEffect(() => { if (drawn) store.visit(documentPath) }, [drawn, documentPath, store])
   const arrivalRead = useRef(level.thirdPane && level.org !== null || level.id === 'stay-nights' || level.id === 'stay-night-setting' ||
     Platform.OS === 'web' && foreground && !addressed && level.id === CONVERSATION_LEVEL_ID ? level.documentPath : undefined)
+  // An inbox opens a conversation as the reader arrives, never as they change its filter: a control of its own that opens the same list.
+  const filtered = useRef(false)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
-    openRoute: action => { openingFrom(level, action.to); return host.openRoute(action) },
+    openRoute: action => { filtered.current = level.screen === 'layout' && action.to.split('?')[0] === level.path; openingFrom(level, action.to); return host.openRoute(action) },
     formCommit: setFormCommit,
     formExit: setFormExit,
     request: (path, method, body, signal) => {
@@ -196,7 +202,10 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         if (path !== documentPath) return host.request(path, method, body, signal)
         const arriving = path === arrivalRead.current || level.id === 'stay-nights' || level.id === 'stay-night-setting'
         if (arriving) arrivalRead.current = undefined
+        const asked = ++reads.current
         const value = await (arriving && arrivingDocument(path) || store.read(path, signal))
+        // A document held from an earlier visit, or whose read a newer one follows, says what was unread then: only the latest read is reported.
+        if (mounted.current && asked === reads.current && (level.screen === 'layout' || level.screen === 'today')) host.answered?.(value as LayoutDocument)
         const head = lastHead.current
         if (head?.stale && head.documentPath === path && value === initial.current.document) {
           lastHead.current = { ...head, stale: false, generation: store.generation(path) }
@@ -237,7 +246,6 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       lastHead.current = { title: document.screen.title, auto_open: document.screen.auto_open, back_to: document.screen.back_to, fit_sheet: document.screen.fit_sheet, owns_header: true, documentPath, generation: store.generation(documentPath), stale }
       titled(key, lastHead.current)
       store.presented(documentPath, initial.current.path === documentPath && initial.current.served ? initial.current.document : undefined)
-      host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
     closed: () => {
@@ -247,14 +255,16 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
       host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer }, returnTo)
     },
     subscribeRefresh: listener => {
+      const inbox = level.tab === 'messages' && level.screen === 'layout'
       const stop = host.subscribeRefresh(reason => {
         store.refreshed(documentPath)
+        if (inbox) store.messaged(documentPath)
         listener(reason)
-      }, level.tab === 'messages')
+      }, inbox)
       const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
-  }), [host, key, documentPath, titled, level.tab, arrivingDocument, store, writer, whenShown])
+  }), [host, key, documentPath, titled, level.tab, level.screen, arrivingDocument, store, writer, whenShown])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // The width is read as the row opens.
@@ -265,11 +275,9 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   if (!addressed) been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
   const openTarget = (opens: string) => {
-    if (query.has('editMode') || level.autoOpenOnce && been.current) return
+    if (query.has('editMode') || filtered.current || level.autoOpenOnce && been.current) return
     const target = create ? opens : besideAt(opens)
     if (!target || target.split('?')[0] === level.path) return
-    const beside = resolveDashboardRoute(target)
-    if (beside?.thirdPane) store.openBeside(beside.documentPath)
     openingFrom(level, target)
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }
@@ -624,6 +632,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const over = Boolean(levels[end]?.sheet)
   const dialog = arrangement.sheet >= 0
   const nativeSheet = native && dialog && !native.coveredSheet
+  // The keyboard covers the tab bar and the device's inset, so nothing is kept clear for them while it is up.
+  const keyboardUp = useContext(KeyboardUp)
+  const foot = native && !keyboardUp ? { inset: native.bottom, bar: native.after } : { inset: 0, bar: 0 }
   const sheetHead = lastLeaf ? headFor(levels[end]!) : undefined
   const sheetSize: ViewStyle = sheetHead?.compact_sheet ? { height: COMPACT_SHEET, maxHeight: '72%' } : sheetHead?.fit_sheet ? { maxHeight: '92%' } : { top: 96 }
   const sheetFrame: ViewStyle = { display: 'flex', position: 'fixed' as 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, borderRightWidth: 0,
@@ -663,7 +674,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
     const pending = pendingDocument?.path === level.documentPath ? pendingDocument.preview : undefined
-    const earlier = served === undefined ? store.held(level.documentPath) : undefined
+    const earlier = served === undefined && level.id !== 'booking-details' ? store.held(level.documentPath) : undefined
     const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
     const inside: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, ...modal && sheetHead?.fit_sheet && { flexGrow: 0, flexBasis: 'auto' } }
     const content = <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} dialog={!modal && shownAsSheet} aside={!shownAsSheet && Boolean(level.aside)}
@@ -678,11 +689,11 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     const hiddenStep = native.coveredSheet && index === end && (modal || native.overOpener)
     // A mounted opener keeps its viewport, so a wide side panel does not make the calendar request a different range.
     const inlineStyle: ViewStyle = native.overOpener && index === end ? {
-      position: 'absolute', top: native.top + native.before, right: 0, bottom: native.bottom, width: ASIDE, borderLeftWidth: 1,
+      position: 'absolute', top: native.top + native.before, right: 0, bottom: foot.inset, width: ASIDE, borderLeftWidth: 1,
     } : frameOf(index)
     const sheetStyle: ViewStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, overflow: 'hidden',
       ...over ? overPlace(at) : { ...sheetSize, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
-      paddingBottom: native.bottom, paddingTop: over ? native.top : 0,
+      paddingBottom: foot.inset, paddingTop: over ? native.top : 0,
     }
     const underSheet = Boolean(nativeSheet && !modal)
     return <NativePane key={keyOf(level)} shown={shown} coveredStep={hiddenStep} underSheet={underSheet} sheet={modal} title={sheetHead?.title}
@@ -700,6 +711,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
   const mounted = new Set<string>()
   const panes = levels.map((level, index) => {
     if (!native) return pane(index)
+    if (level.id === 'booking-details' && level.beside && !arrangement.inline.includes(index)) return null
     const key = keyOf(level)
     const shown = index === end || !native.overOpener && arrangement.inline.includes(index)
     if (!shown && (!retained.current.has(key) || native.overOpener && Platform.OS !== 'ios')) return null
@@ -729,7 +741,7 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
     return () => { for (const element of under) element.removeAttribute('inert') }
   }, [web, dialog, levels, end])
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row'),
-    ...native && { paddingTop: native.top + native.before, paddingBottom: native.bottom + native.after } }}>
+    ...native && { paddingTop: native.top + native.before, paddingBottom: foot.inset + foot.bar } }}>
     {Title && !covered ? <Title title={dashboardTabTitle(activeHead?.title, scope)} /> : null}
     {panes}
     {web && lastLeaf ? <View style={{ position: 'fixed' as 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 9, display: over ? 'flex' : at('lg', 'flex', 'none') }}>

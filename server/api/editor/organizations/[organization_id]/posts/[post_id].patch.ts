@@ -4,6 +4,7 @@ import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { preparePost, updatePost } from '~/server/utils/post-management'
 import { PostValidationError } from '~/shared/posts'
+import { applicationLocale } from '~/server/utils/localization'
 import { assertResourceAccess, BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 
 
@@ -29,7 +30,7 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const post = await updatePost(db, env, organizationId, postId, { changes, expectedUpdatedAt, media, snapshot }, userId)
+    const post = await updatePost(db, env, organizationId, postId, { changes, expectedUpdatedAt, media, snapshot, locale: applicationLocale(event) }, userId)
     if (!post) return jsonResponse({ error: 'Post not found' }, { status: 404 })
     return jsonResponse({ success: true, post })
   } catch (error) {

@@ -1,6 +1,7 @@
 import { Linking, Platform as System } from 'react-native'
 import { uuid } from 'expo'
 import { Blob as ExpoBlob } from 'expo-blob'
+import type { UnreadMailboxes } from '../../../shared/unread-mailboxes'
 import type { Href, ImperativeRouter, NavigationState } from 'expo-router'
 import { useIsNavigating } from 'expo-router/build/global-state/useIsNavigating'
 import { resolveHref } from 'expo-router/build/link/href'
@@ -10,7 +11,7 @@ import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, screenAddress as paneAddress, type DashboardLevel } from '../../../shared/dashboard-route'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
-import { api, send } from './api'
+import { api, endSession, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { platform } from './platform'
@@ -29,6 +30,8 @@ export interface ShellState {
   /** The workspace's business, null in the reader's own. */
   organizationId: string | null
   workspaceReady: boolean
+  /** Which mailboxes the read that opened the shell found something unread in. */
+  mailboxes: UnreadMailboxes | undefined
   userId: string | undefined
   sessionId: string | undefined
   /** The apps have pushed another screen over this one; the browser has one screen. */
@@ -70,7 +73,7 @@ export interface Platform {
   /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
   /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
   entered(slug: string, target: { plan?: string; redirect?: string }, router: ImperativeRouter): Promise<void>
-  useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { loaded: NonNullable<DashboardHost['loaded']> }
+  useShell(state: ShellState): Pick<ShellProps, 'unread' | 'colorScheme' | 'initialDocuments'> & { answered: NonNullable<DashboardHost['answered']> }
 }
 
 const form = (fields: Record<string, string>) => {
@@ -448,8 +451,8 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
     },
     account: {
       // The next sign-in opens that person's own start, not the screen the last one left.
-      signOut: async () => { await authClient.signOut(undefined, { throw: true }); await platform.ended('/login') },
-      deleteAccount: async (password) => { await authClient.deleteUser(password ? { password } : {}, { throw: true }); await platform.ended('/') },
+      signOut: () => endSession(() => authClient.signOut(undefined, { throw: true }), () => platform.ended('/login')),
+      deleteAccount: password => endSession(() => authClient.deleteUser(password ? { password } : {}, { throw: true }), () => platform.ended('/')),
       deleteWorkspace: async (organizationId) => { await authClient.organization.delete({ organizationId }, { throw: true }) },
       refreshSession: async () => {
         const { error } = await authClient.getSession({ query: { disableCookieCache: true } })
@@ -491,9 +494,10 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
         const invitePrefix = '/accept-invitation/'
         const invitationId = System.OS !== 'web' && returnPath.startsWith(invitePrefix) ? returnPath.slice(invitePrefix.length) : null
         if (invitationId !== null && !validInvitationId(invitationId)) throw new Error('Choose an invitation')
-        await authClient.signOut(undefined, { throw: true })
-        if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
-        else await land(nativeInvitationRoute(invitationId))
+        await endSession(() => authClient.signOut(undefined, { throw: true }), async () => {
+          if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
+          else await land(nativeInvitationRoute(invitationId))
+        })
       },
       ...platform.authorize && { authorize: platform.authorize },
       navigate: async (to) => {

@@ -6,10 +6,11 @@ import { purgePublicResourceCacheNow } from '../../server/utils/public-resource-
 import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
-import { updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
+import { getBlogPost, listBlogPosts, updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { RETENTION_HUB, runDueBusinessWork } from '../../server/domain/due-business-work.ts'
+import { cancelScheduledPublication, listScheduledPublications, runScheduledPublications } from '../../server/domain/scheduled-publications.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -114,6 +115,87 @@ test('article evidence attributes meaningful persisted changes and excludes unch
     status: 'published', published_at: publication.published_at, updated_at: publication.updated_at,
   })
   assert.equal(await db.prepare('SELECT status FROM content_documents WHERE id = ?').bind(document.id).first('status'), 'published')
+})
+
+test('an article date is either its public date or its pending publication deadline', async t => {
+  const { db, hubs } = await migratedCacheD1(t)
+  await db.prepare("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('platform-en', 'platform', 'en', 1, 'published')").run()
+  const env = { DB: db, GUEST_INBOX_HUBS: hubs, PREVIEW_SECRET: 'article-date-preview-proof-secret' } as CloudflareEnv
+  const category = await createArticleCategory(db, { organizationId: 'platform', collection: 'blog', name: 'News', actorId: 'fixture' })
+  const createDraft = async (id: string) => createContentDocumentWithBlocks(db, {
+    id, organizationId: 'platform', kind: 'article', rowRole: 'root', locale: 'en',
+    title: 'Dated article', slug: id, status: 'draft', visibility: 'listed', metadata: { collection: 'blog' },
+  }, [{ id: `${id}-body`, type: 'markdown', data: { markdown: 'Useful copy', editor_mode: 'rich' } }], {
+    additionalQueriesAfter: [await articleCategoryMembershipQuery(db, { organizationId: 'platform', collection: 'blog', articleId: id, categoryId: category.id })],
+  })
+  const { document: datedDraft } = await createDraft('dated-article')
+  const past = '2020-01-02T08:30:00.000Z'
+  await updateBlogPost(db, datedDraft.id, { published_at: past, updated_at: datedDraft.updated_at }, 'platform', null, env)
+  const dated = await getBlogPost(db, datedDraft.id, 'platform', env)
+  assert.deepEqual([dated.status, dated.published, dated.published_at], ['draft', false, past])
+  await updateBlogLifecycle(db, datedDraft.id, { updated_at: dated.updated_at }, 'platform', null)
+  const published = await getBlogPost(db, datedDraft.id, 'platform', env)
+  assert.deepEqual([published.status, published.published, published.published_at], ['published', true, past])
+  await updateBlogPost(db, datedDraft.id, { excerpt: 'Revision' }, 'platform', null, env)
+  const edited = await getBlogPost(db, datedDraft.id, 'platform', env)
+  assert.deepEqual([edited.status, edited.published, edited.published_at, edited.excerpt], ['published', true, past, 'Revision'])
+
+  const first = new Date(Date.now() + 120_000).toISOString()
+  const later = new Date(Date.parse(first) + 120_000).toISOString()
+  await assert.rejects(updateBlogPost(db, datedDraft.id, { published_at: first, updated_at: edited.updated_at }, 'platform', null, env),
+    /Only a draft can take a future publication date/)
+  const stillLive = await getBlogPost(db, datedDraft.id, 'platform', env)
+  assert.deepEqual([stillLive.published, stillLive.published_at, stillLive.updated_at], [true, past, edited.updated_at])
+  const { document } = await createDraft('scheduled-article')
+  const scheduled = await updateBlogPost(db, document.id, { published_at: first, updated_at: document.updated_at }, 'platform', null, env)
+  assert.equal(scheduled.post.published, false)
+  assert.equal((await listScheduledPublications(env, 'platform'))[0]?.published_at, first)
+  for (const status of ['scheduled', 'draft', 'published']) {
+    const { posts } = await listBlogPosts(db, 'platform', status, env, { limit: 10, offset: 0 }, { resource: 'blog' })
+    assert.deepEqual(posts.filter(post => post.id === document.id).map(post => [post.status, post.published_at]), status === 'scheduled' ? [['scheduled', first]] : [])
+  }
+  await assert.rejects(updateBlogPost(db, document.id, { published_at: later, updated_at: document.updated_at }, 'platform', null, env), { status: 409 })
+  const unchanged = await getBlogPost(db, document.id, 'platform', env)
+  assert.deepEqual([unchanged.status, unchanged.published_at, unchanged.updated_at], ['scheduled', first, scheduled.post.updated_at])
+  await updateBlogPost(db, document.id, { published_at: later, updated_at: unchanged.updated_at }, 'platform', null, env)
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first)), Date.parse(later))
+  const pending = await getBlogPost(db, document.id, 'platform', env)
+  assert.equal(pending.status, 'scheduled')
+  await cancelScheduledPublication(env, 'platform', document.id, pending.updated_at)
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(later)), null)
+  const cancelled = await getBlogPost(db, document.id, 'platform', env)
+  assert.equal(cancelled.publication_schedule?.status, 'cancelled')
+  assert.equal(cancelled.published, false)
+
+  await updateBlogPost(db, document.id, { published_at: first, updated_at: cancelled.updated_at }, 'platform', null, env)
+  assert.equal((await getBlogPost(db, document.id, 'platform', env)).publication_schedule?.published_at, first)
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first) - 1), Date.parse(first))
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first)), null)
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(first)), null)
+  const live = await getBlogPost(db, document.id, 'platform', env)
+  assert.equal(live.published, true)
+  assert.equal(live.published_at, first)
+  assert.equal(await db.prepare("SELECT count(*) AS total FROM activity_entries WHERE event_name = 'article.published' AND json_extract(payload_json, '$.afterState.published_at') = ?").bind(first).first('total'), 1)
+
+  const { document: immediateDraft } = await createDraft('immediate-article')
+  const immediateSchedule = await updateBlogPost(db, immediateDraft.id, { published_at: later, updated_at: immediateDraft.updated_at }, 'platform', null, env)
+  await updateBlogPost(db, immediateDraft.id, { status: 'published', updated_at: immediateSchedule.post.updated_at }, 'platform', null, env)
+  const immediate = await getBlogPost(db, immediateDraft.id, 'platform', env)
+  assert.equal(immediate.status, 'published')
+  assert.ok(immediate.published_at! < first)
+  assert.equal((await listScheduledPublications(env, 'platform')).length, 0)
+
+  const { document: failingDraft } = await createDraft('failing-article')
+  const lastSchedule = await updateBlogPost(db, failingDraft.id, { published_at: later, updated_at: failingDraft.updated_at }, 'platform', null, env)
+  await updateBlogPost(db, failingDraft.id, { updated_at: lastSchedule.post.updated_at,
+    blocks: [{ id: 'failing-article-body', type: 'markdown', data: { markdown: '', editor_mode: 'rich' } }] }, 'platform', null, env)
+  assert.equal(await runScheduledPublications(env, 'platform', Date.parse(later)), null)
+  const failed = await getBlogPost(db, failingDraft.id, 'platform', env)
+  assert.equal(failed.publication_schedule?.status, 'failed')
+  await updateBlogPost(db, failingDraft.id, { published_at: null, updated_at: failed.updated_at }, 'platform', null, env)
+  const cleared = await getBlogPost(db, failingDraft.id, 'platform', env)
+  assert.equal(cleared.published_at, null)
+  assert.equal(cleared.publication_schedule?.published_at, later)
 })
 
 test('the retention alarm expires old site revisions', async (t) => {

@@ -120,7 +120,13 @@ test('listing pricing separates discount types and opens help from the price doc
         }
         if (section === 'early-bird') {
           const requests: string[] = []
-          const onRequest = (request: { url(): string }) => { if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url()) }
+          // Help comes from the price document. The other tabs' documents can be read ahead while the page is idle.
+          const tabReads = new Set((await page.getByTestId('dashboard-nav').getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))))
+            .flatMap(to => { const level = to ? resolveDashboardRoute(to) : undefined; return level ? [new URL(level.documentPath, page.url()).href] : [] }))
+          const onRequest = (request: { url(): string; method(): string }) => {
+            const url = request.url()
+            if (new URL(url).pathname.startsWith('/api/') && !(request.method() === 'GET' && tabReads.has(url))) requests.push(url)
+          }
           page.on('request', onRequest)
           await page.getByTestId('catalog-learn-more').click()
           await expect(page.getByTestId('catalog-explanation')).toContainText('Blawby counts a month as 30 days')
@@ -1285,7 +1291,7 @@ test('Today and Messages show accurate reservation details at phone and desktop 
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
   expect((await page.reload())?.status()).toBe(200)
   await expectPanes(page, ['organization-messages', 'organization-messages-thread', 'booking-details'])
-  const dateTimes = list.locator('[data-testid^="inbox-time:"], [data-testid^="inbox-dates:"] [data-testid^="inbox-when:"]')
+  const dateTimes = list.locator('[data-testid^="inbox-time:"]')
   await expect(dateTimes.first()).toBeVisible()
   expect(await dateTimes.evaluateAll(elements => elements.every(element => element.getBoundingClientRect().height <= 19.5))).toBe(true)
   expect(await list.locator('[data-testid^="inbox-time:"]').evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth))).toBe(true)
@@ -1390,40 +1396,40 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
       const show = page.getByTestId('conversation-sheet').getByText('Show reservation', { exact: true })
       const detail = page.locator('#dashboard-panel-booking-details').getByText(left, { exact: true })
       await expect(show).toBeVisible()
-      await waitForReads(conversationReads)
+      const [detailRead, scheduledRead] = conversationReads as [string, string]
+      await waitForReads([scheduledRead])
       await expect(detail).not.toBeVisible()
-      // The conversation prepares Detail and Scheduled while the reservation is hidden.
+      // The reservation read starts when the host opens it.
       expect(journeyRequests.filter(path => {
         const url = new URL(path, origin)
         return url.pathname === '/api/dashboard/scheduled-guest-messages'
           || (url.pathname === '/api/dashboard/catalog' && url.searchParams.get('booking') === booking)
-      }).sort()).toEqual(conversationReads.slice().sort())
+      }).sort()).toEqual([scheduledRead])
       const beforeShow = journeyRequests.length
       await show.click()
       await expect(page).toHaveURL(reservationPath)
       await expect(detail).toBeVisible()
-      // Showing the held Detail starts its Dates and Manage reads and records the interaction.
+      // Opening the reservation reads the detail and then its Dates and Manage screens.
       const interaction = '/api/analytics/interactions'
       await waitForReads(editReads)
       await expect.poll(() => journeyRequests.slice(beforeShow)).toContain(interaction)
       const reservationReads = journeyRequests.slice(beforeShow)
       await writeFile(testInfo.outputPath(`stay-host-parity-reservation-requests-${width}.json`), JSON.stringify(reservationReads, null, 2))
-      expect(reservationReads.slice().sort()).toEqual([...editReads, interaction].sort())
+      expect(reservationReads.slice().sort()).toEqual([detailRead, ...editReads, interaction].sort())
     }
     const record = page.locator('#dashboard-panel-booking-details')
     await expect(record.getByText(left, { exact: true })).toBeVisible()
     page.off('request', observeJourney)
-    const bookingId = reservationPath.split('/').at(-1)
-    // The observer starts at the tap, after Today's read-ahead. Entering the
-    // paired visit reads the detail once at either width. Revealing it on the
-    // phone must reuse that response, as checked separately above.
-    expect(journeyRequests.filter(path => {
-      const query = new URLSearchParams(path.split('?')[1])
-      return path.startsWith('/api/dashboard/catalog?') && query.get('booking') === bookingId && query.get('leaf') === 'detail'
-    })).toHaveLength(1)
-    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify(journeyRequests, null, 2))
+    // Count across the whole visit so a speculative request would also count.
+    const detailPath = resolveDashboardRoute(reservationPath)!.documentPath
+    // A wide screen reads it with its conversation, in one request that names both documents.
+    const detailReads = await page.evaluate(path => performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name))
+      .flatMap(url => [url.pathname + url.search, ...url.searchParams.getAll('path')])
+      .filter(url => url === path), detailPath)
+    expect(detailReads).toEqual([detailPath])
+    await writeFile(testInfo.outputPath(`stay-host-parity-reservation-journey-${width}.json`), JSON.stringify({ detailReads, journeyRequests }, null, 2))
 
-    await expect(record.getByText(left, { exact: true })).toBeVisible()
     // Check-in and checkout name the home's zone as Today does, never its offset.
     await expect(record.getByText(/\d{1,2}:\d{2}\s[AP]M Thailand Time$/)).toHaveCount(2)
     await expect(record.getByText(/GMT[+\u2212-]\d/)).toHaveCount(0)
@@ -1650,7 +1656,7 @@ test('dashboard document 404s render the existing Expo states and return actions
   await page.setViewportSize(EVIDENCE_PHONE)
   await page.emulateMedia({ colorScheme: 'light' })
   const unknown = '/dashboard/missing-e2e-workspace'
-  for (const path of [unknown, unknown + '/calendar', unknown + '/website/domains']) {
+  for (const path of [unknown, unknown + '/calendar', unknown + '/website/preferences/domains']) {
     expect((await page.goto(path))?.status()).toBe(404)
     await expect(page).toHaveURL(new URL(path, baseURL).href)
     await expect(page.locator(`#${DASHBOARD_PAYLOAD_ELEMENT}`)).toBeAttached()
@@ -1661,6 +1667,13 @@ test('dashboard document 404s render the existing Expo states and return actions
   await saveDashboardFixesEvidence(page, testInfo, 'dashboard-missing-business.png')
   await page.getByRole('button', { name: 'Your businesses' }).click()
   await expect(page).toHaveURL(new URL('/dashboard/select-organization', baseURL).href)
+
+  const preferences = `/dashboard/${tenant.slug}/website/preferences`
+  await page.goto(preferences)
+  await page.getByTestId('catalog-domains').click()
+  await expect(page).toHaveURL(new URL(`${preferences}/domains`, baseURL).href)
+  await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('website-preferences-domains-375.png') })
 
   const direct = await page.context().newPage()
   await direct.setViewportSize(EVIDENCE_PHONE)
@@ -1823,6 +1836,17 @@ test('a member refused a dashboard page returns to that business’s Today', asy
       await forbidden.getByRole('button', { name: 'Back', exact: true }).click()
       await expect(page).toHaveURL(new URL(`/dashboard/${tenant.slug}`, baseURL).href)
       await expect(page.getByTestId('today-title')).toBeVisible()
+
+      await changeRole('member')
+      const team = `/dashboard/${tenant.slug}/team`
+      expect((await page.goto(team))?.status()).toBe(200)
+      const otherMember = tenant.memberIds['user-e2e-demo-owner']!
+      const otherRow = page.getByTestId(`catalog-${otherMember}`)
+      await expect(otherRow).toBeVisible()
+      await expect(otherRow.and(page.getByRole('link'))).toHaveCount(0)
+      await saveDashboardFixesEvidence(page, testInfo, 'team-staff-directory-375.png')
+      await page.getByTestId(`catalog-${memberId}`).click()
+      await expect(page).toHaveURL(`${team}/${memberId}`)
     } finally {
       await changeRole('owner')
     }
@@ -3808,7 +3832,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
     const nightsEndpoint = '/api/dashboard/stay-homes/nights'
     const savedMinor = price * 10 ** digits
-    const savedPrice = formatMinorAmount(savedMinor, home.currency, 'en', 'compact')
+    const savedPrice = formatMinorAmount(savedMinor, home.currency, 'en', 'omit_whole_fraction')
     const refreshPath = `${summaryDocument}&include_calendar=true`
     const requests: string[] = []
     const seen = (request: import('@playwright/test').Request) => {
@@ -3872,13 +3896,14 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByTestId('catalog-minimum')).toContainText('3 nights')
     await setting.getByRole('button', { name: 'Done', exact: true }).click()
     await page.setViewportSize(EVIDENCE_PHONE)
-    // The title names the year unless it is the home's own current one.
-    const year = today.startsWith('2027') ? { en: '', fr: '' } : { en: ', 2027', fr: ' 2027' }
+    // The next 17 December: the title names its year unless it is the home's own current one.
+    const ranged = Number(today.slice(0, 4)) + (today.slice(5) < '12-17' ? 0 : 1)
+    const year = today.startsWith(String(ranged)) ? { en: '', fr: '' } : { en: `, ${ranged}`, fr: ` ${ranged}` }
     for (const [locale, expected] of [['en', 'Dec 17 – Dec 19' + year.en], ['fr', '17 déc. – 19 déc.' + year.fr]] as const) {
       await page.context().addCookies([{ name: 'blawby-language', value: locale, url: baseURL! }])
-      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: '2027-12-17', to: '2027-12-20' })}`)
+      await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify([ids[0]]), from: `${ranged}-12-17`, to: `${ranged}-12-20` })}`)
       await expect(page.locator('#dashboard-panel-stay-nights').getByRole('link', { name: expected, exact: true })).toBeVisible()
-      await expect(page.getByTestId('calendar-day-2027-12-17')).toBeInViewport()
+      await expect(page.getByTestId(`calendar-day-${ranged}-12-17`)).toBeInViewport()
       await page.screenshot({ path: testInfo.outputPath(`calendar-range-${locale}-375.png`) })
     }
     await page.context().addCookies([{ name: 'blawby-language', value: 'en', url: baseURL! }])
@@ -4229,6 +4254,20 @@ test.describe('dashboard pane hierarchy', () => {
     await expect(section.getByRole('link').filter({ hasText: 'Pepperoni' })).toBeVisible()
     expect(catalogReads).toEqual([])
     await testInfo.attach('menu-navigation-timing', { body: JSON.stringify({ viewport: PHONE, elapsed_ms: Date.now() - started, catalog_reads: catalogReads }), contentType: 'application/json' })
+
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    try {
+      await page.setViewportSize(WIDE)
+      const brooklyn = tenant.locations.brooklyn!
+      const west = tenant.locations['west-village']!
+      const catalog = `/dashboard/${tenant.slug}/products`
+      await open(page, catalog)
+      const card = page.getByTestId(`selector-item-menu-${brooklyn.id}`)
+      await expect(card).toContainText('3 sections')
+      await open(page, `${catalog}/menu?location_id=${west.id}`)
+      await expect(card).toContainText('3 sections')
+      await captureWholePage(page, testInfo.outputPath('menu-parity-scoped-section-count-1280.png'))
+    } finally { await release() }
   })
 
   test('a phone moves a dish through the initially opened Move dialog', async ({ page }, testInfo) => {
@@ -4522,7 +4561,7 @@ test.describe('dashboard pane hierarchy', () => {
         { channel: 'instagram', status: 'skipped', code: 'not_connected' },
       ] })
       await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts/${id}?publish_failure=instagram%3Anot_connected`)
-      await expect(editor.getByText('Instagram · Not published. Reconnect Instagram, then publish again.', { exact: false })).toBeVisible()
+      await expect(editor.getByText('Instagram · Not published. Connect Instagram, then publish.', { exact: false })).toBeVisible()
       await expect(editor.getByText('Published on Website', { exact: true })).toBeVisible()
       await expect(editor.getByRole('button', { name: 'Publish again', exact: true })).toHaveCount(0)
       await saveDashboardFixesEvidence(page, testInfo, 'website-post-partial-publish-375.png')
@@ -5462,6 +5501,7 @@ test.describe('dashboard pane hierarchy', () => {
       const tasksPanel = page.locator('#dashboard-panel-organization-tasks')
       const tasksBody = tasksPanel.getByTestId('tasks-body')
       await expect(tasksBody.getByTestId(`today-item:task:${id}`)).toBeVisible()
+      await expect(page).toHaveTitle(`Tasks · ${tenant.name}`)
       const fullTasksHeader = tasksPanel.getByTestId('tasks-header')
       const fullBack = tasksPanel.getByTestId('dashboard-navbar-back').filter({ visible: true })
       const strip = tasksPanel.getByTestId('task-kinds')
@@ -6036,8 +6076,7 @@ test('Unread changes in place, preserves loaded pages and excludes a known read 
   // The job is addressed to its cleaner, so it is not unread to the host signed in here.
   const clean = page.getByRole('link', { name: 'Clean up after Nadia’s group of 2', exact: true })
   const expectCleanRow = async () => {
-    await expect(clean.locator('[data-testid^="inbox-home:"]')).toHaveText('Cabin 60')
-    await expect(clean.locator('[data-testid^="inbox-when:"]')).toHaveText(`· ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
+    await expect(clean.locator('[data-testid^="inbox-about:"]')).toHaveText(`Cabin 60 · ${formatCalendarRange(nadia.check_in_date, nadia.check_out_date, 'en')}`)
     await expect(clean.locator('[data-testid^="inbox-name:"]')).toHaveText('Clean up after Nadia’s group of 2')
     await expect(clean.locator('[data-testid^="inbox-preview:"]')).toHaveText(`Checkout: ${formatCalendarDate(nadia.check_out_date, 'en', { month: 'short', day: 'numeric' })}, 11:00 AM`)
   }
@@ -6159,6 +6198,97 @@ test('a stay with no guest email asks for it in Today, and its check-in instruct
         const persisted = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })
         expect(persisted.status()).toBe(200)
         expect((await persisted.json()).booking.status).toBe('cancelled')
+      }
+    } finally { await release() }
+  }
+})
+
+test('a failed automatic message is marked in Messages, dismissed from its row and sent again', async ({ page, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const params = { org: tenant.slug }
+  const home = tenant.products['cabin-02']!
+  const locationApi = `/api/dashboard/locations/${tenant.locations.cove!.id}`
+  let phone: string | undefined
+  let template: { id: string; version: number } | undefined
+  let bookingId: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    await page.setExtraHTTPHeaders({ 'x-blawby-timezone': tenant.timezone })
+    await page.addLocatorHandler(page.getByTestId('notification-offer'), sheet => sheet.getByTestId('notification-dismiss').click())
+    const location = await page.request.get(locationApi, { params })
+    expect(location.status(), await location.text()).toBe(200)
+    phone = (await location.json()).location.phone as string
+    expect(phone).toBeTruthy()
+    const saved = await page.request.post('/api/dashboard/message-templates', { params, data: {
+      title: `Arrival phone ${Date.now()}`, body: 'Call {{contact_phone}} when you arrive.', schedule: { trigger: 'booking_received', delay_minutes: 0, product_ids: [home.id] },
+    } })
+    expect(saved.status(), await saved.text()).toBe(201)
+    template = (await saved.json()).template
+    const title = (await saved.json()).template.title as string
+    // With no phone to give, the message cannot be filled when it falls due.
+    const cleared = await page.request.patch(locationApi, { params, data: { phone: null } })
+    expect(cleared.status(), await cleared.text()).toBe(200)
+    const arrival = addLocalDays(localDateAt(new Date(), tenant.timezone), 20)
+    const created = await page.request.post('/api/dashboard/bookings', { params, data: {
+      product_id: home.id, check_in_date: arrival, check_out_date: addLocalDays(arrival, 1), guest_name: 'Nora Quinn', guest_email: 'nora.quinn@playwright.example',
+      adults: 1, children: 0, infants: 0, total_minor: 10_000, idempotency_key: crypto.randomUUID(),
+    } })
+    expect(created.status(), await created.text()).toBe(201)
+    bookingId = (await created.json()).booking.booking_id
+    const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })
+    expect(read.status()).toBe(200)
+    const conversationId = (await read.json()).booking.conversation_id as string
+    const status = async () => {
+      const response = await page.request.get('/api/dashboard/scheduled-guest-messages', { params: { ...params, product_id: home.id, limit: 100, offset: 0 } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { messages } = await response.json() as { messages: Array<{ booking_id: string; template_title: string; status: string }> }
+      return messages.find(item => item.booking_id === bookingId && item.template_title === title)?.status
+    }
+    await expect.poll(status, { timeout: 30_000 }).toBe('failed')
+    const messagesPath = `/dashboard/${tenant.slug}/messages`
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${messagesPath}?q=Nora`)
+      await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-inbox-${width}.png`) })
+      await page.getByTestId(`inbox-open:${conversationId}`).click()
+      await expect(page.getByTestId('conversation-not-delivered')).toContainText('Not delivered')
+      await page.screenshot({ path: testInfo.outputPath(`not-delivered-conversation-${width}.png`) })
+    }
+    await page.goto(`${messagesPath}?q=Nora`)
+    await page.getByTestId(`inbox-actions:${conversationId}`).click()
+    await page.getByRole('menuitem', { name: 'Dismiss', exact: true }).click()
+    await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId(`inbox-open:${conversationId}`)).toBeVisible()
+    await expect(page.getByTestId(`inbox-not-delivered:${conversationId}`)).toHaveCount(0)
+    const restored = await page.request.patch(locationApi, { params, data: { phone } })
+    expect(restored.status(), await restored.text()).toBe(200)
+    await page.goto(`${messagesPath}/${conversationId}`)
+    await page.getByTestId('conversation-not-delivered').getByRole('button').click()
+    await page.getByTestId('conversation-try-again').click()
+    await expect.poll(status, { timeout: 30_000 }).toBe('sent')
+    await expect(page.getByTestId('conversation-failed-send')).toHaveCount(0)
+  } finally {
+    try {
+      if (phone) {
+        expect((await page.request.patch(locationApi, { params, data: { phone } })).status()).toBe(200)
+        expect((await (await page.request.get(locationApi, { params })).json()).location.phone).toBe(phone)
+      }
+      if (template) {
+        const removed = await page.request.delete(`/api/dashboard/message-templates/${template.id}`, { params, data: { version: template.version } })
+        expect(removed.status(), await removed.text()).toBe(200)
+        expect((await page.request.get(`/api/dashboard/message-templates/${template.id}`, { params })).status()).toBe(404)
+      }
+      if (bookingId) {
+        const read = await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })
+        expect(read.status()).toBe(200)
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${bookingId}/cancel`, { params, data: { version: (await read.json()).booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+        expect((await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params })).json()).booking.status).toBe('cancelled')
       }
     } finally { await release() }
   }

@@ -9,7 +9,8 @@ import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbCl
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { bookingCharge } from '~/shared/booking-payment'
 import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
-import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, requireBookingConfig, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
+import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
+import { keepsBookedMember } from '~/server/utils/provider-allocation'
 import { readTimedBookingPrice } from '~/server/domain/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
 import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
@@ -87,7 +88,7 @@ const proposalSchema = z.object({
 })
 type Fields = z.infer<typeof fieldsSchema>
 type Proposal = z.infer<typeof proposalSchema>
-type Source = z.infer<typeof sourceSchema> & { version: number }
+type Source = z.infer<typeof sourceSchema> & { version: number; productKind: ProductKind }
 type ChangeEnv = CloudflareEnv
 
 async function sourceSummary(db: DbClient, thread: GuestThreadRow) {
@@ -141,7 +142,7 @@ async function loadSource(db: DbClient, thread: GuestThreadRow): Promise<Source>
     assignedMemberId: record.assigned_member_id, sessionId: booking.product_session_id,
     recordKind: 'booking', recordId: record.id, status: record.status, partySize: record.party_size,
     startsAt: record.starts_at, endsAt: record.ends_at, timezone: record.timezone,
-    locationId: record.location_id, productId: record.product_id,
+    locationId: record.location_id, productId: record.product_id, productKind: record.product_kind,
     version: record.version, partySizeIsMinimum: record.party_size_is_minimum, guest: { name, email, phone },
   }
 }
@@ -158,7 +159,7 @@ function attorneyEligibility(organizationId: string, memberId: string | null): B
   return { query: "EXISTS (SELECT 1 FROM member m JOIN user u ON u.id=m.userId JOIN member_scheduling ms ON ms.member_id=m.id AND ms.organization_id=m.organizationId WHERE m.id=? AND m.organizationId=? AND u.emailVerified=1 AND ms.public_approved=1 AND length(trim(ms.public_name))>0)", params: [memberId, organizationId] }
 }
 
-interface Destination { assignedMemberId: string | null; locationId: string | null; title: string; label: string; date: string; time: string; startsAt: string; timezone: string; endsAt: string; claim: (bookingId: string, now: string, writeGuard?: BatchQuery) => Promise<BatchQuery[]> }
+interface Destination { productKind: ProductKind; assignedMemberId: string | null; locationId: string | null; title: string; label: string; date: string; time: string; startsAt: string; timezone: string; endsAt: string; claim: (bookingId: string, now: string, writeGuard?: BatchQuery) => Promise<BatchQuery[]> }
 
 /**
  * Check that the proposed target can actually take this party, and return the
@@ -181,13 +182,14 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
   // A class moves within its own sessions; a table to any seating of the business's tables.
   if (!productId || !targetProduct || (productId !== before.productId && !(targetProduct.kind === 'table' && targetProduct.source_kind === 'table'))) throw new HTTPError({ statusCode: 409, message: 'That session is not open for booking' })
   const now = new Date().toISOString()
-  const resolved = await resolveBookingSession(db, { env, organizationId: thread.organization_id, productId, sessionId: after.product_session_id, actorId, now })
-  const target = resolved.session
+  const resolved = await resolveBookingSession(db, { env, organizationId: thread.organization_id, productId, sessionId: after.product_session_id, actorId, now, replacingBookingId: before.recordId })
+  const { session: target, config } = resolved
   const service = targetProduct.kind === 'service'
-  const config = await requireBookingConfig(db, thread.organization_id, productId)
+  const keepsMember = keepsBookedMember(targetProduct.kind)
+  const assignedMemberId = keepsMember ? before.assignedMemberId : config.assigned_member_id
   const partyRefusal = partySizeRefusal(config, after.party_size)
   if (partyRefusal) throw new HTTPError({ statusCode: 409, message: partyRefusal, data: { code: 'party_size_unavailable', field: 'party_size' } })
-  const eligibility = attorneyEligibility(thread.organization_id, config.assigned_member_id)
+  const eligibility = attorneyEligibility(thread.organization_id, assignedMemberId)
   if (service && !await queryFirst(db, `SELECT 1 WHERE ${eligibility.query}`, eligibility.params)) throw new HTTPError({ statusCode: 409, message: 'The attorney needs a verified account and an approved public profile' })
   const allocation = await sessionAllocationPredicate(db, { env, organizationId: thread.organization_id, productId, sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, now, resolved, preview: true })
   if (!await queryFirst(db, `SELECT 1 WHERE ${allocation.query}`, allocation.params)) throw new HTTPError({ statusCode: 409, message: service ? 'The proposed consultation time or attorney is no longer available' : 'That session filled up or is no longer available' })
@@ -221,20 +223,22 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
     ? await queryFirst<{ title: string }>(db, 'SELECT title FROM business_locations WHERE id = ? AND organization_id = ?', [target.location_id, thread.organization_id])
     : null
   return {
-    assignedMemberId: config.assigned_member_id, locationId: target.location_id, title: location?.title ?? '',
+    productKind: targetProduct.kind, assignedMemberId, locationId: target.location_id, title: location?.title ?? '',
     startsAt: target.starts_at, endsAt: target.ends_at, timezone: target.timezone, ...localParts(target.starts_at, target.timezone),
     // The same Booking moves under the shared allocation predicate. Exclude
     // its existing allocation; a full destination leaves the record unchanged.
     claim: async (bookingId, now, writeGuard) => {
       const guarded: BatchQuery = { query: `product_session_id = ? AND party_size = ? AND status = ? AND version = ?
-        AND starts_at=? AND ends_at=? AND timezone=? AND location_id IS ?
+        AND starts_at=? AND ends_at=? AND timezone=? AND location_id IS ? ${keepsMember ? 'AND assigned_member_id IS ?' : ''}
         AND EXISTS (SELECT 1 FROM product_sessions target WHERE target.id=? AND target.organization_id=? AND target.starts_at=? AND target.ends_at=? AND target.timezone=? AND target.location_id IS ?)
         AND EXISTS (SELECT 1 FROM product_booking_configs target_config WHERE target_config.organization_id=bookings.organization_id AND target_config.product_id=? AND target_config.assigned_member_id IS ? AND target_config.scheduling_mode=?)
         AND (${service ? eligibility.query : '1'}) AND (${writeGuard?.query ?? '1'})`,
-        params: [before.sessionId, before.partySize, before.status, before.version, before.startsAt, before.endsAt, before.timezone, before.locationId, target.id, thread.organization_id, target.starts_at, target.ends_at, target.timezone, target.location_id, productId, config.assigned_member_id, config.scheduling_mode, ...(service ? eligibility.params! : []), ...(writeGuard?.params ?? [])] }
+        params: [before.sessionId, before.partySize, before.status, before.version, before.startsAt, before.endsAt, before.timezone, before.locationId,
+          ...(keepsMember ? [assignedMemberId] : []), target.id, thread.organization_id, target.starts_at, target.ends_at, target.timezone, target.location_id,
+          productId, config.assigned_member_id, config.scheduling_mode, ...(service ? eligibility.params! : []), ...(writeGuard?.params ?? [])] }
       const move = await sessionMoveQuery(db, {
         env, bookingId, organizationId: thread.organization_id, fromProductId: before.productId!, productId, productVariantId: variantId,
-        sessionId: target.id, partySize: after.party_size, replacingBookingId: before.recordId, writeGuard: guarded, resolved, totalMinor: total,
+        sessionId: target.id, partySize: after.party_size, writeGuard: guarded, resolved, totalMinor: total,
         requireUndecided: { requestId: thread.id, organizationId: thread.organization_id, decisionDedupeKey: decisionDedupeKey ?? '' }, now,
       })
       // A deposit booking's balance as the move leaves it: its new total, due on its new day, open while any is owed.
@@ -249,6 +253,7 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
 
 /** The booking's own location and the one it would move to are both within the member's reach. */
 async function assertChangeLocations(db: DbClient, env: CloudflareEnv, membership: NonNullable<Awaited<ReturnType<typeof resolveOrganizationMembership>>>, before: Source, afterLocationId: string | null): Promise<void> {
+  if (keepsBookedMember(before.productKind) && before.locationId === afterLocationId && before.assignedMemberId === membership.memberId) return
   for (const locationId of new Set([before.locationId, afterLocationId].filter((value): value is string => Boolean(value)))) {
     await assertResourceAccess(db, { ...memberAccessPrincipal(membership, { env }), resourceLocationId: locationId })
   }
@@ -438,6 +443,8 @@ export async function deliverBookingChange(env: CloudflareEnv, event: Extract<Do
     }
   }
   await reconcileConversationTasks(db, thread.id)
+  // The task of a change the business proposed closes when the proposal expires: the wake reads when that is.
+  if (status === 'requested') await scheduleBusinessWake(env, thread.organization_id, 'delivery_expiry', Date.now())
   if (status === 'accepted' || status === 'declined') {
     if (!entry.payload_json) throw new Error('A booking change answer has no recorded payload')
     const answered = JSON.parse(entry.payload_json) as { booking_id?: unknown }
@@ -539,6 +546,43 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
   })
 }
 
+/**
+ * A booking given to another member: the person who takes it, and its former person while they are still a member, are told through the
+ * alert an accepted change sends. The client is not emailed, as no client message exists for a change of person alone.
+ */
+export async function deliverBookingHandover(env: CloudflareEnv, event: Extract<DomainEvent, { type: 'booking.handover' }>): Promise<void> {
+  const db = env.DB
+  const record = await readBookedRecord(db, event.organization_id, event.booking_id)
+  if (!record?.conversation_id) throw new Error(`Handed-over booking ${event.booking_id} has no conversation`)
+  // A later handover of the same booking sends its own alert.
+  if (record.assigned_member_id !== event.to_member_id) return
+  const thread = await getGuestRequest(db, record.conversation_id, event.organization_id, 'booking')
+  const guestName = thread?.payload.guest.name
+  if (!thread || !guestName) throw new Error(`Handed-over booking ${event.booking_id} has no client conversation`)
+  const [organization, location, presentation, afterName] = await Promise.all([
+    queryFirst<{ name: string; vertical: string }>(db, 'SELECT name, vertical FROM organization WHERE id = ?', [event.organization_id]),
+    record.location_id ? queryFirst<{ title: string }>(db, 'SELECT title FROM business_locations WHERE id = ? AND organization_id = ?', [record.location_id, event.organization_id]) : null,
+    bookingPresentation(db, thread),
+    assignedMemberName(db, event.organization_id, event.to_member_id),
+  ])
+  if (!organization) throw new Error(`Handed-over booking ${event.booking_id} has no organization`)
+  const label = getVerticalCopy(organization.vertical, 'en').assigneeLabel
+  const at = localParts(record.starts_at, record.timezone)
+  const current = { date: at.date, time: at.time, nights: null, total: null, partySize: presentation.formatCount(record.party_size), location: location?.title || 'Online', assignee: event.from_name }
+  const requested = { ...current, assignee: afterName }
+  await notifyBookingChangeOwner(env, db, {
+    organizationId: event.organization_id, organizationName: organization.name, vertical: organization.vertical,
+    threadId: thread.id, submissionType: 'booking', submissionId: thread.id, bookingId: record.id, locationId: record.location_id,
+    eventKey: `booking-handover:${record.id}:${event.version}`,
+    assignment: { beforeMemberId: event.from_member_id, beforeName: event.from_name, afterMemberId: event.to_member_id, afterName, label },
+    change: {
+      recordKind: presentation.noun, offering: record.product_name, channel: null, guestName, requestedBy: { kind: 'business', name: null }, status: 'changed',
+      assigneeLabel: label, current, requested,
+      differences: occurrenceChangeDifferences(current, requested, { party: presentation.partyLabel, assignee: label }),
+    },
+  })
+}
+
 /** A proposal is an immutable fact in the existing conversation, not a second booking record. */
 export async function requestBookingChange(db: DbClient, env: CloudflareEnv, thread: GuestThreadRow, actorUserId: string, body: unknown, idempotencyKey: string) {
   const parsed = changeInputSchema.safeParse(body)
@@ -614,7 +658,7 @@ export async function moveBooking(db: DbClient, env: CloudflareEnv, thread: Gues
   const parsed = changeInputSchema.safeParse(body)
   if (!parsed.success) throw new HTTPError({ statusCode: 400, message: 'Valid change details and the booking version are required' })
   const before = await loadSource(db, thread)
-  if (before.productId && await queryFirst(db, "SELECT 1 FROM products WHERE id=? AND organization_id=? AND kind='service'", [before.productId, thread.organization_id])) {
+  if (before.productKind === 'service') {
     return requestBookingChange(db, env, thread, actor.userId, parsed.data, idempotencyKey)
   }
   const summary = await sourceSummary(db, thread)
@@ -699,12 +743,11 @@ async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.in
  * presentation reads. `conversation` is SQL for the conversation's id.
  */
 export function pendingBookingChangeQueries(conversation: string, now: string): BatchQuery[] {
-  const proposal = (columns: string) => latestBookingChangeQuery(conversation, columns, now)
-  const input = proposal(`owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
+  const input = latestBookingChangeQuery(conversation, `owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
     json_extract(proposal.payload_json, '$.after.product_session_id') AS after_session_id, json_extract(proposal.payload_json, '$.afterLocationId') AS after_location_id,
     json_extract(proposal.payload_json, '$.before.locationId') AS before_location_id, json_extract(proposal.payload_json, '$.before.assignedMemberId') AS before_member_id,
     json_extract(proposal.payload_json, '$.afterAssignedMemberId') AS after_member_id`)
-  return [proposal(`proposal.id, proposal.payload_json, owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale`), changeFactsQuery(input)]
+  return [latestBookingChangeQuery(conversation, `proposal.id, proposal.payload_json, owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale`, now), changeFactsQuery(input)]
 }
 
 /** The terms of the pending change from `pendingBookingChangeQueries`' rows, or null when the latest proposal is not pending. */
@@ -742,6 +785,7 @@ export async function respondToBookingChange(db: DbClient, env: ChangeEnv, input
     if (!['pending', 'confirmed'].includes(current.status)) throw new HTTPError({ statusCode: 409, message: 'This booking can no longer be changed' })
     const destination = input.decision === 'accept' ? await validateDestination(db, env, thread as GuestThreadRow, current, proposal.after, thread.user_id ?? 'system', resultId) : null
     if (destination && (destination.label !== proposal.afterLabel || (proposal.afterStartsAt && destination.startsAt !== proposal.afterStartsAt) || (proposal.afterEndsAt && destination.endsAt !== proposal.afterEndsAt) || (proposal.afterTimezone && destination.timezone !== proposal.afterTimezone) || (proposal.afterLocationId !== undefined && destination.locationId !== proposal.afterLocationId))) throw new HTTPError({ statusCode: 409, message: 'The proposed time has changed. Ask the business for a new change request.' })
+    if (destination && keepsBookedMember(destination.productKind) && proposal.afterAssignedMemberId !== undefined && destination.assignedMemberId !== proposal.afterAssignedMemberId) throw new HTTPError({ statusCode: 409, message: 'The proposed booking has changed. Ask the business for a new change request.' })
     const id = crypto.randomUUID()
     const now = new Date().toISOString()
 

@@ -20,6 +20,7 @@ import type { AccountPane, AccountSession } from '~/server/utils/dashboard-conte
 import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel } from '~/utils/timezone'
 import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { presentProductSql, type BatchQuery } from '~/server/db'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS, type NotificationCategorySetting } from '~/shared/notification-categories'
@@ -174,7 +175,7 @@ export function accountAvailabilityScreen(
     billing: planUpgradeLabel(planFeature('calendar_sync').plan, locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
   }, {
-    lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
+    lead: t('busy_on_your_calendar_booked_out_on_your_website'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
     ...(organization.canManageBilling ? { billing_to: planUpgradeDestination(`/dashboard/${encodeURIComponent(organization.slug)}`, planFeature('calendar_sync').plan) } : {}),
   })
@@ -187,7 +188,7 @@ export function memberProfilePlan(organization: string | { sql: string }, member
   const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
     (SELECT MIN(k.starts_at) FROM bookings k JOIN product_booking_configs c ON c.organization_id = k.organization_id AND c.product_id = k.product_id
       JOIN products p ON p.organization_id = k.organization_id AND p.id = k.product_id
-      WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
+      WHERE ${bookingAssignedMemberSql('k', 'c.assigned_member_id', 'p.kind')} = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id AND EXISTS (SELECT 1 FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id AND ${presentProductSql('p')})
     LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'

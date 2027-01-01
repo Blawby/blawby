@@ -104,7 +104,7 @@ export function checkoutAttemptQuery(organization: string | BatchQuery, idempote
       a.surcharge_basis_points
     FROM payments p LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id
     LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id
-    LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id AND a.stripe_account_id=p.stripe_account_id AND a.livemode=p.livemode
+    LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id
     WHERE p.idempotency_key=${key.query} AND p.organization_id=${scope.query}`,
     params: [new Date().toISOString(), ...key.params, ...scope.params ?? []] }
 }

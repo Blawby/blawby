@@ -15,6 +15,9 @@ const PRIVATE_ROUTE_PREFIXES = [
   '/oauth/',
 ]
 
+// A tenant's pay page wears the platform theme, in any language; its error page wears the tenant's.
+const PAY_PAGE = /^\/(?:[^/]+\/)?pay\/[^/]+$/
+
 const isPrivateRoute = (path: string) =>
   PRIVATE_ROUTE_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))
 
@@ -27,7 +30,7 @@ function addStylesheetPreload(response: Response, event: HTTPEvent) {
 
   const context = (request.context ?? {}) as Record<string, unknown>
   const organization = context.organization as { vertical?: string | null } | undefined
-  const href = publicSurfaceStylesheetForRequest({
+  const href = response.ok && PAY_PAGE.test(path) ? '/_nuxt/surfaces/platform-app.css' : publicSurfaceStylesheetForRequest({
     pathname: path,
     tenantType: context.tenantType as string | undefined,
     themeId: context.themeId as string | undefined,

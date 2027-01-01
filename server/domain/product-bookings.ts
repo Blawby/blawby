@@ -11,7 +11,7 @@ import { notifyBookingCreated, raiseSettledFailures } from '~/server/utils/notif
 import { measurementOutcome, readPageEventId, readWebsiteSource, recordOrganizationConversionEvent } from '~/server/utils/organization-conversions'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
 import { toE164 } from '~/utils/phone'
-import { addLocalDays } from '~/utils/timezone'
+import { addLocalDays, formatTimestampWithZone } from '~/utils/timezone'
 import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { bookingCharge } from '~/shared/booking-payment'
@@ -50,6 +50,10 @@ import { assertCanOperateBookingProduct, assignedMemberSql, BATCH_VIEWER, member
 import type { dashboardMemberQuery } from '~/server/utils/dashboard-context'
 import { conversationMemberSql, CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
+import { acceptsPublicConsultationBookings } from '~/server/utils/professional-services'
+
+const CONSULTATION_BOOKING_UNAVAILABLE = 'Contact the office to request a consultation.'
 
 export interface BookingCreationContext {
   organizationId: string
@@ -164,7 +168,10 @@ function timedBookingPriceTerms<T extends Pick<ResolvedBookingSession, 'session'
   const price = timedBookingPriceFrom(prices, { variantId: variant.id, currency: input.currency, locationId: resolved.session.location_id, now: input.now })
   if (!price) return { failure: creationResult({ error: 'A current one-time price is required for this offering', code: 'price_unavailable' }, { status: 409 }) }
   const requiresPayment = partyPaysOnline(config, partySize) && price.unit_amount > 0
-  return { resolved, config, variant, price, requiresPayment, policy: bookingPolicy(config, price) }
+  const policy = bookingPolicy(config, price)
+  // Paid online, the payment holds the price; otherwise the frozen terms are the only place it is kept.
+  if (!requiresPayment && price.unit_amount > 0) policy.price = { unit_amount: price.unit_amount, currency: price.currency, basis: config.payment_basis }
+  return { resolved, config, variant, price, requiresPayment, policy }
 }
 
 function throwQuoteFailure(failure: ReturnType<typeof creationResult>): never {
@@ -182,7 +189,7 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
   const now = new Date()
   const billing = prepareOrganizationPlan({ sql: '(SELECT organization_id FROM viewer)' }, now)
   const viewer: BatchQuery = {
-    query: `SELECT o.id AS organization_id, o.default_currency, p.* FROM organization o CROSS JOIN (${offering.query}) p
+    query: `SELECT o.id AS organization_id, o.default_currency, o.consultation_settings_json, p.* FROM organization o CROSS JOIN (${offering.query}) p
       WHERE o.id = ${organization.query} AND o.status = 'active'`,
     params: [...offering.params ?? [], ...organization.params ?? []],
   }
@@ -197,11 +204,14 @@ export function preparePublicTimedQuote(organization: BatchQuery, input: TimedQu
   return { queries, read }
 
   async function read(env: CloudflareEnv, organizationId: string, [offeringRows, subscription, ...rows]: D1Result[]) {
-    const offering = offeringRows?.results[0] as (BookingOffering & { organization_id: string; default_currency: string }) | undefined
+    const offering = offeringRows?.results[0] as (BookingOffering & { organization_id: string; default_currency: string; consultation_settings_json: string | null }) | undefined
     if (!offering || offering.organization_id !== organizationId) throw new HTTPError({ statusCode: 404, message: 'Product not found' })
     if (offering.kind === 'stay') return { unit: 'nights' as const, productId: offering.id }
     if (selection.failure) throwQuoteFailure(selection.failure)
     if (offering.unit !== 'slot' || offering.on_sale !== 1) throw new HTTPError({ statusCode: 404, message: 'Product not found' })
+    if (offering.kind === 'service' && !acceptsPublicConsultationBookings(offering.consultation_settings_json)) {
+      throw new HTTPError({ statusCode: 409, message: CONSULTATION_BOOKING_UNAVAILABLE })
+    }
     if (offering.order_url) throw new HTTPError({ statusCode: 409, message: 'Book this product on its configured external website.', data: { external_url: offering.order_url } })
     const facts = timedBookingFrom(rows.slice(0, 3))
     const time = now.toISOString()
@@ -284,7 +294,7 @@ export async function notifyProductBookingCreated(env: CloudflareEnv, db: DbClie
 }
 
 type BookingOrganization = { id: string; slug: string; default_currency: string; vertical: string | null; source_locale: string | null;
-  locale_status: string | null }
+  locale_status: string | null; consultation_settings_json: string | null }
 
 type BookingReplay = { id: string; status: string; fingerprint: string | null; completed: number | null; creation_status: string | null; product_session_id: string; product_variant_id: string; party_size: number }
 
@@ -307,7 +317,7 @@ export function prepareBookingCreation(organization: BatchQuery, input: {
 }, membership: BatchQuery | null, includeStayHome: boolean) {
   const offeringQuery = bookingOfferingQuery(organization, input)
   const organizationQuery: BatchQuery = { query: `
-    SELECT o.id, o.slug, o.default_currency, o.vertical, source.locale AS source_locale, source.status AS locale_status
+    SELECT o.id, o.slug, o.default_currency, o.vertical, o.consultation_settings_json, source.locale AS source_locale, source.status AS locale_status
     FROM organization o LEFT JOIN organization_locales source ON source.organization_id=o.id AND source.is_source=1
     WHERE o.id=${organization.query} AND o.status='active'`, params: organization.params }
   const selection = readTimedSelection(input.body)
@@ -491,6 +501,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   const translatedLocale = usesSourceLocale || (await assertPublicOrganizationLanguage(db, organizationId, locale)).source ? null : locale
   const product = offering
   if (!product || product.unit !== 'slot' || product.on_sale !== 1) return creationResult({ error: 'Product not found' }, { status: 404 })
+  if (!operator && product.kind === 'service' && !acceptsPublicConsultationBookings(organization.consultation_settings_json)) {
+    return creationResult({ error: CONSULTATION_BOOKING_UNAVAILABLE }, { status: 409 })
+  }
   if (!operator && product.order_url) return creationResult({ error: 'Book this product on its configured external website.', external_url: product.order_url }, { status: 409 })
   // A restaurant calls a table's guest when plans change, so a table booking needs a phone number.
   if (product.kind === 'table' && !normalizedGuestPhone) return creationResult({ error: 'Please enter your phone number.' }, { status: 400 })
@@ -639,7 +652,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
   // committed result: a guest told a confirmed submission failed would submit again.
   raiseSettledFailures('booking follow-up', `bookingId ${threadId}`, followUps.slice(0, 1),
     ['enqueue booking creation delivery'])
-  const whenLabel = new Intl.DateTimeFormat(locale, { timeZone: record.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(record.starts_at)) + (record.location_id === null ? ` (${record.timezone})` : '')
+  const whenLabel = record.location_id === null
+    ? formatTimestampWithZone(record.starts_at, locale, record.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : new Intl.DateTimeFormat(locale, { timeZone: record.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(record.starts_at))
   const measurement = measurementOutcome(followUps[1]!)
   const quotedValueOf = (result: PromiseSettledResult<unknown>) => result.status === 'fulfilled' ? (result.value as { quotedValue: unknown }).quotedValue : null
 
@@ -801,8 +816,8 @@ export interface BookedRecordInRange {
   total_minor: number | null
   monthly_rate_minor: number | null
   currency: string | null
-  /** Recorded payments and captured online payments, net of refunds, in the booking's currency. */
-  paid_minor: number
+  /** Recorded payments and captured online payments, net of refunds, in the booking's currency; a summary reads `offline_payments_json` and `online_payments_json` instead. */
+  paid_minor?: number
   /** Additional inputs for the calendar's `bookingDues` calculation. */
   created_at?: string
   deposit_minor?: number | null
@@ -846,6 +861,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   includeStaySegments?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
   calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
+  /** Only bookings of a session: a calendar that draws no stay reads none, nor what only a stay has. */
+  timedOnly?: boolean;
   /** Whether each record names its session's conversation the viewer answers; the agenda does not draw it. */
   sessionConversations?: boolean;
   /**
@@ -855,13 +872,14 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
    */
   days?: { slots: boolean; locationId?: string; search?: string };
 }): BatchQuery {
-  const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
-    AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
+  const assignee = bookingAssignedMemberSql('b', 'c.assigned_member_id')
+  const assigned = `(${range.includeAssignedStays || range.timedOnly ? '1' : 'b.product_session_id IS NOT NULL'}
+    AND ${assignedMemberSql('b', viewer.user, assignee)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
   const known = `(${viewer.organizationWide} = 1 OR ${assigned}${viewer.role ? ` OR ${listingGrantSql('b.organization_id', 'b.product_id', viewer.member, 'details', viewer.role)}` : ''})`
   // A homes calendar draws a moved stay at each home it was at, so there a cleaner of a home the guest slept at reads the stay too.
   const drawsMoves = Boolean(range.calendarHomes && range.includeCalendarGrants)
   const cleans = (product: string) => listingGrantSql('b.organization_id', product, viewer.member, 'cleaning_calendar', viewer.role!)
-  const cleaning = (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
+  const cleaning = !range.timedOnly && (range.includeCleaningCalendar || (range.includeCalendarGrants && !range.search)) && viewer.role
     ? `(b.product_session_id IS NULL AND ${drawsMoves ? `(${cleans('b.product_id')} OR (${roleMatchesSql(viewer.role, cleaningCalendarRoles)}
         AND EXISTS (SELECT 1 FROM stay_nights slept WHERE slept.booking_id = b.id AND slept.product_id <> b.product_id AND ${cleans('slept.product_id')})))` : cleans('b.product_id')})`
     : '0'
@@ -941,10 +959,11 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   const workspaceSummary = range.includePayments === 'summary' || range.includePayments === 'timed-summary'
   const readsMoney = management && range.includePayments === 'timed-summary'
     ? `${management} AND b.product_session_id IS NOT NULL AND b.status <> 'pending'` : management
-  const paid = readsMoney ? `CASE WHEN ${readsMoney} THEN
+  // A summary carries the receipts themselves, so their sum is not read beside them.
+  const paid = workspaceSummary ? '' : `, ${readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
-    ELSE 0 END` : '0'
+    ELSE 0 END` : '0'} AS paid_minor`
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''
   const ledger = readsMoney ? `, ${stayMoneyColumns('b', readsMoney)}` : ''
@@ -978,9 +997,10 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
            ${homes ? `AND (${homes.includeTimed ? 'b.product_session_id IS NOT NULL OR ' : ''}(b.product_session_id IS NULL AND (b.product_id IN (${homes.query})
              -- A guest moved off one of these homes partway through a stay left their slept nights on it, the last of them the night before the first morning shown.
              OR b.id IN (SELECT moved_night.booking_id FROM stay_nights moved_night WHERE moved_night.product_id IN (${homes.query}) AND moved_night.date >= ? AND moved_night.date <= ?))))` : ''}
+           ${range.timedOnly ? 'AND b.product_session_id IS NOT NULL' : ''}
            ${range.organizationId ? 'AND b.organization_id = ?' : ''}
            ${range.timedLocationId ? 'AND (b.product_session_id IS NULL OR b.location_id = ?)' : ''}
-           ${range.assignedMemberId ? 'AND b.product_session_id IS NOT NULL AND c.assigned_member_id = ?' : ''}
+           ${range.assignedMemberId ? `AND b.product_session_id IS NOT NULL AND ${assignee} = ?` : ''}
          LIMIT -1) k
       CROSS JOIN bookings b ON b.rowid = k.booking_rowid`
   const recordParams = [...when.params, ...homes ? [...homes.params ?? [], ...homes.params ?? [], range.from ? addLocalDays(range.from, -1) : '', range.to ?? ''] : [], ...[range.organizationId, range.timedLocationId, range.assignedMemberId].filter((value): value is string => Boolean(value))]
@@ -999,26 +1019,26 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
       params: [...recordParams, ...days.locationId ? [days.locationId] : [], ...match?.params ?? []],
     }
   }
+  const location = range.timedOnly ? 'b.location_id' : 'COALESCE(b.location_id, sc.location_id)'
   return {
     query: `SELECT b.id, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
-        ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
+        ${range.guest || range.timedOnly ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, ${location} AS location_id, l.title AS location_title,
         b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone, b.party_size, ${calendarGuestName} AS guest_name,
         ${readable('(SELECT u.image FROM user u WHERE u.id = r.user_id)')} AS guest_image_url, b.owner, b.channel,
-        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.total_minor, b.monthly_rate_minor,
-        CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency,
-        ${paid} AS paid_minor${dues}${ledger},
+        ${range.includeOverbooking ? `${overbookedStaySql('b')} AS overbooked, ` : ''}${range.includeStaySegments === false || range.timedOnly ? '' : `CASE WHEN b.product_session_id IS NULL${drawsMoves ? '' : ` AND (k.viewer_known OR ${calendar} OR NOT ${cleaning})`} THEN ${staySegmentsSql('b')} END AS segments_json, `}b.total_minor, b.monthly_rate_minor,
+        CASE WHEN b.total_minor IS NULL THEN org.default_currency ELSE b.currency END AS currency${paid}${dues}${ledger},
         ${workspaceSummary ? '' : `b.organization_id, org.name AS organization_name, org.vertical, b.adults, b.children, b.party_size_is_minimum, b.version,
-        c.assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
-          WHERE m.id = c.assigned_member_id AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
+        ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AS assigned_member_id, (SELECT ${MEMBER_NAME_SQL} FROM member m JOIN user u ON u.id = m.userId LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+          WHERE m.id = ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AND m.organizationId = b.organization_id) AS assigned_member_name, `}r.id AS conversation_id,
         ${conversationMemberSql('r', viewer.user, 'booking')} AS viewer_seated, ${range.guest ? '1' : 'k.viewer_known'} AS viewer_can_read_details${range.sessionConversations === false ? '' : `,
         ${range.guest ? 'NULL' : `(SELECT sc.id FROM conversations sc WHERE sc.organization_id = b.organization_id AND sc.kind = 'session'
-          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user)})`} AS session_conversation_id`}${turnover?.sql ?? ''}
+          AND sc.product_session_id = b.product_session_id AND ${conversationMemberSql('sc', viewer.user, 'session')})`} AS session_conversation_id`}${turnover?.sql ?? ''}
       ${records}
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id
       ${workspaceSummary ? '' : 'LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id'}
-      LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
-      LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
+      ${range.timedOnly ? '' : 'LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id'}
+      LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = ${location}
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
      ${range.guest ? '' : `WHERE (k.viewer_known OR ${calendar} OR ${cleaning})
        ${cleaningMatch ? `AND CASE WHEN k.viewer_known THEN 1 ELSE ${cleaningMatch.sql} END` : ''}`}

@@ -121,7 +121,7 @@ const onlinePaidIs = (organizationId: string, bookingId: string, payments: reado
   params: [payments.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0), organizationId, bookingId],
 })
 
-/** Wake the same business outbox at the start of a month, even when the host collects rent outside Blawby. */
+/** Prepare the new rent month even when the host collects rent outside Blawby. */
 export async function maintainOngoingRent(db: DbClient, env: CloudflareEnv, organizationId: string, now: string): Promise<string | null> {
   const bookings = await queryAll<{ id: string; timezone: string }>(db, `SELECT id,timezone FROM bookings
     WHERE organization_id=? AND status='confirmed' AND owner='app' AND channel='direct' AND product_session_id IS NULL

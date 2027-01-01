@@ -3,6 +3,7 @@ import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../.
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
 import { useMessage } from './ink'
+import { useDeadline } from '../deadline'
 
 export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'served' | 'revalidate' | 'unreadable'> & { endpoint: string }
 
@@ -131,12 +132,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
     }
   }, [subscribeRefresh, refresh, reload, visit])
   useEffect(() => { setFailure(undefined) }, [endpoint])
-  const refreshSeconds = raw?.refresh_interval_seconds ?? raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
-  useEffect(() => {
-    if (!refreshSeconds) return
-    const timer = setInterval(() => void reload(), refreshSeconds * 1000)
-    return () => clearInterval(timer)
-  }, [refreshSeconds, reload])
+  useDeadline(raw?.stale_at, () => void reload())
 
   return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, saveAndRead, left, edit }
 }

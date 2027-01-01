@@ -309,7 +309,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
-          labels: { previous: text('previous_week'), next: text('next_week'), previous_month: text('previous_month'), next_month: text('next_month'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
+          labels: { previous: text('previous_week'), next: text('next_week'), previous_month: text('previous_month'), next_month: text('next_month'), today: text('today'), blocked: text('blocked'), closed: platformText(locale, 'cms_semantics.business_closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
             empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), empty_image: params.q ? '/images/empty-states/search-empty.webp' : '/images/empty-states/locations.webp', retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places'), selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }) },
           locale,

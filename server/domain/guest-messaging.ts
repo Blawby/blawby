@@ -1,17 +1,23 @@
-import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, messageHomesQuery, requireHomeVariables, type GuestMessageBooking, type MessageHomeRow } from './guest-message-variables'
+import { GUEST_MESSAGE_VARIABLE_GROUPS, guestMessageBookingJoinsSql, guestMessageBookingJsonSql, guestMessageVariables, messageHomesQuery, renderSocialReply, requireHomeVariables, type GuestMessageBooking, type MessageHomeRow, type GuestMessageVariable } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { BATCH_VIEWER, conversationBookingDetailsSql, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { AIRBNB_SUPPORT_CONVERSATION_SQL, assertConversationAccess, conversationMemberSql, type ConversationRow } from '~/server/domain/conversations'
+import { AIRBNB_SUPPORT_CONVERSATION_SQL, assertConversationAccess, conversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { publicTenantVisibilitySql } from '~/server/utils/public-base'
+import { resolvePublicPageIdentity } from '~/server/utils/pageview-tracking'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/server/domain/requests'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
 import { platformText } from '~/shared/platform-locales'
-import { CHECK_IN_MESSAGE_TITLE, isScheduledCancellationCode, scheduledCancellationReason, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { BOOKING_SCHEDULE_SQL, CHECK_IN_MESSAGE_TITLE, commentHasKeyword, INSTAGRAM_MESSAGE_BYTES, isScheduledCancellationCode, isSocialReplySchedule, scheduledCancellationReason, messageListPage, messageText, messagingError, parseGuestMessageSchedule, SCHEDULE_LIMITS, type BookingMessageSchedule, type GuestMessageSchedule, type MessageListQuery, type SocialReplyProvider } from './guest-message-schedule'
+import { operationDedupeKey, sendScheduledGuestReply } from './guest-threads/operations'
+import { isDeliverySent } from './guest-threads/deliveries'
+import type { GuestThreadDeliveryStatus } from './guest-threads/types'
 import { planTemplateMessages, planUnreachableStays, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
@@ -75,6 +81,13 @@ export function templateSchedule(row: MessageTemplateRow): GuestMessageSchedule 
   return schedule
 }
 
+/** A template the booking planner sends: a schedule around bookings, or none. An Instagram or Facebook reply is never planned. */
+export function bookingSchedule(row: MessageTemplateRow): BookingMessageSchedule | null {
+  const schedule = templateSchedule(row)
+  if (schedule && isSocialReplySchedule(schedule)) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'An Instagram or Facebook reply is not sent for bookings', 'schedule')
+  return schedule
+}
+
 export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   const schedule = templateSchedule(row)
   if (!row.title.trim() || row.title.length > 100 || !row.body.trim() || row.body.length > 5000 || !Number.isSafeInteger(row.version) || row.version < 1) {
@@ -86,11 +99,12 @@ export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
   return { ...template, kind: schedule === null ? 'quick_reply' : 'automatic', schedule: schedule }
 }
 
-export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: MessageTemplateKind) {
+export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: MessageTemplateKind | 'booking') {
   const org = typeof organization === 'string' ? '?' : organization.sql
+  const schedule = kind === 'booking' ? `AND ${BOOKING_SCHEDULE_SQL}` : kind === 'quick_reply' ? 'AND schedule_json IS NULL' : kind === 'automatic' ? 'AND schedule_json IS NOT NULL' : ''
   return {
     statement: {
-      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${kind === 'quick_reply' ? 'AND schedule_json IS NULL' : kind === 'automatic' ? 'AND schedule_json IS NOT NULL' : ''}
+      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${schedule}
         ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
         ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
       params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
@@ -153,8 +167,37 @@ export function readMessageOfferings(offerings: MessageOfferingRow[]) {
 export const storedMessageDaysQuery = (organization: string): BatchQuery => ({ query: `SELECT DISTINCT json_extract(schedule_json, '$.offset_days') AS days FROM message_templates
     WHERE organization_id = ${organization} AND json_extract(schedule_json, '$.local_time') IS NULL AND abs(json_extract(schedule_json, '$.offset_days')) * 24 > ?`, params: [SCHEDULE_LIMITS.hours] })
 
-/** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), locale = 'en'): Promise<MessageTemplate> {
+async function validateSocialReplyLinks(env: CloudflareEnv, db: DbClient, organizationId: string, messages: { field: string; body: string }[]) {
+  const links = messages.flatMap(({ field, body }) => [...body.matchAll(/(?:https?:\/\/|\/\/)[^\s<>{}"“”]+|(?<![\p{L}\p{N}@._-])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?::\d+)?(?:\/[^\s<>{}"“”]*)?/giu)]
+    .map(([link]) => ({ field, link: link.replace(/^(?!https?:\/\/)(?:\/\/)?/i, 'https://') })))
+  if (!links.length) return
+  const domains = await queryAll<{ domain: string; live: number; theme_id: string | null; vertical: string | null }>(db, `
+    SELECT d.domain, d.status = 'active' AND ${publicTenantVisibilitySql('o', false)} AS live, o.theme_id, o.vertical
+    FROM organization_domains d JOIN organization o ON o.id = d.organization_id WHERE o.id = ?`, [organizationId])
+  for (const { field, link } of links) {
+    const trimmed = link.replace(/(?:(?![/%&#])[\p{Pe}\p{Pf}\p{Po}])+$/u, '')
+    const target = URL.parse(trimmed)
+    const site = target && domains.find(domain => domain.domain === target.hostname.replace(/\.$/, ''))
+    if (!target || !site) continue
+    const paths = new Set([URL.parse(link)?.pathname ?? target.pathname, target.pathname])
+    let resolved = false
+    for (const path of paths) {
+      let pagePath: string
+      try { pagePath = decodeURI(path) } catch (cause) {
+        if (!(cause instanceof URIError)) throw cause
+        messagingError(422, 'MESSAGE_PAGE_NOT_PUBLISHED', `The link to ${path} has an invalid URL path`, field)
+      }
+      if (site.live && await resolvePublicPageIdentity(env, db, { organizationId, pagePath, requestedLocale: null, themeId: site.theme_id, vertical: site.vertical })) {
+        resolved = true
+        break
+      }
+    }
+    if (!resolved) messagingError(422, 'MESSAGE_PAGE_NOT_PUBLISHED', `Publish ${decodeURI(target.pathname)} on your website before linking to it`, field)
+  }
+}
+
+/** A full write names the message's text and its schedule. */
+export async function saveMessageTemplate(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), locale = 'en'): Promise<MessageTemplate> {
   manager(access)
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
@@ -163,35 +206,59 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
   const variables = guestMessageVariables(body)
-  const held = current ? templateSchedule(current) : null
+  const previous = current ? templateSchedule(current) : null
+  const held = previous && !isSocialReplySchedule(previous) ? previous : null
   const supplied = input.schedule
-  const scheduleInput = supplied && typeof supplied === 'object' && !Array.isArray(supplied)
+  const scheduleInput = supplied && typeof supplied === 'object' && !Array.isArray(supplied) && 'trigger' in supplied
+    && supplied.trigger !== 'comment' && supplied.trigger !== 'first_message'
     ? { ...(!Object.hasOwn(supplied, 'channels') && held?.channels ? { channels: held.channels } : {}),
         ...((supplied as Record<string, unknown>).trigger === 'check_in' && !Object.hasOwn(supplied, 'send_if_booked_late') && held?.send_if_booked_late ? { send_if_booked_late: true } : {}), ...supplied }
     : supplied
-  const schedule = scheduleInput === null ? null : parseGuestMessageSchedule(scheduleInput)
-  if (schedule && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
+  const parsed = scheduleInput === null ? null : parseGuestMessageSchedule(scheduleInput)
+  const social = parsed && isSocialReplySchedule(parsed) ? parsed : null
+  const schedule = parsed && !isSocialReplySchedule(parsed) ? parsed : null
+  if (social) {
+    const names: readonly GuestMessageVariable[] = GUEST_MESSAGE_VARIABLE_GROUPS.guest
+    const messages = [{ field: 'body', body }, ...(social.trigger === 'comment' && social.public_reply ? [{ field: 'schedule.public_reply', body: social.public_reply }] : [])]
+    for (const message of messages) {
+      const details = guestMessageVariables(message.body)
+      if (details.some(variable => !names.includes(variable))) {
+        messagingError(422, 'MESSAGE_VARIABLE_UNAVAILABLE', 'Instagram and Facebook replies can use the person’s name. Remove booking details from this reply.', message.field)
+      }
+      if (details.length) renderSocialReply(message.body, null)
+    }
+    if (social.provider === 'instagram' && new TextEncoder().encode(body).length > INSTAGRAM_MESSAGE_BYTES) {
+      messagingError(422, 'INVALID_MESSAGING_FIELD', `Instagram sends a message of up to ${INSTAGRAM_MESSAGE_BYTES} bytes; shorten the message`, 'body')
+    }
+    await validateSocialReplyLinks(env, db, access.organizationId, messages)
+  }
+  if (parsed && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')
   }
   // Every named offering is bookable in this workspace (messageOfferingsQuery):
   // a product with booking settings. The write repeats the check.
   const stayScope = schedule?.send_if_booked_late ? " AND c.unit = 'nights'" : ''
-  const offerings = schedule ? `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))` : '1'
-  const offeringGuard = schedule ? [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId] : []
+  const offerings = social ? 'EXISTS (SELECT 1 FROM organization_integrations WHERE organization_id = ? AND provider = ? AND target_id = ?)'
+    : schedule ? `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))` : '1'
+  const offeringGuard = social ? [access.organizationId, social.provider, social.target_id]
+    : schedule ? [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId] : []
   const [bookable, homes] = schedule ? await executeBatch(db, [{ query: `SELECT 1 WHERE ${offerings}`, params: offeringGuard }, messageHomesQuery(access.organizationId, schedule.product_ids)], { operation: 'Read message offerings' }) : []
+  if (social && !(await queryFirst(db, `SELECT 1 WHERE ${offerings}`, offeringGuard))) {
+    messagingError(404, 'SOCIAL_ACCOUNT_NOT_CONNECTED', 'Choose an Instagram account or Facebook Page connected to this workspace', 'schedule.target_id')
+  }
   if (schedule && !bookable!.results.length) {
     messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', schedule.send_if_booked_late
       ? 'Late-booking delivery requires homes that can be booked in this workspace'
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
   if (homes) requireHomeVariables(variables, homes.results as MessageHomeRow[], locale)
-  const previous = current === null ? null : messageTemplate(current).schedule
-  const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
+  const sameSocialReply = social !== null && JSON.stringify(social) === JSON.stringify(previous)
+  const sameReceivedScope = sameSocialReply || schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
     && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
-  const enabledAt = schedule === null ? null : sameReceivedScope && current !== null ? current.schedule_enabled_at : now
-  const storedSchedule = schedule === null ? null : JSON.stringify(schedule)
+  const enabledAt = parsed === null ? null : sameReceivedScope && current !== null ? current.schedule_enabled_at : now
+  const storedSchedule = parsed === null ? null : JSON.stringify(parsed)
   const id = current === null ? crypto.randomUUID() : current.id
   const write = current === null ? {
     query: `INSERT INTO message_templates (id, organization_id, title, body, schedule_json, schedule_enabled_at, version, created_at, updated_at)
@@ -206,7 +273,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
     eventType: current === null ? 'message_template.created' : 'message_template.updated', entityType: 'message_template', entityId: id, onlyIfPreviousChangedOneRow: true }), ...(schedule === null ? [{
     query: `UPDATE scheduled_guest_messages SET status = 'cancelled', error_code = 'cancelled_by_manager', reason = NULL, updated_at = ?
       WHERE organization_id = ? AND template_id = ? AND status = 'pending'
-      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND version = ? AND schedule_json IS NULL)`,
+      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND version = ? AND NOT (${BOOKING_SCHEDULE_SQL}))`,
     params: [now, access.organizationId, id, id, current === null ? 1 : current.version + 1],
   }] : [])], { operation: 'Save message template' })
   if (results[0]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_WRITE_CONFLICT', 'This automatic message or one of its offerings changed before saving; reload before editing', 'template')
@@ -214,6 +281,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   if (!saved || saved.id !== id || saved.organization_id !== access.organizationId || saved.version !== (current === null ? 1 : current.version + 1)) {
     messagingError(500, 'MESSAGE_TEMPLATE_READBACK_FAILED', 'The automatic message was saved but its value was not returned; reload before saving again', 'template')
   }
+  if (social && !held) return messageTemplate(saved)
   if (schedule !== null) await planTemplateMessages(db, saved, now)
   await planUnreachableStays(db, access.organizationId, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
@@ -439,4 +507,85 @@ export async function cancelScheduledGuestMessage(db: DbClient, env: GuestInboxP
       data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', committed: true, scheduled_message_id: current.id }, cause })
   }
   return scheduledGuestMessage(current)
+}
+
+/** An automatic reply to what a guest wrote on Instagram or Facebook. */
+function socialReplySender(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], inbound: Pick<MessageRow, 'id' | 'organization_id' | 'conversation_id'> & Partial<MessageRow>) {
+  const organizationId = inbound.organization_id, threadId = inbound.conversation_id
+  return async (body: string, idempotencyKey: string, replyTo?: string, metaPublicReply?: string) => {
+    const { outcome, messageId } = await sendScheduledGuestReply(db, { threadId, organizationId, body, idempotencyKey, env, replyTo, metaInbound: inbound as MessageRow, metaPublicReply })
+    // A send Meta refused is stored on the reply with its reason; anything else stored no reply.
+    if (!outcome.ok && (outcome.reason !== 'delivery_failed' || messageId === null)) {
+      throw new HTTPError({ statusCode: outcome.status, message: 'message' in outcome && outcome.message ? outcome.message : outcome.reason,
+        data: { code: 'AUTOMATIC_REPLY_NOT_SENT', field: 'message_id', message_id: inbound.id } })
+    }
+    if (!outcome.ok && messageId !== null) {
+      const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+      await notifyMessageNotDelivered(env, db, organizationId, { messageId })
+    }
+    return outcome
+  }
+}
+
+/** The public comment reply an automatic private reply carries, sent once that private reply has been. */
+async function sendSocialPublicReply(send: ReturnType<typeof socialReplySender>, privateReply: MessageRow, commentEntryId: string): Promise<boolean> {
+  const publicReply = parseMessagePayload(privateReply).meta_public_reply
+  if (typeof publicReply !== 'string') return false
+  await send(publicReply, `automatic-reply:${commentEntryId}:public`, commentEntryId)
+  return true
+}
+
+/** After a person sends a failed automatic reply again: what the original send would have sent after it. */
+export async function finishSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], sent: MessageRow): Promise<boolean> {
+  const prefix = operationDedupeKey({ threadId: sent.conversation_id, idempotencyKey: 'automatic-reply:' })
+  if (!sent.dedupe_key.startsWith(prefix) || sent.dedupe_key.endsWith(':public')) return false
+  const inbound = await queryFirst<MessageRow>(db, 'SELECT * FROM messages WHERE organization_id = ? AND conversation_id = ? AND id = ?',
+    [sent.organization_id, sent.conversation_id, sent.dedupe_key.slice(prefix.length)])
+  if (!inbound) throw new Error('The comment this automatic reply answers could not be read')
+  return await sendSocialPublicReply(socialReplySender(db, env, inbound), sent, inbound.id)
+}
+
+export async function sendSocialAutomaticReply(db: DbClient, env: Parameters<typeof sendScheduledGuestReply>[1]['env'], input: {
+  provider: SocialReplyProvider; target_id: string; kind: 'comment' | 'message'; entry: MessageRow; guestName: string | null
+}): Promise<void> {
+  const { entry } = input
+  const organizationId = entry.organization_id, threadId = entry.conversation_id
+  const trigger = input.kind === 'comment' ? 'comment' : 'first_message'
+  const key = `automatic-reply:${entry.id}`
+  const send = socialReplySender(db, env, entry)
+
+  // The private reply keeps the optional public text. A redelivery can finish the second send using the same text and its own delivery receipt.
+  const dedupeKey = operationDedupeKey({ threadId, idempotencyKey: key })
+  const [recorded, matching] = await executeBatch(db, [{ query: `SELECT m.*, d.status AS delivery_status FROM messages m
+    LEFT JOIN guest_thread_deliveries d ON d.message_id = m.id AND d.provider = 'meta' AND d.purpose = 'scheduled_message'
+    WHERE m.dedupe_key = ?`, params: [dedupeKey] }, {
+    query: `SELECT t.* FROM message_templates t WHERE t.organization_id = ? AND json_extract(t.schedule_json, '$.trigger') = ?
+      AND json_extract(t.schedule_json, '$.provider') = ? AND json_extract(t.schedule_json, '$.target_id') = ? AND t.schedule_enabled_at <= ?
+      AND NOT EXISTS (SELECT 1 FROM messages WHERE dedupe_key = ?)
+      AND (? = 'comment' OR NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND sequence < ?))
+      ORDER BY t.created_at, t.id`, params: [organizationId, trigger, input.provider, input.target_id, entry.created_at, dedupeKey, trigger, threadId, entry.sequence],
+  }], { operation: 'Read automatic reply for a Meta conversation' })
+  const privateReply = recorded!.results[0] as (MessageRow & { delivery_status: GuestThreadDeliveryStatus | null }) | undefined
+  if (privateReply) {
+    if (privateReply.delivery_status === null) throw new Error('The automatic reply has no matching delivery receipt')
+    if (!isDeliverySent({ status: privateReply.delivery_status })) {
+      // A redelivery completes a failure alert the first delivery did not record.
+      if (privateReply.delivery_status === 'failed') {
+        const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+        await notifyMessageNotDelivered(env, db, organizationId, { messageId: privateReply.id })
+      }
+      return
+    }
+  }
+  let saved: MessageRow | undefined = privateReply
+  if (!saved) {
+    const template = (matching!.results as MessageTemplateRow[]).map(messageTemplate).find(({ schedule }) => schedule?.trigger === 'first_message'
+      || (schedule?.trigger === 'comment' && entry.body !== null && commentHasKeyword(entry.body, schedule.keywords)))
+    if (!template) return
+    const publicText = template.schedule?.trigger === 'comment' ? template.schedule.public_reply : undefined
+    const outcome = await send(renderSocialReply(template.body, input.guestName), key, undefined, publicText ? renderSocialReply(publicText, input.guestName) : undefined)
+    if (!outcome.ok) return
+    saved = outcome.message
+  }
+  await sendSocialPublicReply(send, saved, entry.id)
 }

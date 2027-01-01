@@ -4,6 +4,7 @@ import type { SitePalette } from '~/shared/site-palette'
 import type { SiteLogo } from '~/shared/media-placement-contract'
 import type { PublicSiteDefinition } from '~/utils/site-routing'
 import type { SiteRecipe } from '~/shared/site-recipe'
+import type { PaymentAccount } from '~/utils/stripe-client'
 
 export type { SiteRecipe }
 
@@ -19,7 +20,13 @@ export interface TenantOrganizationInfo {
   name: string
   theme_id: string
   vertical: string
-  has_payment_account?: boolean
+  /** The Stripe account the business is paid on, once it can take payments. */
+  payments: PaymentAccount | null
+  source_locale: string
+  /** Translated languages the site publishes. */
+  published_locales: string[]
+  /** Languages Blawby's privacy policy is published in, besides its own. */
+  platform_privacy_locales: string[]
   site: PublicSiteDefinition
   fontPreset: OrganizationFontPreset
   palette: SitePalette | null

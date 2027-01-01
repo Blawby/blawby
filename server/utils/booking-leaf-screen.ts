@@ -15,6 +15,7 @@ import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } f
 import { bookingGuestReviewPane } from '~/server/utils/guest-review-screen'
 import { bookingPane, bookingScreenBase, moneyRequestFrom, moneyRequestQueries, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { BatchQuery } from '~/server/db'
 import { currencySymbol } from '~/server/utils/offering-setup'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
 import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
@@ -28,7 +29,9 @@ import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
-import { BATCH_VIEWER, bookingListingScopeSql, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, bookingListingScopeSql, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { keepsBookedMember } from '~/server/utils/provider-allocation'
+import { BOOKABLE_PERSON_SQL, MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { ProductKind } from '~/shared/product-details'
@@ -44,11 +47,12 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
   if (leaf === 'guest-review') return bookingGuestReviewPane(event, slug, bookingId)
+  if (leaf === 'person') return bookingPersonPane(event, slug, bookingId)
   const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
   if (leaf === 'dates' && readMode === 'standalone') {
     const booking = prepareDashboardBookingDatesRead(bookingId)
-    return { slug, statements: [booking.query], read: async member =>
-      bookingLeafDocument(event, slug, bookingId, leaf, await booking.read(event, member, member.rows[0]!), query, null) }
+    return { slug, statements: booking.queries, read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, await booking.read(event, member, member.rows), query, null) }
   }
   // The days a change offers are thirty from the booking's own day, or from a later day the address names (`from`), never before today;
   // local midnight anywhere falls within two days of an instant in UTC.
@@ -58,11 +62,11 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     from: { query: `strftime('%Y-%m-%dT00:00:00.000Z', max(${starts}, ?), '-2 days')`, params: [bookingId, later ?? '', new Date().toISOString()] },
     to: { query: `strftime('%Y-%m-%dT00:00:00.000Z', ${starts}, '+32 days')`, params: [bookingId, later ?? ''] },
   }, [{ query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
-      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] }]) : null
+      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update', 'b')}) AS may_move`, params: [bookingId] }]) : null
   if (change && readMode === 'standalone') {
     const booking = prepareDashboardBookingChangeRead(bookingId)
-    return { slug, statements: [booking.query, change.query], read: async member =>
-      bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
+    return { slug, statements: [...booking.queries, change.query], read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows.slice(0, -1)) }, query, change.read(member.rows.at(-1)!)) }
   }
   // The homes a stay can move to are read beside it: whoever changes stays, or holds a listing grant to change the home.
   const homes = leaf === 'home' ? stayMoveOptionsQuery({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
@@ -74,7 +78,29 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
-  change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], Boolean(change))
+  change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], change ? 'change' : 'document')
+}
+
+/** Who an upcoming consultation or experience is with, and the members who can hold it instead: a booking manager's choice, read in the booking's batch. */
+function bookingPersonPane(event: H3Event, slug: string, bookingId: string): MemberPane<CatalogScreenDocument> {
+  const people: BatchQuery = { query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name FROM bookings b
+    JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
+    JOIN member m ON m.organizationId = b.organization_id JOIN user u ON u.id = m.userId
+    LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+    WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ? AND ${BOOKABLE_PERSON_SQL('p.kind')} ORDER BY lower(${MEMBER_NAME_SQL}), m.id`, params: [bookingId] }
+  return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => {
+    const locale = applicationLocale(event)
+    const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
+    const timed = read.booking.unit === 'slot' && read.booking.type === 'booking' ? read.booking : null
+    if (!timed?.product_kind || !keepsBookedMember(timed.product_kind) || !timed.available_actions.includes('move') || timed.version === null
+      || !await roleAllows({ organizationId: member.organization.id, role: member.organization.role, permissions: { operations: ['update'] } })) throw notFound('This booking cannot be given to someone else')
+    const back = bookingScreenBase(event, slug, bookingId, query.get('back'))
+    const title = timed.vertical === 'service' ? t('booking_attorney') : platformText(locale, 'vertical.host')
+    const choices = (rows[0]!.results as Array<{ id: string; name: string }>).map(person => ({ value: person.id, label: person.name }))
+    return { title, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), back_to: back, allow_unchanged: false,
+      fields: [{ key: 'assigned_member_id', label: title, kind: 'radio', value: timed.assigned_member_id ?? '', choices, hide_label: true }],
+      commit: { kind: 'submit_request', path: `/api/dashboard/bookings/${encodeURIComponent(bookingId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH', base: { version: timed.version }, return_to: back } }
+  }, [people])
 }
 
 /** The nights an extension added, [from, to), and the version the dates save made, as that save names them; anything else asks nothing. */
@@ -125,7 +151,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
     const here = bookingChangeSessionsFrom(slots, booked, window)
     // A table may move to the business's tables at another of its locations.
-    const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
+    const elsewhere = timed.product_kind === 'table' ? timed.locations!.filter(location => location.id !== timed.location_id) : []
     const others = elsewhere.map(location => bookingChangeSessionsFrom(slots, booked, { ...window, locationId: location.id }))
     const sessions = [...here, ...others.flat()]
     const choices = sessions.map(row => {
@@ -145,7 +171,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       ...from > timed.booking_date ? [{ id: 'earlier', label: t('earlier_times'), summary: formatCalendarRange(earlier, addLocalDays(from, -1), locale), icon: 'i-lucide-chevron-left', to: changeAt(earlier) }] : [],
       ...window.to < horizon ? [{ id: 'later', label: t('later_times'), icon: 'i-lucide-chevron-right', to: changeAt(window.to),
         summary: formatCalendarRange(window.to, addLocalDays(window.to, 30) < horizon ? addLocalDays(window.to, 29) : addLocalDays(horizon, -1), locale) }] : []],
-      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations.find(location => location.id === timed.location_id)?.image_url ?? null }] },
+      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations!.find(location => location.id === timed.location_id)?.image_url ?? null }] },
       lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }
 
@@ -409,7 +435,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (!paid) throw notFound(t('payment_not_found_on_this_booking'))
     return refundScreen(locale, slug, back, paid.payment, {
       name: timed.guest_name, image: timed.guest_image_url, listing: timed.name,
-      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: timed.party_size, value: timed.party_size })].filter(Boolean).join(' • '),
+      trip: [formatCalendarDate(timed.booking_date, locale, { dateStyle: 'medium' }), timed.party_size === null ? null : resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size)].filter(Boolean).join(' • '),
     })
   }
 
@@ -498,7 +524,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
         empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',
         rows: [
-          { id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') },
+          ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           { id: 'held', group: 'summary', label: t('held_now'), value: money(deposit.held_minor) },
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,
             summary: [formatCalendarDate(entry.paid_on, locale), entry.kind === 'withheld' ? null : methods[entry.method], entry.reference, entry.note].filter(Boolean).join(' · '),
@@ -532,6 +558,10 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   // An appointment's change request: the sessions it can move to, grouped by day, and the party; nothing moves until the guest accepts.
   // Cancelling states what follows and lets the business say why; the note travels with the notification the guest receives.
   if (leaf === 'cancel') {
+    // Back after cancelling lands here again: the screen says so.
+    if ((night?.status ?? timed?.status) === 'cancelled') {
+      return { title: night ? platformText(locale, 'stay.phase_cancelled') : t('cancelled'), presentation: dashboardPresentation, rows: [], fields: [], back_to: back }
+    }
     const version = night?.version ?? timed?.version
     const guestName = night?.guest_name ?? timed?.guest_name ?? ''
     const first = guestName.trim().split(/\s+/)[0] || guestName

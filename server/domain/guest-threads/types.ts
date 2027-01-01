@@ -87,6 +87,8 @@ export interface InboxRow {
   can_restore?: true
   /** The work the viewer owes here, as Today's card says it ("Review the request"): the row is listed under Priority and says it in place of its preview, as Airbnb's host inbox. */
   owed?: string
+  /** A message here was not delivered: the row carries the "!" iOS Messages marks it with until the message is sent again or the mark is dismissed. */
+  not_delivered?: true
 }
 
 export interface InboxListPage {

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a2ce4205c073618cd6c94e0024b9d3b26c04341bef6856ba607f0eec04e3c64f",
-  "documentationFingerprint": "sha256:c8914138102f42e8a89f335a231f0b83d05353bfc8d93157e6bc5fc83e2ea186",
+  "fingerprint": "sha256:d6cc1ca0a37295e4b619126c05f8d268e8ee78dca55b1ac5e306a63cb225601f",
+  "documentationFingerprint": "sha256:d4d5609b187c1c0e984f7f02bfb17aa8bac44b4d9012e6db26f5ae9423f7b424",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -1802,6 +1802,74 @@
       "uiResourceUri": null
     },
     {
+      "name": "cancel_scheduled_publication",
+      "title": "Cancel scheduled publication",
+      "description": "Cancel a scheduled article or post before it publishes.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "const": "cancelled"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "updated_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Cancel scheduled publication"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "complete_task",
       "title": "Complete task",
       "description": "Mark a task done. Report what you found, with photos, in its conversation with send_message.",
@@ -2202,7 +2270,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -2796,7 +2864,7 @@
     {
       "name": "create_blog_post",
       "title": "Create blog post",
-      "description": "Create a draft blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.",
+      "description": "Create a draft or schedule a blog or documentation article. It needs a category before it can be published. In Markdown, link dashboard settings as /dashboard/app/<path>, such as /dashboard/app/products.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -4354,6 +4422,13 @@
             "minLength": 1,
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
+          },
+          "published_at": {
+            "description": "ISO 8601 date and time with an offset. A future time schedules the article. Publication dates order articles within the same sort_order.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seo_keywords": {
             "description": "Omit to keep; null clears.",
@@ -8674,6 +8749,134 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -8704,7 +8907,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -8764,7 +8968,7 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog post"
       },
@@ -10197,7 +10401,7 @@
     {
       "name": "create_message_template",
       "title": "Create message template",
-      "description": "Create a saved message. With a schedule it is sent automatically for every booking of the chosen offerings, in each booking’s timezone; schedule null makes a quick reply. Guests already get their home’s check-in instructions at 10:00 the day before arrival.",
+      "description": "Create a saved message. With a schedule it is sent automatically for every booking of the chosen offerings, in each booking’s timezone, or as a reply to Instagram and Facebook comments or first messages; schedule null makes a quick reply. Guests already get their home’s check-in instructions at 10:00 the day before arrival.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10418,6 +10622,76 @@
                       "trigger",
                       "offset_hours",
                       "product_ids"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "properties": {
+                      "keywords": {
+                        "items": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "public_reply": {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "comment"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id",
+                      "keywords"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                    "properties": {
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "first_message"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id"
                     ],
                     "type": "object"
                   }
@@ -10676,6 +10950,76 @@
                           "trigger",
                           "offset_hours",
                           "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "properties": {
+                          "keywords": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "public_reply": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "comment"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id",
+                          "keywords"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                        "properties": {
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "first_message"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id"
                         ],
                         "type": "object"
                       }
@@ -11158,6 +11502,134 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -29740,7 +30212,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -30075,7 +30547,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -30886,6 +31358,124 @@
         }
       ],
       "domain": "locales",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "delete_seasonal_rule",
+      "title": "Delete seasonal rule",
+      "description": "Delete a seasonal rule. Its coming nights return to each home’s own price and stay rules.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "seasonal_rule_id": {
+            "description": "From list_seasonal_rules.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "seasonal_rule_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "homes": {
+            "description": "Homes whose coming nights changed.",
+            "items": {
+              "properties": {
+                "channel_push": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "null"
+                        },
+                        "state": {
+                          "const": "pushed"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "state": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "seasonal_rule_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "seasonal_rule_id",
+          "homes"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Delete seasonal rule"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -36150,6 +36740,134 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -36180,7 +36898,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -37376,6 +38095,21 @@
                     "id": {
                       "type": "string"
                     },
+                    "not_delivered": {
+                      "description": "A delivery of this message failed and is neither sent again nor dismissed: the \"!\" under it.",
+                      "type": "boolean"
+                    },
+                    "receipt": {
+                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "retryable": {
+                      "description": "It can be sent again as it was written, to those it did not reach: Try again in Messages.",
+                      "type": "boolean"
+                    },
                     "type": {
                       "enum": [
                         "message",
@@ -37392,6 +38126,43 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "failed_sends": {
+                "description": "Scheduled messages that were not delivered before reaching the conversation, each with Try again in Messages.",
+                "items": {
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "not_delivered": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "sent_at": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "reason",
+                    "sent_at"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "not_delivered": {
+                "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
+                "type": "boolean"
               },
               "page": {
                 "properties": {
@@ -37441,7 +38212,8 @@
               "entries",
               "page",
               "viewer_role",
-              "capabilities"
+              "capabilities",
+              "not_delivered"
             ],
             "type": "object"
           },
@@ -37455,6 +38227,21 @@
                   "properties": {
                     "id": {
                       "type": "string"
+                    },
+                    "not_delivered": {
+                      "description": "A delivery of this message failed and is neither sent again nor dismissed: the \"!\" under it.",
+                      "type": "boolean"
+                    },
+                    "receipt": {
+                      "description": "What became of a message: Sent, Delivered, Read, or Not delivered when its provider refused it.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "retryable": {
+                      "description": "It can be sent again as it was written, to those it did not reach: Try again in Messages.",
+                      "type": "boolean"
                     },
                     "type": {
                       "enum": [
@@ -41973,6 +42760,10 @@
                 "description": "Send as expected_navigation_revision when replacing navigation.",
                 "type": "string"
               },
+              "onboarding_status": {
+                "description": "active when website setup is complete.",
+                "type": "string"
+              },
               "organization_id": {
                 "type": "string"
               },
@@ -42069,6 +42860,7 @@
                 ]
               },
               "public_url": {
+                "description": "The address visitors can open while the website is published.",
                 "type": [
                   "string",
                   "null"
@@ -42145,7 +42937,8 @@
               "id",
               "subdomain",
               "default_currency",
-              "timezone"
+              "timezone",
+              "onboarding_status"
             ],
             "type": "object"
           }
@@ -42973,6 +43766,134 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -49111,7 +50032,21 @@
                     "type": "integer"
                   },
                   "paid_minor": {
+                    "description": "Net after refunds: the amount paid less what was refunded.",
                     "type": "integer"
+                  },
+                  "payment_status": {
+                    "enum": [
+                      "unpaid",
+                      "partial",
+                      "paid",
+                      "overpaid",
+                      null
+                    ],
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "payments": {
                     "description": "Money recorded outside Stripe toward the balance; ids for delete_stay_payment.",
@@ -49150,6 +50085,10 @@
                     },
                     "type": "array"
                   },
+                  "refunded_minor": {
+                    "description": "Refunded. The amount paid is paid_minor plus this.",
+                    "type": "integer"
+                  },
                   "total_minor": {
                     "type": "integer"
                   }
@@ -49158,7 +50097,9 @@
                   "total_minor",
                   "currency",
                   "paid_minor",
+                  "refunded_minor",
                   "owed_minor",
+                  "payment_status",
                   "payments"
                 ],
                 "type": [
@@ -49175,7 +50116,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -49390,7 +50331,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -49725,7 +50666,7 @@
                         "type": "string"
                       },
                       "paid_minor": {
-                        "description": "What the guest paid, net of refunds.",
+                        "description": "Net after refunds: the amount paid less what was refunded.",
                         "type": "integer"
                       },
                       "party_size": {
@@ -49885,7 +50826,7 @@
                         "description": "Whether the home is ready for this stay, from the turnover before it: done, with or without a flagged shortage, or still open. Null with no turnover before it."
                       },
                       "refunded_minor": {
-                        "description": "What the host refunded of it.",
+                        "description": "Refunded from the payments paid_minor counts; the two add up to the amount paid on them.",
                         "type": "integer"
                       },
                       "starts_at": {
@@ -61143,6 +62084,10 @@
                     "null"
                   ]
                 },
+                "seasonal_rule_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sibling_closure": {
                   "properties": {
                     "booking_id": {
@@ -63254,7 +64199,8 @@
           "status": {
             "enum": [
               "draft",
-              "published"
+              "published",
+              "scheduled"
             ],
             "type": "string"
           }
@@ -63424,6 +64370,134 @@
                     "null"
                   ]
                 },
+                "publication_schedule": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcomes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "channel": {
+                                "enum": [
+                                  "organization",
+                                  "facebook",
+                                  "instagram",
+                                  "discord"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "public_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "publication_id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "published",
+                                  "already_published",
+                                  "preparing",
+                                  "failed",
+                                  "skipped"
+                                ],
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "target_id",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "published_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "scheduled",
+                            "published",
+                            "failed",
+                            "cancelled"
+                          ],
+                          "type": "string"
+                        },
+                        "targets": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "description": "The organization's website.",
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "organization"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "channel"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "facebook",
+                                      "instagram",
+                                      "discord"
+                                    ]
+                                  },
+                                  "connection_revision": {
+                                    "description": "Returned with it.",
+                                    "type": "string"
+                                  },
+                                  "target_id": {
+                                    "description": "From get_social_connections.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "channel",
+                                  "target_id",
+                                  "connection_revision"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "published_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "published": {
                   "type": "boolean"
                 },
@@ -63454,7 +64528,8 @@
                 "status": {
                   "enum": [
                     "draft",
-                    "published"
+                    "published",
+                    "scheduled"
                   ],
                   "type": "string"
                 },
@@ -64244,6 +65319,10 @@
                     "null"
                   ]
                 },
+                "not_delivered": {
+                  "description": "A message here was not delivered, the \"!\" on its row in Messages: until it is sent again or dismissed. get_conversation shows which.",
+                  "type": "boolean"
+                },
                 "preview": {
                   "type": "string"
                 },
@@ -64282,7 +65361,8 @@
                 "preview_from",
                 "time",
                 "unread",
-                "muted_at"
+                "muted_at",
+                "not_delivered"
               ],
               "type": "object"
             },
@@ -65700,7 +66780,7 @@
     {
       "name": "list_message_templates",
       "title": "List message templates",
-      "description": "List saved messages: automatic ones have a schedule, quick replies don’t.",
+      "description": "List saved messages: automatic ones (for bookings, or replies to Instagram and Facebook) have a schedule, quick replies don’t.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -65987,6 +67067,76 @@
                             "product_ids"
                           ],
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                          "properties": {
+                            "keywords": {
+                              "items": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 50,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "provider": {
+                              "enum": [
+                                "instagram",
+                                "facebook"
+                              ],
+                              "type": "string"
+                            },
+                            "public_reply": {
+                              "maxLength": 2000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "const": "comment"
+                            }
+                          },
+                          "required": [
+                            "trigger",
+                            "provider",
+                            "target_id",
+                            "keywords"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                          "properties": {
+                            "provider": {
+                              "enum": [
+                                "instagram",
+                                "facebook"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "trigger": {
+                              "const": "first_message"
+                            }
+                          },
+                          "required": [
+                            "trigger",
+                            "provider",
+                            "target_id"
+                          ],
+                          "type": "object"
                         }
                       ]
                     },
@@ -66140,7 +67290,7 @@
     {
       "name": "list_opportunities",
       "title": "List opportunities",
-      "description": "List what Today suggests: unfinished setup, and booked guests nobody has welcomed yet.",
+      "description": "List what Today suggests: catalog changes not yet announced, unfinished setup, and booked guests nobody has welcomed yet.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -67106,7 +68256,7 @@
     {
       "name": "list_posts",
       "title": "List posts",
-      "description": "List short website posts, newest change first. Live social posts are in list_channel_posts.",
+      "description": "List short website posts: scheduled by soonest, then published newest first, then drafts by last edit. Live social posts are in list_channel_posts.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -67133,7 +68283,8 @@
           "status": {
             "enum": [
               "draft",
-              "published"
+              "published",
+              "scheduled"
             ],
             "type": "string"
           }
@@ -67308,6 +68459,134 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "publication_schedule": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcomes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "channel": {
+                                "enum": [
+                                  "organization",
+                                  "facebook",
+                                  "instagram",
+                                  "discord"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "public_url": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "publication_id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "enum": [
+                                  "published",
+                                  "already_published",
+                                  "preparing",
+                                  "failed",
+                                  "skipped"
+                                ],
+                                "type": "string"
+                              },
+                              "target_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "target_id",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "published_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "scheduled",
+                            "published",
+                            "failed",
+                            "cancelled"
+                          ],
+                          "type": "string"
+                        },
+                        "targets": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "description": "The organization's website.",
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "organization"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "channel"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "channel": {
+                                    "enum": [
+                                      "facebook",
+                                      "instagram",
+                                      "discord"
+                                    ]
+                                  },
+                                  "connection_revision": {
+                                    "description": "Returned with it.",
+                                    "type": "string"
+                                  },
+                                  "target_id": {
+                                    "description": "From get_social_connections.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "channel",
+                                  "target_id",
+                                  "connection_revision"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "published_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "publications": {
@@ -69024,6 +70303,366 @@
       "uiResourceUri": null
     },
     {
+      "name": "list_scheduled_publications",
+      "title": "List scheduled publications",
+      "description": "List scheduled articles and posts with their dates, destinations and revisions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "publications": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "article",
+                    "social_post"
+                  ],
+                  "type": "string"
+                },
+                "outcomes": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "channel": {
+                        "enum": [
+                          "organization",
+                          "facebook",
+                          "instagram",
+                          "discord"
+                        ],
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "public_url": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "publication_id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "published",
+                          "already_published",
+                          "preparing",
+                          "failed",
+                          "skipped"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "channel",
+                      "target_id",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "published_at": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "scheduled",
+                    "published",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "The organization's website.",
+                        "properties": {
+                          "channel": {
+                            "enum": [
+                              "organization"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "channel"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "enum": [
+                              "facebook",
+                              "instagram",
+                              "discord"
+                            ]
+                          },
+                          "connection_revision": {
+                            "description": "Returned with it.",
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "From get_social_connections.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "channel",
+                          "target_id",
+                          "connection_revision"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "status",
+                "published_at",
+                "id",
+                "kind",
+                "title",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "publications"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List scheduled publications"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_seasonal_rules",
+      "title": "List seasonal rules",
+      "description": "List seasonal rules, each a named price change and stay rules, with the dates each is on at each home.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "seasonal_rules": {
+            "items": {
+              "properties": {
+                "dates": {
+                  "items": {
+                    "properties": {
+                      "from": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "internal_name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "product_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "Exclusive.",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "product_id",
+                      "internal_name",
+                      "from",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "day_of_week_min_nights": {
+                  "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "minItems": 7,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "max_nights": {
+                  "maximum": 1125,
+                  "minimum": 1,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "min_nights": {
+                  "maximum": 1125,
+                  "minimum": 1,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "price_change_percent": {
+                  "description": "Of each home’s own nightly price; null keeps each night’s price.",
+                  "maximum": 500,
+                  "minimum": -99,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "restricted_checkin_weekdays": {
+                  "description": "No check-in; 0 is Sunday.",
+                  "items": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "restricted_checkout_weekdays": {
+                  "items": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 7,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "price_change_percent",
+                "min_nights",
+                "day_of_week_min_nights",
+                "max_nights",
+                "restricted_checkin_weekdays",
+                "restricted_checkout_weekdays"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "seasonal_rules"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List seasonal rules"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "list_shipping_zones",
       "title": "List shipping zones",
       "description": "List shipping zones: the countries each location ships to and the rates.",
@@ -69846,7 +71485,7 @@
                         "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
                       },
                       "overdue": {
-                        "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                        "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                         "type": [
                           "string",
                           "null"
@@ -71915,7 +73554,7 @@
     {
       "name": "publish_post",
       "title": "Publish post",
-      "description": "Publish a post to the website, Facebook, Instagram or Discord, with one result per destination. After provider_unreachable, look for the post there and use reconcile_post_publication before trying again.",
+      "description": "Publish or schedule a post to the website, Facebook, Instagram or Discord. Set published_at to schedule it or change its schedule. After provider_unreachable, use reconcile_post_publication with the ID of the matching post on its destination.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -71926,6 +73565,11 @@
             "type": "string"
           },
           "post_id": {
+            "type": "string"
+          },
+          "published_at": {
+            "description": "A future instant. Omit to publish now.",
+            "format": "date-time",
             "type": "string"
           },
           "targets": {
@@ -71997,7 +73641,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "ok": {
-            "description": "True only when every requested target is published or already published.",
+            "description": "True when a schedule is saved or every requested destination is published.",
             "type": "boolean"
           },
           "outcomes": {
@@ -72032,6 +73676,7 @@
                   "enum": [
                     "published",
                     "already_published",
+                    "preparing",
                     "failed",
                     "skipped"
                   ],
@@ -72052,6 +73697,127 @@
           },
           "post_id": {
             "type": "string"
+          },
+          "publication_schedule": {
+            "additionalProperties": false,
+            "properties": {
+              "outcomes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "channel": {
+                      "enum": [
+                        "organization",
+                        "facebook",
+                        "instagram",
+                        "discord"
+                      ],
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "public_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "publication_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "published",
+                        "already_published",
+                        "preparing",
+                        "failed",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "target_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "target_id",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "published_at": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "scheduled",
+                  "published",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "targets": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "The organization's website.",
+                      "properties": {
+                        "channel": {
+                          "enum": [
+                            "organization"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "channel"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "channel": {
+                          "enum": [
+                            "facebook",
+                            "instagram",
+                            "discord"
+                          ]
+                        },
+                        "connection_revision": {
+                          "description": "Returned with it.",
+                          "type": "string"
+                        },
+                        "target_id": {
+                          "description": "From get_social_connections.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "channel",
+                        "target_id",
+                        "connection_revision"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "status",
+              "published_at"
+            ],
+            "type": "object"
           },
           "updated_at": {
             "type": "string"
@@ -83455,6 +85221,7 @@
                 "enum": [
                   "published",
                   "already_published",
+                  "preparing",
                   "failed",
                   "skipped"
                 ],
@@ -83595,7 +85362,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -84027,10 +85794,14 @@
     {
       "name": "remove_organization_member",
       "title": "Remove organization member",
-      "description": "Remove a teammate from this business.",
+      "description": "Remove a teammate from this business. Their upcoming consultations and experiences, and the consultations and experiences they run, go to assigned_member_id; without it, each booking goes to its offering’s person or the owner, and each offering to the owner. Refused, naming each one, when that person cannot hold it or has time off, a Google Calendar busy time or another booking then, or is outside their working hours for an offering they schedule.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "assigned_member_id": {
+            "description": "A current member who takes all their upcoming bookings and the offerings they run. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
+          },
           "member_id": {
             "type": "string"
           },
@@ -85402,6 +87173,263 @@
         "file",
         "poster_file"
       ],
+      "uiResourceUri": null
+    },
+    {
+      "name": "save_seasonal_rule",
+      "title": "Save seasonal rule",
+      "description": "Create a seasonal rule, or with seasonal_rule_id change only the fields sent; every coming night it is on changes too, on connected channels as well. Put it on dates with set_stay_nights.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "day_of_week_min_nights": {
+            "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 7,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "max_nights": {
+            "maximum": 1125,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_nights": {
+            "maximum": 1125,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "price_change_percent": {
+            "description": "Of each home’s own nightly price; null keeps each night’s price.",
+            "maximum": 500,
+            "minimum": -99,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "restricted_checkin_weekdays": {
+            "description": "No check-in; 0 is Sunday.",
+            "items": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "restricted_checkout_weekdays": {
+            "items": {
+              "maximum": 6,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "seasonal_rule_id": {
+            "description": "From list_seasonal_rules.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "homes": {
+            "description": "Homes whose coming nights changed.",
+            "items": {
+              "properties": {
+                "channel_push": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "null"
+                        },
+                        "state": {
+                          "const": "pushed"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "state": {
+                          "const": "pending"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "What the home's connected channel took from this change: null when no channel push is needed; pushed when delivery completed; pending, with the reason, while it waits out Channex's rate limit or an unconfirmed attempt it sends again. A refused channel update returns a committed error.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "product_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "product_id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "seasonal_rule": {
+            "properties": {
+              "day_of_week_min_nights": {
+                "description": "Minimum by check-in day, Monday first; -1 uses min_nights.",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "minItems": 7,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "max_nights": {
+                "maximum": 1125,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_nights": {
+                "maximum": 1125,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "price_change_percent": {
+                "description": "Of each home’s own nightly price; null keeps each night’s price.",
+                "maximum": 500,
+                "minimum": -99,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "restricted_checkin_weekdays": {
+                "description": "No check-in; 0 is Sunday.",
+                "items": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "restricted_checkout_weekdays": {
+                "items": {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "price_change_percent",
+              "min_nights",
+              "day_of_week_min_nights",
+              "max_nights",
+              "restricted_checkin_weekdays",
+              "restricted_checkout_weekdays"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "seasonal_rule",
+          "homes"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Save seasonal rule"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
       "uiResourceUri": null
     },
     {
@@ -86826,7 +88854,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. Null when it asks for none.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -86948,7 +88976,7 @@
     {
       "name": "set_conversation_state",
       "title": "Set conversation state",
-      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK).",
+      "description": "Mark a conversation read or unread, archive or restore it, or mute it, for yourself only, or dismiss its \"not delivered\" mark for everyone: nothing is sent. Archived moves it to Past until someone else writes. Muted stops your alerts for it. Read and unread need a message from someone else (409 NOTHING_TO_MARK). dismiss_not_delivered clears a guest conversation’s \"!\" without sending the message; the messages stay recorded as not delivered.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -86991,7 +89019,8 @@
               "archived",
               "restored",
               "muted",
-              "unmuted"
+              "unmuted",
+              "dismiss_not_delivered"
             ],
             "type": "string"
           }
@@ -87025,6 +89054,9 @@
               "string",
               "null"
             ]
+          },
+          "not_delivered": {
+            "type": "boolean"
           },
           "unread": {
             "type": "boolean"
@@ -91776,6 +93808,13 @@
             "description": "Removes all nightly settings in the range; not with others.",
             "type": "boolean"
           },
+          "seasonal_rule_id": {
+            "description": "Puts a seasonal rule on the nights, replacing their stay rules; null takes it off, and so does a price or stay rule set on a night. Not with other settings.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "to": {
             "description": "Exclusive; at most 500 days after from.",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -92475,6 +94514,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "seasonal_rule_id": {
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "sibling_closure": {
                   "properties": {
@@ -93514,7 +95557,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -93798,9 +95841,11 @@
                 "type": "boolean"
               },
               "private_review": {
+                "description": "Private note, up to 1000 characters after trimming.",
                 "type": "string"
               },
               "public_review": {
+                "description": "Public review, 1 to 1000 characters after trimming.",
                 "type": "string"
               },
               "scores": {
@@ -93830,6 +95875,40 @@
                 "maxItems": 3,
                 "minItems": 3,
                 "type": "array"
+              },
+              "tags": {
+                "description": "Choose each tag once. Positive tags require a rating of 4 or 5 in their category, and negative tags require a rating of 1 to 3. Tags for respect_house_rules are host_review_guest_negative_arrived_early, host_review_guest_negative_stayed_past_checkout, host_review_guest_negative_unapproved_guests, host_review_guest_negative_unapproved_pet, host_review_guest_negative_did_not_respect_quiet_hours, host_review_guest_negative_unapproved_filming, host_review_guest_negative_unapproved_event, host_review_guest_negative_smoking. Tags for communication are host_review_guest_positive_helpful_messages, host_review_guest_positive_respectful, host_review_guest_positive_always_responded, host_review_guest_negative_unhelpful_messages, host_review_guest_negative_disrespectful, host_review_guest_negative_unreachable, host_review_guest_negative_slow_responses. Tags for cleanliness are host_review_guest_positive_neat_and_tidy, host_review_guest_positive_kept_in_good_condition, host_review_guest_positive_took_care_of_garbage, host_review_guest_negative_ignored_checkout_directions, host_review_guest_negative_garbage, host_review_guest_negative_messy_kitchen, host_review_guest_negative_damage, host_review_guest_negative_ruined_bed_linens.",
+                "items": {
+                  "enum": [
+                    "host_review_guest_negative_arrived_early",
+                    "host_review_guest_negative_stayed_past_checkout",
+                    "host_review_guest_negative_unapproved_guests",
+                    "host_review_guest_negative_unapproved_pet",
+                    "host_review_guest_negative_did_not_respect_quiet_hours",
+                    "host_review_guest_negative_unapproved_filming",
+                    "host_review_guest_negative_unapproved_event",
+                    "host_review_guest_negative_smoking",
+                    "host_review_guest_positive_helpful_messages",
+                    "host_review_guest_positive_respectful",
+                    "host_review_guest_positive_always_responded",
+                    "host_review_guest_negative_unhelpful_messages",
+                    "host_review_guest_negative_disrespectful",
+                    "host_review_guest_negative_unreachable",
+                    "host_review_guest_negative_slow_responses",
+                    "host_review_guest_positive_neat_and_tidy",
+                    "host_review_guest_positive_kept_in_good_condition",
+                    "host_review_guest_positive_took_care_of_garbage",
+                    "host_review_guest_negative_ignored_checkout_directions",
+                    "host_review_guest_negative_garbage",
+                    "host_review_guest_negative_messy_kitchen",
+                    "host_review_guest_negative_damage",
+                    "host_review_guest_negative_ruined_bed_linens"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 23,
+                "type": "array",
+                "uniqueItems": true
               }
             },
             "required": [
@@ -93867,9 +95946,14 @@
                 "type": "boolean"
               },
               "private_review": {
+                "description": "Private note, up to 1000 characters after trimming.",
+                "maxLength": 1000,
                 "type": "string"
               },
               "public_review": {
+                "description": "Public review, 1 to 1000 characters after trimming.",
+                "maxLength": 1000,
+                "minLength": 1,
                 "type": "string"
               },
               "scores": {
@@ -93899,6 +95983,40 @@
                 "maxItems": 3,
                 "minItems": 3,
                 "type": "array"
+              },
+              "tags": {
+                "description": "Choose each tag once. Positive tags require a rating of 4 or 5 in their category, and negative tags require a rating of 1 to 3. Tags for respect_house_rules are host_review_guest_negative_arrived_early, host_review_guest_negative_stayed_past_checkout, host_review_guest_negative_unapproved_guests, host_review_guest_negative_unapproved_pet, host_review_guest_negative_did_not_respect_quiet_hours, host_review_guest_negative_unapproved_filming, host_review_guest_negative_unapproved_event, host_review_guest_negative_smoking. Tags for communication are host_review_guest_positive_helpful_messages, host_review_guest_positive_respectful, host_review_guest_positive_always_responded, host_review_guest_negative_unhelpful_messages, host_review_guest_negative_disrespectful, host_review_guest_negative_unreachable, host_review_guest_negative_slow_responses. Tags for cleanliness are host_review_guest_positive_neat_and_tidy, host_review_guest_positive_kept_in_good_condition, host_review_guest_positive_took_care_of_garbage, host_review_guest_negative_ignored_checkout_directions, host_review_guest_negative_garbage, host_review_guest_negative_messy_kitchen, host_review_guest_negative_damage, host_review_guest_negative_ruined_bed_linens.",
+                "items": {
+                  "enum": [
+                    "host_review_guest_negative_arrived_early",
+                    "host_review_guest_negative_stayed_past_checkout",
+                    "host_review_guest_negative_unapproved_guests",
+                    "host_review_guest_negative_unapproved_pet",
+                    "host_review_guest_negative_did_not_respect_quiet_hours",
+                    "host_review_guest_negative_unapproved_filming",
+                    "host_review_guest_negative_unapproved_event",
+                    "host_review_guest_negative_smoking",
+                    "host_review_guest_positive_helpful_messages",
+                    "host_review_guest_positive_respectful",
+                    "host_review_guest_positive_always_responded",
+                    "host_review_guest_negative_unhelpful_messages",
+                    "host_review_guest_negative_disrespectful",
+                    "host_review_guest_negative_unreachable",
+                    "host_review_guest_negative_slow_responses",
+                    "host_review_guest_positive_neat_and_tidy",
+                    "host_review_guest_positive_kept_in_good_condition",
+                    "host_review_guest_positive_took_care_of_garbage",
+                    "host_review_guest_negative_ignored_checkout_directions",
+                    "host_review_guest_negative_garbage",
+                    "host_review_guest_negative_messy_kitchen",
+                    "host_review_guest_negative_damage",
+                    "host_review_guest_negative_ruined_bed_linens"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 23,
+                "type": "array",
+                "uniqueItems": true
               }
             },
             "required": [
@@ -94286,7 +96404,7 @@
     {
       "name": "update_blog_post",
       "title": "Update blog post",
-      "description": "Edit, publish or place an article. blocks replaces the whole body; blocks and status need the latest updated_at. A published article changes at once; publishing emails nobody and posts nothing to social media.",
+      "description": "Edit, publish, schedule or place an article. A published article stays live. Only a draft can take a future publication date. blocks replaces the whole body. Changes to blocks, status or published_at need the latest updated_at. Publishing emails nobody and posts nothing to social media.",
       "inputSchema": {
         "$defs": {
           "content_ai_assistance": {
@@ -94998,20 +97116,22 @@
         "allOf": [
           {
             "if": {
-              "required": [
-                "blocks"
-              ]
-            },
-            "then": {
-              "required": [
-                "updated_at"
-              ]
-            }
-          },
-          {
-            "if": {
-              "required": [
-                "status"
+              "anyOf": [
+                {
+                  "required": [
+                    "blocks"
+                  ]
+                },
+                {
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "required": [
+                    "published_at"
+                  ]
+                }
               ]
             },
             "then": {
@@ -95070,6 +97190,11 @@
           {
             "required": [
               "cover_asset_id"
+            ]
+          },
+          {
+            "required": [
+              "published_at"
             ]
           },
           {
@@ -95931,6 +98056,13 @@
             "description": "Post id or slug.",
             "type": "string"
           },
+          "published_at": {
+            "description": "ISO 8601 date and time with an offset. A future time schedules the article. Publication dates order articles within the same sort_order.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "seo_keywords": {
             "description": "Omit to keep; null clears.",
             "maxLength": 500,
@@ -95956,7 +98088,7 @@
             "type": "integer"
           },
           "status": {
-            "description": "Publishes a draft; it needs a category. A published article stays published.",
+            "description": "Publishes a draft or scheduled article now when published_at is omitted. The article needs a category.",
             "enum": [
               "published"
             ],
@@ -95966,7 +98098,7 @@
             "type": "string"
           },
           "updated_at": {
-            "description": "Required with blocks; from get_blog_post.",
+            "description": "Required with blocks, status or published_at. Get it from get_blog_post.",
             "type": "string"
           },
           "visibility": {
@@ -100265,6 +102397,134 @@
                   "null"
                 ]
               },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "published": {
                 "type": "boolean"
               },
@@ -100295,7 +102555,8 @@
               "status": {
                 "enum": [
                   "draft",
-                  "published"
+                  "published",
+                  "scheduled"
                 ],
                 "type": "string"
               },
@@ -105553,6 +107814,76 @@
                       "product_ids"
                     ],
                     "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                    "properties": {
+                      "keywords": {
+                        "items": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "public_reply": {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "comment"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id",
+                      "keywords"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                    "properties": {
+                      "provider": {
+                        "enum": [
+                          "instagram",
+                          "facebook"
+                        ],
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "trigger": {
+                        "const": "first_message"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "provider",
+                      "target_id"
+                    ],
+                    "type": "object"
                   }
                 ]
               },
@@ -105819,6 +108150,76 @@
                           "trigger",
                           "offset_hours",
                           "product_ids"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply privately to an Instagram or Facebook comment containing a keyword. Match whole words in any language. Optionally send public_reply under the comment after Meta accepts the private reply. Text can include the person’s name when available. The private Instagram reply is limited to 1000 bytes.",
+                        "properties": {
+                          "keywords": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 50,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "public_reply": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "comment"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id",
+                          "keywords"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "description": "Reply to an Instagram or Facebook direct message that opens the conversation. Text can include the person’s name when available.",
+                        "properties": {
+                          "provider": {
+                            "enum": [
+                              "instagram",
+                              "facebook"
+                            ],
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "ID of the connected Instagram account or Facebook Page from get_social_connections.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "const": "first_message"
+                          }
+                        },
+                        "required": [
+                          "trigger",
+                          "provider",
+                          "target_id"
                         ],
                         "type": "object"
                       }
@@ -106744,7 +109145,7 @@
             "type": "string"
           },
           "status": {
-            "description": "published or active: live. draft or inactive: preview only.",
+            "description": "published or active: live once website setup is complete. draft or inactive: preview only.",
             "enum": [
               "published",
               "draft",
@@ -107620,6 +110021,10 @@
                 "description": "Send as expected_navigation_revision when replacing navigation.",
                 "type": "string"
               },
+              "onboarding_status": {
+                "description": "active when website setup is complete.",
+                "type": "string"
+              },
               "organization_id": {
                 "type": "string"
               },
@@ -107716,6 +110121,7 @@
                 ]
               },
               "public_url": {
+                "description": "The address visitors can open while the website is published.",
                 "type": [
                   "string",
                   "null"
@@ -108219,6 +110625,134 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "publication_schedule": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "outcomes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel": {
+                              "enum": [
+                                "organization",
+                                "facebook",
+                                "instagram",
+                                "discord"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "public_url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "publication_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "published",
+                                "already_published",
+                                "preparing",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "target_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel",
+                            "target_id",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "published_at": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "scheduled",
+                          "published",
+                          "failed",
+                          "cancelled"
+                        ],
+                        "type": "string"
+                      },
+                      "targets": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "The organization's website.",
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "organization"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "channel"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "facebook",
+                                    "instagram",
+                                    "discord"
+                                  ]
+                                },
+                                "connection_revision": {
+                                  "description": "Returned with it.",
+                                  "type": "string"
+                                },
+                                "target_id": {
+                                  "description": "From get_social_connections.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "target_id",
+                                "connection_revision"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "published_at"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publications": {
@@ -113874,7 +116408,7 @@
     {
       "name": "update_product_booking",
       "title": "Update product booking",
-      "description": "Edit a booking’s private notes, or a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
+      "description": "Edit a booking’s private notes, give an upcoming consultation or experience to another member, or edit a host-entered stay’s dates, party, guest, total or monthly rate. When dates change, a monthly-rate total follows and a fixed total stays: extension.amount_minor is what the added nights cost (null: no price set), so ask the user before sending a new total_minor.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -113937,6 +116471,11 @@
             "required": [
               "private_notes"
             ]
+          },
+          {
+            "required": [
+              "assigned_member_id"
+            ]
           }
         ],
         "properties": {
@@ -113952,6 +116491,10 @@
               "string",
               "null"
             ]
+          },
+          "assigned_member_id": {
+            "description": "From list_organization_members. A consultation needs a verified attorney with an approved public profile.",
+            "type": "string"
           },
           "booking_id": {
             "description": "From list_product_bookings; not conversation_id.",
@@ -114137,6 +116680,12 @@
           },
           {
             "properties": {
+              "assigned_member_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "booking_id": {
                 "minLength": 1,
                 "type": "string"
@@ -114160,7 +116709,8 @@
               "booking_id",
               "unit",
               "version",
-              "private_notes"
+              "private_notes",
+              "assigned_member_id"
             ],
             "type": "object"
           }
@@ -122936,7 +125486,7 @@
     {
       "name": "update_task",
       "title": "Update task",
-      "description": "Reassign, reschedule or edit an open task, with version from list_tasks. A new assignee is told.",
+      "description": "Reassign, reschedule or edit an open task, with version from list_tasks. A booking change task keeps its time, which is when the proposal expires. A new assignee is told.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -123377,7 +125927,7 @@
                 "description": "How a closed task ended: who closed it, when, and the note and photos they left. Null while it is open."
               },
               "overdue": {
-                "description": "Open work whose day has passed, e.g. \"Overdue since Thu, Dec 17\": a clean by its checkout day, other work by its due day; null otherwise.",
+                "description": "Carryover label for open work from an earlier day. \"Cleaning pending since Thu, Dec 17\" means a clean is waiting after checkout and its deadline is still ahead. \"Overdue since Thu, Dec 17\" identifies late work. Null when there is no carryover.",
                 "type": [
                   "string",
                   "null"
@@ -123714,12 +126264,13 @@
       ],
       "rendered": {
         "description": "Create and publish a post",
-        "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; failed with the provider's reason; or skipped."
+        "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; preparing, which means Instagram is still processing the media and the final result must be checked with get_post; failed with the provider's reason; or skipped."
       },
       "toolContracts": {
-        "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
+        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
+        "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
         "get_social_connections": "sha256:7c0c99cd872a7e5868d32ffa473f0360a3de1cb14b3c4929b08032d35f0edc6e",
-        "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e"
+        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7"
       }
     },
     {
@@ -123758,17 +126309,17 @@
       "toolContracts": {
         "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
         "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
-        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
-        "get_product_booking": "sha256:8edf8f7c6bd7bbb5f01506af1b1d4e6dd907f74a40d2ddda4a14ed0ddd2fb822",
+        "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
+        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
-        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
         "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
         "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "set_conversation_state": "sha256:a65569fddcf8f5d1807a78c706c843fa28a4b7fd12fbb34a94168cab14f71117",
+        "set_conversation_state": "sha256:0daba18329e5477b6ae25f5d57af5c991271d42216d82d5f29649dfc23c63c97",
         "start_conversation": "sha256:ae4c3e18b7e3bd0cc24d2beae81e276bbf9ad6ddf2a17a54e1ad9532750a1b62",
         "update_conversation_group": "sha256:981d20a49217600e4c8b164a7a6df1eacfe951d2cbfecb23f6674e8b3eb86f05"
       }
@@ -123800,7 +126351,7 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_post": "sha256:b296bd1804c3894863dfd80e783018b5b511f11cacd6f383a46f41a2bccbe47a",
+        "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:df6b6b08ff633937aacffcc624d501af3ec754f355cd15396e52e6bb208cba2f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
@@ -123829,7 +126380,7 @@
         "publish_website": "sha256:55191e56c8f4eddd54c4f1f63fa6c9eea3e5fe62146705cd2af5c4b58f81767a",
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
         "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_organization_settings": "sha256:c72695d5d6ec2bfc578e3ffe2475726b4b9ecb7e563aa6f23c8259dd0937d29d",
+        "update_organization_settings": "sha256:f27b8b3f30ab25d4346bed9c4faeb944ef77eb463bb9edd768f89a38b66e9a3b",
         "update_site_page": "sha256:f89ab6e53d3bf2716d233f0be4b2ce144633aeb21846e442208100e8dcb20311"
       }
     },
@@ -123879,15 +126430,15 @@
         "text": "Use get_workspace_context and get_organization_analytics (conversion/booking-conversion and conversion/sources) to read recent visits and the bookings they led to. Use list_products, get_product and list_product_booking_sessions for bookable offerings and availability, and list_conversations plus get_conversation for current guest demand. Recommend the most useful action supported by those records. Use send_message, update_product or create_post and publish_post for the action the user requests, then read back its actual outcome and report any incomplete delivery or dashboard handoff."
       },
       "toolContracts": {
-        "create_post": "sha256:cf4ead7e3c15d63d8a3f608d72ac48cd4ea1863f67b1ded15554732f91d1de40",
-        "get_conversation": "sha256:a9ea07d75ae375cfeef4242e0e228c9a80bd11fab4c13ca2016a5a950370309a",
+        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
+        "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "list_conversations": "sha256:637b6f525cbf185c4cf5b0956c1b0b791c85f2c1011f27450eb9a02de371f149",
+        "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "publish_post": "sha256:690ba88b8508af35b6c100ec45d20d61ce7482f7b08ec1b40bc385244d9cca6e",
+        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7",
         "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
         "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
       }

@@ -1,7 +1,7 @@
 import { ReadFailure } from './ReadFailure'
 import React, { Suspense, startTransition, use, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DocumentReadAddress, useMessage, Said } from './catalog/ink'
-import { type Pressable, type ScrollView, ActivityIndicator, AppState, Platform, useColorScheme, View } from 'react-native'
+import { type Pressable, type ScrollView, ActivityIndicator, Platform, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text } from './Typography'
 import { CONVERSATION_LEVEL_ID, resolveDashboardLevels, resolveDashboardRoute } from '../../../shared/dashboard-route'
@@ -14,6 +14,7 @@ import { DocumentSheet } from './DocumentSheet'
 import { dialogOpen, DialogsHidden } from './Dialog'
 import { FieldScroll } from './KeyboardSpace'
 import { usePull } from './pull'
+import { useDeadline } from './deadline'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet, loadLayoutReader } from './screens'
 import { SurfaceBack, SurfaceFit } from './SaveBar'
@@ -37,6 +38,9 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
     if (result) return result
   }
 }
+/** Where each document was last scrolled to. A browser visit unmounts the screen it leaves, so Back draws it again here. */
+const scrolled = new Map<string, number>()
+
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme }: DashboardProps) {
   const say = useMessage(undefined, host)
@@ -59,10 +63,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [document, setDocument] = useState<ScreenDocument | undefined>(readSeed)
   const lastRead = useRef(initialDocument)
   const pages = useRef(1)
-  const views = useRef(new Map<string, { pages: number; offset: number }>())
+  const views = useRef(new Map<string, number>())
+  // A page opened from this screen starts at its top; a filter that replaces it keeps the reader's place.
+  const opening = useRef(false)
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const offset = useRef(0)
-  const restoreOffset = useRef<number | undefined>(undefined)
+  const offset = useRef(scrolled.get(documentPath) ?? 0)
+  const restoreOffset = useRef<number | undefined>(scrolled.get(documentPath))
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
   const [documentError, setDocumentError] = useState<string | null>(null)
@@ -90,10 +96,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   if (address !== documentPath) {
-    views.current.set(path, { pages: pages.current, offset: offset.current })
-    const previous = views.current.get(documentPath)
-    pages.current = previous?.pages ?? 1
-    restoreOffset.current = previous?.offset ?? offset.current
+    views.current.set(path, pages.current)
+    scrolled.set(path, offset.current)
+    pages.current = views.current.get(documentPath) ?? 1
+    restoreOffset.current = opening.current ? 0 : scrolled.get(documentPath) ?? offset.current
+    opening.current = false
     setAddress(documentPath)
     setPath(documentPath)
     lastRead.current = initialDocument
@@ -207,20 +214,15 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const unsubscribe = subscribeRefresh(() => void signalled())
     return () => { subscribed = false; unsubscribe() }
   }, [subscribeRefresh, refresh])
-  // A visit stays mounted behind the next route. Keep its cadence and catch up once on return.
-  const onInterval = useEffectEvent(() => {
+  // A covered visit refreshes when it comes back into view.
+  const onDeadline = useEffectEvent(() => {
     if (covered) due.current = path
-    else if (AppState.currentState === 'active' || Platform.OS === 'web' && globalThis.document?.visibilityState === 'visible') void refresh()
+    else void refresh()
   })
   useEffect(() => {
     if (!covered && due.current === path) void refresh()
   }, [covered, path, refresh])
-  useEffect(() => {
-    const interval = document?.screen.refresh_interval_seconds
-    if (!interval) return
-    const timer = setInterval(() => onInterval(), interval * 1000)
-    return () => clearInterval(timer)
-  }, [document?.screen.refresh_interval_seconds, path])
+  useDeadline(document?.screen.stale_at, onDeadline, path)
   const sheet = document && 'sheet' in document.screen ? document.screen.sheet : undefined
   const platform = Platform.OS
   const available = Boolean(sheet && (platform === 'web' || platform === 'ios' || platform === 'android') && sheet.platforms[platform])
@@ -272,6 +274,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const embeddedAgenda = paneDocument === undefined && Platform.OS !== 'web' && action.kind === 'route' && action.document?.kind === 'agenda' ? action.document : undefined
     if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
       if (actionError) setActionError(null)
+      opening.current = !action.replace
       return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
@@ -443,7 +446,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   const column = <>
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; scrolled.set(path, offset.current) }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
         {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
         <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

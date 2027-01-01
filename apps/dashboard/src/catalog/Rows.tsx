@@ -73,6 +73,7 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <Text style={{ color: ink.text, fontSize: 13, lineHeight: 18, fontWeight: '500' as const }}>{row.eyebrow}</Text>
       <Text style={{ color: ink.text, fontSize: 20, lineHeight: 28, fontWeight: '600' as const }}>{row.value}</Text>
+      <Text style={bodyText}>{row.label}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {row.status ? <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
         <Text style={{ ...bodyText, flexShrink: 1 }}>{row.summary}</Text>
@@ -307,17 +308,18 @@ export function QuietButton({ label, ink, testID, pressable }: { label: string; 
 export function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
   const [failed, setFailed] = useState<string>()
   const [drawn, setDrawn] = useState<string>()
+  const source = useImage()
   // The channel's mark sits over the circle's corner and the rest of the party overlaps its side, as Vue's reservation.
   if (mark || more) return <View style={{ flexDirection: 'row', alignItems: 'center' }}>
     <View><Avatar image={image} label={label} size={size} ink={ink} />
-      {mark ? <Image accessibilityLabel={mark.label} source={{ uri: mark.url }} style={{ position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ink.background }} /> : null}</View>
+      {mark ? <Image accessibilityLabel={mark.label} source={source(mark.url)} style={{ position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ink.background }} /> : null}</View>
     {more ? <View accessibilityLabel={more.label} style={{ marginLeft: -8, width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: ink.background, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' as const }}>{more.text}</Text></View> : null}
   </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
     {/* The initial stands in for the picture until it has drawn, and where it fails; a drawn picture shows alone. */}
     {image && drawn === image ? null : <Text style={{ color: ink.text, fontWeight: '600' as const, ...(size > 72 ? { fontSize: size * 0.4, lineHeight: size * 0.5 } : {}) }}>{[...label][0]?.toUpperCase()}</Text>}
-    {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onLoad={() => setDrawn(image)} onError={() => setFailed(image)} resizeMode="cover"
+    {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={source(image)} onLoad={() => setDrawn(image)} onError={() => setFailed(image)} resizeMode="cover"
       style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
   </View>
 }

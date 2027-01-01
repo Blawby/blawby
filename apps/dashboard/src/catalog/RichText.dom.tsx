@@ -83,7 +83,7 @@ export default function RichText({ label, canvas, formatHtml, run, onMarks, onBl
   /** Display stored HTML using the editor schema. Only a user edit writes the serialized Markdown. */
   formatHtml?: boolean
   /** The last command from outside, run once for each `n`; `caret` puts the cursor `at` a place in the text, counted from its end where it is negative. */
-  run?: { n: number; command: TextCommand | 'caret'; at?: number }
+  run?: { n: number; command: TextCommand | 'caret' | 'blur'; at?: number }
   /** The formatting at the cursor, as it changes. */
   onMarks?(marks: TextMarks): Promise<void>
   /** `at` is where the cursor will be once the text has run on into the block beside it; it is absent where this block is empty. */
@@ -210,6 +210,7 @@ export default function RichText({ label, canvas, formatHtml, run, onMarks, onBl
     if (!editor || !run || run.n === ran.current) return
     ran.current = run.n
     if (run.command === 'caret') editor.commands.focus(run.at! < 0 ? editor.state.doc.content.size + run.at! : run.at!)
+    else if (run.command === 'blur') editor.commands.blur()
     else if (run.command === 'link') setLinking(current => current === null ? String(editor.getAttributes('link').href ?? '') : null)
     else shape(run.command)
   }, [editor, run?.n])

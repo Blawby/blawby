@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { captureWholePage } from './helpers'
+import { captureWholePage, openTenantPage } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { readFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { LogoPresentation } from '../../shared/media-placement-contract'
 
-test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }, testInfo) => {
+test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, browser, request, baseURL }, testInfo) => {
   test.setTimeout(120_000)
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
@@ -94,7 +94,23 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     console.log('Rich text font requests:', JSON.stringify(fonts))
     expect(fonts.some(url => url.startsWith('/_expo/static/fonts/'))).toBe(true)
     expect(fonts.filter(url => /poppins/i.test(url) && !url.startsWith('/_expo/static/fonts/'))).toEqual([])
-    await page.goto(`/dashboard/${tenant.slug}/website/pages/${pageId}`)
+    const introduction = 'Some practical information about your visit.'
+    await newText.fill(introduction)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page).toHaveURL(/\/sections\/[0-9a-f-]{36}$/)
+    const visitor = await browser.newPage({ viewport: { width: 375, height: 812 } })
+    try {
+      const response = await openTenantPage(visitor, new URL(path, seededSiteURL('legal')).href, seededSiteHeaders('legal'))
+      expect(response?.status()).toBe(200)
+      const publicText = visitor.getByRole('main').getByText(introduction, { exact: true })
+      await publicText.scrollIntoViewIfNeeded()
+      await expect(publicText).toBeVisible()
+      await visitor.screenshot({ path: testInfo.outputPath('website-public-text-375.png') })
+    } finally { await visitor.close() }
+    await page.getByRole('button', { name: /^Remove/ }).click()
+    await page.getByRole('dialog', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/website/pages/${pageId}$`))
+    expect(mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.blocks).toEqual([])
     const website = `/dashboard/${tenant.slug}/website`
     const editor = `${website}/pages/${pageId}`
     const api = `/api/editor/organizations/${tenant.organizationId}`
@@ -258,6 +274,23 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await page.goto(`${editor}/photo`)
     await expect(browse).toBeEnabled()
     await shot('page-photo')
+    await browse.click()
+    await page.getByRole('button', { name: replacement!.alt_text || replacement!.file_name || replacement!.id, exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(editor)
+    const readCover = async () => {
+      const placement = await page.request.get(`${api}/media`, { params: { owner_type: 'content_document', owner_id: pageId, slot: 'cover' } })
+      expect(placement.status()).toBe(200)
+      return (await placement.json()).media.map((asset: { id: string }) => asset.id)
+    }
+    expect(await readCover()).toEqual([replacement!.id])
+    await page.goto(`${editor}/photo`)
+    await expect(removePhoto).toBeVisible()
+    await shot('page-cover-saved')
+    await removePhoto.click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(editor)
+    expect(await readCover()).toEqual([])
   } finally {
     if (pageId) await call('delete_site_page', { variant_id: pageId, updated_at: mcpData<{ page: SavedPage }>(await call('get_site_page', { variant_id: pageId })).page.updated_at })
   }

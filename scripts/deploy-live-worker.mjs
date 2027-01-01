@@ -10,7 +10,7 @@
 // Cloudflare records for it are compared with the live version's. Only an identical version is deployed. A release that changes a binding, the
 // placement, the compatibility settings or a Durable Object migration deploys its code without this step and says so with a warning.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { unstable_readConfig } from 'wrangler'
@@ -30,6 +30,30 @@ const envFlags = env ? ['--env', env] : []
 const wrangler = (args, options) => execFileSync('corepack', ['yarn', 'wrangler', ...args, '--config', 'wrangler.toml', ...envFlags], { stdio: 'inherit', ...options })
 const skip = (reason) => {
   console.log(`::warning title=New files not deployed ahead of the new pages::${reason}, so the live code is not deployed with this build's files first: a page loaded while this deploy reaches every location (about 40 s) can fail to load its scripts. https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/`)
+}
+
+// The new code may be deployed only once this build's files are served: until then a location still on the earlier version answers
+// 404 for every file the new pages name, the new build's metadata included. Each pass reads every file of the build once; the gate
+// opens on the first pass with no failure and fails the deploy, naming the files, when none comes within five minutes.
+// Cloudflare says a check from one location cannot prove every location; this one is read where the deploy job runs.
+const served = async (uploaded) => {
+  const files = ['_nuxt', '_expo'].flatMap(dir => readdirSync(resolve('.output/public', dir), { recursive: true })
+    .map(path => `/${dir}/${path}`).filter(path => statSync(resolve(`.output/public${path}`)).isFile()))
+  const deadline = Date.now() + 300_000
+  for (let pass = 1; ; pass++) {
+    const queue = [...files]
+    const failed = []
+    await Promise.all(Array.from({ length: 16 }, async () => {
+      for (let path = queue.shift(); path; path = queue.shift()) {
+        const url = `${origin}${path.split('/').map(encodeURIComponent).join('/')}?deployment-check=${uploaded}-${pass}`
+        const { status } = await fetch(url, { method: 'HEAD', cache: 'no-store' })
+        if (status !== 200) failed.push(`${status} ${path}`)
+      }
+    }))
+    if (!failed.length) return console.log(`${origin} serves all ${files.length} files of this build (pass ${pass})`)
+    console.log(`Pass ${pass}: ${failed.length} of ${files.length} files not served: ${failed.slice(0, 5).join(', ')}`)
+    if (Date.now() > deadline) throw new Error(`${origin} did not serve this build's files within five minutes of deploying ${uploaded}:\n${failed.join('\n')}`)
+  }
 }
 
 const [deployment] = (await (await read(`${script}/deployments`)).json()).result.deployments
@@ -75,6 +99,7 @@ try {
   } else {
     wrangler(['versions', 'deploy', `${uploaded}@100`, '--yes', '--message', `Live version ${live.version_id} with the assets of the next deploy`])
     console.log(`${name}: live version ${live.version_id} redeployed as ${uploaded} with this build's assets`)
+    await served(uploaded)
   }
 } finally {
   writeFileSync(latest, next)

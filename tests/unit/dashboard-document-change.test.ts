@@ -28,36 +28,69 @@ test('the destination consumes the read started by navigation even if it already
   assert.deepEqual(await store.read(path), { read: 4 })
 })
 
-test('a row opened beside its screen takes the read ahead of this address, and checks one from an earlier address again', async () => {
+test('an inbox navigation reads the panes it opens in one request, and only that opening uses them', async () => {
+  const inbox = '/api/messages?org=fixture&view=screen'
+  const thread = '/api/messages/first/screen?org=fixture'
+  const reads: string[] = []
+  const store = createDocuments(() => async path => {
+    reads.push(path)
+    const asked = new URL(path, 'https://dashboard.local').searchParams.getAll('path')
+    return asked.length ? { documents: Object.fromEntries(asked.map(path => [path, { read: reads.length }])) } : { read: reads.length }
+  }, unexpectedReport)
+  store.openTogether('fixture', [inbox, thread])
+  store.finishNavigation(inbox)
+  assert.deepEqual(await store.read(inbox), { read: 1 })
+  store.openTogether('fixture', [thread], true)
+  store.finishNavigation(thread)
+  assert.deepEqual(await store.read(thread), { read: 1 })
+  assert.deepEqual(reads, ['/api/dashboard/documents?' + new URLSearchParams([['org', 'fixture'], ['path', inbox], ['path', thread]])])
+  assert.deepEqual(await store.read(thread), { read: 2 })
+
+  store.openTogether('fixture', [inbox, thread])
+  await store.read(inbox)
+  store.finishNavigation('/api/dashboard/today')
+  assert.deepEqual(await store.read(thread), { read: 4 })
+
+  store.openTogether('fixture', [inbox, thread])
+  await store.read(inbox)
+  store.open(thread, false)
+  store.finishNavigation(thread)
+  assert.deepEqual(await store.read(thread), { read: 6 })
+})
+
+test('a message that arrives while the inbox or a conversation is being read is in the answer its readers get', async () => {
+  const answers: Array<(value: unknown) => void> = []
+  const store = createDocuments(() => () => new Promise(resolve => { answers.push(resolve) }), unexpectedReport)
+  const first = store.read('/inbox')
+  store.messaged('/inbox')
+  const second = store.read('/inbox')
+  answers[0]!({ has_unread: false })
+  answers[1]!({ has_unread: true })
+  assert.deepEqual(await Promise.all([first, second]), [{ has_unread: true }, { has_unread: true }])
+  assert.equal(answers.length, 2)
+
+  const thread = '/api/messages/first/screen?org=fixture'
+  store.openTogether('fixture', [thread, '/reservation'])
+  store.messaged('/inbox')
+  const opened = store.read(thread)
+  answers[2]!({ documents: { [thread]: 'before the message', '/reservation': 'reservation' } })
+  answers[3]!('with the message')
+  assert.equal(await opened, 'with the message')
+  assert.equal(await store.read('/reservation'), 'reservation')
+  assert.equal(answers.length, 4)
+})
+
+test('opening reservation details reads once at navigation even if the held detail changed without an event', async () => {
   let requests = 0
-  const store = createDocuments(() => async () => ({ request: ++requests }), () => () => {})
-  store.finishNavigation('/thread')
-  await store.prefetch('/reservation')
-  store.openBeside('/reservation')
-  store.open('/reservation', true)
+  let status = 'confirmed'
+  const store = createDocuments(() => async () => { requests++; return { status } }, unexpectedReport)
+  assert.deepEqual(await store.read('/reservation'), { status: 'confirmed' })
+  status = 'cancelled'
+  store.open('/reservation', true, undefined, true)
+  await new Promise<void>(resolve => setImmediate(resolve))
   store.finishNavigation('/reservation')
-  assert.deepEqual(await store.arriving('/reservation'), { request: 1 })
-  assert.equal(requests, 1)
-
-  store.finishNavigation('/thread')
-  store.openBeside('/reservation')
-  assert.equal(store.arriving('/reservation'), undefined)
-  assert.deepEqual(await store.read('/reservation'), { request: 2 })
-
-  // The visible screen can start a live refresh while the reservation opens.
-  store.openBeside('/reservation')
-  const refresh = store.read('/reservation', new AbortController().signal)
-  store.finishNavigation('/reservation')
-  const revealed = store.arriving('/reservation')
-  assert.deepEqual(await revealed, await refresh)
-  assert.equal(requests, 3)
-
-  // A read-ahead answered after the address changed is still the earlier address's.
-  const late = store.prefetch('/late')
-  store.finishNavigation('/thread')
-  await late
-  store.openBeside('/late')
-  assert.equal(store.arriving('/late'), undefined)
+  assert.deepEqual(await store.arriving('/reservation'), { status: 'cancelled' })
+  assert.equal(requests, 2)
 })
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {
@@ -134,9 +167,11 @@ test('a read its callers left finishes, a caller that comes back joins it, and i
   closing.abort()
   await left
   assert.equal(reads[0]?.aborted, false)
+  assert.equal(store.busy(), true)
   const back = store.read(path, new AbortController().signal)
   answer.resolve({ text: 'saved' })
   assert.deepEqual(await back, { text: 'saved' })
+  assert.equal(store.busy(), false)
   assert.equal(reads.length, 1)
   assert.deepEqual(store.held(path), { text: 'saved' })
   assert.deepEqual(await store.prefetch(path), { text: 'saved' })
@@ -177,7 +212,7 @@ test('a read its callers left that fails is reported once and not kept; an inval
     reported.push([cause, context])
   })
   const closing = new AbortController()
-  const left = assert.rejects(store.prefetch(path, closing.signal), { name: 'AbortError' })
+  const left = assert.rejects(store.read(path, closing.signal), { name: 'AbortError' })
   closing.abort()
   await left
   failed.reject(failure)
@@ -196,6 +231,52 @@ test('a read its callers left that fails is reported once and not kept; an inval
   assert.equal(reported.length, 1)
   assert.equal(await store.read(path), 'Today')
   assert.equal(reads, 3)
+})
+
+test('a read ahead every caller left is cancelled, kept nowhere and not reported', async () => {
+  const path = '/api/dashboard/catalog?org=fixture&document=true&pagination=grid'
+  const reads: AbortSignal[] = []
+  const store = createDocuments(() => (_path, _method, _body, signal) => {
+    reads.push(signal!)
+    return reads.length === 1 ? new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))) : Promise.resolve('Catalog')
+  }, unexpectedReport)
+  const idle = new AbortController()
+  const ahead = assert.rejects(store.prefetch(path, idle.signal), { name: 'AbortError' })
+  assert.equal(store.busy(), false)
+  idle.abort()
+  assert.equal(reads[0]?.aborted, true)
+  assert.equal(store.arriving(path), undefined)
+  await ahead
+  let quiet = 0
+  const unquiet = store.whenQuiet(() => { quiet++ })
+  const opened = store.read(path)
+  assert.equal(store.busy(), true)
+  assert.equal(await opened, 'Catalog')
+  assert.equal(store.busy(), false)
+  assert.equal(quiet, 1)
+  unquiet()
+  assert.equal(reads.length, 2)
+})
+
+test('the shell stays busy until both its document and its direct host request settle', async () => {
+  const document = Promise.withResolvers<string>()
+  const window = Promise.withResolvers<string>()
+  const store = createDocuments(() => () => document.promise, unexpectedReport)
+  let quiet = 0
+  const unquiet = store.whenQuiet(() => { quiet++ })
+  const direct = store.foregroundRequest(() => window.promise)
+  const pane = store.read('/calendar')
+  document.resolve('Calendar')
+  await pane
+  assert.equal(store.busy(), true)
+  assert.equal(quiet, 0)
+
+  const failure = new Error('Calendar window refused')
+  window.reject(failure)
+  await assert.rejects(direct, cause => cause === failure)
+  assert.equal(store.busy(), false)
+  assert.equal(quiet, 1)
+  unquiet()
 })
 
 test('read-ahead and refresh never make an opened document more recent', async () => {

@@ -7,6 +7,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { getStay, readStayHome, setStayUnit, updateStay, type StayAccess } from '../../server/domain/stays.ts'
+import { listSeasonalRules, saveSeasonalRule } from '../../server/domain/seasonal-rules.ts'
 import { importStayMigration, previewStayMigration } from '../../server/domain/stay-migration.ts'
 import { advanceHostawayScreen } from '../../server/utils/hostaway-screen.ts'
 import { STAY_CALENDAR_DAYS } from '../../shared/bookings.ts'
@@ -22,8 +23,8 @@ const credentials = { account_id: '12345', client_secret: 'proof-secret' }
 
 /** Hostaway's public API as one account answers it: one listing, its calendar and the reservations that have not ended. */
 function hostaway(context: { mock: { method: typeof import('node:test').mock.method } }) {
-  // Every day through March: two manual blocks, a host's 1-night window, and a 1-night minimum Hostaway set itself in the gap between two stays.
-  const special: Record<string, Record<string, unknown>> = { '2026-11-20': { status: 'blocked' }, '2026-11-21': { status: 'blocked' }, '2027-02-01': { minimumStay: 1 }, '2027-02-02': { minimumStay: 1 }, '2026-12-25': { minimumStay: 1 } }
+  // Every day through March: two seasons of one name, a three-night one whose last date the host put back to the listing's minimum, two manual blocks, a host's 1-night window, and a 1-night minimum Hostaway set itself in the gap between two stays.
+  const special: Record<string, Record<string, unknown>> = { '2027-02-10': { minimumStay: 7 }, '2026-11-20': { status: 'blocked' }, '2026-11-21': { status: 'blocked' }, '2027-02-01': { minimumStay: 1 }, '2027-02-02': { minimumStay: 1 }, '2026-12-25': { minimumStay: 1 }, '2027-01-20': { minimumStay: 5 }, '2027-01-21': { minimumStay: 5 }, '2027-01-22': { minimumStay: 21 } }
   const calendar: Array<Record<string, unknown>> = []
   for (let at = Date.parse('2026-11-05'); at < Date.parse('2027-03-01'); at += 86_400_000) {
     const date = new Date(at).toISOString().slice(0, 10)
@@ -38,6 +39,8 @@ function hostaway(context: { mock: { method: typeof import('node:test').mock.met
   const answers: Record<string, unknown> = {
     '/v1/listings?limit=100&offset=0': [{ id: 101, name: 'Garden studio', internalListingName: 'Unit 1', minNights: 21, weeklyDiscount: 0.85, monthlyDiscount: 0.5, airbnbListingUrl: null }],
     '/v1/reservations?limit=100&offset=0&departureStartDate=2026-11-05': reservations,
+    '/v1/seasonalRules?limit=100&offset=0': [{ id: 7, title: 'Winter break', closedForCheckin: "['Sunday']", closedForCheckout: '[]', minNightsUnspecified: 5, maxNightsUnspecified: 14, pricingRules: '[{"price":1}]' },
+      { id: 8, title: 'Winter break', closedForCheckin: '[]', closedForCheckout: '[]', minNightsUnspecified: 7, maxNightsUnspecified: null, pricingRules: null }],
   }
   const original = globalThis.fetch
   return context.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -49,6 +52,7 @@ function hostaway(context: { mock: { method: typeof import('node:test').mock.met
     }
     if (new Headers(init?.headers).get('authorization') !== 'Bearer proof-token') return new Response(null, { status: 403 })
     if (url.pathname === '/v1/listings/101/calendar') return Response.json({ status: 'success', result: calendar })
+    if (url.pathname === '/v1/seasonalRules/intervals') return Response.json({ status: 'success', result: [{ from: '2027-01-20', to: '2027-01-22', seasonalRule: { id: 7 } }, { from: '2027-02-10', to: '2027-02-10', seasonalRule: { id: 8 } }] })
     const key = url.pathname + url.search
     return key in answers ? Response.json({ status: 'success', result: answers[key] }) : new Response(null, { status: 404 })
   })
@@ -85,21 +89,31 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     assert.equal(unmatched.listings[0]!.product_id, null)
     assert.equal(unmatched.remaining, 0)
     const body = { ...credentials, homes: { '101': home.id }, gap_nights: { '101': 14 } }
+    // The host's own season of that name is another season.
+    const { seasonal_rule: own } = await saveSeasonalRule(db, env, access, { name: 'Winter break', price_change_percent: 50 })
     const planned = await previewStayMigration(db, env, access, body)
     assert.partialDeepStrictEqual(planned.listings[0], { product_id: home.id, rules: { min_nights: 21, gap_nights: 14, weekly_percent: 15, monthly_percent: 50, booking_lead_time: null },
-      minimums: [{ from: '2027-02-01', to: '2027-02-03', min_stay_arrival: 1 }], blocks: [{ from: '2026-11-20', to: '2026-11-22' }, { from: '2027-01-10', to: '2027-01-12' }] })
+      minimums: [{ from: '2027-01-22', to: '2027-01-23', min_stay_arrival: 21 }, { from: '2027-02-01', to: '2027-02-03', min_stay_arrival: 1 }], seasons: [{ source_id: '7', name: 'Winter break', from: '2027-01-20', to: '2027-01-22' }, { source_id: '8', name: 'Winter break', from: '2027-02-10', to: '2027-02-11' }], blocks: [{ from: '2026-11-20', to: '2026-11-22' }, { from: '2027-01-10', to: '2027-01-12' }] })
     assert.deepEqual(planned.listings[0]!.stays.map(stay => [stay.source_id, stay.state, stay.channel]), [['1', 'ready', 'direct'], ['2', 'ready', 'airbnb']])
-    assert.equal(planned.remaining, 6)
+    assert.deepEqual(planned.seasonal_rules, [{ source_id: '7', name: 'Winter break', saved: false, partial: true }, { source_id: '8', name: 'Winter break', saved: false, partial: false }])
+    assert.equal(planned.remaining, 11)
 
     let moved = await importStayMigration(db, env, access, body)
+    if (moved.remaining) moved = await importStayMigration(db, env, access, body)
     assert.equal(moved.remaining, 0)
+    const seasons = (await listSeasonalRules(db, access)).sort((a, b) => (a.min_nights ?? 0) - (b.min_nights ?? 0))
+    assert.deepEqual(seasons.map(season => [season.name, season.price_change_percent, season.min_nights, season.dates.map(run => run.from)]),
+      [['Winter break', 50, null, []], ['Winter break', null, 5, ['2027-01-20']], ['Winter break', null, 7, ['2027-02-10']]])
+    assert.equal(seasons[0]!.id, own.id)
+    assert.partialDeepStrictEqual(seasons[1], { name: 'Winter break', min_nights: 5, max_nights: 14, restricted_checkin_weekdays: [0], price_change_percent: null, dates: [{ product_id: home.id, from: '2027-01-20', to: '2027-01-22' }] })
     const saved = await readStayHome(db, access, home.id)
     assert.equal(saved.min_nights, 21)
     assert.deepEqual(saved.calendar_rules, { max_days_notice: -1, pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 50 }], gap_nights: 14 })
     assert.deepEqual((await db.prepare("SELECT date, closed, min_stay_arrival FROM product_nights WHERE product_id = ? ORDER BY date").bind(home.id).all()).results, [
       { date: '2026-11-20', closed: 1, min_stay_arrival: null }, { date: '2026-11-21', closed: 1, min_stay_arrival: null },
       { date: '2027-01-10', closed: 1, min_stay_arrival: null }, { date: '2027-01-11', closed: 1, min_stay_arrival: null },
-      { date: '2027-02-01', closed: 0, min_stay_arrival: 1 }, { date: '2027-02-02', closed: 0, min_stay_arrival: 1 }])
+      { date: '2027-01-20', closed: 0, min_stay_arrival: 5 }, { date: '2027-01-21', closed: 0, min_stay_arrival: 5 }, { date: '2027-01-22', closed: 0, min_stay_arrival: 21 },
+      { date: '2027-02-01', closed: 0, min_stay_arrival: 1 }, { date: '2027-02-02', closed: 0, min_stay_arrival: 1 }, { date: '2027-02-10', closed: 0, min_stay_arrival: 7 }])
     assert.deepEqual((await db.prepare("SELECT idempotency_key, channel, channel_booking_id, total_minor FROM bookings WHERE product_id = ? ORDER BY idempotency_key").bind(home.id).all()).results, [
       { idempotency_key: 'hostaway:1', channel: 'direct', channel_booking_id: null, total_minor: 370_000 },
       { idempotency_key: 'hostaway:2', channel: 'airbnb', channel_booking_id: 'HMTESTAIRBNB', total_minor: 370_000 }])
@@ -110,6 +124,7 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
     await updateStay(db, env, access, stay.id, { version: stay.version, guest_name: 'Corrected by host' }, 'en')
     moved = await importStayMigration(db, env, access, body)
     assert.equal(moved.remaining, 0)
+    assert.equal((await listSeasonalRules(db, access)).length, 3)
     assert.deepEqual(moved.listings[0]!.stays.map(stay => stay.state), ['existing', 'existing'])
     assert.equal((await getStay(db, access, stay.id)).guest_name, 'Corrected by host')
     await assert.rejects(previewStayMigration(db, env, access, { ...credentials, client_secret: 'wrong' }), (error: { data?: { code?: string } }) => error.data?.code === 'HOSTAWAY_CREDENTIALS_REFUSED')
@@ -234,7 +249,7 @@ test('the migration route reads Hostaway only for an owner of the selected organ
     const reviewed = await response.json() as Awaited<ReturnType<typeof advanceHostawayScreen>>
     assert.equal(reviewed.next, 'review')
     assert.equal(reviewed.steps.find(step => step.id === 'homes')!.controls!.filter(field => /^listing_\d+$/.test(field.key)).length, 1)
-    assert.equal(reviewed.steps.find(step => step.id === 'review')!.rows!.filter(row => row.heading).length, 1)
+    assert.equal(reviewed.steps.find(step => step.id === 'review')!.rows!.filter(row => row.heading).length, 2)
     assert.ok(hostawayReads() > 0)
   } finally { await runtime.dispose() }
 })

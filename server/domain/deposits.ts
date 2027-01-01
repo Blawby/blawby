@@ -32,7 +32,7 @@ export const depositReceivedSql = (organization: string, booking: string) => `(S
 /** One statement: the booking's deposit terms and every entry, for a booking read's own batch. */
 export function depositQuery(target: DepositTarget): BatchQuery {
   return {
-    query: `SELECT b.deposit_minor, COALESCE(b.currency, o.default_currency) AS currency, p.kind,
+    query: `SELECT b.deposit_minor, b.status, COALESCE(b.currency, o.default_currency) AS currency, p.kind,
         (SELECT json_group_array(json_object('id', o.id, 'purpose', o.purpose, 'amount_minor', o.amount_minor, 'method', o.method,
           'paid_on', o.paid_on, 'reference', o.reference, 'note', o.note))
           FROM (SELECT * FROM offline_payments WHERE organization_id = b.organization_id AND booking_id = b.id AND purpose IN ${ENTRY_PURPOSES}
@@ -44,20 +44,22 @@ export function depositQuery(target: DepositTarget): BatchQuery {
   }
 }
 
-type DepositRow = { deposit_minor: number | null; currency: string | null; kind: ProductKind; entries_json: string }
+type DepositRow = { deposit_minor: number | null; status: string; currency: string | null; kind: ProductKind; entries_json: string }
 type StoredEntry = Omit<DepositEntry, 'kind'> & { purpose: 'deposit' | 'deposit_withheld' }
 
 /**
  * The deposit as every reader presents it, in the booking's currency or, for a
  * booking paid later with no total yet, the business's own. Null only when the
- * business has no currency at all; required_minor is null while it asks for none.
+ * business has no currency at all; required_minor is null while it asks for none,
+ * and once the booking is cancelled.
  */
 export function presentDeposit(row: unknown, locale = 'en'): BookingDeposit | null {
   if (!row) return null
-  const { deposit_minor: required, currency, kind, entries_json: entriesJson } = row as DepositRow
+  const { deposit_minor: asked, status, currency, kind, entries_json: entriesJson } = row as DepositRow
+  const cancelled = status === 'cancelled'
   const stored = JSON.parse(entriesJson) as StoredEntry[]
   if (!currency) {
-    if (required !== null || stored.length) throw new Error('A booking with a deposit has no currency')
+    if (asked !== null || stored.length) throw new Error('A booking with a deposit has no currency')
     return null
   }
   const entries: DepositEntry[] = stored.map(({ purpose, amount_minor: amount, ...entry }) => ({
@@ -65,7 +67,7 @@ export function presentDeposit(row: unknown, locale = 'en'): BookingDeposit | nu
   }))
   const total = (which: DepositEntryKind) => entries.filter(entry => entry.kind === which).reduce((sum, entry) => sum + entry.amount_minor, 0)
   const returned = total('returned'), withheld = total('withheld')
-  return { label: depositLabel(kind, locale), currency, required_minor: required, held_minor: total('received') - returned - withheld, returned_minor: returned, withheld_minor: withheld, entries }
+  return { label: depositLabel(kind, locale), currency, required_minor: cancelled ? null : asked, cancelled, held_minor: total('received') - returned - withheld, returned_minor: returned, withheld_minor: withheld, entries }
 }
 
 export async function readBookingDeposit(db: DbClient, organizationId: string, bookingId: string): Promise<BookingDeposit | null> {
@@ -81,8 +83,8 @@ export interface DepositActor { organizationId: string; actorId: string }
 
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; currency: string | null; location_id: string | null }>(db,
-    'SELECT b.owner, COALESCE(b.currency, o.default_currency) AS currency, b.location_id FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?', [actor.organizationId, bookingId])
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null }>(db,
+    'SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?', [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
   if (booking.owner === 'channel') fail(409, 'CHANNEL_OWNED', 'This booking’s deposit is handled by the channel it came from', 'booking_id')
@@ -94,16 +96,18 @@ async function depositBooking(db: DbClient, actor: DepositActor, bookingId: stri
 export async function setBookingDeposit(db: DbClient, env: GuestInboxPublicationEnv, actor: DepositActor, bookingId: string, depositMinor: unknown): Promise<BookingDeposit | null> {
   if (depositMinor !== null && (!Number.isSafeInteger(depositMinor) || (depositMinor as number) <= 0)) fail(422, 'INVALID_AMOUNT', 'deposit_minor must be a positive whole amount in the smallest currency unit, or null', 'deposit_minor')
   const booking = await depositBooking(db, actor, bookingId)
+  if (depositMinor !== null && booking.status === 'cancelled') fail(409, 'BOOKING_CANCELLED', 'This booking is cancelled, so it asks for no deposit', 'booking_id')
   const now = new Date().toISOString()
   await executeBatch(db, [
-    { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ? AND deposit_minor IS NOT ?`, params: [depositMinor, now, actor.organizationId, bookingId, depositMinor] },
+    { query: `UPDATE bookings SET deposit_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ? AND deposit_minor IS NOT ?
+        AND (? IS NULL OR status <> 'cancelled')`, params: [depositMinor, now, actor.organizationId, bookingId, depositMinor, depositMinor] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor }, onlyIfPreviousChangedOneRow: true }),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ], { operation: 'Set booking deposit' })
-  // Open dashboards read again what the booking owes.
-  await publishBusinessInvalidation(env, actor.organizationId)
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
+  // Open dashboards read again what the booking owes.
+  await publishBusinessInvalidation(env, actor.organizationId)
   return saved
 }
 

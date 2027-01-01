@@ -14,7 +14,6 @@ import {
 } from './inbox-screen'
 
 /** How often an open Today reads itself again. */
-export const TODAY_REFRESH_INTERVAL_SECONDS = 60
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
@@ -143,6 +142,8 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
 /** The level a business's conversation is, under whichever mailbox it was opened from. */
 export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
+/** The most panes one address draws side by side: a list, its record and what the record opens. */
+export const DASHBOARD_PANES_LIMIT = 3
 export const ACCOUNT_CONVERSATION_LEVEL_ID = 'account-message'
 
 
@@ -187,6 +188,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
+  'calendar/settings/seasonal-rules': { id: 'seasonal-rules', index: true },
+  'calendar/settings/seasonal-rules/:seasonal_rule_id': { id: 'seasonal-rule', index: false },
   'calendar/settings/availability': { id: 'calendar-availability', index: true },
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },
   'calendar/settings/availability/hours': { id: 'calendar-settings-hours', index: true },
@@ -269,6 +272,8 @@ const SPECIAL = ([
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules').document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules/:seasonal_rule_id', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules/' + encodeURIComponent(context.params.seasonal_rule_id!)).document.endpoint, slug)],
   ['calendar/settings/availability', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability').document.endpoint, slug)],
   ['calendar/settings/availability/google-calendar', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/google-calendar').document.endpoint, slug)],
   ['calendar/settings/availability/hours', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/hours').document.endpoint, slug)],
@@ -373,8 +378,9 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
   const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
-  // Guest forms and task details opened from Today return there while keeping their parent pane.
-  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task')
+  // Guest forms, task details and posts opened from Today return there while keeping their parent pane; beside a new post that pane is the
+  // list of posts, whose Back is the one the reader has.
+  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task' || entry.view === 'content' && (entry.leaf === 'post' || entry.leaf === 'posts'))
     ? workspaceTodayBack(slug, context.query.back) ?? opener : opener
   // Profile & availability opened from a workspace's calendar settings returns there (its document's `back_to`), so Account settings is not beside it.
   const calendarOpened = slug === null && entry.under === 'profile' && context.query.calendar_return !== undefined && context.path.startsWith('/dashboard/account/profile/calendar/')
@@ -593,10 +599,10 @@ export function besideTarget(level: DashboardLevel, to: string, wide: boolean, f
   return fromList ? undefined : to
 }
 
-/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */
+/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. The Unread list opens none: opening a conversation reads it, which takes it off the list. */
 export function dashboardAutoOpens(level: DashboardLevel, url: string) {
   const query = new URL(url, 'https://dashboard.local').searchParams
-  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search') || query.has('unread')))
 }
 
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
@@ -605,16 +611,13 @@ export function resolveDashboardRoute(url: string): DashboardLevel | undefined {
 }
 
 /**
- * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method, a site
- * preference under Preferences. `url` is a business's dashboard path with its query; the answer keeps the query.
+ * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method. `url` is a
+ * business's dashboard path with its query; the answer keeps the query.
  */
 export function dashboardRedirect(url: string): string | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, , scope, ...rest] = target.pathname.replace(/\/+$/, '').split('/')
-  const panel = rest.join('/')
-  if (panel === 'payments' && target.searchParams.get('stripe_connect') === 'returned') return `/dashboard/${scope}/payments/payout-method${target.search}`
-  const preference = /^website\/(status|domains|localization|currency)(\/.*)?$/.exec(panel)
-  return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
+  return rest.join('/') === 'payments' && target.searchParams.get('stripe_connect') === 'returned' ? `/dashboard/${scope}/payments/payout-method${target.search}` : undefined
 }
 
 /** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..` (written plainly or as `%2e`), and an optional query. */

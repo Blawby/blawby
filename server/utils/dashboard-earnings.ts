@@ -8,7 +8,7 @@ import { queryAll, queryFirst, type BatchQuery } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
+import { servicedStripeAccountsQuery, type ServicedStripeAccount } from '~/server/utils/stripe-connect'
 import type { PaidFor, TransactionRow } from '~/shared/earnings-display'
 import { transactionStateLabel } from '~/shared/earnings-display'
 import { minorAmountToMajor } from '~/shared/prices'
@@ -79,12 +79,12 @@ export async function readDashboardPayoutAccount(event: H3Event) {
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
-  const query = stripeConnectedAccountQuery({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` })
+  const query = servicedStripeAccountsQuery({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` })
   const context = await readDashboardMemberResources(event, { slug }, [query])
   const principal = { organizationId: context.organization.id, userId: context.userId, role: context.organization.role }
   await authorizePayments(principal, 'read')
   await authorizePayments(principal, 'payouts')
-  return { ...context, principal, account: stripeConnectedAccountFromRow(context.rows[0]?.results[0]) }
+  return { ...context, principal, accounts: context.rows[0]!.results as unknown as ServicedStripeAccount[] }
 }
 
 export async function readDashboardBookingValue(event: H3Event, query: { year?: unknown }, orgSlug?: string) {
@@ -201,13 +201,13 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
  if(query.view==='payouts'||query.view==='payout'||query.view==='payout_export'){
   if(query.after!==undefined&&(typeof query.after!=='string'||!query.after))throw new HTTPError({statusCode:400,statusMessage:'Valid page cursor is required'})
   const filters=payoutFilters(query)
-  const {db,env,principal,account}=await readDashboardPayoutAccount(event)
-  if(query.view==='payout_export')return new Response(await paymentPayoutExport(env,principal,account,filters),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="payouts.csv"','cache-control':'private, no-store'}})
+  const {db,env,principal,accounts}=await readDashboardPayoutAccount(event)
+  if(query.view==='payout_export')return new Response(await paymentPayoutExport(env,principal,accounts,filters),{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="payouts.csv"','cache-control':'private, no-store'}})
   if(query.view==='payout'){
    if(typeof query.payout_id!=='string'||!query.payout_id)throw new HTTPError({statusCode:400,statusMessage:'Payout is required'})
-   return (await paymentPayoutDetail(db,env,principal,account,query.payout_id))
+   return (await paymentPayoutDetail(db,env,principal,accounts,query.payout_id))
   }
-  return (await paymentPayouts(env,principal,account,typeof query.after==='string'?query.after:undefined,filters))
+  return (await paymentPayouts(env,principal,accounts,typeof query.after==='string'?query.after:undefined,filters))
  }
  const {db,organization,userId}=await getDashboardContext(event,{})
  const principal={organizationId:organization.id,userId,role:organization.role}

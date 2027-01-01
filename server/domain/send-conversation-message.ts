@@ -5,27 +5,22 @@ import { MAX_MESSAGE_PHOTOS, MessagePhotoRejection, messagePhotoCount, messagePh
 import type { InboundGuestEmail } from './guest-threads/inbound-email'
 import { notifyTeamParticipants, teamMessageKey } from './team-messages'
 import { projectSentConversationMessage } from './conversation-history'
+import { sendFailureSentence } from './guest-threads/inbox'
 import { participantLabel, validateGuestRequest, type GuestRequest } from './requests'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { notifyGuestThreadReply, notifySessionGuestMessage } from '~/server/utils/notifications'
 import { deliverSessionReply, sessionGuestName } from './session-conversations'
 import { platformText } from '~/shared/platform-locales'
+import { isRecord } from '~/server/utils/type-guards'
 import type { ConversationMessage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
-const replyDeliveryFailureCopy = {
-  CHANNEL_REPLY_FAILED: 'cms.failed_to_send_reply',
-  DELIVERY_FAILED: 'cms.scheduled_failure_delivery',
-  GUEST_EMAIL_REQUIRED: 'cms.scheduled_failure_recipient',
-  SESSION_EMAIL_FAILED: 'cms.scheduled_failure_session_email',
-} satisfies Record<Extract<OperationFailure, { reason: 'delivery_failed' }>['code'], string>
-
-export function assertConversationOperation<T extends { ok: true } | OperationFailure>(outcome: T, locale: string): asserts outcome is Extract<T, { ok: true }> {
+export function assertConversationOperation<T extends { ok: true } | OperationFailure>(outcome: T, locale: string, channel: string | null = null): asserts outcome is Extract<T, { ok: true }> {
   if (outcome.ok) return
   if (outcome.reason === 'delivery_failed') {
     const { message: diagnostic, provider_error: providerError, ...data } = outcome
-    const message = platformText(locale, replyDeliveryFailureCopy[outcome.code])
+    const message = sendFailureSentence(locale, outcome.code, channel)
     throw new HTTPError({ statusCode: outcome.status, message, data, cause: new Error(diagnostic, { cause: providerError }) })
   }
   if ('code' in outcome) throw new HTTPError({ statusCode: outcome.status, message: outcome.message, data: { ...outcome } })
@@ -33,6 +28,7 @@ export function assertConversationOperation<T extends { ok: true } | OperationFa
     thread_not_found: ['THREAD_NOT_FOUND', 'Conversation not found', 'conversation_id'],
     source_not_found: ['THREAD_NOT_FOUND', 'Conversation not found', 'conversation_id'],
     invalid_transition: ['INVALID_TRANSITION', 'message' in outcome ? outcome.message : 'The conversation changed', 'action'],
+    already_resent: ['DELIVERY_ALREADY_RESENT', platformText(locale, 'cms.this_message_was_already_sent_again'), 'delivery'],
     empty_body: ['EMPTY_MESSAGE', 'Write a message or add a photo', 'body'],
     missing_idempotency_key: ['MISSING_IDEMPOTENCY_KEY', 'An idempotency key is required', 'idempotency_key'],
     invalid_photo: ['INVALID_PHOTO', 'message' in outcome ? outcome.message : 'Invalid photo', 'photos'],
@@ -222,6 +218,10 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
     if (error instanceof MessagePhotoRejection) throw new HTTPError({ statusCode: 400, message: error.message, data: { code: 'INVALID_PHOTO', field: 'photos' } })
     if (error instanceof MessageDedupeConflictError) throw new HTTPError({ statusCode: 409, message: error.message, data: { code: 'IDEMPOTENCY_KEY_REUSED', field: 'idempotency_key' } })
     if (error instanceof MessageStateConflictError) conversationAccessDenied()
+    // The photo store's refusal is written for operators. The sender reads why, as a refusal the client shows.
+    if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'IMAGE_UPLOAD_UNAVAILABLE') {
+      throw new HTTPError({ statusCode: 422, message: platformText(input.locale ?? 'en', 'cms.photos_can_t_be_sent_right_now'), data: { code: 'IMAGE_UPLOAD_UNAVAILABLE', field: 'photos' }, cause: error })
+    }
     throw error
   }
   if (!providerReply) return projectSentConversationMessage(db, env, { message, userId, role, conversation }, senderName, input.locale ?? 'en')

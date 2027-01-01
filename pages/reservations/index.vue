@@ -53,6 +53,8 @@
             <h3 class="tenant-display tenant-italic text-3xl text-default leading-none sm:text-4xl">{{ loc.title }}</h3>
             <p v-if="loc.short_description" class="mt-3 max-w-md text-sm leading-relaxed text-muted">{{ loc.short_description }}</p>
 
+            <DepositTerms v-if="tableDeposit(loc)" kind="table" :amount="tableDeposit(loc)!" class="mt-6 w-full" />
+
             <div class="mt-6 flex flex-wrap items-center gap-3">
               <TenantButton v-if="tableAt(loc)" :disabled="!bookingReady" @click="openBookingModal(loc)">{{ resCopy.reservationRequestButton }}</TenantButton>
               <TenantButton v-if="loc.phone" :href="`tel:${loc.phone}`" variant="outline">
@@ -98,12 +100,14 @@
 <script setup lang="ts">
 import type { PublicProduct } from '~/server/types/products'
 import BookingModal from '@/components/booking/BookingModal.vue'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import ProductBookingSteps from '~/components/booking/ProductBookingSteps.vue'
 import { getTodayHoursLabel, isOpenNow, schemaOpeningHours } from '~/shared/reservation-hours'
-import { isCurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { addressPlaceName, parsePostalAddress, schemaPostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { mediaStillUrl, type MediaPresentation } from '~/shared/media-placement-contract'
 import { formatPhone } from '~/utils/phone'
+import { formatProductMoney } from '~/utils/product-money'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
 
 function formatTitleItalics(text: string | null | undefined): string {
@@ -158,6 +162,11 @@ const activeReservationPolicySummary = computed(() => {
 
 const currency = config.value.default_currency
 if (!isCurrencyCode(currency)) throw createError({ statusCode: 500, statusMessage: 'This business has no currency set' })
+/** The refundable deposit a table there asks for, paid to the restaurant apart from the reservation. */
+function tableDeposit(location: ApiRecord): string | null {
+  const minor = tableAt(location)?.booking?.deposit_minor
+  return minor ? formatProductMoney({ unit_amount: minor, currency: currency as CurrencyCode }, locale.value) : null
+}
 const brandName = computed(() => String((organization as ApiValue)?.name ?? '').trim())
 
 // One booking controller follows the chosen location's table.

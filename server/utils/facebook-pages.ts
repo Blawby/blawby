@@ -1,6 +1,6 @@
 import type { OrganizationIntegration } from '~/shared/organization-settings'
 import { linkedAccountAccessToken, type CloudflareEnv } from './auth'
-import { formBody, metaGraphRequest } from './meta-graph'
+import { formBody, MetaGraphError, metaGraphRequest } from './meta-graph'
 
 /**
  * A Facebook Page as an organization's integration, and the Page Graph calls
@@ -106,7 +106,7 @@ export async function publishPagePost(target: FacebookPageTarget, input: { messa
   if (input.link && input.photoIds.length === 0) fields.link = input.link
   input.photoIds.forEach((id, index) => { fields[`attached_media[${index}]`] = JSON.stringify({ media_fbid: id }) })
   const result = await metaGraphRequest<{ id?: string }>(`${GRAPH_BASE}/${target.pageId}/feed`, authorized(target, { ...formBody(fields) }))
-  if (!result.id) throw new Error('Facebook created no Page post')
+  if (!result.id) throw new MetaGraphError('invalid-response', 'Facebook returned no Page post ID after publishing')
   return result.id
 }
 
@@ -128,7 +128,7 @@ export async function createVideo(target: FacebookPageTarget, input: { fileUrl: 
   const result = await metaGraphRequest<{ id?: string }>(`${GRAPH_BASE}/${target.pageId}/videos`, authorized(target, {
     ...formBody({ file_url: input.fileUrl, ...(input.description ? { description: input.description } : {}), ...(input.title ? { title: input.title } : {}) }),
   }))
-  if (!result.id) throw new Error('Facebook created no video')
+  if (!result.id) throw new MetaGraphError('invalid-response', 'Facebook returned no video ID after the upload')
   return result.id
 }
 
@@ -158,7 +158,7 @@ export async function finishReel(target: FacebookPageTarget, videoId: string, in
   const result = await metaGraphRequest<{ success?: boolean; post_id?: string }>(`${GRAPH_BASE}/${target.pageId}/video_reels`, authorized(target, {
     ...formBody({ upload_phase: 'finish', video_id: videoId, video_state: 'PUBLISHED', ...(input.description ? { description: input.description } : {}), ...(input.title ? { title: input.title } : {}) }),
   }))
-  if (result.success !== true) throw new Error('Facebook did not confirm the Reel was published')
+  if (result.success !== true) throw new MetaGraphError(result.success === false ? 'rejected' : 'invalid-response', 'Facebook did not confirm the Reel was published')
   return { postId: typeof result.post_id === 'string' && result.post_id ? result.post_id : null }
 }
 

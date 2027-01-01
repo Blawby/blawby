@@ -37,15 +37,22 @@ test('every conversation kind shows its home, dates and recency, then its title,
   const notice = { ...row('n', 'team', 'Turnover'), preview: 'Cancelled', preview_from: 'Blawby', preview_notice: true }
   const page = { threads: [row('g', 'guest', 'Ana Silva'), row('t', 'team', 'Turnover'), row('s', 'support', 'Airbnb Support'), notice], pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }
   const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, page, 'en').layout.body
-  assert.deepEqual(lines(body, 'g'), [['Harbour Loft', '· Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Ana Silva'], ['Ana: See you soon']])
-  assert.deepEqual(lines(body, 't'), [['Harbour Loft', '· Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Turnover'], ['Ana: See you soon']])
-  assert.deepEqual(lines(body, 's'), [['Harbour Loft', '· Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Airbnb Support'], ['Ana: See you soon']])
-  assert.deepEqual(lines(body, 'n'), [['Harbour Loft', '· Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Turnover'], ['Cancelled']])
+  assert.deepEqual(lines(body, 'g'), [['Harbour Loft · Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Ana Silva'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 't'), [['Harbour Loft · Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Turnover'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 's'), [['Harbour Loft · Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Airbnb Support'], ['Ana: See you soon']])
+  assert.deepEqual(lines(body, 'n'), [['Harbour Loft · Oct 16 – Oct 23', '2026-10-14T07:33:00.000Z'], ['Turnover'], ['Cancelled']])
   assert.equal(find(body, 'inbox-initial-text:s')?.text, 'A')
-  // The home's name gives way at a phone's width; the dates and the time never do.
+  // The home and status are one uncut run of text that wraps, so neither is squeezed out; the time never shrinks.
   const styles = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, page, 'en').layout.styles
   const shrinks = (id: string) => { const { grow, shrink } = styles[find(body, id)!.style!]!; return { grow, shrink } }
-  assert.deepEqual([shrinks('inbox-home:g'), shrinks('inbox-when:g'), shrinks('inbox-time:g')], [{ grow: undefined, shrink: true }, { grow: false, shrink: undefined }, { grow: false, shrink: undefined }])
+  assert.deepEqual([styles[find(body, 'inbox-about:g')!.style!]!.max_lines, shrinks('inbox-time:g')], [undefined, { grow: false, shrink: undefined }])
+  const reordered = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, {
+    ...page, threads: [page.threads[0]!, { ...page.threads[1]!, owed: 'Needs a reply' }, ...page.threads.slice(2)],
+  }, 'en')
+  const priority = find(reordered.layout.body, 'inbox-open:t')?.action
+  assert.ok(priority?.kind === 'route')
+  assert.deepEqual(reordered.read_ahead, [priority.to])
+  assert.equal(reordered.auto_open, priority.to)
 })
 
 test('a chosen filter with no conversations says so for that filter, not the empty-inbox copy', () => {
@@ -60,4 +67,21 @@ test('a chosen filter with no conversations says so for that filter, not the emp
   assert.deepEqual(empty({ mailbox: 'blocked' }), ['No blocked guests', 'Guests you block appear here until you unblock them.'])
   assert.deepEqual(empty({ mailbox: 'past' }), ['No conversations yet.', 'Conversations move here when you archive them or 30 days after they go quiet.'])
   assert.deepEqual(empty({}), ['No conversations yet.', 'When a guest writes, the conversation appears here.'])
+})
+
+test('an Airbnb Support row is Airbnb’s logo alone; a guest keeps the listing photo and corner mark', () => {
+  const threads: InboxRow[] = [
+    { ...row('a', 'support', 'Airbnb Support'), channel: 'airbnb' },
+    { ...row('g', 'guest', 'Ana Silva'), channel: 'airbnb', image_url: 'https://media.example/home.webp' },
+    row('h', 'support', 'Ana Silva'),
+  ]
+  const body = inboxScreen({ slug: 'fixture', vertical: 'lodging', filter: 'guests' }, {}, { threads, pagination: { limit: 40, offset: 0, has_more: false, next_offset: null }, has_unread: false }, 'en').layout.body
+  const picture = (id: string) => { const node = find(body, id); return node?.kind === 'image' ? [node.url, node.accessibility_label] : node }
+  assert.deepEqual(picture('inbox-photo:a'), ['/images/channels/airbnb.png', 'Airbnb Support'])
+  assert.deepEqual([picture('inbox-channel-mark:a'), find(body, 'inbox-channel:a')], [undefined, undefined])
+  assert.deepEqual(picture('inbox-photo:g'), ['https://media.example/home.webp', 'Harbour Loft'])
+  assert.deepEqual(picture('inbox-channel-mark:g'), ['/images/channels/airbnb.png', 'Airbnb'])
+  // A case sent from Blawby's help page is its sender's: their initial, under Blawby's mark.
+  assert.equal(picture('inbox-photo:h'), undefined)
+  assert.deepEqual(picture('inbox-channel-mark:h'), ['/images/channels/direct.png', 'Direct'])
 })

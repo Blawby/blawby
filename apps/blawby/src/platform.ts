@@ -305,13 +305,13 @@ export const platform: Platform = {
   },
   changed: live.saved,
   useShell(state) {
-    const { covered, pathname, userId, organizationId: business, workspaceReady } = state
+    const { covered, pathname, userId, organizationId: business, workspaceReady, mailboxes } = state
     if (!covered) organizationId = business
     live.useConnection(state)
     // The workspace lookup decides whether this is a business or personal mailbox.
     const reader = workspaceReady ? userId : undefined
-    useEffect(() => { if (!covered) unread.scope(reader, business, pathname) }, [covered, reader, business, pathname])
+    useEffect(() => { if (!covered) unread.scope(reader, business, pathname, mailboxes) }, [covered, reader, business, pathname, mailboxes])
     const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
-    return { colorScheme: scheme, unread: useSyncExternalStore(unread.subscribe, unread.value), loaded: document => unread.loaded(document.has_unread) }
+    return { colorScheme: scheme, unread: useSyncExternalStore(unread.subscribe, unread.value), answered: document => unread.answered(document.has_unread) }
   },
 }

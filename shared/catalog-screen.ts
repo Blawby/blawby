@@ -131,6 +131,8 @@ const catalogDialogSchema = z.object({
 const catalogItinerarySchema = z.object({
   title: z.string(), organization_name: z.string(), address: z.nullable(z.string()), photo_url: z.nullable(z.string()), host_name: z.nullable(z.string()),
   party_size: z.int().check(z.positive()), confirmation_code: z.string(), paid: z.array(z.object({ amount: z.int(), currency: z.string() })),
+  /** Present where money was refunded from what was paid: the refund and the net after it. */
+  refunded: z.optional(z.array(z.object({ amount: z.int(), currency: z.string() }))), net: z.optional(z.array(z.object({ amount: z.int(), currency: z.string() }))),
   schedule: z.discriminatedUnion('unit', [
     z.object({ unit: z.literal('nights'), check_in_date: z.string(), check_out_date: z.string(), check_in_time: z.nullable(z.string()), check_out_time: z.nullable(z.string()) }),
     z.object({ unit: z.literal('slot'), starts_at: z.string(), ends_at: z.string(), timezone: z.string() }),
@@ -297,6 +299,7 @@ const catalogFieldSchema = z.object({
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
     /** How the choice reads inside the field summary's sentence, where its label's casing would be wrong ("check-in" for "Check-in"). */
     sentence_label: z.optional(z.string()),
+    visible_when: z.optional(z.object({ field: z.string(), values: z.array(z.string()) })),
     /** A choice shown for what it is but not chosen here: its description says why. */
     disabled: z.optional(z.literal(true)),
     /** A plan card’s price and included features. */
@@ -507,7 +510,8 @@ const catalogFieldSchema = z.object({
     fields: z.optional(z.array(z.string())),
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.int().check(z.positive()) })),
   edit: z.optional(catalogFieldEditSchema), media_kind: z.optional(z.enum(['image', 'video', 'any', 'document'])),
-}).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
+}).check(z.refine(field => !field.choices?.some(choice => choice.visible_when) || (field.kind === 'tags' && field.choice_style === 'chips'),
+  { path: ['choices'], message: 'Only tag chips support conditional choices' })).check(z.refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })).check(z.refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })).check(z.refine(field => (field.kind !== 'date' && field.kind !== 'datetime' && !field.records?.columns.some(column => column.kind === 'date')) || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })).check(z.refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' }))
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
@@ -607,9 +611,9 @@ const fieldRulesSchema = z.array(z.object({ field: z.string(), values: z.array(z
 const catalogReviewSchema = z.object({
   edit_label: z.string(), apply_label: z.string(), cancel_label: z.string(), close_label: z.string(),
   rows: z.array(z.object({
-    id: z.string(), label: z.string(),
+    id: z.string(), label: z.string(), visible_when: z.optional(fieldRulesSchema),
     step: z.optional(z.string()),
-    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), fields: z.array(z.string()).check(z.minLength(1)) })),
+    sheet: z.optional(z.object({ title: z.string(), note: z.optional(z.string()), note_when: z.optional(fieldRulesSchema), fields: z.array(z.string()).check(z.minLength(1)) })),
     value: z.object({ field: z.optional(z.string()), count: z.optional(z.string()), empty: z.optional(z.string()),
       sentence: z.optional(z.object({ fields: z.array(z.string()), template: z.string(), locale: z.string(),
         templates: z.array(z.object({ field: z.string(), values: z.array(z.string()), template: z.string() })) })) }),
@@ -875,7 +879,9 @@ const catalogScreenSchema = z.object({
     /** Asked when someone else changed what is written here: `keep` saves it over theirs, `load` takes theirs. */
     conflict_detail: z.string(), keep: z.string(), load: z.string(),
     /** Asked before leaving what is not saved, beside the form's own save. */
-    leave_title: z.string(), leave_detail: z.string(), discard: z.string() })),
+    leave_title: z.string(), leave_detail: z.string(), discard: z.string(),
+    /** What saving from that question is called, where it does more than the form's own save says. */
+    leave_save: z.optional(z.string()) })),
   require_valid_save: z.optional(z.literal(true)),
   /** Why the form cannot be sent yet: its save waits, and this is said above it. */
   save_blocked: z.optional(z.string()),
@@ -909,7 +915,7 @@ const catalogScreenSchema = z.object({
    * Rows only a provider can answer, read after the screen paints from this one request: its rows replace the painted rows of the same id and the
    * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
    */
-  refresh_interval_seconds: z.optional(z.int().check(z.positive())),
+  stale_at: z.optional(z.iso.datetime()),
   rows_from: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), loading_label: z.string() })),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>

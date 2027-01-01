@@ -18,8 +18,8 @@ import { createProductBooking, preparePublicTimedQuote } from '../../server/doma
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
 import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
 import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
-import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStripePayouts, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
-import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
+import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { projectStripeConnectedAccount, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
 import { readInsightsPage } from '../../server/domain/insights.ts'
@@ -27,6 +27,7 @@ import { monthsChart } from '../../server/utils/earnings-chart.ts'
 import { earningsParts } from '../../shared/earnings-display.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
+import { recordDepositEntry } from '../../server/domain/deposits.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
 import { cancelBookingRequest, getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, readGuestConversation, resolveConversationAccess } from '../../server/domain/conversations.ts'
@@ -340,7 +341,7 @@ test('a table deposit is the table price once, only for parties at its threshold
   const soon = new Date(Date.now() + 26 * 3_600_000)
   soon.setUTCMinutes(0, 0, 0)
   await db.batch([
-   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6 WHERE product_id='tables'"),
+   db.prepare("UPDATE product_booking_configs SET default_capacity=20,payment_min_party_size=6,deposit_minor=5000 WHERE product_id='tables'"),
    db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,'tables',1,'host','host')").bind(ORG),
    db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('soon',?,'tables','dining','UTC',?,?,20,'scheduled','host','host')").bind(ORG, soon.toISOString(), new Date(soon.getTime() + 7_200_000).toISOString()),
   ])
@@ -437,8 +438,11 @@ test('a table deposit is the table price once, only for parties at its threshold
   app.get('/api/public/booking-requests/:conversation_id', bookingReceiptRoute)
   const read = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/booking-requests/${String(five.body.conversation_id)}`, { headers: { authorization: `Bearer ${String(five.body.cancellation_token)}` } }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
   assert.equal(read.status, 200, await read.clone().text())
-  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null } }).booking
+  const receipt = (await read.json() as { booking: { guests: string; policy_summary: unknown; advance_notice_minutes: number | null; deposit: { status: string; terms: string } | null } }).booking
   assert.deepEqual([receipt.guests, receipt.policy_summary, receipt.advance_notice_minutes], ['5', booked, null])
+  // The refundable deposit is the booking's own, apart from the deposit toward the price.
+  assert.match(receipt.deposit!.status, /\$50\.00 not received yet/u)
+  assert.match(receipt.deposit!.terms, /directly to the business/u)
   // And they can still cancel it online tomorrow's seating, as the terms they booked allow.
   const cancelled = await cancelBookingRequest(db, { id: String(five.body.conversation_id), organizationId: ORG, kind: 'booking', now: new Date().toISOString(), env, tokenHash: await hashReservationCancelToken(String(five.body.cancellation_token)) })
   assert.equal(cancelled?.changed, true)
@@ -649,6 +653,7 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
+   const accounts=(await db.prepare(servicedStripeAccountsQuery(ORG).query).bind(ORG,ORG).all<ServicedStripeAccount>()).results
    // Midnight on 1 October in UTC is the evening of 30 September in the business's New York clock, so the payment is September's.
    const performance=preparePaymentPerformance(ORG,2026,'2026-09',true,true)
    const report=performance.read(await executeBatch(db,performance.queries),ORG)
@@ -656,17 +661,16 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    assert.deepEqual(report.months.find(month=>month.month==='2026-09'),{month:'2026-09',paid:10000,refunded:1000,fees:0,channels:0,upcoming:0,total:9000,channel_reservations:[]})
    assert.equal(report.comparison!.year,2025)
    assert.deepEqual(report.comparison!.months,Array.from({length:12},(_,index)=>({month:`2025-${String(index+1).padStart(2,'0')}`,paid:0,refunded:0,fees:0,channels:0,upcoming:0,total:0,channel_reservations:[]})))
-   const exported=await paymentPayoutExport(env,principal,await getStripeConnectedAccount(db,ORG),payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
+   const exported=await paymentPayoutExport(env,principal,accounts,payoutFilters({status:'paid',arrival_from:'2030-01-01',arrival_to:'2030-12-31'}))
    const csv=await new Response(exported).text()
    assert.equal(csv.trim().split('\r\n').length,3)
    assert.match(csv,/"90.00","USD","paid","po_export_first"/)
    assert.match(csv,/"12345","JPY","paid","po_export_last"/)
    upcomingScenario = true
-   const account = await getStripeConnectedAccount(db, ORG)
    const upcomingFilter = payoutFilters({ status: 'upcoming' })
-   const upcoming = await readStripePayouts(env, ORG, account, undefined, upcomingFilter)
+   const upcoming = await paymentPayouts(env, principal, accounts, undefined, upcomingFilter)
    assert.deepEqual(upcoming.payouts.map(row => [row.id, row.status]), [['po_status_pending', 'pending'], ['po_status_in_transit', 'in_transit']])
-   const upcomingCsv = await paymentPayoutExport(env, principal, account, upcomingFilter)
+   const upcomingCsv = await paymentPayoutExport(env, principal, accounts, upcomingFilter)
    assert.equal(upcomingCsv.trim().split('\r\n').length, 3)
    assert.match(upcomingCsv, /"1.00","USD","pending","po_status_pending"/)
    assert.match(upcomingCsv, /"2.00","USD","in_transit","po_status_in_transit"/)
@@ -838,13 +842,15 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   assert.equal(await buyerPaymentActivityPath(db,'verified','visit-payment'),`/dashboard/account/activity/booking/${opening.id}`)
   assert.deepEqual(await paymentTransactionDestination(db, ORG, 'payments', 'visit-payment'), { to: `/dashboard/payments/bookings/${booking.bookingId}` })
   await assert.rejects(() => paymentTransactionDestination(db, 'platform', 'platform', 'visit-payment'), { statusCode: 404 })
-  // The team's private note on the booking is never the buyer's to read.
+  // The team's private note on the booking, and its reference and note on a deposit, are never the buyer's to read.
+  await recordDepositEntry(db, env, { organizationId: ORG, actorId: 'other' }, booking.bookingId, { kind: 'received', amount_minor: 5000, method: 'cash', paid_on: '2026-10-01', reference: 'Team-only reference', note: 'Team-only note', idempotency_key: 'visit-deposit' })
   await db.prepare("UPDATE bookings SET private_notes='Team-only note' WHERE id=?").bind(booking.bookingId).run()
   const detail=await loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',opening.id)
   assert.deepEqual(detail.payments!.map(item=>item.payment.id),['visit-payment'])
   assert.equal(detail.conversation_id,opening.id)
   assert.equal(detail.private_notes,null)
-  assert.doesNotMatch(JSON.stringify(detail),/Team-only note/u)
+  assert.doesNotMatch(JSON.stringify(detail),/Team-only/u)
+  assert.deepEqual(detail.deposit!.entries.map(entry=>[entry.amount_minor,entry.reference,entry.note]),[[5000,null,null]])
   assert.equal(detail.assigned_member_name,null)
   // The buyer's own trip offers a confirmed visit's itinerary to print; no host record does.
   await db.prepare("UPDATE bookings SET status='confirmed' WHERE id=?").bind(booking.bookingId).run()
@@ -852,6 +858,12 @@ test('buyer Activity groups exact owned visits and immutable orders without manu
   const trip=prepareAccountBookingScreen(tripEvent,'verified',opening.id)
   const tripScreen=await trip.read({id:'verified',email:'verified@example.com',emailVerified:true},await executeBatch(db,trip.queries))
   assert.equal(tripScreen.rows.find(row=>row.id==='itinerary')?.action?.kind,'print_itinerary')
+  await db.prepare("UPDATE payments SET refunded_amount=1000 WHERE id='visit-payment'").run()
+  const refundedTrip=prepareAccountBookingScreen(tripEvent,'verified',opening.id)
+  const {itinerary}=await refundedTrip.read({id:'verified',email:'verified@example.com',emailVerified:true},await executeBatch(db,refundedTrip.queries))
+  const captured=detail.payments![0]!.payment.captured_amount
+  assert.deepEqual([itinerary?.paid,itinerary?.refunded,itinerary?.net].map(lines=>lines?.map(line=>line.amount)),[[captured],[1000],[captured-1000]])
+  await db.prepare("UPDATE payments SET refunded_amount=0 WHERE id='visit-payment'").run()
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'verified',verifiedEmail:null},'booking',booking.bookingId),error=>error instanceof HTTPError&&error.statusCode===404)
   await assert.rejects(()=>loadBuyerBookingDetails(db, env,{userId:'other',verifiedEmail:null},'booking',opening.id),error=>error instanceof HTTPError&&error.statusCode===404)
   await db.batch([
@@ -1020,7 +1032,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     await db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','cabin',?,'Cabin','cabin','host','host')").bind(ORG).run()
     await db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,created_by,updated_by) VALUES(?,'cabin','cabin-site','host','host')").bind(ORG).run()
     await db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('cabin',?,'Cabin','cabin-site','host','host')").bind(ORG).run()
-    await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,online_payment_required,check_in_time,check_out_time,default_capacity,min_nights,created_by,updated_by) VALUES('cabin',?,'nights','business',1,'15:00','11:00',4,1,'host','host')").bind(ORG).run()
+    await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,online_payment_required,check_in_time,check_out_time,default_capacity,min_nights,deposit_minor,created_by,updated_by) VALUES('cabin',?,'nights','business',1,'15:00','11:00',4,1,30000,'host','host')").bind(ORG).run()
     // A home's one variant is its nightly offer, which every booking of it names.
     await db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('cabin-night',?,'cabin','Night','host','host')").bind(ORG).run()
     const claims = new Map<string, string>()
@@ -1049,11 +1061,19 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(await db.prepare('SELECT count(*) FROM stay_nights').first('count(*)'), 0)
     let nativeStatus = 'processing'
     let cancellations = 0
+    let intentReads = 0
+    let intentCustomer: string | null = null
+    const sessionCustomers: string[] = []
     const originalFetch = globalThis.fetch
     t.mock.method(globalThis, 'fetch', async (request, init) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
       if (url.origin !== 'https://api.stripe.com') return originalFetch(request, init)
       assert.equal(new Headers(init?.headers).get('stripe-account'), 'acct_seller')
+      if (url.pathname === '/v1/customer_sessions') {
+        const customer = new URLSearchParams(String(init?.body)).get('customer')!
+        sessionCustomers.push(customer)
+        return Response.json({ object: 'customer_session', client_secret: `cuss_${customer}`, customer })
+      }
       if (init?.method === 'POST') {
         assert.equal(url.pathname, '/v1/payment_intents/pi_changing/cancel')
         assert.equal(new URLSearchParams(String(init.body)).get('cancellation_reason'), 'requested_by_customer')
@@ -1062,8 +1082,11 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
         assert.equal(await db.prepare('SELECT count(*) FROM stay_nights').first('count(*)'), 0)
         cancellations++
         nativeStatus = 'canceled'
-      } else assert.equal(url.pathname, '/v1/payment_intents/pi_changing')
-      return Response.json({ id: 'pi_changing', object: 'payment_intent', status: nativeStatus, amount: 20000, currency: 'usd', livemode: false, payment_method_types: ['card'], metadata: { krabiclaw_payment_id: 'changing' } })
+      } else {
+        assert.equal(url.pathname, '/v1/payment_intents/pi_changing')
+        intentReads++
+      }
+      return Response.json({ id: 'pi_changing', object: 'payment_intent', status: nativeStatus, amount: 20000, currency: 'usd', livemode: false, customer: intentCustomer, payment_method_types: ['card'], metadata: { krabiclaw_payment_id: 'changing' } })
     })
     const app = new H3()
     app.use(event => { event.context.organizationId = event.req.headers.get('x-test-organization') ?? ORG })
@@ -1080,19 +1103,35 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
     assert.equal(cancellations, 0)
     assert.equal(await db.prepare("SELECT status FROM payment_checkout_holds WHERE payment_id='changing'").first('status'), 'active')
     nativeStatus = 'requires_payment_method'
+    intentReads = 0
     const openHandoff = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/payments/changing?claim=${claims.get('changing')!}`), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal(openHandoff.status, 200, await openHandoff.clone().text())
     assert.equal(openHandoff.headers.get('cache-control'), 'private, no-store')
     const open = await openHandoff.json()
+    assert.equal(intentReads, 0, 'the form opens without waiting on Stripe')
     assert.deepEqual(open, {
       payment_id: 'changing', state: 'open', title: 'Cabin', quantity: 1, unit_amount: 20000, deposit: null,
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },
-      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, order: null, product_slug: 'cabin', location_slug: 'cabin-site', free_cancellation_until: null,
+      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
-      payment_method_types: ['card'], customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
+      payment_method_configuration: 'pmc_cabin', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })
+    // The guest's email is later verified by an account with a Customer here, which takes over the payment. Whoever holds the
+    // claim gets that account's saved cards only when the intent was opened for its Customer.
+    const checkoutBuyer = await db.prepare("SELECT buyer_user_id FROM payments WHERE id='changing'").first<string | null>('buyer_user_id')
+    await db.prepare("INSERT INTO stripe_connected_customers(user_id,stripe_account_id,livemode,stripe_customer_id,created_at) SELECT 'verified',stripe_account_id,livemode,'cus_linked',? FROM payments WHERE id='changing'").bind(NOW).run()
+    await db.prepare("UPDATE payments SET buyer_user_id='verified' WHERE id='changing'").run()
+    for (const [customer, secret] of [[null, null], ['cus_other', null], ['cus_linked', 'cuss_cus_linked']] as const) {
+      intentCustomer = customer
+      const linked = await app.request(Object.assign(new Request(`https://payments.proof.example/api/public/payments/changing?claim=${claims.get('changing')!}`), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      assert.equal(linked.status, 200, await linked.clone().text())
+      assert.deepEqual(await linked.json(), { ...open, customer_session_client_secret: secret })
+    }
+    assert.deepEqual(sessionCustomers, ['cus_linked'])
+    intentCustomer = null
+    await db.prepare("UPDATE payments SET buyer_user_id=? WHERE id='changing'").bind(checkoutBuyer).run()
     for (const column of ['checkout_expires_at', 'return_expires_at']) {
       const expiry = await db.prepare(`SELECT ${column} AS expires_at FROM payments WHERE id='changing'`).first<string>('expires_at')
       assert(expiry)
@@ -1277,7 +1316,9 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
     const env = { ...bootEnv, STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
     await payable(db, 'taxed')
     await db.prepare("UPDATE payments SET price_snapshot_json=? WHERE id='taxed'").bind(JSON.stringify({ title: 'Consultation', tax_code: 'txcd_20030000', price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: true, method_configuration_id: 'pmc_seller' })).run()
-    await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
+    await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_replacement',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
+    // The checkout opened before the business changed accounts: it is paid on the earlier one, with the business's surcharge.
+    await db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,'separate',?)").bind(ORG, NOW).run()
     const claim = crypto.randomUUID() + crypto.randomUUID()
     await db.prepare("UPDATE payments SET return_token_hash=?,return_expires_at='2099-01-01T00:00:00.000Z' WHERE id='taxed'").bind(await tokenHash(claim)).run()
     const sent: Record<string, URLSearchParams> = {}
@@ -1607,10 +1648,19 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
   } as unknown as Stripe.Event, env), /schedule the tenant authorized/)
   assert.equal(created, 0)
   await setSecondAmount(50000)
+  // The business changes its fee method before the tenant answers: their payment method is saved on the account that invited them, and stays there under its agreement.
+  await db.batch([
+   db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,?,?)").bind(ORG, mode, NOW),
+   db.prepare("UPDATE stripe_connected_accounts SET stripe_account_id='acct_replacement',fee_mode=? WHERE organization_id=?").bind(mode === 'standard' ? 'separate' : 'standard', ORG),
+  ])
   for (const id of ['evt_lease_authorized', 'evt_lease_authorized_again']) await processPaymentEvent(db, getStripe(env), {
     id, type: 'checkout.session.completed', livemode: false, account: 'acct_seller', data: { object: session() },
   } as unknown as Stripe.Event, env)
   assert.deepEqual([...fees.values()], mode === 'standard' ? [350, 700, 700] : [])
+  await db.batch([
+   db.prepare("UPDATE stripe_connected_accounts SET stripe_account_id='acct_seller',fee_mode=? WHERE organization_id=?").bind(mode, ORG),
+   db.prepare("DELETE FROM payment_servicing_tenants WHERE organization_id=?").bind(ORG),
+  ])
   assert.deepEqual(scheduled.map(invoice => new Date(Number(invoice.due_at) * 1000).toISOString()), [due(1), day(2), due(2)].map(value => value + 'T09:00:00.000Z'))
   await db.prepare("UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.reminder_opt_out_email') WHERE id=?").bind(bookingId).run()
   const scheduledReminder = await rentReminderMessage(db, env, ORG, bookingId, next.id, next.due_at)
@@ -1654,7 +1704,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
     const outcome = await db.prepare('SELECT status,error_code,reason FROM scheduled_guest_messages WHERE id=?').bind(reminder.id)
       .first<{ status: string; error_code: string; reason: string }>()
     assert.equal(outcome?.status, 'failed')
-    assert.equal(outcome?.error_code, 'DELIVERY_FAILED')
+    assert.equal(outcome?.error_code, 'SCHEDULED_MESSAGE_DELIVERY_FAILED')
     assert.match(outcome?.reason ?? '', failure.message)
   }
  } finally { await runtime.dispose() }
@@ -1662,6 +1712,8 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
 
 /** A five-month lease entered by hand: three months due, two to come, with Stripe answering for the business's account. */
 async function handEnteredLease(t: TestContext) {
+  // Mid-month: a month's rent is owed once its first day has passed, so on the 1st the month that starts that day is not yet counted.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00.000Z') })
  const { db, runtime, env: bootEnv } = await boot()
   const env = { ...stripeEnv(bootEnv), NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_proof', STRIPE_PAYMENTS_METHOD_CONFIGURATION: 'pmc_proof' } as CloudflareEnv
   const first = new Date()
@@ -1699,6 +1751,8 @@ async function handEnteredLease(t: TestContext) {
   const answered = new Map<string, unknown>()
   fakeStripe(t, async (request, init) => {
    const key = new Headers(init?.headers).get('idempotency-key')
+   // Time passes at Stripe, so the rows written around each call keep their order.
+   t.mock.timers.tick(1000)
    if (key && answered.has(key)) return Response.json(answered.get(key))
    const answer = respond(request, init)
    if (request.pathname === '/v1/checkout/sessions') await meanwhile.run?.()
@@ -2332,6 +2386,11 @@ test('a Standard installment uses finalized Stripe Tax, then its payment closes 
   }
   const due = `${sessionDay}T00:00:00.000Z`
   assert.deepEqual(await state(), { total: 20000, owed: 15000, task: { status: 'open', due_at: due }, unpaid: 15000 })
+  // A deposit given back in full is not "Unpaid": the booking screen reads this status.
+  const standing = async () => { const balance = sessionBalance((await readStayMoney(db, ORG, table))!); return [balance.payment_status, balance.paid_minor, balance.refunded_minor] }
+  await db.prepare("UPDATE payments SET refunded_amount = 5000 WHERE id = 'table-deposit'").run()
+  assert.deepEqual(await standing(), ['partial', 0, 5000])
+  await db.prepare("UPDATE payments SET refunded_amount = 0 WHERE id = 'table-deposit'").run()
   // The host records the rest received at the table: the balance closes on Today; deleting the receipt owes it again.
   const manager = { organizationId: ORG, actorId: 'host', manage: true } as const
   const recorded = await recordSessionPayment(db, env, manager, table, { amount_minor: 15000, method: 'cash', paid_on: sessionDay, idempotency_key: 'table-cash' })
@@ -2400,7 +2459,7 @@ test('a redirect that Stripe captures returns to the guest site and settles one 
   assert.equal(receipt.state, 'paid')
   if (receipt.state !== 'paid' || receipt.kind !== 'booking') throw new Error('Expected a booking receipt')
   assert.equal(receipt.booking?.status, 'confirmed')
-  assert.deepEqual(receipt.booking?.paid, { amount: 10000, currency: 'USD' })
+  assert.deepEqual(receipt.booking?.paid, { amount: 10000, captured_amount: 10000, refunded_amount: 0, refunding_amount: 0, currency: 'USD' })
   const { batchRoundTrips, singleStatementRoundTrips } = getRequestDataMetrics(trace)
   // This provider session reads the attorney's availability and its older purchase reads two attribution rows.
   assert.deepEqual({ batchRoundTrips, singleStatementRoundTrips }, { batchRoundTrips: 1, singleStatementRoundTrips: 4 })
@@ -2479,7 +2538,7 @@ test('the checkout return reuses a booking the webhook saved while Stripe was re
   assert.equal(receipt.state, 'paid')
   if (receipt.state !== 'paid' || receipt.kind !== 'booking') throw new Error('Expected a booking receipt')
   assert.equal(receipt.booking?.status, 'confirmed')
-  assert.deepEqual(receipt.booking?.paid, { amount: 10000, currency: 'USD' })
+  assert.deepEqual(receipt.booking?.paid, { amount: 10000, captured_amount: 10000, refunded_amount: 0, refunding_amount: 0, currency: 'USD' })
   const result = await db.prepare(`SELECT b.status,p.captured_amount,p.claimed_user_id FROM bookings b
     JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id
     JOIN payments p ON p.subject_id=b.id AND p.organization_id=b.organization_id WHERE c.id=?`).bind(receipt.conversation_id).first()

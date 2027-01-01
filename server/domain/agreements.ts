@@ -281,7 +281,10 @@ export async function bookingAgreementFromRows(env: AgreementLinkEnv, rows: { re
   const viewer = { ...reader, canManage: reader.canManage && read.booking.bookingUserId !== reader.userId }
   return {
     agreement: await presentBookingAgreement(env, read, viewer, locale),
-    deposit: read.deposit,
+    // The reference and note on what moved are the business's own record.
+    deposit: reader.guest && read.deposit
+      ? { ...read.deposit, entries: read.deposit.entries.map(entry => ({ ...entry, reference: null, note: null })) }
+      : read.deposit,
     ...(viewer.canManage && read.signerRows && actor ? { agreement_signers: availableSigners(read.booking, read.signerRows, actor), agreement_template: read.hasTemplate } : {}),
   }
 }

@@ -1,13 +1,15 @@
+import { cancelScheduledPublication, saveInstagramPreparation, schedulePostPublication, type PublicationSchedule } from '~/server/domain/scheduled-publications'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { PublicationCode } from '~/server/utils/post-publication-feedback'
 import { HTTPError } from 'nitro'
-import { executeBatch, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, execute, isDatabaseFailure, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { readLinkedAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { getPost, postPayloadFingerprint, type Post, type PostMedia } from '~/server/utils/post-management'
+import { getPost, postPayloadFingerprint, type Post, type PostMedia, type PostPublicationSummary } from '~/server/utils/post-management'
 import { providerCaption } from '~/shared/posts'
 import { MetaGraphError } from '~/server/utils/meta-graph'
 import { buildImageUrl } from '~/server/utils/cloudflare-images'
@@ -36,7 +38,7 @@ import {
  * media_publish once Instagram reports it FINISHED; for a Facebook Reel, the
  * upload session's finish; for any other Facebook video, the upload itself.
  * One call per channel: the provider's post id is recorded on success and the
- * provider's error on failure. There is no scheduler and no queue.
+ * provider's error on failure.
  *
  * Discord has nothing to prepare: the Blawby bot, added to the server when
  * the owner linked Discord through Better Auth, creates the message in the
@@ -50,7 +52,8 @@ export type PublishTarget =
   | { channel: 'organization' }
   | { channel: SocialChannel; target_id: string; connection_revision: string }
 
-export type PublishOutcomeStatus = 'published' | 'already_published' | 'failed' | 'skipped'
+// `preparing`: Instagram is processing the media; the business alarm publishes it when Instagram reports it FINISHED.
+export type PublishOutcomeStatus = 'published' | 'already_published' | 'preparing' | 'failed' | 'skipped'
 
 export interface PublishOutcome {
   channel: 'organization' | SocialChannel
@@ -67,6 +70,7 @@ export interface PublishResult {
   post_id: string
   updated_at: string
   outcomes: PublishOutcome[]
+  publication_schedule?: PublicationSchedule
 }
 
 // ── Targets and connections ───────────────────────────────────────────────
@@ -290,9 +294,10 @@ interface PublicationRecord {
   provider_app_id: string
   provider_subject_id: string
   provider_target_id: string
-  state: 'published' | 'failed' | 'removed'
+  state: PostPublicationSummary['state']
   provider_post_id: string | null
   provider_permalink: string | null
+  provider_handles_json: string
   payload_hash: string | null
   initiating_activity_id: string | null
   error_code: string | null
@@ -365,7 +370,7 @@ export function failureOf(error: unknown): { code: PublicationCode; message: str
     if (error instanceof DiscordError && error.failure === 'rate_limited') {
       return { code: 'rate_limited', message: `${error.message}. Nothing was sent; try again${error.retryAfterMs !== null ? ` in ${Math.ceil(error.retryAfterMs / 1000)} seconds` : ' later'}.` }
     }
-    return { code: error.failure === 'authorization' ? 'connection_error' : error.failure === 'transport' ? 'provider_unreachable' : 'provider_rejected',
+    return { code: error.failure === 'authorization' ? 'connection_error' : (error.failure === 'transport' || error.failure === 'invalid-response') ? 'provider_unreachable' : 'provider_rejected',
       message: error.message }
   }
   return { code: 'provider_rejected', message: messageOf(error) }
@@ -388,7 +393,9 @@ async function detailsOf(providerPostId: string, read: () => Promise<{ permalink
   }
 }
 
-async function publishToFacebook(context: ChannelContext, target: FacebookPageTarget): Promise<Published> {
+type PublishingContext = ChannelContext & { send<T>(_send: () => Promise<T>): Promise<T> }
+
+async function publishToFacebook(context: PublishingContext, target: FacebookPageTarget): Promise<Published> {
   const { post } = context
   const video = post.media.find(item => item.kind === 'video')
   if (video) return await publishVideoToFacebook(context, target, video)
@@ -397,7 +404,7 @@ async function publishToFacebook(context: ChannelContext, target: FacebookPageTa
     photoIds.push(await createUnpublishedPhoto(target, { url: image.public_url, altText: image.alt_text }))
   }
   const link = post.call_to_action && /^https?:/.test(post.call_to_action.url) ? post.call_to_action.url : null
-  const postId = await publishPagePost(target, { message: context.caption, link, photoIds })
+  const postId = await context.send(() => publishPagePost(target, { message: context.caption, link, photoIds }))
   return await detailsOf(postId, async () => {
     const read = await readPagePost(target, postId)
     return { permalink: read.permalink, publishedAt: read.createdTime }
@@ -409,78 +416,153 @@ async function publishToFacebook(context: ChannelContext, target: FacebookPageTa
  * which answers with the Page post, or a published upload, which Facebook
  * posts once it has processed it. Meta's answer is the publication.
  */
-async function publishVideoToFacebook(context: ChannelContext, target: FacebookPageTarget, video: PostMedia): Promise<Published> {
+async function publishVideoToFacebook(context: PublishingContext, target: FacebookPageTarget, video: PostMedia): Promise<Published> {
   const { post } = context
   if (isFacebookReel(video)) {
     const videoId = await startReel(target)
     await uploadReelFromUrl(target, videoId, video.public_url)
-    const { postId } = await finishReel(target, videoId, { description: context.caption, title: post.title })
+    const { postId } = await context.send(() => finishReel(target, videoId, { description: context.caption, title: post.title }))
     return { providerPostId: postId ?? videoId, permalink: null, publishedAt: nowIso() }
   }
-  const videoId = await createVideo(target, { fileUrl: video.public_url, description: context.caption, title: post.title })
+  const videoId = await context.send(() => createVideo(target, { fileUrl: video.public_url, description: context.caption, title: post.title }))
   return { providerPostId: videoId, permalink: null, publishedAt: nowIso() }
 }
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-// Meta's publishing guide: check a container's status for no more than five minutes.
-const CONTAINER_WAIT_MS = 5 * 60_000
+/**
+ * An Instagram destination's containers while Meta processes them, kept on its
+ * `preparing` receipt: the carousel's items, then the container to publish.
+ * `checks_from` is when the current containers were created; the business
+ * alarm reads their status once a minute from then.
+ */
+type InstagramHandles = { children?: string[]; container_id?: string; checks_from: string; connection_revision: string; actor_user_id: string | null }
 
-/** Waits until Instagram finishes processing a container (docs: poll status_code until it leaves IN_PROGRESS). */
-async function containerReady(target: InstagramTarget, containerId: string): Promise<'FINISHED' | 'EXPIRED' | 'ERROR' | 'PUBLISHED'> {
-  const until = Date.now() + CONTAINER_WAIT_MS
-  for (;;) {
-    const { status } = await readContainerStatus(target, containerId)
-    if (status !== 'IN_PROGRESS') return status
-    if (Date.now() >= until) throw new PublicationFailure('provider_processing_failed', 'Instagram was still processing the media after five minutes')
-    await pause(3_000)
-  }
+// Meta's content publishing guide, Troubleshooting › Container publishing status
+// (https://developers.facebook.com/docs/instagram-platform/content-publishing/):
+// "We recommend querying a container's status once per minute, for no more than 5 minutes."
+export const INSTAGRAM_CHECK_SECONDS = 60
+export const INSTAGRAM_CHECK_LIMIT_SECONDS = 5 * 60
+
+function instagramImageUrl(context: ChannelContext, assetId: string) {
+  const url = context.assets.find(asset => asset.asset_id === assetId)?.jpeg_url
+  if (!url) throw new PublicationFailure('media_not_public', 'Instagram needs a public JPEG URL for each photo')
+  return url
 }
 
-async function publishToInstagram(context: ChannelContext, target: InstagramTarget): Promise<Published> {
-  const { post } = context
-  // Instagram itself reports these containers as not published and unusable.
-  const notReady = (status: 'EXPIRED' | 'ERROR' | 'PUBLISHED'): never => {
-    throw new PublicationFailure(status === 'EXPIRED' ? 'container_expired' : 'provider_processing_failed', `Instagram reported the media container ${status}`)
-  }
-  // Instagram fetches images as JPEG; validation refused any image without a JPEG URL.
-  const jpegUrl = (assetId: string) => context.assets.find(asset => asset.asset_id === assetId)!.jpeg_url!
-  const carousel = post.media.length > 1
+async function prepareInstagramChildren(context: ChannelContext, target: InstagramTarget) {
   const children: string[] = []
-  if (carousel) {
-    for (const item of post.media) {
-      children.push(await createMediaContainer(target, item.kind === 'image'
-        ? { kind: 'image', url: jpegUrl(item.asset_id), carouselItem: true, altText: item.alt_text }
-        : { kind: 'video', url: item.public_url, carouselItem: true }))
-    }
-    for (const child of children) {
-      const status = await containerReady(target, child)
-      if (status !== 'FINISHED') notReady(status)
-    }
+  for (const item of context.post.media) {
+    children.push(await createMediaContainer(target, item.kind === 'image'
+      ? { kind: 'image', url: instagramImageUrl(context, item.asset_id), carouselItem: true, altText: item.alt_text }
+      : { kind: 'video', url: item.public_url, carouselItem: true }))
   }
-  const only = post.media[0]!
-  const containerId = await createMediaContainer(target, carousel
-    ? { kind: 'carousel', children, caption: context.caption }
-    : only.kind === 'image'
-      ? { kind: 'image', url: jpegUrl(only.asset_id), caption: context.caption, carouselItem: false, altText: only.alt_text }
-      : { kind: 'video', url: only.public_url, caption: context.caption, carouselItem: false, coverUrl: only.thumbnail_url })
-  const status = await containerReady(target, containerId)
-  if (status !== 'FINISHED') notReady(status)
-  // Meta can answer media_publish with 9007/2207027, "media not ready", after the container
-  // reads FINISHED; that is the same readiness wait, so it waits on the container again.
+  return children
+}
+
+async function instagramContainer(context: ChannelContext, target: InstagramTarget) {
+  const [item] = context.post.media
+  if (!item) throw new PublicationFailure('media_required', 'Instagram needs a photo or video')
+  return createMediaContainer(target, item.kind === 'image'
+    ? { kind: 'image', url: instagramImageUrl(context, item.asset_id), caption: context.caption, carouselItem: false, altText: item.alt_text }
+    : { kind: 'video', url: item.public_url, caption: context.caption, carouselItem: false, coverUrl: item.thumbnail_url })
+}
+
+async function publishToInstagram(context: PublishingContext, target: InstagramTarget, containerId: string): Promise<Published> {
   let mediaId: string
-  const until = Date.now() + CONTAINER_WAIT_MS
-  for (;;) {
-    try { mediaId = await publishContainer(target, containerId); break } catch (error) {
-      if (!(error instanceof MetaGraphError) || error.details.code !== 9007 || error.details.subcode !== 2207027 || Date.now() >= until) throw error
-      await pause(3_000)
-      const { status } = await readContainerStatus(target, containerId)
-      if (status !== 'FINISHED' && status !== 'IN_PROGRESS') throw error
+  try {
+    mediaId = await context.send(() => publishContainer(target, containerId))
+  } catch (error) {
+    if (error instanceof MetaGraphError && error.details.code === 9007 && error.details.subcode === 2207027) {
+      throw new PublicationFailure('provider_processing', error.message)
     }
+    throw error
   }
   return await detailsOf(mediaId, async () => {
     const media = await readMedia(target, mediaId)
     return { permalink: media.permalink ?? null, publishedAt: media.timestamp }
   })
+}
+
+type InstagramStep = { outcome: PublishOutcome } | { record: PublicationRecord; containerId: string; instagram: InstagramTarget }
+
+/** How a publication is being run: by a schedule, by the business alarm (with the host task a failure opens), or asked for now. */
+type PublishRun = { scheduled: boolean; alarm?: (failure: PublishOutcome) => BatchQuery }
+
+/**
+ * One step of Meta's content publishing procedure for this destination, with
+ * no waiting: create the containers the post needs, or read the status of the
+ * ones its receipt holds once. A FINISHED container is returned to be
+ * published; one still IN_PROGRESS leaves the receipt `preparing` for the
+ * business alarm's next check, until Meta's five minutes have passed.
+ */
+async function advanceInstagram(db: DbClient, context: ChannelContext, connect: () => Promise<InstagramTarget>, target: Extract<PublishTarget, { channel: SocialChannel }>,
+  existing: PublicationRecord | null, receipt: { appId: string; subjectId: string; payloadHash: string; actorId: string | null }, run: PublishRun): Promise<InstagramStep> {
+  const { post } = context
+  const base = { channel: 'instagram' as const, target_id: target.target_id }
+  let record = existing
+  // Containers are continued only from a receipt that says when they were made; any other is prepared again.
+  const kept = existing?.state === 'preparing' ? JSON.parse(existing.provider_handles_json) as Partial<InstagramHandles> : null
+  let handles = kept?.checks_from && (kept.container_id || kept.children) ? kept as InstagramHandles : null
+  const save = async (state: 'preparing' | 'failed', fields: { containers?: Pick<InstagramHandles, 'children' | 'container_id'>; code?: PublicationCode; message?: string }) => {
+    const next: InstagramHandles | Record<string, never> = state === 'preparing'
+      ? { ...fields.containers, checks_from: nowIso(), connection_revision: target.connection_revision, actor_user_id: receipt.actorId } : {}
+    const at = new Date(Math.max(Date.now(), record ? Date.parse(record.updated_at) + 1 : 0)).toISOString()
+    const write = { query: `
+      INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id,
+        state, payload_hash, provider_handles_json, error_code, error_message, created_at, updated_at)
+      SELECT ?, ?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM content_documents WHERE id = ? AND organization_id = ? AND updated_at = ?)
+      ON CONFLICT DO UPDATE SET state = excluded.state, provider_app_id = excluded.provider_app_id, provider_subject_id = excluded.provider_subject_id,
+        payload_hash = excluded.payload_hash, provider_handles_json = excluded.provider_handles_json, error_code = excluded.error_code,
+        error_message = excluded.error_message, updated_at = excluded.updated_at
+        WHERE post_publications.state IN ('preparing', 'failed') AND post_publications.updated_at = ? AND post_publications.provider_target_id = excluded.provider_target_id
+      RETURNING *`,
+    params: [record?.id ?? crypto.randomUUID(), post.organization_id, post.id, receipt.appId, receipt.subjectId, target.target_id, state, receipt.payloadHash,
+      JSON.stringify(next), fields.code ?? null, fields.message?.slice(0, 1000) ?? null, at, at, post.id, post.organization_id, post.updated_at, record?.updated_at ?? null] }
+    // A run inside the alarm is already armed; a publication asked for now is armed by the write itself.
+    const saved = state === 'preparing' && !run.scheduled && !run.alarm
+      ? await saveInstagramPreparation(context.env, post.organization_id, write) as PublicationRecord | null
+      : state === 'failed' && run.alarm
+        ? (await executeBatch(db, [write, run.alarm({ ...base, status: 'failed', code: fields.code, message: fields.message })], { operation: 'Record the failed destination and its task' }))[0]!.results[0] as PublicationRecord | undefined
+        : await queryFirst<PublicationRecord>(db, write.query, write.params)
+    if (!saved) throw new Error('The Instagram destination changed while it was being prepared')
+    record = saved
+    handles = fields.containers ? next as InstagramHandles : null
+    return saved
+  }
+  // The receipt reads `preparing` before Meta is asked for anything, so the post's words and media are not edited while its
+  // containers are made. The alarm it arms makes the containers of a receipt that still has none a minute later.
+  if (!handles) await save('preparing', {})
+  try {
+    const instagram = await connect()
+    if (!handles) {
+      await save('preparing', { containers: post.media.length > 1
+        ? { children: await prepareInstagramChildren(context, instagram) }
+        : { container_id: await instagramContainer(context, instagram) } })
+    }
+    for (;;) {
+      const current: InstagramHandles = handles!
+      const ids = current.container_id ? [current.container_id] : current.children ?? []
+      const reads = await Promise.all(ids.map(id => readContainerStatus(instagram, id)))
+      const failed = reads.find(({ status }) => status !== 'IN_PROGRESS' && status !== 'FINISHED')
+      if (failed) throw new PublicationFailure(failed.status === 'EXPIRED' ? 'container_expired' : 'provider_processing_failed',
+        failed.detail ?? `Instagram reported the media container ${failed.status}`)
+      if (reads.some(({ status }) => status === 'IN_PROGRESS')) {
+        if (Date.now() >= Date.parse(current.checks_from) + INSTAGRAM_CHECK_LIMIT_SECONDS * 1000) {
+          throw new PublicationFailure('provider_processing', `Instagram is still processing this ${post.media.some(item => item.kind === 'video') ? 'video' : 'post'}`)
+        }
+        return { outcome: { ...base, status: 'preparing', publication_id: record!.id } }
+      }
+      if (current.container_id) return { record: record!, containerId: current.container_id, instagram }
+      await save('preparing', { containers: { container_id: await createMediaContainer(instagram, { kind: 'carousel', children: current.children!, caption: context.caption }) } })
+    }
+  } catch (error) {
+    if (isDatabaseFailure(error)) throw error
+    const failure = failureOf(error)
+    // Nothing is sent before media_publish, so an unreachable provider here is a preparation that did not happen.
+    if (failure.code === 'provider_unreachable') failure.code = 'provider_preparation_failed'
+    const saved = await save('failed', failure)
+    return { outcome: { ...base, status: 'failed', publication_id: saved.id, ...failure } }
+  }
 }
 
 /** The post's media as the files of one Discord message, in order. */
@@ -497,9 +579,10 @@ async function discordFiles(post: Post): Promise<DiscordFile[]> {
 /** Discord's nonce is at most 25 characters; the publication id is its identity. */
 const discordNonce = (publicationId: string) => publicationId.replaceAll('-', '').slice(0, 25)
 
-async function publishToDiscord(context: ChannelContext, target: DiscordConnection, publicationId: string): Promise<Published> {
+async function publishToDiscord(context: PublishingContext, target: DiscordConnection, publicationId: string): Promise<Published> {
   const files = await discordFiles(context.post)
-  const message: DiscordMessage = await createMessage(context.env, target.channelId, { content: context.caption, files, nonce: discordNonce(publicationId) })
+  const message: DiscordMessage = await context.send(() => createMessage(context.env, target.channelId, { content: context.caption, files, nonce: discordNonce(publicationId) }))
+  if (!message?.id) throw new DiscordError('transport', 'Discord returned no message ID after creating the post')
   return await detailsOf(message.id, async () => ({
     permalink: discordMessageLink(target.guildId, message.channel_id, message.id),
     publishedAt: message.timestamp,
@@ -521,7 +604,7 @@ function providerAppId(env: CloudflareEnv, channel: SocialChannel): string {
 async function publishExternal(
   db: DbClient, env: CloudflareEnv, organizationId: string, post: Post, assets: AssetFacts[],
   target: Extract<PublishTarget, { channel: SocialChannel }>, existing: PublicationRecord | null,
-  actorId: string | null,
+  actorId: string | null, run: PublishRun,
 ): Promise<PublishOutcome> {
   const connection = await readConnection(env, organizationId, target.channel)
   if (!connection.connected || connection.targetId !== target.target_id || connection.revision !== target.connection_revision) return { channel: target.channel, target_id: target.target_id, status: 'failed', code: 'connection_changed', message: 'The channel connection changed; read get_social_connections again.' }
@@ -529,49 +612,82 @@ async function publishExternal(
   if (!account) return { channel: target.channel, target_id: target.target_id, status: 'skipped', code: 'account_unlinked', message: `The ${target.channel} account behind this connection is no longer linked. Connect it again.` }
   const appId = providerAppId(env, target.channel)
   const payloadHash = await postPayloadFingerprint(post, { channel: target.channel, target_id: target.target_id })
+  let sendStarted = false
+  const context: PublishingContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets,
+    send(deliver) { sendStarted = true; return deliver() } }
+  let instagram: { target: InstagramTarget; containerId: string } | null = null
+  if (target.channel === 'instagram') {
+    const step = await advanceInstagram(db, context, () => instagramTargetFor(env, connection), target, existing, { appId, subjectId: account.accountId, payloadHash, actorId }, run)
+    if ('outcome' in step) return step.outcome
+    existing = step.record
+    instagram = { target: step.instagram, containerId: step.containerId }
+  }
   const id = existing?.id ?? crypto.randomUUID()
   const activityId = crypto.randomUUID()
   const started = organizationEventQuery({ id: activityId, organizationId, locationId: post.location_id, actorId,
-    eventType: 'post.publication_started', entityType: 'post_publication', entityId: id,
+    eventType: 'post.publication_started', entityType: 'post_publication', entityId: id, onlyIfPreviousChangedOneRow: true,
     metadata: { post_id: post.id, channel: target.channel, target_id: target.target_id, payload_hash: payloadHash } })
-  await execute(db, started.query, started.params ?? [])
-  const context: ChannelContext = { env, post, caption: providerCaption(post.body, post.call_to_action), assets }
+  const startedAt = nowIso()
+  const [admitted] = await executeBatch(db, [{
+    query: `INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id,
+        provider_target_id, state, payload_hash, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, 'publishing', ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM content_documents WHERE id = ? AND organization_id = ? AND updated_at = ?)
+      ON CONFLICT DO UPDATE SET state = 'publishing', provider_app_id = excluded.provider_app_id, provider_subject_id = excluded.provider_subject_id,
+        payload_hash = excluded.payload_hash, error_code = NULL, error_message = NULL, updated_at = excluded.updated_at
+      WHERE post_publications.state IN ('failed', 'preparing') AND post_publications.updated_at = ? AND post_publications.provider_target_id = excluded.provider_target_id`,
+    params: [id, organizationId, post.id, target.channel, appId, account.accountId, target.target_id, payloadHash,
+      startedAt, startedAt, post.id, organizationId, post.updated_at, existing?.updated_at ?? null],
+  }, started, {
+    query: 'UPDATE post_publications SET initiating_activity_id = ? WHERE id = ? AND updated_at = ? AND changes() = 1',
+    params: [activityId, id, startedAt],
+  }], { operation: 'Record the destination before publishing' })
+  if (admitted!.meta.changes !== 1) {
+    const stored = await readPublication(db, organizationId, { postId: post.id, channel: target.channel })
+    if (!stored) return { channel: target.channel, target_id: target.target_id, status: 'failed', code: 'stale_revision', message: 'The post changed before publication' }
+    return targetConflict(stored, target) ?? receipt(stored)
+  }
   let published: Published | null = null
   let failure: { code: PublicationCode; message: string } | null = null
   try {
     published = target.channel === 'facebook' ? await publishToFacebook(context, await facebookTargetFor(env, connection))
       : target.channel === 'discord' ? await publishToDiscord(context, await discordTargetFor(env, connection), id)
-        : await publishToInstagram(context, await instagramTargetFor(env, connection))
+        : await publishToInstagram(context, instagram!.target, instagram!.containerId)
   } catch (error) {
     failure = failureOf(error)
+    if (!sendStarted && failure.code === 'provider_unreachable') failure.code = 'provider_preparation_failed'
   }
   const at = nowIso()
   const permalink = validPermalink(published?.permalink ?? null)
-  await executeBatch(db, [{
-    query: `INSERT INTO post_publications (id, organization_id, post_id, channel, provider_app_id, provider_subject_id, provider_target_id, state,
-      provider_post_id, provider_permalink, payload_hash, initiating_activity_id, error_code, error_message, published_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT DO UPDATE SET provider_app_id = excluded.provider_app_id, provider_subject_id = excluded.provider_subject_id, provider_target_id = excluded.provider_target_id,
-      state = excluded.state, provider_post_id = excluded.provider_post_id, provider_permalink = excluded.provider_permalink, payload_hash = excluded.payload_hash,
-      initiating_activity_id = excluded.initiating_activity_id, error_code = excluded.error_code, error_message = excluded.error_message, published_at = excluded.published_at, updated_at = excluded.updated_at
-      WHERE post_publications.state <> 'published' OR excluded.state = 'published'`,
-    params: [id, organizationId, post.id, target.channel, appId, account.accountId, target.target_id, published ? 'published' : 'failed',
-      published?.providerPostId ?? null, permalink, payloadHash, activityId,
-      failure?.code ?? null, failure ? failure.message.slice(0, 1000) : null, published?.publishedAt ?? null, at, at],
-  }, ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', {
+  const [result] = await executeBatch(db, [{
+    query: `UPDATE post_publications SET state = ?, provider_post_id = ?, provider_permalink = ?, error_code = ?, error_message = ?, provider_handles_json = ?, published_at = ?, updated_at = ?
+      WHERE id = ? AND state = 'publishing' AND initiating_activity_id = ?`,
+    params: [published ? 'published' : 'failed', published?.providerPostId ?? null, permalink, failure?.code ?? null,
+      failure ? failure.message.slice(0, 1000) : null, '{}', published?.publishedAt ?? null, at, id, activityId],
+  }, ...(failure && run.alarm ? [run.alarm({ channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: id, ...failure })] : []),
+  ...(published && target.channel !== 'discord' ? [publicResourceCacheInvalidationQuery(organizationId, 'channel-post-published', {
     query: `changes() = 1 AND EXISTS (SELECT 1 FROM content_documents
       WHERE organization_id = ? AND id = ? AND kind = 'social_post' AND row_role = 'root' AND status = 'published')`,
     params: [organizationId, post.id],
   })] : [])], { operation: 'Record channel publication' })
+  if (result!.meta.changes !== 1) throw new Error(`The ${target.channel} result could not be recorded for this publication`)
   const base = { channel: target.channel, target_id: target.target_id, publication_id: id }
   if (failure) return { ...base, status: 'failed', ...failure }
   return { ...base, status: 'published', public_url: permalink, ...(published!.detail ? { code: 'details_unavailable', message: published!.detail } : {}) }
+}
+
+function targetConflict(publication: PublicationRecord, target: Extract<PublishTarget, { channel: SocialChannel }>): PublishOutcome | undefined {
+  if (publication.provider_target_id === target.target_id) return undefined
+  return { channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: publication.id, code: 'target_conflict',
+    message: `This post's ${target.channel} publication is to ${publication.provider_target_id}; a post is published to one ${target.channel} target. Create a new post for another.` }
 }
 
 /** A receipt for a publication that already exists, read without changing anything. */
 function receipt(publication: PublicationRecord): PublishOutcome {
   const base = { channel: publication.channel, target_id: publication.provider_target_id, publication_id: publication.id }
   if (publication.state === 'published') return { ...base, status: 'already_published', public_url: publication.provider_permalink }
+  if (publication.state === 'preparing') return { ...base, status: 'preparing' }
+  if (publication.state === 'publishing') return { ...base, status: 'failed', code: 'details_unavailable', message: `The ${CHANNEL_NAMES[publication.channel]} publish call has no recorded result.` }
   if (publication.state === 'removed') return { ...base, status: 'failed', code: 'removed', message: `The ${CHANNEL_NAMES[publication.channel]} post was removed. Create a new post to publish again.` }
   return { ...base, status: 'failed', code: (publication.error_code ?? 'not_published') as PublicationCode, message: publication.error_message ?? undefined }
 }
@@ -589,15 +705,28 @@ export async function publishPost(
   env: CloudflareEnv,
   organizationId: string,
   postId: string,
-  input: { expectedUpdatedAt: string; targets: PublishTarget[] },
+  // `alarm`: the business alarm continuing a destination, given the host task a failure opens; `schedule_created_at`: the schedule it is running.
+  input: { expectedUpdatedAt: string; targets: PublishTarget[]; published_at?: string; schedule_created_at?: string; alarm?: PublishRun['alarm'] },
   actorId: string | null,
 ): Promise<PublishResult> {
   const db = env.DB as DbClient
-  const post = await getPost(db, env, organizationId, postId)
+  let post = await getPost(db, env, organizationId, postId)
   if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
-  const stale = post.updated_at !== input.expectedUpdatedAt
+  let expected = input.expectedUpdatedAt
+  if (input.published_at !== undefined) {
+    if (!publishable(post)) throw new HTTPError({ statusCode: 422, message: 'A post needs words, media or a call to action before it can be scheduled' })
+    const saved = await schedulePostPublication(env, organizationId, post.id, input.expectedUpdatedAt, input.published_at, input.targets, actorId)
+    return { ok: true, post_id: post.id, updated_at: saved.updated_at, outcomes: [],
+      publication_schedule: { status: 'scheduled', published_at: input.published_at, targets: input.targets } }
+  }
+  // Publishing some scheduled destinations now takes only those out of the schedule; the rest stay scheduled.
+  const chosen = input.targets.map(target => target.channel)
+  const replacingSchedule = !input.schedule_created_at && post.publication_schedule?.status === 'scheduled' && post.updated_at === expected
+    && Boolean(post.publication_schedule.targets?.some(target => chosen.includes(target.channel)))
+  const readAt = post.updated_at
+  const stale = readAt !== expected
   const staleOutcome = (channel: PublishOutcome['channel'], targetId: string): PublishOutcome => ({ channel, target_id: targetId, status: 'failed', code: 'stale_revision',
-    message: `The post changed since it was read (now ${post.updated_at}); read it again and publish with the current updated_at` })
+    message: `The post changed since it was read (now ${readAt}); read it again and publish with the current updated_at` })
   const assets = await assetFacts(db, env, organizationId, post.media)
   const caption = providerCaption(post.body, post.call_to_action)
   const entitled = await hasOrganizationEntitlement(env, organizationId, 'managed_service')
@@ -606,52 +735,76 @@ export async function publishPost(
   let publishWebsite = false
 
   for (const target of input.targets) {
-    if (target.channel === 'organization') {
-      if (post.status === 'published') outcomes.push(post.canonical_url
-        ? { channel: 'organization', target_id: organizationId, status: 'already_published', public_url: post.canonical_url }
-        : { channel: 'organization', target_id: organizationId, status: 'failed', code: 'website_publication_incomplete', message: 'The post has no published website URL' })
-      else if (stale) outcomes.push(staleOutcome('organization', organizationId))
-      else if (!publishable(post)) outcomes.push({ channel: 'organization', target_id: organizationId, status: 'failed', code: 'empty_post', message: 'A post needs words, media or a call to action before it can be published' })
-      else publishWebsite = true
-      continue
+    try {
+      if (target.channel === 'organization') {
+        if (post.status === 'published') outcomes.push(post.canonical_url
+          ? { channel: 'organization', target_id: organizationId, status: 'already_published', public_url: post.canonical_url }
+          : { channel: 'organization', target_id: organizationId, status: 'failed', code: 'website_publication_incomplete', message: 'The post has no published website URL' })
+        else if (stale) outcomes.push(staleOutcome('organization', organizationId))
+        else if (!publishable(post)) outcomes.push({ channel: 'organization', target_id: organizationId, status: 'failed', code: 'empty_post', message: 'A post needs words, media or a call to action before it can be published' })
+        else publishWebsite = true
+        continue
+      }
+      const existing = post.publications.find(publication => publication.channel === target.channel)
+      const record = existing ? await readPublication(db, organizationId, { id: existing.id }) : null
+      if (existing && !record) throw new HTTPError({ statusCode: 404, statusMessage: 'Publication not found' })
+      const conflict = record && targetConflict(record, target)
+      if (conflict) {
+        outcomes.push(conflict)
+        continue
+      }
+      const triedThisSchedule = record && input.schedule_created_at && record.updated_at >= input.schedule_created_at
+      if (record && record.state !== 'preparing' && (record.state !== 'failed' || triedThisSchedule || record.error_code === 'provider_unreachable')) {
+        outcomes.push(receipt(record))
+        continue
+      }
+      const connection = await readConnection(env, organizationId, target.channel)
+      if (!entitled) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'skipped', code: 'growth_plan_required', message: GROWTH_PLAN_REQUIRED }); continue }
+      if (!connection.connected) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'skipped', code: 'not_connected', message: NOT_CONNECTED[target.channel] }); continue }
+      if (connection.targetId !== target.target_id || connection.revision !== target.connection_revision) {
+        outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', code: 'connection_changed',
+          message: `The ${target.channel} connection is now ${connection.targetName ?? connection.targetId} at revision ${connection.revision}; read get_social_connections again` })
+        continue
+      }
+      if (stale) { outcomes.push(staleOutcome(target.channel, target.target_id)); continue }
+      if (!publishable(post)) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', code: 'empty_post', message: 'A post needs words, media or a call to action before it can be published' }); continue }
+      const violation = formatViolation(target.channel, caption, assets)
+      if (violation) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...violation }); continue }
+      external.push({ target, record })
+    } catch (error) {
+      if (!input.schedule_created_at || isDatabaseFailure(error)) throw error
+      outcomes.push({ channel: target.channel, target_id: target.channel === 'organization' ? organizationId : target.target_id,
+        status: 'failed', ...failureOf(error) })
     }
-    const existing = post.publications.find(publication => publication.channel === target.channel)
-    const record = existing ? await readPublication(db, organizationId, { id: existing.id }) : null
-    if (existing && !record) throw new HTTPError({ statusCode: 404, statusMessage: 'Publication not found' })
-    if (record && record.provider_target_id !== target.target_id) {
-      outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', publication_id: record.id, code: 'target_conflict',
-        message: `This post's ${target.channel} publication is to ${record.provider_target_id}; a post is published to one ${target.channel} target. Create a new post for another.` })
-      continue
-    }
-    if (record && record.state !== 'failed') {
-      outcomes.push(receipt(record))
-      continue
-    }
-    const connection = await readConnection(env, organizationId, target.channel)
-    if (!entitled) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'skipped', code: 'growth_plan_required', message: GROWTH_PLAN_REQUIRED }); continue }
-    if (!connection.connected) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'skipped', code: 'not_connected', message: NOT_CONNECTED[target.channel] }); continue }
-    if (connection.targetId !== target.target_id || connection.revision !== target.connection_revision) {
-      outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', code: 'connection_changed',
-        message: `The ${target.channel} connection is now ${connection.targetName ?? connection.targetId} at revision ${connection.revision}; read get_social_connections again` })
-      continue
-    }
-    if (stale) { outcomes.push(staleOutcome(target.channel, target.target_id)); continue }
-    if (!publishable(post)) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', code: 'empty_post', message: 'A post needs words, media or a call to action before it can be published' }); continue }
-    const violation = formatViolation(target.channel, caption, assets)
-    if (violation) { outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...violation }); continue }
-    external.push({ target, record })
   }
 
+  if (replacingSchedule) {
+    // Only the channels that can be published now leave the schedule; one that cannot stays on it, with why.
+    const schedule = post.publication_schedule!
+    const refused = outcomes.filter(outcome => (outcome.status === 'failed' || outcome.status === 'skipped')
+      && schedule.targets!.some(target => target.channel === outcome.channel))
+    const cancelled = await cancelScheduledPublication(env, organizationId, postId, expected, 'social_post',
+      chosen.filter(channel => !refused.some(outcome => outcome.channel === channel)),
+      [...(schedule.outcomes ?? []).filter(outcome => !chosen.includes(outcome.channel)), ...refused])
+    expected = cancelled.updated_at
+    post = await getPost(db, env, organizationId, postId)
+    if (!post) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
+  }
+
+  let publishRevision = post.updated_at
   if (publishWebsite) {
     const now = new Date(Math.max(Date.now(), Date.parse(post.updated_at) + 1)).toISOString()
+    const publishedAt = input.schedule_created_at ? post.publication_schedule?.published_at : now
+    if (!publishedAt) throw new Error('The scheduled post has no publish date')
     const [result] = await executeBatch(db, [{
       query: `UPDATE content_documents SET status = 'published', published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?), updated_at = ?
         WHERE kind = 'social_post' AND row_role = 'root' AND id = ? AND organization_id = ? AND updated_at = ? AND status = 'draft'`,
-      params: [now, now, now, postId, organizationId, input.expectedUpdatedAt],
+      params: [publishedAt, now, now, postId, organizationId, expected],
     }, organizationEventQuery({ organizationId, locationId: post.location_id, actorId, eventType: 'post.published', entityType: 'post', entityId: postId,
       metadata: { channel: 'organization' }, onlyIfPreviousChangedOneRow: true }),
     publicResourceCacheInvalidationQuery(organizationId, 'post-publish', { query: 'changes() = 1', params: [] })])
     if (Number(result?.meta.changes ?? 0) === 1) {
+      publishRevision = now
       const published = await getPost(db, env, organizationId, postId)
       if (!published) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
       outcomes.push(published.status === 'published' && published.canonical_url
@@ -661,12 +814,28 @@ export async function publishPost(
       outcomes.push(staleOutcome('organization', organizationId))
     }
   }
-  for (const { target, record } of external) outcomes.push(await publishExternal(db, env, organizationId, post, assets, target, record, actorId))
+  let announced = false
+  for (const { target, record } of external) {
+    try {
+      const outcome = await publishExternal(db, env, organizationId, { ...post, updated_at: publishRevision }, assets, target, record, actorId,
+        { scheduled: Boolean(input.schedule_created_at), alarm: input.alarm })
+      outcomes.push(outcome)
+      // Announced before a later destination can fail.
+      if (outcome.status === 'preparing' && !input.schedule_created_at && !input.alarm && !announced) {
+        await publishBusinessInvalidation(env, organizationId)
+        announced = true
+      }
+    } catch (error) {
+      if (!input.schedule_created_at || isDatabaseFailure(error)) throw error
+      outcomes.push({ channel: target.channel, target_id: target.target_id, status: 'failed', ...failureOf(error) })
+    }
+  }
 
   const order = input.targets.map(target => target.channel)
   outcomes.sort((a, b) => order.indexOf(a.channel) - order.indexOf(b.channel))
-  const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE id = ?', [postId])
+  const current = await queryFirst<{ updated_at: string }>(db, 'SELECT updated_at FROM content_documents WHERE organization_id = ? AND id = ?', [organizationId, postId])
   if (!current) throw new HTTPError({ statusCode: 404, statusMessage: 'Post not found' })
+  if (replacingSchedule && !announced) await publishBusinessInvalidation(env, organizationId)
   return {
     ok: outcomes.length === input.targets.length && outcomes.every(item => item.status === 'published' || item.status === 'already_published'),
     post_id: postId,
@@ -740,7 +909,7 @@ async function reconcileDiscordPublication(env: CloudflareEnv, organizationId: s
   const message = await readOwnDiscordMessage(env, target, messageId)
   const result = await execute(db, `UPDATE post_publications SET state = 'published', provider_post_id = ?, provider_permalink = ?,
       published_at = COALESCE(published_at, ?), error_code = NULL, error_message = NULL, updated_at = ?
-    WHERE id = ? AND updated_at = ? AND state IN ('published', 'failed')`,
+    WHERE id = ? AND updated_at = ? AND state IN ('published', 'failed', 'publishing')`,
   [message.id, discordMessageLink(target.guildId, message.channel_id, message.id), instantOf(message.timestamp), nowIso(), publication.id, publication.updated_at])
   if (Number(result.meta?.changes ?? 0) !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'The publication changed while it was being reconciled; read it again' })
   const updated = await readPublication(db, organizationId, { id: publication.id })

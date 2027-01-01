@@ -9,6 +9,11 @@ export function hasCompletedWebsiteSetup(organization: { onboarding_status: stri
   return organization.onboarding_status === 'active'
 }
 
+/** A website answers at its public address when it is Live and its setup is finished; `publicTenantVisibilitySql` is the same rule in SQL. */
+export function isPublicWebsite(organization: { status: string; onboarding_status: string }) {
+  return organization.status === 'active' && hasCompletedWebsiteSetup(organization)
+}
+
 export const WEBSITE_ONBOARDING_PATH = '/dashboard/onboarding'
 export const WEBSITE_ONBOARDING_EXIT_PATH = '/dashboard/account/profile/organizations'
 export const WEBSITE_ONBOARDING_CREATE_ACTION = { label: 'Set up your website', to: WEBSITE_ONBOARDING_PATH } as const

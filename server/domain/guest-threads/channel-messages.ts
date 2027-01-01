@@ -7,8 +7,7 @@ import { publishConversationEvent, publishStayInvalidation, type GuestInboxPubli
 import { channexList, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { getChannexThread, listChannexMessages, listChannexThreads, parseChannexMessageWebhook, sendChannexMessage, type ChannexMessage, type ChannexMessageThread } from '~/server/integrations/channex/messages'
 import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, MessageDedupeConflictError, SCHEDULED_MESSAGE_EVENT, appendMessage, assertMessageWriteAccess, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationGuard, type MessageRow } from '~/server/domain/conversations'
-import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, type ProviderReplyOutcome } from './deliveries'
-import { resolveScheduledDeliveryFailure } from './repository'
+import { getDeliveryById, getDeliveryByProviderMessageId, recordDeliveryOutcome, recordedProviderReply, claimFailedDelivery, DeliveryAlreadyResentError, type ProviderReplyOutcome } from './deliveries'
 import { assertMessagePhotos, attachGuestPhotos, hasMessagePhotos, isMessagePhoto, sortGuestFiles, type MessagePhoto } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { getMediaAsset } from '~/server/utils/media-asset-manager'
@@ -262,7 +261,7 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
     // retained exactly as Channex sent them: zoneless UTC.
     payload: { provider_message_id: message.id, provider_inserted_at: message.insertedAt, provider_updated_at: message.updatedAt,
       attachments: message.attachments, ...(message.meta === undefined ? {} : { meta: message.meta }) },
-  }, authorKind === 'member' ? [resolveScheduledDeliveryFailure({ query: 'SELECT id FROM messages WHERE dedupe_key = ?', params: [`channex-message:${message.id}`] }, new Date().toISOString())] : []).catch(async (error: unknown) => {
+  }).catch(async (error: unknown) => {
     // Channex moves a message's updated_at after it lands, so its id, not its payload, says it is mirrored.
     if (error instanceof MessageDedupeConflictError) {
       const mirrored = await findMessageByDedupeKey(db, `channex-message:${message.id}`)
@@ -531,12 +530,17 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   /** Register a new send only after Channex validates the conversation mapping. */
   commit: () => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
+  /** A person asked for this recorded reply to be sent again. */
+  resend: boolean
   deliveryId: string
   messageId: string
   photoCount: number
 }): Promise<ChannelReplyOutcome> {
   const { deliveryId } = input
-  if (input.receipt) return recordedProviderReply(await input.commit(), input.receipt)
+  // A refused reply is sent again only by a person's Try again; a replay of its request reads its recorded outcome.
+  const resend = input.resend && input.receipt?.status === 'failed'
+  if (input.resend && input.receipt?.status === 'pending' && input.receipt.error) throw new DeliveryAlreadyResentError()
+  if (input.receipt && !resend) return recordedProviderReply(await input.commit(), input.receipt)
   // Whether the home may still be written to is the caller's (guestReplyDestination);
   // proven accepted replays above remain safe even after it is disconnected.
   if (!input.mapping.property_id) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Connect this home before replying', 'property_id')
@@ -555,7 +559,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
   const entry = await input.commit()
   const receipt = await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) fail(500, 'CHANNEL_RECEIPT_INVALID', 'The reply has no matching delivery receipt', 'delivery')
-  if (entry.id !== input.messageId || receipt.status !== 'pending') return recordedProviderReply(entry, receipt)
+  if (!resend && (entry.id !== input.messageId || receipt.status !== 'pending')) return recordedProviderReply(entry, receipt)
   let photo: ReturnType<typeof assertMessagePhotos>[number] | undefined
   if (input.photoCount) {
     const placed = await queryAll<{ asset_id: string }>(db, "SELECT mp.asset_id FROM media_placements mp JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active' WHERE mp.organization_id = ? AND mp.owner_type = 'message' AND mp.owner_id = ? AND mp.slot = 'attachments' AND mp.status = 'active'", [input.mapping.organization_id, entry.id])
@@ -580,6 +584,7 @@ export async function replyThroughChannex(db: DbClient, env: ChannexEnv & Upload
     if (asset.provider === 'cloudflare_r2' && photo.contentType !== asset.mime_type) fail(409, 'CHANNEL_REPLY_PHOTO_UNAVAILABLE', 'The saved reply photo type differs from its recorded file', 'photos')
   }
   await assertMessageWriteAccess(db, input.mapping.conversation_id, input.guard)
+  if (resend && !await claimFailedDelivery(db, receipt)) throw new DeliveryAlreadyResentError()
   // Store acceptance and remove any copy that arrived before the provider replied
   // in one batch. Future webhooks see the same receipt at their write boundary.
   let message: ChannexMessage

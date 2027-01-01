@@ -1,6 +1,6 @@
 import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { d1JsonStringSet, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, d1JsonValue, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
@@ -391,31 +391,31 @@ export function pendingChannelNightsQuery(
  * Put the delivery in the save's own batch and schedule recovery if immediate delivery did not finish.
  * `homes` names whose nights: the home's, its whole unit's, or only the other homes of its unit.
  */
-export function pendingConnectedChannelNightsQuery(organizationId: string, productId: string, dates: readonly string[] | BatchQuery, updatedAt: string, detail: string | null = null,
+export function pendingConnectedChannelNightsQuery(organizationId: string, nights: ReadonlyArray<{ product_id: string; dates: readonly string[] }>, updatedAt: string, detail: string | null = null,
   homes: 'home' | 'unit' | 'siblings' = 'home', guard?: BatchQuery): BatchQuery {
-  const source = 'query' in dates ? dates : { query: 'SELECT value AS date FROM json_each(?)', params: [JSON.stringify(dates)] }
   const unit = 'source.unit_id IS NOT NULL AND target.unit_id = source.unit_id'
   return {
     query: `INSERT INTO channel_night_pushes (organization_id, product_id, provider, date, state, detail, updated_at)
-      SELECT mapping.organization_id, mapping.product_id, 'channex', dates.date, 'pending', ?, ?
-      FROM product_stay_configs source
+      SELECT mapping.organization_id, mapping.product_id, 'channex', dates.value, 'pending', ?, ?
+      FROM json_each(?) home
+      CROSS JOIN product_stay_configs source ON source.organization_id = ? AND source.product_id = json_extract(home.value, '$.product_id')
       JOIN product_stay_configs target ON target.organization_id = source.organization_id
         AND ${homes === 'home' ? 'target.product_id = source.product_id' : homes === 'unit' ? `(target.product_id = source.product_id OR (${unit}))` : `${unit} AND target.product_id <> source.product_id`}
       JOIN products target_home ON target_home.id = target.product_id AND target_home.organization_id = target.organization_id AND target_home.removed_at IS NULL
       JOIN product_channel_mappings mapping ON mapping.organization_id = target.organization_id AND mapping.product_id = target.product_id AND mapping.provider = 'channex' AND mapping.enabled = 1
-      CROSS JOIN (${source.query}) dates
-      WHERE source.organization_id = ? AND source.product_id = ? AND ${guard?.query ?? 'true'}
+      CROSS JOIN json_each(home.value, '$.dates') dates
+      WHERE ${guard?.query ?? 'true'}
       ON CONFLICT (product_id, provider, date) DO UPDATE SET state = 'pending',
         updated_at = CASE WHEN excluded.updated_at > channel_night_pushes.updated_at THEN excluded.updated_at
           ELSE strftime('%Y-%m-%dT%H:%M:%fZ', channel_night_pushes.updated_at, '+0.001 seconds') END,
         detail = COALESCE(excluded.detail, CASE WHEN channel_night_pushes.state = 'pending' THEN channel_night_pushes.detail END)`,
-    params: [detail, updatedAt, ...(source.params ?? []), organizationId, productId, ...(guard?.params ?? [])],
+    params: [detail, updatedAt, d1JsonValue(nights), organizationId, ...(guard?.params ?? [])],
     event: { type: 'business.wake', organization_id: organizationId, kind: 'channex_ari', due_at: Date.parse(updatedAt) + RATE_WINDOW_MS },
   }
 }
 
 export function pendingConnectedChannelCalendarQuery(organizationId: string, productId: string, timezone: string, updatedAt: string, defaults = true): BatchQuery {
-  return pendingConnectedChannelNightsQuery(organizationId, productId, calendarDates(today(timezone, new Date(updatedAt))), updatedAt, defaults ? DEFAULTS_PENDING : null)
+  return pendingConnectedChannelNightsQuery(organizationId, [{ product_id: productId, dates: calendarDates(today(timezone, new Date(updatedAt))) }], updatedAt, defaults ? DEFAULTS_PENDING : null)
 }
 
 async function queueAndDeliver(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, organizationId: string, home: AriHome, dates: readonly string[], read: StayNightReader, queue: NightQueue | 'calendar', calendarMapping?: Mapping): Promise<ChannelPush | null> {

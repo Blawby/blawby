@@ -4,7 +4,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { comparisonChart, earningsSourceColor, monthChart, monthsChart, shiftMonth } from '~/server/utils/earnings-chart'
-import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
+import { paymentsHelp, previousStripeDashboardRows, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -137,7 +137,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const monthTitle = (month: string, options: Intl.DateTimeFormatOptions = { month: 'long', year: 'numeric' }) => formatCalendarDate(`${month}-01`, locale, options)
   /** A month by source, as both screens name it: what was paid and kept, each channel's stays that have arrived, and with `future` what is still to come. */
   const sources = (row: EarningsMonth, future = false) => [{ key: 'paid', amount: paidEarnings(row) }, ...earningsParts(row).filter(part => part.key !== 'paid'), ...(future ? [{ key: 'upcoming', amount: row.upcoming }] : [])]
-    .map(part => ({ ...part, label: part.key === 'paid' || part.key === 'upcoming' ? t(`cms.${part.key}`) : t(channelReservationLabelKey(part.key as StayChannel)) }))
+    .map(part => ({ ...part, label: t(part.key === 'paid' ? 'cms.paid' : part.key === 'upcoming' ? 'cms_semantics.upcoming_earnings' : channelReservationLabelKey(part.key as StayChannel)) }))
   const longDate = (day: string) => formatCalendarDate(day, locale, { month: 'long', day: 'numeric', ...(day.startsWith(current.slice(0, 4)) ? {} : { year: 'numeric' }) })
   const shortDate = (day: string) => formatCalendarDate(day, locale, { month: 'short', day: 'numeric' })
   const subject = (title: string, paid: PaidFor, days?: typeof paidDays) => paidSubject(title, paid, locale, days)
@@ -158,11 +158,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       rows: [
         // Each as Airbnb's upcoming payout: the day it fell due, how much, what it is for, and whose it is.
         ...toCollect.slice(0, 3).map(row => ({ id: `to-collect-${row.booking_id}`, group: 'to-collect', card_style: 'money' as const, label: row.guest_name ?? t('cms.no_name_recorded'), ...(row.guest_name ? { avatar: true as const } : {}), image: row.guest_image_url,
-          eyebrow: longDate(row.owed_since), value: money(row.owed_minor, row.currency), status: 'warning' as const, summary: t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) }),
+          eyebrow: longDate(row.owed_since), value: money(row.owed_minor, row.currency), status: 'warning' as const, summary: [row.product_name, t('cms.value_1_since_value_2', { value_1: row.items.map(item => item.label).join(', '), value_2: shortDate(row.owed_since) })].filter(Boolean).join(' · '),
           to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })),
         ...toCollect.length > 3 ? [{ id: 'to-collect-all', group: 'to-collect', label: t('cms.view_all'), button: 'quiet' as const, to: `/dashboard/${encodeURIComponent(slug)}/payments/unpaid` }] : [],
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts', label: t('cms.payouts') }]
           : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
+        ...previousStripeDashboardRows(locale, slug, organization.timezone, performance.previous_accounts ?? []).map(row => ({ ...row, group: 'payouts' })),
         ...organization.vertical === 'agency' ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },

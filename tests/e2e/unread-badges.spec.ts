@@ -1,5 +1,7 @@
 import { errors, expect, test, type APIRequestContext, type WebSocket } from '@playwright/test'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardRoute } from '../../shared/dashboard-route'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
 
 test('a signed-in reader sees an empty inbox until a message arrives and loses workspace inbox access when removed', async ({ browser, playwright, baseURL }, testInfo) => {
@@ -72,6 +74,19 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
     const offlineReader = await browser.newPage(readerPageOptions)
     try {
       await page.bringToFront()
+      // On a wide screen, changing the filter opens no conversation, so it reads none and Unread keeps it.
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(`/dashboard/${slug}/messages?kind=support`)
+      await expect(page.getByTestId('inbox-filter-support')).toHaveAttribute('aria-selected', 'true')
+      await page.getByTestId('inbox-filter-all').click()
+      await expect(page.getByTestId(rowId)).toContainText(message)
+      await page.getByTestId('inbox-unread').click()
+      await expect(page.getByTestId('inbox-unread')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId(rowId)).toContainText(message)
+      await page.screenshot({ path: testInfo.outputPath('stay-host-parity-unread-filter-1440.png') })
+      await expect(page).toHaveURL(`/dashboard/${slug}/messages?unread=1`)
+      const stillUnread = await reader.get('/api/messages', { params: { ...workspaceParams, unread: '1' } })
+      expect((await stillUnread.json()).threads).toMatchObject([{ id: conversationId }])
       await page.setViewportSize({ width: 375, height: 812 })
       await page.goto(`/dashboard/${slug}/messages?unread=1`)
       await expect(page.getByTestId(`inbox-open:${conversationId}`)).toContainText(message)
@@ -143,13 +158,6 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const nav = page.getByTestId('dashboard-nav')
       const calendar = nav.getByRole('link', { name: 'Calendar', exact: true })
       const messages = nav.getByRole('link', { name: 'Messages', exact: true })
-      // Tabbing onto a tab reads its document ahead; once the idle read of every tab has gone stale, a focus reads it again.
-      await expect.poll(async () => {
-        await calendar.blur()
-        const read = page.waitForRequest(request => request.url().includes('pagination=grid'), { timeout: 1_000 }).then(() => true, () => false)
-        await calendar.focus()
-        return read
-      }, { timeout: 20_000 }).toBe(true)
       const listUrl = (url: URL) => url.pathname === '/api/messages' && url.searchParams.get('view') === 'screen'
         && url.searchParams.get('org') === slug && !url.searchParams.has('conversation_id')
       await calendar.click()
@@ -165,6 +173,8 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(listRow).toHaveCount(0)
 
       await offlineReader.bringToFront()
+      // Keep browser idle work from warming Calendar before testing keyboard focus.
+      await offlineReader.addInitScript(() => { window.requestIdleCallback = () => 0 })
       const offlineSocketReady = offlineReader.waitForEvent('websocket', workspaceSocket)
       await offlineReader.goto(threadPath)
       const offlineSocket = await offlineSocketReady
@@ -172,6 +182,15 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await expect(offlineRow).toContainText(missedMessage)
       // The thread can render before the socket opens. Disconnect a live reader before revoking access.
       await offlineSocket.waitForEvent('framereceived', { predicate: frame => frame.payload === 'pong', timeout: 25_000 })
+      const calendarTab = offlineReader.getByTestId('dashboard-nav').getByRole('link', { name: 'Calendar', exact: true })
+      const calendarDocument = resolveDashboardRoute((await calendarTab.getAttribute('href'))!)!.documentPath
+      const [calendarRead] = await Promise.all([
+        offlineReader.waitForResponse(response => response.request().method() === 'GET' && response.url() === origin + calendarDocument),
+        calendarTab.focus(),
+      ])
+      expect(calendarRead.status()).toBe(200)
+      expect(catalogScreenDocumentSchema.parse(await calendarRead.json()).business_calendar?.organization_id).toBe(organizationId)
+      await expect(offlineReader).toHaveURL(threadPath)
       const offlineSocketClosed = offlineSocket.waitForEvent('close')
       await offlineReader.context().setOffline(true)
       await offlineSocketClosed

@@ -7,7 +7,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardFrameId } from '~/shared/dashboard-frame'
 import { calendarHomesOperation } from '~/shared/dashboard-first-paint'
 import { escapeDashboardHtml as esc } from '~/shared/dashboard-web-nav'
-import { AIRBNB_MARK, DIRECT_MARK, type StayChannel } from '~/shared/stay-channels'
+import { STAY_CHANNEL_MARKS, type StayChannel } from '~/shared/stay-channels'
 import { dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import { dashboardHeaderButton } from '~/shared/dashboard-presentation'
 import { yearDayAddress, yearDayLabel, yearMonthDays, yearVisual } from '~/shared/year-calendar'
@@ -34,9 +34,12 @@ function text(content: string, className: string) {
   return `<span class="${className}">${esc(content)}</span>`
 }
 
-const channelMark = (channel: StayChannel) => channel === 'booking_com' ? '<b>B.</b>'
-  : channel === 'vrbo' ? '<img alt="" src="/images/channels/calendar-vrbo.png">'
-    : `<svg class="cf-filled" width="${visual.reservation.mark}" height="${visual.reservation.mark}" viewBox="0 0 24 24"><path d="${channel === 'airbnb' ? AIRBNB_MARK : DIRECT_MARK}"/></svg>`
+function channelMark(channel: StayChannel) {
+  const mark = STAY_CHANNEL_MARKS[channel]
+  if ('letters' in mark) return `<b>${mark.letters}</b>`
+  if ('picture' in mark) return `<img alt="" src="${mark.picture}">`
+  return `<svg class="cf-filled" width="${visual.reservation.mark}" height="${visual.reservation.mark}" viewBox="0 0 24 24"><path d="${mark.glyph}"/></svg>`
+}
 
 /** A stretch of a stay's bar, as the live grid's ReservationBar draws it. */
 function barStretch({ left, right, state, amount, anatomy }: BarStretch, partLeft: number, stay: CalendarStay) {

@@ -24,6 +24,96 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('the automatic message constraint migrations preserve templates and their sent messages', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const first = journal.entries.findIndex(entry => entry.tag.endsWith('_automatic_message_days'))
+    assert(first > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, first).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('office', 'org', 'office', 'Cabins', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Cabin', 'cabin', 'fixture', 'fixture');
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'home', 'Night', 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency)
+        VALUES ('stay', 'org', 'home', 'night', 'office', '2099-01-06', '2099-01-08', 'UTC', 1, '{}', 1000, 'USD');
+      INSERT INTO conversations (id, organization_id, kind, booking_id, last_message_at, payload_json)
+        VALUES ('thread', 'org', 'booking', 'stay', '2099-01-05T10:00:00.000Z', '{"guest":{"name":"Guest","email":"guest@example.test","phone":null}}');
+      INSERT INTO messages (id, organization_id, conversation_id, sequence, author_kind, channel, event_name, body, dedupe_key, occurred_at)
+        VALUES ('message', 'org', 'thread', 1, 'blawby', 'email', 'thread.scheduled_message', 'Welcome', 'welcome', '2099-01-05T10:00:00.000Z');
+      INSERT INTO message_templates (id, organization_id, title, body, schedule_json, schedule_enabled_at, version, created_at, updated_at)
+        VALUES ('template', 'org', 'Welcome', 'Welcome', '{"trigger":"check_in","offset_days":-1,"local_time":"10:00","product_ids":["home"]}',
+          '2099-01-01T00:00:00.000Z', 1, '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
+      INSERT INTO scheduled_guest_messages (id, organization_id, booking_id, product_id, template_id, template_title, template_version, body, timezone,
+        status, due_at, message_id, sent_at, created_at, updated_at)
+        VALUES ('outbox', 'org', 'stay', 'home', 'template', 'Welcome', 1, 'Welcome', 'UTC', 'sent', '2099-01-05T10:00:00.000Z',
+          'message', '2099-01-05T10:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-05T10:00:00.000Z');
+    `)
+    const templates = () => db.prepare('SELECT * FROM message_templates').all()
+    const messages = () => db.prepare('SELECT * FROM scheduled_guest_messages').all()
+    const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
+    const before = [templates(), messages()]
+    apply(journal.entries[first]!)
+    assert.deepEqual([templates(), messages()], before)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    const indexesBefore = indexes()
+    for (const entry of journal.entries.slice(first + 1, first + 3)) {
+      apply(entry)
+      assert.deepEqual([templates(), messages()], before, entry.tag)
+      assert.deepEqual(indexes(), indexesBefore, entry.tag)
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+    }
+  } finally { db.close() }
+})
+
+test('appointment migration preserves existing responsibility and captures new assignments with the previous Worker insert', () => {
+  const database = new Database(':memory:')
+  database.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
+    const migration = journal.entries.findIndex(entry => entry.tag.endsWith('_booked_member'))
+    assert(migration > 0)
+    const apply = ({ tag }: { tag: string }) => database.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, migration).forEach(apply)
+    database.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Workplace', 'workplace', 'USD', 'UTC');
+      INSERT INTO user (id, name, email) VALUES ('original', 'Original', 'original@example.test'), ('replacement', 'Replacement', 'replacement@example.test');
+      INSERT INTO member (id, organizationId, userId, role) VALUES ('booked-member', 'org', 'original', 'member'), ('future-member', 'org', 'replacement', 'member');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('consultation', 'org', 'service', 'Legal consultation', 'consultation', 'original', 'original'),
+        ('class', 'org', 'experience', 'Class', 'class', 'original', 'original'),
+        ('table', 'org', 'table', 'Table', 'table', 'original', 'original');
+      INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, scheduling_mode, assigned_member_id, created_by, updated_by)
+        SELECT id, organization_id, 'slot', 30, CASE WHEN kind = 'service' THEN 'provider' ELSE 'business' END, 'booked-member', 'original', 'original' FROM products;
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by)
+        SELECT id || '-variant', organization_id, id, name, 'original', 'original' FROM products;
+      INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, created_by, updated_by)
+        SELECT id || '-slot', organization_id, id, 'UTC', '2099-01-01T09:00:00.000Z', '2099-01-01T09:30:00.000Z', 'original', 'original' FROM products;
+    `)
+    const claim = database.prepare(`INSERT INTO bookings
+      (id, organization_id, product_id, product_variant_id, product_session_id, starts_at, ends_at, timezone, party_size, policy_json)
+      SELECT product_id || ?, organization_id, product_id, product_id || '-variant', id, starts_at, ends_at, timezone, 1, '{}'
+      FROM product_sessions`)
+    claim.run('-before')
+    journal.entries.slice(migration).forEach(apply)
+    database.exec("UPDATE product_booking_configs SET assigned_member_id = 'future-member'")
+    claim.run('-after')
+    assert.deepEqual(database.prepare('SELECT id, assigned_member_id FROM bookings ORDER BY id').all(), [
+      { id: 'class-after', assigned_member_id: 'future-member' },
+      { id: 'class-before', assigned_member_id: 'booked-member' },
+      { id: 'consultation-after', assigned_member_id: 'future-member' },
+      { id: 'consultation-before', assigned_member_id: 'booked-member' },
+      { id: 'table-after', assigned_member_id: null },
+      { id: 'table-before', assigned_member_id: null },
+    ])
+  } finally {
+    database.close()
+  }
+})
+
 test('weekend prices migrate to signed two-decimal adjustments against the current scoped base', () => {
   const database = new Database(':memory:')
   try {
@@ -636,6 +726,47 @@ test('adding the stay guest-review fields preserves existing booking and guest r
     assert.deepEqual(read('reviews'), reviews)
     assert.deepEqual(read('review_category_ratings'), scores)
     assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'reviews'").get(), reviewSchema)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally { db.close() }
+})
+
+test('the Airbnb feedback migration keeps open reviews scoped to their booked home and preserves sent history', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] }
+    const at = journal.entries.findIndex(({ tag }) => tag.endsWith('_airbnb_guest_review_feedback'))
+    assert(at > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, at).forEach(apply)
+    db.exec(`
+      INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Homes', 'homes', 'USD', 'UTC');
+      INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Homes', 'UTC');
+      INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES
+        ('booked', 'org', 'stay', 'Booked', 'booked', 'fixture', 'fixture'),
+        ('moved', 'org', 'stay', 'Moved', 'moved', 'fixture', 'fixture');
+      INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES
+        ('org', 'booked', 'location', 'fixture', 'fixture');
+      INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES
+        ('booked', 'org', 'location', 'fixture', 'fixture');
+      INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES
+        ('org', 'booked', 'channex', 'booked-property', 'booked-room', 'booked-rate', 'complete', 1);
+      INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES
+        ('night', 'org', 'moved', 'Night', 'fixture', 'fixture');
+      INSERT INTO bookings (id, organization_id, product_id, product_variant_id, booked_product_id, starts_at, ends_at, timezone, party_size,
+        policy_json, total_minor, currency, owner, provider, channel, external_booking_id, channex_review_id, guest_review_expires_at, guest_review_submitted_at)
+      VALUES
+        ('open', 'org', 'moved', 'night', 'booked', '2026-12-30', '2026-12-31', 'UTC', 1,
+          '{}', 1000, 'USD', 'channel', 'channex', 'airbnb', 'open-booking', 'open-review', '2027-01-14T00:00:00.000Z', NULL),
+        ('sent', 'org', 'moved', 'night', NULL, '2026-12-30', '2026-12-31', 'UTC', 1,
+          '{}', 1000, 'USD', 'channel', 'channex', 'airbnb', 'sent-booking', 'sent-review', NULL, '2026-12-31T00:00:00.000Z');
+    `)
+    apply(journal.entries[at]!)
+    assert.deepEqual(db.prepare(`SELECT id, channex_review_property_id, guest_review_expires_at, guest_review_submitted_at
+      FROM bookings ORDER BY id`).all(), [
+      { id: 'open', channex_review_property_id: 'booked-property', guest_review_expires_at: '2027-01-14T00:00:00.000Z', guest_review_submitted_at: null },
+      { id: 'sent', channex_review_property_id: null, guest_review_expires_at: null, guest_review_submitted_at: '2026-12-31T00:00:00.000Z' },
+    ])
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   } finally { db.close() }
 })

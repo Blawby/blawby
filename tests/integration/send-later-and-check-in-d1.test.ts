@@ -37,7 +37,9 @@ const outbox = async (db: Parameters<typeof listScheduledGuestMessages>[0], prin
 const ownReplies = async (db: Parameters<typeof listScheduledGuestMessages>[0], principal: MemberAccessPrincipal, threadId: string | null) =>
   (await outbox(db, principal, threadId)).filter(message => message.author_user_id === principal.userId)
 
-test('check-in instructions reach every confirmed stay, and send-later replies go out as their author', async () => {
+test('check-in instructions reach every confirmed stay, and send-later replies go out as their author', async t => {
+  // One instant for the whole test: every day it names is counted from the same today.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-10T12:00:00.000Z') })
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'send-later-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: `export class Hub {
@@ -100,10 +102,9 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     await queue.drain(env, 'stay.guide_changed')
     assert.deepEqual([(await checkIn(ana.id))?.status, (await checkIn(ana.id))?.body], ['pending', 'The lockbox code is 4821.'])
 
-    // Booked after that time, Bo is sent them at once: arriving today before
-    // 16:00 in Denver, or tomorrow once today's 10:00 there has passed.
-    const boArrives = new Date().getUTCHours() < 21 ? 0 : 1
-    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(boArrives), check_out_date: day(boArrives + 1), adults: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
+    // Booked after that time, Bo is sent them at once: arriving today, before
+    // 16:00 in Denver.
+    const bo = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bo', check_in_date: day(0), check_out_date: day(1), adults: 1, guest_name: 'Bo', guest_email: 'bo@example.test', total_minor: 15_000 })
     await queue.drain(env, 'stay.changed')
     const boPlan = (await checkIn(bo.id))!
     assert.equal(boPlan.status, 'pending')
@@ -187,7 +188,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
       conversation_id: ana.conversation_id, author_kind: 'member', author_user_id: OWNER, body: 'Enjoy the hot tub!',
     })
     const refused = await db.prepare('SELECT status, error_code, message_id FROM scheduled_guest_messages WHERE id = ?').bind(orphaned.id).first()
-    assert.deepEqual(refused, { status: 'failed', error_code: 'DELIVERY_FAILED', message_id: null })
+    assert.deepEqual(refused, { status: 'failed', error_code: 'SEND_LATER_AUTHOR_NOT_MEMBER', message_id: null })
     const sendEvents = (await publications()).slice(beforeSending)
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_UPDATE' && event.scheduled && event.conversation_id === ana.conversation_id), 'a failure without a transcript message updates the outbox')
     assert.ok(sendEvents.some(event => event.type === 'MESSAGE_CREATE' && !event.scheduled && event.conversation_id === ana.conversation_id), 'a delivered reply reaches the transcript')
@@ -304,7 +305,7 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     })
     const schedule = async (body: string) => { const message = await scheduleGuestReply(db, owner, 'recovery-thread', { body, due_at: minutes(1) }); return { ...message, threadId: message.conversation_id! } }
     const saved = (id: string) => db.prepare('SELECT status, reason, error_code, message_id, sent_at FROM scheduled_guest_messages WHERE id = ?').bind(id).first<{ status: string; reason: string | null; error_code: string | null; message_id: string | null; sent_at: string | null }>()
-    const retry = (body: string, id: string) => sendGuestThreadReply(db, { threadId: 'recovery-thread', organizationId: ORG, actorUserId: ADMIN, body, idempotencyKey: `send-later:${id}`, env })
+    const retry = (body: string, id: string, retryMessageId?: string) => sendGuestThreadReply(db, { threadId: 'recovery-thread', organizationId: ORG, actorUserId: ADMIN, body, idempotencyKey: `send-later:${id}`, retryMessageId, env })
 
     // Resend refuses the send: the job is failed with Resend's error and its exact entry, not left Sending.
     const reply = await schedule('Your request is handled.')
@@ -328,10 +329,12 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     assert.equal(posts.length, 0)
     assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, minutes(3)), { sent: 0, failed: 0 })
     assert.equal(posts.length, 0, 'a failed job is not resent by the next run')
+    assert.partialDeepStrictEqual(await retry(reply.body, reply.id), { ok: false, code: 'DELIVERY_FAILED', message: failed.reason })
+    assert.equal(posts.length, 0, 'replaying the scheduled request does not resend it')
 
     // Inbox Retry sends the same reply under the same key. Another admin can
     // retry it; ownership remains with the original immutable author.
-    assert.equal((await retry(reply.body, reply.id)).ok, true)
+    assert.equal((await retry(reply.body, reply.id, failed.message_id)).ok, true)
     const completed = (await saved(reply.id))!
     assert.deepEqual([completed.status, completed.reason, completed.error_code, completed.message_id], ['sent', null, null, failed.message_id])
     assert.ok(completed.sent_at)
@@ -343,7 +346,7 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
       data: { email_id: 'sent-1', created_at: now, from: 'hello@blawby.com', to: ['delivered@resend.dev'], subject: posts[0]!.subject, message_id: '<sent-1@resend.dev>' } } as Parameters<typeof applyResendEmailEvent>[2]), 'unchanged')
     assert.equal(await db.prepare('SELECT email_message_id FROM guest_thread_deliveries WHERE message_id = ?').bind(failed.message_id).first('email_message_id'), '<sent-1@resend.dev>')
     assert.deepEqual((await ownReplies(db, owner, reply.threadId)).map(message => [message.id, message.status]), [[reply.id, 'sent']], 'the outbox shows the completed reply as sent')
-    assert.equal((await retry(reply.body, reply.id)).ok, true)
+    assert.equal((await retry(reply.body, reply.id, failed.message_id)).ok, true)
     assert.equal(posts.length, 1)
     assert.equal(await db.prepare('SELECT count(*) count FROM messages WHERE dedupe_key = ?').bind(message!.dedupe_key).first('count'), 1)
 

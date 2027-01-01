@@ -36,14 +36,15 @@ function statusSql(proposal: string, owner: string, decision: string, now: strin
 }
 
 /**
- * A conversation's latest change proposal, with `columns` of `proposal` and its conversation `owner`, and its state as `change_status`.
- * `conversation` is SQL for the conversation's id; the app-clock instant is bound, so the statement's text is the same on every read.
+ * A conversation's latest change proposal, with `columns` of `proposal` and its conversation `owner`, and its state at `now` as `change_status`
+ * when the reader asks for it. `conversation` is SQL for the conversation's id; the app-clock instant is bound, so the statement's text is the
+ * same on every read.
  */
-export function latestBookingChangeQuery(conversation: string, columns: string, now = new Date().toISOString()): BatchQuery {
-  return { query: `SELECT ${columns}, ${statusSql('proposal', 'owner', 'decision', '?')} AS change_status
+export function latestBookingChangeQuery(conversation: string, columns: string, now?: string): BatchQuery {
+  return { query: `SELECT ${columns}${now ? `, ${statusSql('proposal', 'owner', 'decision', '?')} AS change_status` : ''}
     FROM messages proposal JOIN conversations owner ON owner.id=proposal.conversation_id
-    LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id
-    WHERE proposal.conversation_id=${conversation} AND proposal.event_name='booking_change.requested' ORDER BY proposal.sequence DESC LIMIT 1`, params: [new Date(now).toISOString(), new Date(now).toISOString()] }
+    ${now ? "LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id" : ''}
+    WHERE proposal.conversation_id=${conversation} AND proposal.event_name='booking_change.requested' ORDER BY proposal.sequence DESC LIMIT 1`, params: now ? [now, now] : [] }
 }
 
 /** One app-clock instant is shared by all expressions in a read. The ISO value is generated here. */

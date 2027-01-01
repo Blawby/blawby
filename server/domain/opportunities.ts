@@ -17,10 +17,71 @@ import { UPCOMING_RESERVATION_DAYS, todayIcon, type TodayDestination, type Today
 
 /*
   What Today suggests, read from what the business has already stored: setup it
-  has not finished (payments, a first offering, a price), and the welcome each booked guest who has
-  not heard from the business since booking is due. Nothing here is recorded:
-  each one goes away when the write that finishes it lands.
+  has not finished (payments, a first offering, a price), the welcome each booked guest who has
+  not heard from the business since booking is due, and the catalog changes
+  nothing has announced. No suggestion is stored: each one goes away when the
+  write that finishes it lands.
 */
+
+/** How long a catalog change stays worth announcing. */
+const ANNOUNCEMENT_DAYS = 14
+/** The changes to an offering that are news to its customers: what it is called, what it says, what it costs, and its going on sale. */
+export const ANNOUNCED_PRODUCT_FIELDS = ['name', 'description', 'variants', 'publication']
+
+export interface AnnouncedProduct { organization_id: string; slug: string; id: string; name: string; kind: ProductKind; description: string | null; added: number }
+
+/**
+ * The offerings a member added or changed that nothing has announced: read from
+ * the recorded product events since the business's last post or its last
+ * "Not now", so writing a post or dismissing it clears it. Only what is on the
+ * website of a live business is offered. `organization` is a bound id or a SQL
+ * term the batch reads; a term that is NULL reads nothing.
+ */
+export function announcementQuery(organization: { sql: string; params?: unknown[] }, now: Date): BatchQuery {
+  const since = new Date(now.getTime() - ANNOUNCEMENT_DAYS * 86_400_000).toISOString()
+  return {
+    query: `WITH since AS (SELECT o.id, o.slug, max(?,
+        COALESCE((SELECT max(d.created_at) FROM content_documents d WHERE d.organization_id = o.id AND d.kind = 'social_post' AND d.row_role = 'root'), ''),
+        COALESCE((SELECT max(a.created_at) FROM activity_entries a WHERE a.organization_id = o.id AND a.created_at > ? AND a.event_name = 'announcement.dismissed'), '')) AS at
+        FROM organization o WHERE o.id = ${organization.sql} AND o.status = 'active'),
+      events AS MATERIALIZED (SELECT s.id AS organization_id, s.slug, e.event_name, e.payload_json, json_extract(e.payload_json, '$.entityType') AS entity
+        FROM since s JOIN activity_entries e ON e.organization_id = s.id AND e.created_at > s.at
+        WHERE e.actor_kind = 'member' AND e.event_name IN ('product.created', 'product.updated')),
+      changes AS (
+        SELECT organization_id, slug, json_extract(payload_json, '$.entityId') AS product_id, event_name = 'product.created' AS added FROM events
+        WHERE entity = 'product' AND (event_name = 'product.created' OR EXISTS (SELECT 1 FROM json_each(events.payload_json, '$.metadata.changed_fields') f
+          WHERE f.value IN (SELECT value FROM json_each(?))))
+        UNION ALL SELECT organization_id, slug, item.value, 1 FROM events, json_each(events.payload_json, '$.metadata.added_ids') item WHERE entity = 'menu'
+        UNION ALL SELECT organization_id, slug, item.value, 0 FROM events, json_each(events.payload_json, '$.metadata.changed_ids') item WHERE entity = 'menu')
+      SELECT c.organization_id, c.slug, p.id, p.name, p.kind, p.description, max(c.added) AS added
+      FROM changes c CROSS JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id AND p.active = 1
+      WHERE p.kind <> 'table' AND EXISTS (SELECT 1 FROM product_publications pp WHERE pp.organization_id = p.organization_id AND pp.product_id = p.id AND pp.published = 1)
+      GROUP BY p.id ORDER BY added DESC, p.name, p.id LIMIT 10`,
+    params: [since, since, ...organization.params ?? [], JSON.stringify(ANNOUNCED_PRODUCT_FIELDS)],
+  }
+}
+
+const ANNOUNCEMENT_TITLES: Partial<Record<ProductKind, string>> = { dish: 'cms_metadata.announce.menu', service: 'cms_metadata.announce.practice_areas', experience: 'cms_metadata.announce.experiences', stay: 'cms_metadata.announce.places_to_stay' }
+
+/** `announcementQuery`'s rows as the one suggestion to write a post about them, or null when there is nothing to announce. */
+export function announcementView(rows: unknown[], locale: string = 'en'): OpportunityView | null {
+  const products = rows as AnnouncedProduct[]
+  const [first] = products
+  if (!first) return null
+  const kind = products.every(product => product.kind === first.kind) ? first.kind : null
+  const title = products.length === 1 ? platformText(locale, 'cms_metadata.announce.name', { name: first.name })
+    : platformText(locale, (kind && ANNOUNCEMENT_TITLES[kind]) || 'cms_metadata.announce.catalog')
+  return {
+    id: `catalog.announce:${first.organization_id}`, status_line: platformText(locale, 'cms_metadata.today.marketing'), title,
+    // One item is already named in the title.
+    detail: products.length === 1 ? platformText(locale, 'cms_metadata.today.marketing') : new Intl.ListFormat(locale).format(products.map(product => product.name)),
+    icon: todayIcon(first.kind),
+    // The post editor reads the same changes to write the draft it opens with.
+    path: `/dashboard/${encodeURIComponent(first.slug)}/website/posts/new?announce=1`,
+    destination: { native: 'website-content', title, query: { kind: 'post' } },
+    product_id: products.length === 1 ? first.id : null, location_id: null, conversation_id: null, message: null,
+  }
+}
 
 /** A suggestion as the insight face of the `.tc` card draws it. */
 export interface OpportunityView {
@@ -73,11 +134,14 @@ export async function listOpportunities(db: DbClient, principal: MemberAccessPri
   // Suggestions are the owner's decisions about the business; a member is given the tasks they lead to.
   await assertRoleAllows({ ...principal, permissions: { task: ['assign'] } })
   const now = input.now ?? new Date(), organization = { sql: '?', params: [principal.organizationId] }
-  const [facts, unpriced, improvements, plan, welcomeRows] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }), bookingWelcomesQuery(organization, { now, locationId: input.locationId })])
+  const [facts, unpriced, improvements, plan, welcomeRows, announced] = await executeBatch(db, [...setupQueries(organization, { now, locationId: input.locationId }),
+    bookingWelcomesQuery(organization, { now, locationId: input.locationId }), announcementQuery(organization, now)])
   const setup = setupViews(facts!.results, unpriced!.results, improvements!.results, plan!, { now, locationId: input.locationId, locale: input.locale,
     billing: await roleAllows({ ...principal, permissions: { billing: ['read'] } }) })
   if (!setup) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-  return { opportunities: [...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
+  // A catalog change belongs to the business, so a location's suggestions do not repeat it.
+  const announcement = input.locationId ? null : announcementView(announced!.results, input.locale)
+  return { opportunities: [...announcement ? [announcement] : [], ...setup.opportunities, ...bookingWelcomeViews(welcomeRows!.results, { now, slug: setup.slug, vertical: setup.vertical, locale: input.locale })] }
 }
 
 /**

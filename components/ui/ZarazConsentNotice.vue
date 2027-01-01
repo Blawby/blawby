@@ -50,9 +50,12 @@
 </template>
 
 <script setup lang="ts">
-const { t, localePath } = useI18n()
+import { localePath } from '~/utils/tenant-locale-path'
+const { t, locale } = useI18n()
 const siteUrl = useRuntimeConfig().public.siteUrl
-const privacyUrl = computed(() => new URL(localePath('/policies/privacy'), siteUrl).href)
+const { platform_privacy_locales } = useTenantOrganization().organization
+// Blawby's policy in this language where it is published, else its default-language address.
+const privacyUrl = computed(() => new URL(platform_privacy_locales.includes(locale.value) ? localePath('/policies/privacy', locale.value) : '/policies/privacy', siteUrl).href)
 const preview = import.meta.dev && useRoute().query.previewConsent === 'true'
 </script>
 

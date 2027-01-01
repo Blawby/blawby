@@ -23,7 +23,7 @@ import {
   updateProduct,
   updateMenu,
 } from '../../server/utils/product-management.ts'
-import { executeBatch } from '../../server/db/index.ts'
+import { executeBatch, withCte } from '../../server/db/index.ts'
 import { AmbiguousPriceError } from '../../shared/prices.ts'
 import { groupProductsByCollection } from '../../utils/product-presentation.ts'
 import { CapacityUnavailableError, claimSessionCapacity, getScheduleSession, sessionMoveQuery, setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -88,8 +88,9 @@ test('public experiences require a configured booking flow and retain full or te
     assert.deepEqual(await visible(), [])
     // The dashboard's cards and the assistants' list read the one status.
     const statuses = async () => {
-      const cards = prepareCatalogOfferings({ organizationId: ORG })
-      const { listing } = cards.read(await executeBatch(db, cards.queries))
+      const cards = prepareCatalogOfferings({ organizationId: { sql: 'viewer.organization_id' } })
+      const viewer = { query: 'SELECT ? AS organization_id', params: [ORG] }
+      const { listing } = cards.read(await executeBatch(db, cards.queries.map(query => withCte('viewer', viewer, query, true))))
       const read = await listing(db, env, ORG)
       assert.deepEqual((await listOrganizationProducts(db, { organizationId: ORG, withCounts: true, env })).listing, read)
       return Object.fromEntries([...read].map(([id, status]) => [id, [status.status, status.tone]]))

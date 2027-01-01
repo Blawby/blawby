@@ -88,8 +88,10 @@ export interface DashboardHost {
   closed?(): void
   /** Prints or saves an itinerary as a PDF, where the device can. */
   printItinerary?(itinerary: CatalogItinerary): void
-  /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
-  loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
+  /** Each layout document the screen shows: its title and the row it opens first. */
+  loaded?(document: Pick<LayoutDocument, 'screen'>): void
+  /** Each layout document a screen has just read: whether a conversation is unread and whether Today has work. */
+  answered?(document: Pick<LayoutDocument, 'has_unread' | 'has_today_work'>): void
   /** A write invalidates the named documents. The shell supplies the pane's scope and can prepare the document the save returns to. */
   changed?(scope?: DocumentChange, returnTo?: string): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */

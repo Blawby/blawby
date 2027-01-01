@@ -44,11 +44,44 @@ function rawClient(client: DbClient): D1Database {
   return isWrappedDb(client) ? client.$client : client
 }
 
+/** What a request's document batch has read, by statement, and the instant it was read at. */
+type ReadAhead = { at: Date; reads: Map<string, D1Result> }
+const readAheads = new WeakMap<D1Database, ReadAhead>()
+const readKey = (query: string, params: unknown[] = []) => `${query}\0${JSON.stringify(params)}`
+
+/**
+ * Sends a document's statements as one batch, each once, before its readers ask for them. A reader on the same request's client that sends the
+ * same statement with the same parameters gets those rows; any other statement goes to D1 as usual. `known` are rows the request already holds.
+ */
+export async function readAhead(db: DbClient, queries: BatchQuery[], opts: { operation: string; at: Date; known?: Array<BatchQuery & { rows: unknown[] }> }) {
+  const unique = [...new Map(queries.map(query => [readKey(query.query, query.params), query]))]
+  const results = unique.length ? await executeBatch(db, unique.map(([, query]) => query), opts) : []
+  readAheads.set(rawClient(db), { at: opts.at, reads: new Map([
+    ...unique.map(([key], index): [string, D1Result] => [key, results[index]!]),
+    ...(opts.known ?? []).map(({ query, params, rows }): [string, D1Result] => [readKey(query, params), { success: true, results: rows, meta: {} } as unknown as D1Result]),
+  ]) })
+}
+
+/** The rows the document's batch read for a statement, each reader's own copy. */
+function readRows(client: D1Database, query: string, params?: unknown[]): D1Result | undefined {
+  const read = readAheads.get(client)?.reads.get(readKey(query, params))
+  return read && { ...read, results: (read.results as object[]).map(row => ({ ...row })) }
+}
+
+/** The instant a request's reads are made at: its document batch's, or now. */
+export function readInstant(db: DbClient): Date {
+  return readAheads.get(rawClient(db))?.at ?? new Date()
+}
+
 export async function queryFirst<T>(db: DbClient, query: string, params: unknown[] = []): Promise<T | null> {
+  const read = readRows(rawClient(db), query, params)
+  if (read) return (read.results[0] ?? null) as T | null
   return await rawClient(db).prepare(query).bind(...params).first<T>()
 }
 
 export async function queryAll<T>(db: DbClient, query: string, params: unknown[] = []): Promise<T[]> {
+  const read = readRows(rawClient(db), query, params)
+  if (read) return read.results as T[]
   return (await rawClient(db).prepare(query).bind(...params).all<T>()).results
 }
 
@@ -110,13 +143,19 @@ export async function executeBatch(
   db: DbClient,
   queries: BatchQuery[],
   opts: { operation?: string } = {},
-) {
+): Promise<D1Result[]> {
   if (queries.length > MAX_D1_BATCH_STATEMENTS) {
     throw new RangeError(
       `${opts.operation ?? 'D1 batch'} contains ${queries.length} statements; maximum is ${MAX_D1_BATCH_STATEMENTS}`,
     )
   }
   const client = rawClient(db)
+  const read = queries.map(({ query, params }) => readRows(client, query, params))
+  if (read.some(Boolean)) {
+    const missing = queries.filter((_, index) => !read[index])
+    const rows = missing.length ? await executeBatch(db, missing, opts) : []
+    return read.map(result => result ?? rows.shift()!)
+  }
   const statements = queries.map(({ query, params = [] }) => client.prepare(query).bind(...params))
   const results = await client.batch(statements)
   const env = databaseEvents.get(client)
@@ -132,6 +171,11 @@ export async function executeBatch(
 }
 
 export { rawClient }
+
+/** D1 reports its own failures with a `D1_` code ahead of the message (https://developers.cloudflare.com/d1/observability/debug-d1/#error-list). */
+export function isDatabaseFailure(error: unknown): boolean {
+  return error instanceof Error && /^D1_[A-Z_]+:/.test(error.message)
+}
 
 /** Every column of a table under an alias, named so a merged statement can read them back. */
 export function tableColumnsSql(table: Table, alias: string): string {
@@ -185,6 +229,15 @@ export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
 export function rowsJson(statement: BatchQuery & { order?: string }): string {
   return `SELECT json_group_array(json_object(${selectedColumnNames(statement.query).map(name => `'${name}', "${name}"`).join(', ')})${
     statement.order ? ` ORDER BY ${statement.order}` : ''}) AS rows FROM (${statement.query})`
+}
+
+/**
+ * Statements that read one set of rows, each selecting the set itself. A set that grows with the business is read this way: merged into one row
+ * its parts would meet D1's 2,000,000-byte row limit.
+ */
+export function statementsOverSet(set: BatchQuery, parts: BatchQuery[]): BatchQuery[] {
+  return parts.map(part => part.query.includes(MERGED_SET)
+    ? withCte('merged_set', set, { ...part, query: part.query.replaceAll(MERGED_SET, 'merged_set') }, true) : part)
 }
 
 /**

@@ -1,3 +1,5 @@
+import { scheduledPublicationSql } from '~/server/domain/scheduled-publications'
+import { enqueueReservationWebhooks } from '~/server/domain/reservation-webhooks'
 import { execute, queryAllPages, queryFirst } from '~/server/db'
 import { publishAirbnbSync, publishEvent, type DomainEvent } from '~/server/events'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -39,6 +41,14 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
           ON i.organization_id=s.organization_id AND i.provider IN ('google_ads', 'meta_ads') AND i.status IS NOT 'setting_up'
         WHERE s.service='managed_ads' AND (s.ended_at IS NULL OR s.ended_at > i.created_at)
       )
+    ), saved_work AS MATERIALIZED (
+      SELECT DISTINCT organization_id, 'publications' AS kind FROM content_documents WHERE ${scheduledPublicationSql}
+      UNION ALL SELECT DISTINCT organization_id, 'outbox' FROM scheduled_guest_messages WHERE status = 'pending'
+      UNION ALL SELECT DISTINCT organization_id, 'delivery_expiry' FROM tasks WHERE status = 'open'
+        AND (kind = 'message_delivery' OR kind = 'booking_change' AND starts_at IS NOT NULL)
+      UNION ALL SELECT DISTINCT organization_id, 'rent' FROM bookings WHERE status = 'confirmed' AND owner = 'app' AND channel = 'direct'
+        AND product_session_id IS NULL AND json_type(rent_settings_json, '$.rent_schedule.last_due_on') = 'null'
+        AND json_extract(rent_settings_json, '$.rent_schedule.stopped_on') IS NULL
     ), projections AS MATERIALIZED (
       SELECT DISTINCT organization_id, 'site' AS kind
       FROM public_resource_cache_invalidations
@@ -51,6 +61,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     )
     SELECT organization_id, kind, job_id FROM (
       SELECT organization_id, kind, NULL AS job_id, 0 AS phase FROM deadlines
+      UNION ALL SELECT organization_id, kind, NULL, 0 FROM saved_work
       UNION ALL SELECT organization_id, kind, NULL, 1 FROM projections
       UNION ALL SELECT organization_id, 'airbnb', id, 2 FROM airbnb_sync_jobs WHERE state = 'pending'
     )
@@ -64,6 +75,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     else if (kind === 'airbnb') await publishAirbnbSync(env, { type: 'airbnb.sync_step', organization_id, job_id })
     else await publishEvent(env, { type: 'business.wake', organization_id, kind, due_at: due })
   }
+  await enqueueReservationWebhooks(env)
 }
 
 /** Run the retention window once for its UTC day, only when it has due rows. */

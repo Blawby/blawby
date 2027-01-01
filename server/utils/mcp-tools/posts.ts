@@ -1,6 +1,7 @@
+import { cancelScheduledPublication, listScheduledPublications, publicationInstant } from '~/server/domain/scheduled-publications'
 import { postMutationJsonSchema, PostValidationError } from '~/shared/posts'
 import type { McpToolDefinition } from './shared'
-import { pageInfoObject, paginationInputSchema, postMutationResultObject, postObject, postPublishResultObject, publishOutcomeObject, organizationTool } from './shared'
+import { pageInfoObject, paginationInputSchema, postMutationResultObject, postObject, postPublishResultObject, publishOutcomeObject, publishTargetSchema, publicationScheduleObject, organizationTool } from './shared'
 import type { McpExecutorContext } from './execution'
 import { MCP_ERROR, mcpProtocolError } from '~/server/utils/mcp-protocol'
 import { HTTPError } from 'nitro'
@@ -18,21 +19,6 @@ import { absolutizeOrganizationUrl, attachViewUrlToRecord, NOT_HANDLED, mutation
 
 const { media: postMediaSchema, ...postUpdateProperties } = postMutationJsonSchema.properties
 const postSlugSchema = postMutationJsonSchema.properties.slug
-
-const publishTargetSchema = {
-  anyOf: [
-    { type: 'object', additionalProperties: false, properties: { channel: { enum: ['organization'] } }, required: ['channel'], description: 'The organization\'s website.' },
-    {
-      type: 'object', additionalProperties: false,
-      properties: {
-        channel: { enum: [...SOCIAL_CHANNELS] },
-        target_id: { type: 'string', description: 'From get_social_connections.' },
-        connection_revision: { type: 'string', description: 'Returned with it.' },
-      },
-      required: ['channel', 'target_id', 'connection_revision'],
-    },
-  ],
-} as const
 
 const socialConnectionObject = {
   type: 'object',
@@ -132,11 +118,11 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_posts',
-    description: 'List short website posts, newest change first. Live social posts are in list_channel_posts.',
+    description: 'List short website posts: scheduled by soonest, then published newest first, then drafts by last edit. Live social posts are in list_channel_posts.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
-      status: { type: 'string', enum: ['draft', 'published'] },
+      status: { type: 'string', enum: ['draft', 'published', 'scheduled'] },
       location_id: { type: 'string', description: 'Only posts scoped to this location.' },
       ...paginationInputSchema,
     },
@@ -187,16 +173,39 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'publish_post',
-    description: 'Publish a post to the website, Facebook, Instagram or Discord, with one result per destination. After provider_unreachable, look for the post there and use reconcile_post_publication before trying again.',
+    description: 'Publish or schedule a post to the website, Facebook, Instagram or Discord. Set published_at to schedule it or change its schedule. After provider_unreachable, use reconcile_post_publication with the ID of the matching post on its destination.',
     domain: 'posts',
     minimumRole: 'admin',
     inputSchema: {
       post_id: { type: 'string' },
       updated_at: { type: 'string', description: 'The post\'s updated_at as you last read it.' },
+      published_at: { type: 'string', format: 'date-time', description: 'A future instant. Omit to publish now.' },
       targets: { type: 'array', minItems: 1, maxItems: 1 + SOCIAL_CHANNELS.length, items: publishTargetSchema, description: 'Each channel once.' },
     },
     required: ['post_id', 'updated_at', 'targets'],
     outputSchema: postPublishResultObject,
+  }),
+  organizationTool({
+    name: 'list_scheduled_publications',
+    description: 'List scheduled articles and posts with their dates, destinations and revisions.',
+    domain: 'posts',
+    minimumRole: 'admin',
+    inputSchema: {},
+    outputSchema: { type: 'object', properties: { publications: { type: 'array', items: {
+      ...publicationScheduleObject, properties: { ...publicationScheduleObject.properties, id: { type: 'string' },
+        kind: { type: 'string', enum: ['article', 'social_post'] }, title: { type: ['string', 'null'] }, updated_at: { type: 'string' } },
+      required: [...publicationScheduleObject.required, 'id', 'kind', 'title', 'updated_at'],
+    } } }, required: ['publications'], additionalProperties: false },
+  }),
+  organizationTool({
+    name: 'cancel_scheduled_publication',
+    description: 'Cancel a scheduled article or post before it publishes.',
+    domain: 'posts',
+    minimumRole: 'admin',
+    inputSchema: { id: { type: 'string' }, updated_at: { type: 'string' } },
+    required: ['id', 'updated_at'],
+    outputSchema: { type: 'object', properties: { id: { type: 'string' }, updated_at: { type: 'string' }, status: { const: 'cancelled' } },
+      required: ['id', 'updated_at', 'status'], additionalProperties: false },
   }),
   organizationTool({
     name: 'reconcile_post_publication',
@@ -316,22 +325,30 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
           : withMcpLink(message, 'Preview post', absolutizeOrganizationUrl(organization, post.preview_url)),
       )
     }
+    case 'list_scheduled_publications':
+      return { publications: await listScheduledPublications(env, organization.organizationId) }
+    case 'cancel_scheduled_publication':
+      return cancelScheduledPublication(env, organization.organizationId, requiredString(args, 'id'), requiredString(args, 'updated_at'))
     case 'publish_post': {
       let targets
       try { targets = parsePublishTargets(args.targets) } catch (error) {
         if (error instanceof HTTPError) throw mcpProtocolError(MCP_ERROR.invalidParams, error.message)
         throw error
       }
+      const publishedAt = args.published_at === undefined ? undefined : publicationInstant(args.published_at)
       const result = await publishPost(env, organization.organizationId, requiredString(args, 'post_id'),
-        { expectedUpdatedAt: requiredString(args, 'updated_at'), targets }, organization.userId)
+        { expectedUpdatedAt: requiredString(args, 'updated_at'), targets, published_at: publishedAt }, organization.userId)
+      if (result.publication_schedule) return renderStructuredResponse(result, `Publication scheduled for ${result.publication_schedule.published_at}.`)
       const labels = { organization: 'Website', facebook: 'Facebook', instagram: 'Instagram', discord: 'Discord' }
       const summary = result.outcomes.map(outcome => {
         const destination = labels[outcome.channel]
-        const status = outcome.status === 'already_published' ? 'already published' : outcome.status
+        const status = outcome.status === 'already_published' ? 'already published'
+          : outcome.status === 'preparing' ? 'is processing the media; read get_post for its result' : outcome.status
         const line = `- ${destination} ${status}${outcome.code ? ` (${outcome.code})` : ''}.`
         return withMcpLink(line, `View on ${destination}`, outcome.public_url)
       }).join('\n')
-      return renderStructuredResponse(result, `${result.ok ? 'Publication complete.' : 'Publication incomplete.'}\n\n${summary}`, undefined, !result.ok)
+      const failed = result.outcomes.some(outcome => outcome.status === 'failed' || outcome.status === 'skipped')
+      return renderStructuredResponse(result, `${result.ok ? 'Publication complete.' : failed ? 'Publication incomplete.' : 'Publication started.'}\n\n${summary}`, undefined, failed)
     }
     case 'reconcile_post_publication': {
       const result = await reconcilePostPublication(env, organization.organizationId, requiredString(args, 'publication_id'), optionalString(args, 'provider_post_id') ?? null)

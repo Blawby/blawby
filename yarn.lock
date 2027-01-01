@@ -16405,6 +16405,7 @@ __metadata:
     drizzle-kit: "patch:drizzle-kit@npm%3A0.31.10#~/patches/drizzle-kit-npm-0.31.10.patch"
     drizzle-orm: "npm:^0.45.4"
     email-reply-parser: "npm:2.3.9"
+    esbuild: "npm:^0.27.0"
     eslint: "npm:^10.13.0"
     eventsource-parser: "npm:^4.1.2"
     google-auth-library: "npm:^11.3.2"

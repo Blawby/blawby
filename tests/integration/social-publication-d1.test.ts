@@ -1,3 +1,4 @@
+import { runScheduledPublications, savePostPublicationSchedule, type PostScheduleInput } from '../../server/domain/scheduled-publications.ts'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
@@ -24,6 +25,8 @@ import deletionStatus from '../../server/api/integrations/meta/data-deletion.get
 import { PostValidationError, POST_TITLE_MAX } from '../../shared/posts.ts'
 import { resolveMembership } from '../../server/utils/member-access.ts'
 import { applySchema } from './support/schema.ts'
+import { bundleBusinessHub } from './support/business-hub.ts'
+import { queryFirst, type BatchQuery } from '../../server/db/index.ts'
 
 /**
  * Publication, channel management and erasure against real local D1, with Meta and
@@ -156,7 +159,7 @@ class FakeMeta {
     if (method === 'POST' && path === `${IG}/media`) {
       const id = this.id('container-')
       const kind = body.media_type ?? 'IMAGE'
-      this.igContainers.set(id, { status: this.expireNewContainers ? 'EXPIRED' : 'FINISHED', inProgressReads: kind === 'REELS' ? this.reelProcessingReads : 0, kind, url: body.image_url ?? body.video_url, caption: body.caption, children: body.children?.split(',') })
+      this.igContainers.set(id, { status: this.expireNewContainers ? 'EXPIRED' : 'FINISHED', inProgressReads: kind === 'REELS' || kind === 'VIDEO' ? this.reelProcessingReads : 0, kind, url: body.image_url ?? body.video_url, caption: body.caption, children: body.children?.split(',') })
       return json({ id })
     }
     if (method === 'POST' && path === `${IG}/media_publish`) {
@@ -198,12 +201,13 @@ class FakeMeta {
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
 
-async function setUp() {
+/** `hub` is the Worker module serving the business hub; without one, a stand-in writes straight to D1. */
+async function setUp(hub?: string) {
   const runtime = new Miniflare({ workers: [{ config: {
-    name: 'social-publication-proof', compatibilityDate: '2024-11-01',
-    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    name: 'social-publication-proof', compatibilityDate: '2024-11-01', compatibilityFlags: ['nodejs_compat_v2'],
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: hub ?? 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
     exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
-    env: { DB: { type: 'd1' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'social-publication-proof', exportName: 'Hub' } },
+    env: { ...hub ? { BETTER_AUTH_SECRET: { type: 'text' as const, value: 'local-proof-secret-long-enough-for-auth' } } : {}, DB: { type: 'd1' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, IMAGES: { type: 'images' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'social-publication-proof', exportName: 'Hub' } },
   } }] })
   const db = await runtime.getD1Database('DB')
   await applySchema(db)
@@ -216,6 +220,15 @@ async function setUp() {
     CF_ACCOUNT_ID: 'cf-proof', CLOUDFLARE_IMAGES_API_TOKEN: 'cf-images-proof', CLOUDFLARE_IMAGES_VARIANT_BASE: 'https://imagedelivery.example.test/hash',
     MEDIA_BASE_URL: 'https://media.example.test',
   } as unknown as CloudflareEnv
+  const hubs = env.GUEST_INBOX_HUBS!
+  if (!hub) env.GUEST_INBOX_HUBS = {
+    idFromName: (name: string) => hubs.idFromName(name),
+    get(id: DurableObjectId) {
+      const hub = hubs.get(id)
+      return { fetch: hub.fetch.bind(hub), savePostSchedule: (organizationId: string, input: PostScheduleInput) => savePostPublicationSchedule(db, organizationId, input),
+        savePublicationPreparation: (_organizationId: string, write: BatchQuery) => queryFirst(db, write.query, write.params) }
+    },
+  } as DurableObjectNamespace
   const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
   const run = (sql: string) => db.prepare(sql).run()
   for (const organization of ['org-a', 'org-b']) {
@@ -250,7 +263,7 @@ const targets = {
   instagram: (organization = 'org-a') => ({ channel: 'instagram', target_id: IG, connection_revision: `ig-rev-${organization}` }) as PublishTarget,
 }
 
-test('publication: one result and one external post per target; a failure is the provider\u2019s answer and the next call publishes again', async () => {
+test('publication: one external post per target, and a lost provider reply needs reconciliation', async () => {
   const { runtime, db, env, cardless, meta, run, asset, restore } = await setUp()
   try {
     await run("INSERT INTO user (id, name, email) VALUES ('publisher', 'Publisher', 'publisher@proof.example')")
@@ -402,20 +415,25 @@ test('publication: one result and one external post per target; a failure is the
     const rejected = await publishPost(env, 'org-a', third.post.id, { expectedUpdatedAt: third.post.updated_at, targets: [targets.facebook()] }, 'owner')
     assert.deepEqual([rejected.ok, rejected.outcomes[0]!.status, rejected.outcomes[0]!.code], [false, 'failed', 'provider_rejected'])
     assert.equal(await publicationState(rejected.outcomes[0]!.publication_id), 'failed')
-    const retried = await publishPost(env, 'org-a', third.post.id, { expectedUpdatedAt: third.post.updated_at, targets: [targets.facebook()] }, 'publisher')
-    assert.equal(retried.outcomes[0]!.status, 'published')
+    const retryAt = Date.now() + 60_000
+    await publishPost(env, 'org-a', third.post.id, { expectedUpdatedAt: third.post.updated_at,
+      targets: [targets.facebook()], published_at: new Date(retryAt).toISOString() }, 'publisher')
+    assert.equal(await runScheduledPublications(env, 'org-a', retryAt), null)
+    const retried = (await getPost(db, env, 'org-a', third.post.id))!.publication_schedule
+    assert.equal(retried?.outcomes?.[0]?.status, 'published')
     await publishedOnMeta(third.post.id, 'facebook')
     assert.equal((await getPost(db, env, 'org-a', third.post.id))!.status, 'draft', 'external publication does not publish the website draft')
     const retryInitiator = await db.prepare(`SELECT a.actor_user_id FROM post_publications p JOIN activity_entries a ON a.id = p.initiating_activity_id
       WHERE p.post_id = ? AND p.channel = 'facebook'`).bind(third.post.id).first<{ actor_user_id: string }>()
     assert.equal(retryInitiator?.actor_user_id, 'publisher')
-    assert.equal(await publicationState(retried.outcomes[0]!.publication_id), 'published')
+    assert.equal(await publicationState(retried!.outcomes![0]!.publication_id), 'published')
     const attempts = await db.prepare(`SELECT actor_user_id, payload_json FROM activity_entries WHERE event_name = 'post.publication_started'
       AND json_extract(payload_json, '$.metadata.post_id') = ?`).bind(third.post.id).all<{ actor_user_id: string; payload_json: string }>()
     assert.equal(attempts.results.length, 2)
     assert.deepEqual(attempts.results.map(row => row.actor_user_id).sort(), ['owner', 'publisher'])
 
-    // The publishing call's connection dropped before Facebook answered: failed with that answer, and the post can be edited; publishing again publishes.
+    // #2871: a dropped reply can follow a successful send. A repeat must use
+    // the stored receipt until the operator reconciles it with the provider.
     const fourth = await create('key-4', { body: 'Lost feed', media: [{ asset_id: 'a2', slot: 'cover' }] })
     meta.fault('dropped', request => request.path.endsWith(`${PAGE}/feed`))
     const lost = await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: fourth.post.updated_at, targets: [targets.facebook()] }, 'owner')
@@ -432,8 +450,11 @@ test('publication: one result and one external post per target; a failure is the
     const editedLost = await updatePost(db, cardless, 'org-a', fourth.post.id, { changes: { body: 'Edited' }, expectedUpdatedAt: pinned.updated_at }, 'owner')
     assert.equal(editedLost!.body, 'Edited')
     assert.equal((await mcp('list_posts', {})).posts?.find(post => post.id === pinned.id)?.body, 'Edited')
-    assert.equal((await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: editedLost!.updated_at, targets: [targets.facebook()] }, 'owner')).outcomes[0]!.status, 'published')
-    await publishedOnMeta(fourth.post.id, 'facebook')
+    const sendsBeforeReplay = meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length
+    const repeatedLost = await publishPost(env, 'org-a', fourth.post.id, { expectedUpdatedAt: editedLost!.updated_at, targets: [targets.facebook()] }, 'owner')
+    assert.equal(repeatedLost.outcomes[0]!.code, 'provider_unreachable')
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeReplay)
+    assert.deepEqual((await getPost(db, env, 'org-a', fourth.post.id))!.publications, [{ ...receipt, local_content_changed: true }])
 
     // The publishing call took effect but its answer was lost: failed until reconciliation is told the post it became, which it reads on the Page.
     const fifth = await create('key-5', { body: 'Answer lost' })
@@ -444,20 +465,123 @@ test('publication: one result and one external post per target; a failure is the
       meta.fbPosts.set(createdId, { published: true, message: request.body.message, link: request.body.link, attached: [] })
       return true
     })
-    const answerLost = await publishPost(env, 'org-a', fifth.post.id, { expectedUpdatedAt: fifth.post.updated_at, targets: [targets.facebook()] }, 'owner')
-    assert.deepEqual([answerLost.outcomes[0]!.status, answerLost.outcomes[0]!.code], ['failed', 'provider_unreachable'])
+    const exact = Date.now() + 60_000
+    await publishPost(env, 'org-a', fifth.post.id, {
+      expectedUpdatedAt: fifth.post.updated_at, targets: [targets.facebook()], published_at: new Date(exact).toISOString(),
+    }, 'owner')
+    const sendsBeforeAlarm = meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length
+    assert.equal(await runScheduledPublications(env, 'org-a', exact - 1), exact)
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeAlarm)
+    assert.equal(await runScheduledPublications(env, 'org-a', exact), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', exact), null)
+    assert.equal(meta.sent(request => request.path.endsWith(`${PAGE}/feed`)).length, sendsBeforeAlarm + 1)
+    const failure = (await getPost(db, env, 'org-a', fifth.post.id))!.publication_schedule
+    assert.deepEqual([failure?.status, failure?.outcomes?.[0]?.code], ['failed', 'provider_unreachable'])
+    const task = await db.prepare("SELECT status, notes FROM tasks WHERE organization_id = 'org-a' AND dedupe_key = ?")
+      .bind(`publication:${fifth.post.id}`).first<{ status: string; notes: string }>()
+    assert.equal(task?.status, 'open')
+    assert.match(task.notes, /Network connection lost/)
     const fifthPublication = (await getPost(db, env, 'org-a', fifth.post.id))!.publications[0]!
     assert.equal((await reconcilePostPublication(env, 'org-a', fifthPublication.id, createdId)).state, 'published')
     await publishedOnMeta(fifth.post.id, 'facebook')
 
-    // Meta answering media_publish "not ready" (9007/2207027) on a FINISHED container is waited out by the same call.
-    meta.publishNotReady = 2
+    const immediate = await create('publish-now', { body: 'Immediate publication' })
+    const deferred = await publishPost(env, 'org-a', immediate.post.id, {
+      expectedUpdatedAt: immediate.post.updated_at, targets: [targets.website], published_at: new Date(exact + 60_000).toISOString(),
+    }, 'owner')
+    await publishPost(env, 'org-a', immediate.post.id, { expectedUpdatedAt: deferred.updated_at, targets: [targets.website] }, 'owner')
+    const immediateRead = (await getPost(db, env, 'org-a', immediate.post.id))!
+    assert.deepEqual([immediateRead.status, immediateRead.publication_schedule], ['published', null])
+    assert.ok(Date.parse(immediateRead.published_at!) < exact + 60_000)
+    // Publishing one scheduled channel now takes only that channel out of the schedule; the website stays scheduled.
+    const partly = await create('publish-some-now', { body: 'Partly now' })
+    const partlyScheduled = await publishPost(env, 'org-a', partly.post.id, {
+      expectedUpdatedAt: partly.post.updated_at, targets: [targets.website, targets.facebook()], published_at: new Date(exact + 60_000).toISOString(),
+    }, 'owner')
+    const partlyNow = await publishPost(env, 'org-a', partly.post.id, { expectedUpdatedAt: partlyScheduled.updated_at, targets: [targets.facebook()] }, 'owner')
+    assert.equal(partlyNow.outcomes[0]!.status, 'published')
+    const partlyRead = (await getPost(db, env, 'org-a', partly.post.id))!
+    assert.deepEqual([partlyRead.status, partlyRead.publication_schedule?.status, partlyRead.publication_schedule?.targets], ['draft', 'scheduled', [targets.website]])
+    await publishedOnMeta(partly.post.id, 'facebook')
+
+    const malformed = await create('malformed-schedule', { body: 'Malformed schedule' })
+    const following = await create('following-schedule', { body: 'Later schedule' })
+    const due = Date.now() + 120_000
+    for (const [index, { post }] of [malformed, following].entries()) {
+      await publishPost(env, 'org-a', post.id, { expectedUpdatedAt: post.updated_at, targets: [targets.website],
+        published_at: new Date(due - 1 + index).toISOString() }, 'owner')
+    }
+    // Exercise a malformed stored plan ahead of a valid one in the same alarm.
+    await db.prepare("UPDATE content_documents SET metadata_json = json_set(metadata_json, '$.publication_schedule.targets', json('[\"broken\"]')) WHERE id = ?")
+      .bind(malformed.post.id).run()
+    assert.equal(await runScheduledPublications(env, 'org-a', due), null)
+    const malformedRead = (await getPost(db, env, 'org-a', malformed.post.id))!
+    assert.equal(malformedRead.publication_schedule?.status, 'failed')
+    assert.match(malformedRead.publication_schedule?.outcomes?.[0]?.message ?? '', /must be an object/)
+    const taskNotes = await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${malformed.post.id}`).first<string>('notes')
+    assert.match(taskNotes ?? '', /must be an object/)
+    assert.equal((await getPost(db, env, 'org-a', following.post.id))?.status, 'published')
+
+    // A refusal from media_publish is recorded even after the readiness check.
+    meta.publishNotReady = 1
     const notReadyYet = await create('key-not-ready', { media: [{ asset_id: 'a1', slot: 'cover' }] })
     const publishesBeforeWait = meta.sent(request => request.path.endsWith('media_publish')).length
-    assert.equal((await publishPost(env, 'org-a', notReadyYet.post.id, { expectedUpdatedAt: notReadyYet.post.updated_at, targets: [targets.instagram()] }, 'owner')).outcomes[0]!.status, 'published')
-    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 3)
-    assert.equal(meta.publishNotReady, 0)
-    await publishedOnMeta(notReadyYet.post.id, 'instagram')
+    const notReady = await publishPost(env, 'org-a', notReadyYet.post.id, { expectedUpdatedAt: notReadyYet.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(notReady.outcomes[0]!.code, 'provider_processing')
+    assert.match(notReady.outcomes[0]!.message!, /Media ID is not available/)
+    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
+    assert.equal(await publicationState(notReady.outcomes[0]!.publication_id), 'failed')
+
+    // Publish now returns while Instagram processes the video. The receipt stays preparing, and the business alarm's next check publishes that container.
+    meta.reelProcessingReads = 1
+    const processing = await create('key-processing', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const containersBeforeProcessing = meta.igContainers.size
+    const started = await publishPost(env, 'org-a', processing.post.id, { expectedUpdatedAt: processing.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.deepEqual([started.ok, started.outcomes[0]!.status], [false, 'preparing'])
+    assert.equal(await publicationState(started.outcomes[0]!.publication_id), 'preparing')
+    assert.equal(meta.sent(request => request.path.endsWith('media_publish')).length, publishesBeforeWait + 1)
+    const checksFrom = Date.parse(await db.prepare("SELECT json_extract(provider_handles_json, '$.checks_from') AS at FROM post_publications WHERE id = ?")
+      .bind(started.outcomes[0]!.publication_id).first<string>('at') ?? '')
+    const check = await runScheduledPublications(env, 'org-a', Date.now())
+    assert.equal(check, checksFrom + 60_000)
+    assert.equal(await publicationState(started.outcomes[0]!.publication_id), 'preparing')
+    assert.equal(await runScheduledPublications(env, 'org-a', check!), null)
+    assert.equal(meta.igContainers.size, containersBeforeProcessing + 1)
+    await publishedOnMeta(processing.post.id, 'instagram')
+
+    // Five minutes after its containers were made, Meta's last check fails the destination visibly and opens the host's task.
+    meta.reelProcessingReads = 10
+    const slow = await create('key-slow', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const slowStart = await publishPost(env, 'org-a', slow.post.id, { expectedUpdatedAt: slow.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(slowStart.outcomes[0]!.status, 'preparing')
+    await db.prepare("UPDATE post_publications SET provider_handles_json = json_set(provider_handles_json, '$.checks_from', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-300 seconds')) WHERE id = ?")
+      .bind(slowStart.outcomes[0]!.publication_id).run()
+    assert.equal(await runScheduledPublications(env, 'org-a', Date.now()), null)
+    const slowReceipt = (await getPost(db, env, 'org-a', slow.post.id))!.publications[0]!
+    assert.deepEqual([slowReceipt.state, slowReceipt.code, slowReceipt.message], ['failed', 'provider_processing', 'Instagram is still processing this video'])
+    assert.match(await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${slow.post.id}`).first<string>('notes') ?? '', /instagram: Instagram is still processing this video/)
+    meta.reelProcessingReads = 0
+
+    // A token that cannot be renewed while Instagram processes is Instagram's recorded failure, with the host's task.
+    meta.reelProcessingReads = 1
+    const lapsing = await create('key-lapsing', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const lapsingStart = await publishPost(env, 'org-a', lapsing.post.id, { expectedUpdatedAt: lapsing.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(lapsingStart.outcomes[0]!.status, 'preparing')
+    const expiry = await db.prepare("SELECT accessTokenExpiresAt AS at FROM account WHERE id = 'ig-account'").first<number>('at')
+    await run(`UPDATE account SET accessTokenExpiresAt = ${Math.floor(Date.now() / 1000) + 60} WHERE id = 'ig-account'`)
+    meta.fault('reject', request => request.path === '/refresh_access_token', 2)
+    assert.equal(await runScheduledPublications(env, 'org-a', Date.now() + 60_000), null)
+    const lapsed = (await getPost(db, env, 'org-a', lapsing.post.id))!.publications[0]!
+    assert.deepEqual([lapsed.state, lapsed.message], ['failed', 'Invalid parameter (Meta code 100, fbtrace_id trace-reject)'])
+    assert.match(await db.prepare('SELECT notes FROM tasks WHERE dedupe_key = ?').bind(`publication:${lapsing.post.id}`).first<string>('notes') ?? '', /instagram: Invalid parameter \(Meta code 100/)
+    // The other chosen channel still publishes and keeps its result.
+    const mixed = await create('key-lapsing-mixed', { media: [{ asset_id: 'a1', slot: 'cover' }] })
+    const mixedResult = await publishPost(env, 'org-a', mixed.post.id, { expectedUpdatedAt: mixed.post.updated_at, targets: [targets.instagram(), targets.facebook()] }, 'owner')
+    assert.deepEqual(mixedResult.outcomes.map(outcome => [outcome.channel, outcome.status]), [['instagram', 'failed'], ['facebook', 'published']])
+    assert.equal(await publicationState(mixedResult.outcomes[0]!.publication_id), 'failed')
+    await publishedOnMeta(mixed.post.id, 'facebook')
+    await run(`UPDATE account SET accessTokenExpiresAt = ${expiry} WHERE id = 'ig-account'`)
+    meta.reelProcessingReads = 0
 
     // Instagram refusing media_publish is a failed publication with Meta's reason; the next call prepares new containers and publishes.
     const refusedContainer = await create('key-refused-publish', { media: [{ asset_id: 'a1', slot: 'cover' }] })
@@ -495,7 +619,105 @@ test('publication: one result and one external post per target; a failure is the
     assert.equal(await db.prepare("SELECT count(*) FROM post_publications WHERE post_id IS NULL AND provider_post_id IS NOT NULL").first('count(*)'), 1)
     // Deleted keys answer gone.
     await assert.rejects(create('key-race', { media: [{ asset_id: 'a1', slot: 'cover' }] }), /deleted/)
+    meta.reelProcessingReads = 1
+    const carousel = await create('scheduled-carousel', { body: 'Carousel at a set time',
+      media: [{ asset_id: 'a1', slot: 'cover' }, { asset_id: 'v1', slot: 'gallery' }] })
+    const at = Date.now() + 1000
+    const publishedAt = new Date(at).toISOString()
+    const beforeCarousel = meta.igMedia.size
+    const containersBeforeCarousel = meta.igContainers.size
+    await publishPost(env, 'org-a', carousel.post.id, { expectedUpdatedAt: carousel.post.updated_at,
+      targets: [targets.website, targets.instagram()], published_at: publishedAt }, 'owner')
+    assert.equal(await runScheduledPublications(env, 'org-a', at - 1), at)
+    assert.equal(meta.igContainers.size, containersBeforeCarousel, 'nothing is sent to Instagram before the publish time')
+    // At its time the website publishes and Instagram receives the carousel's items; the video is still processing.
+    const firstCheck = await runScheduledPublications(env, 'org-a', at)
+    assert.ok(firstCheck! > at)
+    assert.equal(meta.igMedia.size, beforeCarousel)
+    const prepared = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.ok(prepared.canonical_url)
+    assert.equal(prepared.publications[0]?.state, 'preparing')
+    assert.deepEqual([prepared.publication_schedule?.status, prepared.publication_schedule?.outcomes?.map(outcome => outcome.channel)], ['scheduled', ['organization']])
+    // While Instagram processes the post, its words and media are not edited.
+    const refusal = { statusCode: 409, message: 'This post is being published to Instagram. You can edit it when that finishes.' }
+    await assert.rejects(updatePost(db, cardless, 'org-a', carousel.post.id, { changes: { body: 'Updated carousel' }, expectedUpdatedAt: prepared.updated_at }, 'owner'), refusal)
+    await assert.rejects(setMediaPlacements(db, { organizationId: 'org-a', env: cardless, placement: { owner_type: 'content_document', owner_id: carousel.post.id, slot: 'gallery' }, assetIds: [] }), refusal)
+    const unchanged = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.deepEqual([unchanged.body, unchanged.media.length, unchanged.publications[0]?.state], ['Carousel at a set time', 2, 'preparing'])
+    meta.reelProcessingReads = 0
+    assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
+    assert.equal(await runScheduledPublications(env, 'org-a', firstCheck!), null)
+    const delivered = (await getPost(db, env, 'org-a', carousel.post.id))!
+    assert.equal(meta.igMedia.size, beforeCarousel + 1, JSON.stringify(delivered.publication_schedule))
+    assert.equal(delivered.published_at, publishedAt)
+    assert.deepEqual(delivered.publication_schedule?.outcomes?.map(outcome => [outcome.channel, outcome.status]),
+      [['organization', 'published'], ['instagram', 'published']])
+    const publishedId = delivered.publications.find(publication => publication.channel === 'instagram')?.provider_post_id
+    const publishedContainer = publishedId && meta.igMedia.get(publishedId)?.container
+    assert.ok(publishedContainer)
+    assert.equal(meta.igContainers.get(publishedContainer)?.caption, 'Carousel at a set time')
+    await publishedOnMeta(carousel.post.id, 'instagram')
+
+    // The post's words are not edited while Instagram's containers are being made, and the publication goes through.
+    const editedMeanwhile = await create('key-edited-meanwhile', { body: 'As published', media: [{ asset_id: 'a1', slot: 'cover' }] })
+    let editRefused = false
+    meta.instagramResponseGate = async request => {
+      if (request.method !== 'POST' || !request.path.endsWith('/media')) return
+      meta.instagramResponseGate = null
+      await assert.rejects(updatePost(db, cardless, 'org-a', editedMeanwhile.post.id, { changes: { body: 'Changed meanwhile' }, expectedUpdatedAt: editedMeanwhile.post.updated_at }, 'owner'), refusal)
+      editRefused = true
+    }
+    const publishedMeanwhile = await publishPost(env, 'org-a', editedMeanwhile.post.id, { expectedUpdatedAt: editedMeanwhile.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.deepEqual([editRefused, publishedMeanwhile.outcomes[0]!.status], [true, 'published'])
+    assert.equal((await getPost(db, env, 'org-a', editedMeanwhile.post.id))!.body, 'As published')
+    await publishedOnMeta(editedMeanwhile.post.id, 'instagram')
+
+    // A destination Publish now refused stays scheduled, and is sent at its time once the post can go.
+    const refusedNow = await create('key-refused-now', { body: '#tag '.repeat(31), media: [{ asset_id: 'a1', slot: 'cover' }] })
+    const later = Date.now() + 60_000
+    const scheduledLater = await publishPost(env, 'org-a', refusedNow.post.id, { expectedUpdatedAt: refusedNow.post.updated_at,
+      targets: [targets.instagram()], published_at: new Date(later).toISOString() }, 'owner')
+    const early = await publishPost(env, 'org-a', refusedNow.post.id, { expectedUpdatedAt: scheduledLater.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(early.outcomes[0]!.code, 'too_many_hashtags')
+    await updatePost(db, cardless, 'org-a', refusedNow.post.id, { changes: { body: 'One #tag' }, expectedUpdatedAt: early.updated_at }, 'owner')
+    await runScheduledPublications(env, 'org-a', later)
+    const sentLater = (await getPost(db, env, 'org-a', refusedNow.post.id))!
+    assert.deepEqual([sentLater.publication_schedule?.status, sentLater.publications[0]?.state], ['published', 'published'])
+    await publishedOnMeta(refusedNow.post.id, 'instagram')
     assert.equal(await db.prepare('PRAGMA foreign_key_check').all().then(result => result.results.length), 0)
+  } finally {
+    restore()
+    await runtime.dispose()
+  }
+})
+
+test('the business hub arms its alarm with each schedule and preparation it writes', async () => {
+  const { runtime, db, env, cardless, meta, asset, restore } = await setUp(await bundleBusinessHub())
+  try {
+    const hubs = env.GUEST_INBOX_HUBS as DurableObjectNamespace & { get(_id: DurableObjectId): { armedAt(): Promise<number | null> } }
+    const hub = hubs.get(hubs.idFromName('org-a'))
+    // The alarm runs once the write is released. It leaves its next time only if it saw the committed row.
+    const armedAt = async (expected: number) => {
+      let at = await hub.armedAt()
+      for (let attempt = 0; at !== expected && attempt < 250; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 20))
+        at = await hub.armedAt()
+      }
+      return at
+    }
+    await asset('v1', 'video/mp4', 'video')
+    const create = (key: string, post: Record<string, unknown>) => createPost(db, cardless, 'org-a', { post, idempotencyKey: key }, 'owner')
+    meta.reelProcessingReads = 1
+    const video = await create('hub-video', { media: [{ asset_id: 'v1', slot: 'cover' }] })
+    const started = await publishPost(env, 'org-a', video.post.id, { expectedUpdatedAt: video.post.updated_at, targets: [targets.instagram()] }, 'owner')
+    assert.equal(started.outcomes[0]!.status, 'preparing')
+    const checksFrom = await db.prepare("SELECT json_extract(provider_handles_json, '$.checks_from') AS at FROM post_publications WHERE post_id = ?").bind(video.post.id).first<string>('at')
+    assert.equal(await armedAt(Date.parse(checksFrom!) + 60_000), Date.parse(checksFrom!) + 60_000)
+
+    const later = await create('hub-scheduled', { body: 'Next week' })
+    const publishedAt = new Date(Date.now() + 30_000).toISOString()
+    await publishPost(env, 'org-a', later.post.id, { expectedUpdatedAt: later.post.updated_at, targets: [targets.website], published_at: publishedAt }, 'owner')
+    assert.equal(await armedAt(Date.parse(publishedAt)), Date.parse(publishedAt))
   } finally {
     restore()
     await runtime.dispose()
@@ -703,7 +925,7 @@ test('channel inventory and deletion stay separate from authored website content
 })
 
 
-test('a website edit that lands after publish has read the draft fails the publish as stale and keeps the edit', async () => {
+test('a concurrent edit stops both website and social publication of the stale draft', async () => {
   const { runtime, db, env, cardless, meta, restore } = await setUp()
   try {
     // A newer website edit can win after publish has already read the draft.
@@ -731,9 +953,11 @@ test('a website edit that lands after publish has read the draft fails the publi
       const value = Reflect.get(target, key, target)
       return typeof value === 'function' ? value.bind(target) : value
     } })
-    const stale = await publishPost({ ...cardless, DB: editingDb }, 'org-a', draft.id, { expectedUpdatedAt: draft.updated_at, targets: [targets.website] }, 'owner')
+    const stale = await publishPost({ ...cardless, DB: editingDb }, 'org-a', draft.id, { expectedUpdatedAt: draft.updated_at, targets: [targets.website, targets.facebook()] }, 'owner')
     assert.equal(interleaved, true)
-    assert.deepEqual(stale.outcomes.map(outcome => [outcome.status, outcome.code]), [['failed', 'stale_revision']])
+    assert.deepEqual(stale.outcomes.map(outcome => [outcome.channel, outcome.status, outcome.code]), [
+      ['organization', 'failed', 'stale_revision'], ['facebook', 'failed', 'stale_revision'],
+    ])
     const updatedDraft = await getPost(db, env, 'org-a', draft.id)
     assert.equal(updatedDraft?.status, 'draft')
     assert.equal(updatedDraft.body, 'A concurrent website edit')

@@ -88,9 +88,9 @@ const allFeatured = computed(() => items.value.length > 0 && items.value.every(i
 const featured = computed(() => ({
   items: items.value,
   kicker: blockText(data.value.description)
-    || (recentlyViewed.value ? t('shop.continue_shopping') : allExperiences.value ? homeCopy.value.experiencesPageTitle : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : t('site.footer.products')),
+    || (recentlyViewed.value ? t('shop.continue_shopping') : allExperiences.value ? homeCopy.value.experiencesPageTitle : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : homeCopy.value.productCollectionLabel),
   heading: blockText(data.value.title)
-    || (recentlyViewed.value ? t('shop.recently_viewed') : allFeatured.value ? t('site.posts.featured') : allExperiences.value ? t('site.experiences.collection_title', { organization: brandName }) : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : t('site.products.collection_title', { organization: brandName })),
+    || (recentlyViewed.value ? t('shop.recently_viewed') : allFeatured.value ? t('site.posts.featured') : allExperiences.value ? t('site.experiences.collection_title', { organization: brandName }) : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : homeCopy.value.productCollectionHeading(brandName)),
   linkTarget: recentlyViewed.value ? null : presentation.value?.collectionPath ?? null,
 }))
 </script>

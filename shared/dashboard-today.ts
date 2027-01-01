@@ -45,7 +45,6 @@ export const todayCountKeys = {
   follow_up: { today: 'cms_metadata.today.count_follow_up_count_follow_ups', upcoming: 'cms_metadata.today.count_upcoming_follow_up_count_upcoming_follow_ups' },
   request: { today: 'cms_metadata.today.count_request_count_requests', upcoming: 'cms_metadata.today.count_upcoming_request_count_upcoming_requests' },
   change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
-  message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
   task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
   payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
   listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_listing_issue_count_listing_issues' },
@@ -117,7 +116,11 @@ export interface TodayItem {
   /** A task someone added closes from its card: POST `{}` to this path. */
   done: { path: string } | null
   claim?: { path: string; version: number; label: string }
+  /** A suggestion the reader can turn down: POST `{}` to this path. */
+  dismiss?: { path: string; label: string }
 }
+
+export const announcementDismissPath = (organizationId: string) => `/api/organizations/${encodeURIComponent(organizationId)}/announcement/dismiss`
 
 /** GET /api/dashboard/today: one list for the person looking, in the order the day happens. */
 export interface BusinessToday {

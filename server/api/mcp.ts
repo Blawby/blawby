@@ -18,7 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { asMcpError, mcpFailure, MCP_ERROR, type JsonRpcId } from "~/server/utils/mcp-protocol";
 import { catalogFingerprint } from "~/server/utils/mcp-catalog";
-import { listedMcpTools } from "~/server/utils/mcp-listing";
+import { mcpToolsListResult } from "~/server/utils/mcp-listing";
 import { executeMcpToolCall, mcpToolInputSchema, MCP_PUBLIC_TOOLS, MCP_TOOLS } from "~/server/utils/mcp-tools";
 import { isMcpRenderResponse } from "~/server/utils/mcp-render";
 import {
@@ -36,8 +36,8 @@ import { mcpFinancialApprovalErrorResult } from "~/server/utils/mcp-financial-ha
 import { mcpServerIdentity } from "~/server/utils/mcp-discovery";
 import { BLAWBY_BUG_REPORT_URL, BLAWBY_FEATURE_REQUEST_URL } from "~/shared/open-source";
 
-const LISTED_TOOLS = new Map(listedMcpTools(MCP_PUBLIC_TOOLS).map(tool => [tool.name, tool]));
-const TENANT_CATALOG_FINGERPRINT = catalogFingerprint([...LISTED_TOOLS.values()]);
+const TENANT_CATALOG = mcpToolsListResult(MCP_PUBLIC_TOOLS);
+const LISTED_TOOLS = new Map(TENANT_CATALOG.tools.map(tool => [tool.name, tool]));
 
 // Preparing a schema walks all of it, so each is prepared once per isolate and shared by every request.
 const outputSchemas = new Map(MCP_PUBLIC_TOOLS.map(tool => [tool.name, fromJsonSchema<Record<string, unknown>>(tool.outputSchema as JsonSchemaType)]));
@@ -57,7 +57,7 @@ async function logMcpEvent(event: H3Event, env: ReturnType<typeof cloudflareEnv>
     cfRayId: input.cfRayId ?? event.req.headers.get("cf-ray"),
     sessionId: input.sessionId ?? event.req.headers.get("mcp-session-id"),
     protocolVersion: input.protocolVersion ?? event.req.headers.get('mcp-protocol-version'),
-    catalogFingerprint: input.catalogFingerprint ?? TENANT_CATALOG_FINGERPRINT,
+    catalogFingerprint: input.catalogFingerprint ?? TENANT_CATALOG._meta['blawby/catalogFingerprint'],
   });
 }
 
@@ -73,7 +73,7 @@ function resolveTenantToolMeta(toolName: string | null): McpToolMeta {
   return { domain: tool?.domain ?? null, isMutating: isMcpMutatingTool(tool) };
 }
 
-const mcpInstructions = (baseUrl: string) => `Manage the selected business. Read current state and preserve unrelated values. Read existing facts before asking questions. Ask only for missing required inputs needed for the requested action; leave unrelated optional settings unchanged. Never invent prices or booking details. Finish website changes and verify returned public URLs. When designing or improving a website: ensure high-impact hero imagery or video, proactively ask the owner for missing branding assets (logo, favicon, social card via set_media; colors and fonts via update_organization_settings), feature bookable offerings or places to stay directly on the homepage (product_grid) rather than bare location cards, include the host or founder's story and portrait on the about page, and add guest reviews (testimonial_grid) and FAQs (faq). Keep menu sections and order; experiences need bookings. Use revision and retry keys, and follow pagination. Publish or message only requested destinations. Payment reports are read-only; financial_action_required means the action remains incomplete. Report tool errors and partial outcomes plainly. Use only tools present in this client's catalog. A missing tool can mean this chat began before the tool was added or the selected business lacks access; do not invent a call or claim its action succeeded. organization_id is an ID from list_organizations, never a name or URL; omit it to use the selected business. In tool inputs, ? marks an optional field, ?? an optional one that also takes null, and a field with no type shown is text; “As in” another tool means that tool’s field, so read that tool first. Check the active business and permissions. When a tool is missing, or a call is refused for a field the tool no longer takes, ask the user to start a new chat; a custom connection is refreshed in the client's connector settings first. In ChatGPT, follow ${baseUrl}/docs/refresh-blawby-tools-in-chatgpt in a desktop browser. To report a Blawby bug or request a feature, do not email Blawby: give the user a prefilled ${BLAWBY_BUG_REPORT_URL} link (fields title, surface, site, what_happened, expected, tool_error) or ${BLAWBY_FEATURE_REQUEST_URL} link (title, need, today, site) to open. Issues are public; leave out guest names, contact details and payment data. Account, billing and private matters go to ${baseUrl}/help.`;
+const mcpInstructions = (baseUrl: string) => `Manage the selected business. Read current state and preserve unrelated values. Read existing facts before asking questions. Ask only for missing required inputs needed for the requested action; leave unrelated optional settings unchanged. Never invent prices or booking details. Finish website changes and verify returned public URLs. When designing or improving a website: ensure high-impact hero imagery or video, proactively ask the owner for missing branding assets (logo, favicon, social card via set_media; colors and fonts via update_organization_settings), feature bookable offerings or places to stay directly on the homepage (product_grid) rather than bare location cards, include the host or founder's story and portrait on the about page, and add guest reviews (testimonial_grid) and FAQs (faq). Keep menu sections and order; experiences need bookings. Use revision and retry keys, and follow pagination. Publish or message only requested destinations. After a menu item or offering is added or changed, confirm the save, then ask once whether to announce it; draft it with create_post and publish only to the destinations the user chooses. Payment reports are read-only; financial_action_required means the action remains incomplete. Report tool errors and partial outcomes plainly. Use only tools present in this client's catalog. A missing tool can mean this chat began before the tool was added or the selected business lacks access; do not invent a call or claim its action succeeded. organization_id is an ID from list_organizations, never a name or URL; omit it to use the selected business. In tool inputs, ? marks an optional field, ?? an optional one that also takes null, and a field with no type shown is text; “As in” another tool means that tool’s field, so read that tool first. Check the active business and permissions. When a tool is missing, or a call is refused for a field the tool no longer takes, ask the user to start a new chat; a custom connection is refreshed in the client's connector settings first. In ChatGPT, follow ${baseUrl}/docs/refresh-blawby-tools-in-chatgpt in a desktop browser. To report a Blawby bug or request a feature, do not email Blawby: give the user a prefilled ${BLAWBY_BUG_REPORT_URL} link (fields title, surface, site, what_happened, expected, tool_error) or ${BLAWBY_FEATURE_REQUEST_URL} link (title, need, today, site) to open. Issues are public; leave out guest names, contact details and payment data. Account, billing and private matters go to ${baseUrl}/help.`;
 
 // H3's request context follows the SDK's original requestInfo into the factory.
 interface McpFactoryContext {
@@ -281,7 +281,7 @@ function createTenantMcpServer(ctx: McpRequestContext): McpServer {
     // Schema object; yarn mcp:catalog checks the catalog snapshot, not schema
     // validity. These loose records are not provably assignable to the SDK's
     // stricter Tool type.
-    return { tools, _meta: { 'blawby/catalogFingerprint': TENANT_CATALOG_FINGERPRINT } } as unknown as ListToolsResult;
+    return { ...TENANT_CATALOG, tools } as unknown as ListToolsResult;
   });
 
 

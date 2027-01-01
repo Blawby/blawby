@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro';
 import type { HTTPEvent } from 'nitro/h3';
-import { getEventContext, getResponseHeader, setHeader } from 'nitro/h3';
+import { getEventContext, setHeader } from 'nitro/h3';
 import { errorChainForTelemetry } from '~/shared/error-telemetry'
 
 export interface RequestDataMetrics {
@@ -341,15 +341,12 @@ export function finalizeRequestMetrics<T>(
   event: H3Event,
   resource: string,
   payload: T,
-  cacheStatus?: string,
+  cacheStatus = 'BYPASS',
 ) {
   const metrics = getRequestDataMetrics(event)
-  const resolvedCacheStatus =
-    cacheStatus
-    ?? String(getResponseHeader(event, 'x-bootstrap-cache') ?? 'BYPASS')
   metrics.resources.add(resource)
   metrics.finalized = true
-  applyMetricHeaders(event, metrics, resolvedCacheStatus)
+  applyMetricHeaders(event, metrics, cacheStatus)
   return payload
 }
 
@@ -391,7 +388,6 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
     metrics.finalized = true
   }
   const cacheStatus = response.headers.get('x-edge-cache')
-    ?? response.headers.get('x-bootstrap-cache')
     ?? ('html_cache' in metrics.phases ? 'MISS' : 'BYPASS')
   const status = response.status
   const errorCode = status >= 400 ? `HTTP_${status}` : null

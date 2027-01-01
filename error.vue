@@ -11,26 +11,28 @@
 
       <img :src="getErrorIllustration(error)" width="112" height="112" alt="" class="mx-auto mb-4 size-28 object-contain">
       <p v-if="errorStatusCode < 500" class="text-sm font-medium text-dimmed uppercase tracking-[0.18em] mb-2">
-        Error {{ errorStatusCode }}
+        {{ t('error_page.status', { status: errorStatusCode }) }}
       </p>
       <h1 class="text-2xl font-bold text-default tracking-tight mb-2">
-        {{ isNotFound ? "Page not found" : isGone ? "Site no longer available" : isLocked ? "Access unavailable" : "Something went wrong" }}
+        {{ t(isNotFound ? 'error_page.not_found_title' : isGone ? 'error_page.gone_title' : isLocked ? 'error_page.locked_title' : 'error_page.failed_title') }}
       </h1>
       <p class="text-sm text-muted mb-8">
-        {{ isNotFound
-          ? "The page you're looking for doesn't exist or may have moved."
-          : isGone ? "This site's address has been retired."
-          : "We hit an unexpected error. Please try again." }}
+        {{ t(isNotFound ? 'error_page.not_found_body' : isGone ? 'error_page.gone_body' : 'error_page.failed_body') }}
       </p>
 
-      <button
-        v-if="organization"
-        type="button"
-        class="inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer"
-        @click="clearError({ redirect: '/' })"
-      >
-        Go back home
-      </button>
+      <div class="flex flex-col items-center gap-4">
+        <button v-if="isFailed" type="button" class="inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer" @click="reload">
+          {{ t('checkout_state.try_again') }}
+        </button>
+        <button
+          v-if="organization"
+          type="button"
+          :class="isFailed ? 'text-sm font-medium text-default underline cursor-pointer' : 'inline-flex items-center justify-center rounded-full bg-action px-5 py-3 text-sm font-semibold text-on-action transition hover:opacity-90 cursor-pointer'"
+          @click="clearError({ redirect: localePath('/') })"
+        >
+          {{ t('error_page.home') }}
+        </button>
+      </div>
     </div>
     <!-- Nuxt renders this page outside app.vue, so the notice that grants
          analytics and offers Reject has to be mounted here as well: a visitor
@@ -44,6 +46,7 @@ import { getErrorIllustration } from '~/utils/errors'
 import { buildTenantHeadLinks } from '~/utils/tenant-head'
 import { publicSurfaceStylesheetForRequest } from '~/utils/public-surface-hints'
 import type { TenantContext } from '~/composables/useTenantOrganization'
+import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 
 interface PublicError {
   statusCode?: number
@@ -57,6 +60,9 @@ const errorStatusCode = computed(() => props.error.statusCode ?? props.error.sta
 const isNotFound = computed(() => errorStatusCode.value === 404)
 const isGone = computed(() => errorStatusCode.value === 410)
 const isLocked = computed(() => errorStatusCode.value === 403)
+const isFailed = computed(() => !isNotFound.value && !isGone.value && !isLocked.value)
+// The document itself again, at the address it has: a payment link's claim is in its fragment.
+const reload = () => window.location.reload()
 
 // An unknown host has no organization. Error rendering must not invoke the
 // strict context used by a resolved public site. Nuxt's native error payload
@@ -80,6 +86,17 @@ const isPlatform = organization?.site.slug === 'platform'
 const { fontPreset, paletteStyle } = usePublicSiteBrand(organization ?? null)
 const route = useRoute()
 
+// The language of an error is the URL's prefix when the site publishes it, else the site's own. It is decided here, so
+// the server's render and the browser's are the same page.
+const publicLocale = useState<string>('public-locale', () => 'en')
+const { t, localePath } = useI18n()
+if (organization) {
+  const prefix = splitLocalePrefix(route.path).localeSegment
+  publicLocale.value = prefix && organization.published_locales.includes(prefix) ? prefix : organization.source_locale
+  useState<string | null>('public-source-locale').value = organization.source_locale
+  await useNuxtApp().$setAppLocale(publicLocale.value)
+}
+
 // Nuxt renders this page outside the layout system, so the surface CSS a layout
 // would import never loads and production served the error page in Times with
 // no tokens at all. Dev hid it, because Vite injects every stylesheet there.
@@ -96,6 +113,7 @@ const surfaceStylesheet = organization
 
 
 useHead(() => ({
+  htmlAttrs: { lang: publicLocale.value },
   link: [
     ...(surfaceStylesheet ? [{ rel: 'stylesheet' as const, href: surfaceStylesheet }] : []),
     ...buildTenantHeadLinks({

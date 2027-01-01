@@ -214,9 +214,10 @@ while the latest production Worker version still binds
 `CHANNEX_WEBHOOK_SECRET`. No production release can go out until this
 cutover is done.
 
-An operator runs these steps by hand, in order, in the main checkout with
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from `.env`. Steps 1 to 3
-read only. Nothing below runs from CI.
+An operator starts from a checkout containing this change, with
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from `.env`. Run steps 1
+and 2 in check mode and stop at the first error. The production repairs
+begin after the comparisons in step 2. Step 5 uses the normal release workflow.
 
 Cloudflare cannot return a secret, so start from the operator's own copy of the
 `CHANNEX_PRODUCTION_ROUTE` JSON. Its `api_key` is the Channex production key
@@ -230,14 +231,20 @@ production's webhook in Channex production. `GET /webhooks` returns each
 webhook's `headers`. Issue a new API key in Channex production's web app.
 Never choose a new secret during the cutover: Channex does not retry a 401.
 
-Set up the shell once. `chall` lists a Channex production collection with the
-Worker's own reader (`channexList`), and `ch` reads one path with
-`channexRequest`. The last command prints IDs only, never a credential:
+Set up a Bash shell once. Keep the operator's route copy in a private
+`route.json`. `chall` lists paginated Channex collections with the Worker's
+own reader (`channexList`), and `ch` reads one path with `channexRequest`.
 
 ```sh
 set -eo pipefail
-read -rs CHANNEX_APP_KEY   # the route's api_key
+umask 077
+read -rsp 'Channex production API key: ' CHANNEX_APP_KEY
+printf '\n'
+: "${CHANNEX_APP_KEY:?Enter the Channex production API key}"
 export CHANNEX_APP_KEY
+read -rsp 'Channex production webhook secret: ' CHANNEX_APP_WEBHOOK_SECRET
+printf '\n'
+: "${CHANNEX_APP_WEBHOOK_SECRET:?Enter the secret the production webhook sends}"
 chall() { node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --input-type=module -e '
   import { channexList } from "./server/integrations/channex/client.ts"
   const [path, query] = process.argv[1].split("?")
@@ -247,7 +254,8 @@ ch() { node --experimental-strip-types --import ./tests/unit/support/register-al
   import { channexRequest } from "./server/integrations/channex/client.ts"
   const env = { CHANNEX_BASE_URL: "https://app.channex.io/api/v1", CHANNEX_API_KEY: process.env.CHANNEX_APP_KEY }
   console.log(JSON.stringify(await channexRequest(env, process.argv[1])))' "$1"; }
-d1() { corepack yarn wrangler d1 execute DB --remote --json --command "$1" | jq -c '.[0].results'; }
+d1() { corepack yarn wrangler d1 execute DB --remote --json --command "$1" |
+  jq -ce '.[0].results | if type == "array" then . else error("Expected D1 query results") end'; }
 node -e 'const z = require("node:zlib"); const r = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   const all = [r, ...(r.transfers ? JSON.parse(z.inflateRawSync(Buffer.from(r.transfers, "base64"))) : [])]
   console.log(JSON.stringify({ group_id: r.group_id, property_ids: all.flatMap(t => t.property_ids),
@@ -257,8 +265,10 @@ node -e 'const z = require("node:zlib"); const r = JSON.parse(require("node:fs")
 ### 1. Read the destination account
 
 ```sh
-for kind in property:properties room_type:room_types rate_plan:rate_plans group:groups channel:channels; do
+for kind in property:properties room_type:room_types rate_plan:rate_plans channel:channels; do
   chall "/${kind#*:}" "${kind%%:*}" | jq -c 'map(.id)' > "app-${kind#*:}.json"; done
+ch /groups | jq -ce '.data | map({id, properties: (.relationships.properties.data | map(.id))})' > app-group-properties.json
+jq -c 'map(.id)' app-group-properties.json > app-groups.json
 chall /webhooks webhook | jq '[.[] | {id, callback: .attributes.callback_url, global: .attributes.is_global, active: .attributes.is_active}]'
 ```
 
@@ -267,13 +277,17 @@ must be listed, active, and the only active callback. Then check its secret
 without changing it:
 
 ```sh
-CHANNEX_API_KEY=$CHANNEX_APP_KEY CHANNEX_WEBHOOK_SECRET=<route webhook_secret> corepack yarn channex:webhook --env production
+CHANNEX_API_KEY="$CHANNEX_APP_KEY" CHANNEX_WEBHOOK_SECRET="$CHANNEX_APP_WEBHOOK_SECRET" corepack yarn channex:webhook --env production
 ```
 
 Every scope must report `unchanged`. A reported difference or another callback
 stops the cutover until it is understood.
 
 ### 2. Compare every stored Channex ID
+
+Run the four D1 reads one at a time. Each selects a few columns from one
+dedicated Channex integration table, without joins or subqueries. They cover
+every stored row for comparison, so there is no row limit.
 
 ```sh
 d1 "SELECT organization_id, product_id, property_id, room_type_id, rate_plan_id, enabled, import_stage FROM product_channel_mappings WHERE provider = 'channex'" > d1-mappings.json
@@ -303,20 +317,27 @@ jq -n --slurpfile c d1-connections.json --slurpfile l d1-listings.json --slurpfi
   enabled listing there stops the cutover too. A disabled one is released
   with its home.
 
-Each business needs a group of its own. List every property in each stored
-group that the group's own business does not record. That includes another
+Each business needs a group of its own. Use the [groups collection](https://docs.channex.io/api-v.1-documentation/groups-collection)
+membership to list every property in each group that the group's own business
+does not record. That includes another
 business's homes in a shared group, prepared imports (`route-ids.json`
 `imports`) and anything provisioned before Blawby mapped it. Deleting a
 business force-deletes every property in its group. It refuses only for one
 another business records in D1, so a shared group must be split before step 4.
 
 ```sh
-jq -c '.[]' d1-groups.json | while read -r row; do
-  org=$(jq -r .organization_id <<<"$row"); group=$(jq -r .group_id <<<"$row")
-  chall "/properties?filter[group_id]=$group" property | jq -c --arg o "$org" --arg g "$group" --slurpfile m d1-mappings.json --slurpfile c d1-connections.json \
-    '{organization: $o, group: $g, unrecorded: map(select(.id | IN(($m[0][] | select(.organization_id == $o) | .property_id), ($c[0][] | select(.organization_id == $o) | .setup_property_id)) | not) | {id, title: .attributes.title})}'
-done
+jq -n --slurpfile g d1-groups.json --slurpfile a app-group-properties.json \
+  --slurpfile m d1-mappings.json --slurpfile c d1-connections.json '
+  [($m[0][] | {organization_id, property_id}), ($c[0][] | {organization_id, property_id: .setup_property_id})]
+  | map(select(.property_id != null)) as $recorded
+  | [$g[0][] as $stored | $a[0][] | select(.id == $stored.group_id) as $group
+      | {organization_id: $stored.organization_id, group_id: $group.id,
+         unrecorded: [$group.properties[] | select(IN($recorded[] | select(.organization_id == $stored.organization_id) | .property_id) | not)],
+         shared: (any($g[0][]; .group_id == $group.id and .organization_id != $stored.organization_id)
+           or any($recorded[]; .organization_id != $stored.organization_id and (.property_id | IN($group.properties[]))))}]' > group-comparison.json
 ```
+
+### 3. Repair production data (writes, by hand)
 
 A business whose group holds another business's homes gets a new group in
 Channex production. Create it (`POST /groups` titled `Blawby <organization id>`),
@@ -329,8 +350,6 @@ its title and every detail match what the import sends. One with other details
 stays beside the new property as a duplicate. Finish that listing's import
 before step 4, while the route still serves it, or delete the prepared property
 in Channex production (`DELETE /properties/<id>?force=true`).
-
-### 3. Repair D1 (production writes, by hand)
 
 Each statement is one `d1 "<statement>"` call. Read the row back after each one.
 
@@ -363,8 +382,8 @@ Move each open inquiry to its thread in Channex production. For every
 `route-ids.json` `inquiries` entry `{source_thread_id, ota_thread_id, property_id}`:
 
 ```sh
-d1 "SELECT external_thread_id, conversation_id, moved_from_thread_id, external_booking_id FROM channel_threads WHERE provider = 'channex' AND external_thread_id IN ('<source_thread_id>', '<destination>') OR moved_from_thread_id = '<source_thread_id>'"
 chall "/message_threads?filter[property_id]=<property_id>" message_thread | jq -r --arg ota '<ota_thread_id>' 'map(select(.attributes.ota_message_thread_id == $ota)) | map(.id)'
+d1 "SELECT external_thread_id, conversation_id, moved_from_thread_id, external_booking_id FROM channel_threads WHERE provider = 'channex' AND (external_thread_id IN ('<source_thread_id>', '<destination>') OR moved_from_thread_id = '<source_thread_id>')"
 ```
 
 - The source row has `moved_from_thread_id` already: the bridge readdressed
@@ -404,7 +423,7 @@ running. The next upload inherits the latest version's secrets.
 ```sh
 corepack yarn wrangler deployments status   # note the deployed version id: the rollback target
 printf %s "$CHANNEX_APP_KEY" | corepack yarn wrangler versions secret put CHANNEX_API_KEY --message "Channex cutover: staged"
-printf %s '<route webhook_secret>' | corepack yarn wrangler versions secret put CHANNEX_WEBHOOK_SECRET --message "Channex cutover: staged"
+printf %s "$CHANNEX_APP_WEBHOOK_SECRET" | corepack yarn wrangler versions secret put CHANNEX_WEBHOOK_SECRET --message "Channex cutover: staged"
 corepack yarn wrangler versions secret delete CHANNEX_PRODUCTION_ROUTE --message "Channex cutover: staged"
 ```
 
@@ -437,10 +456,11 @@ upload does not inherit the staged secrets. Step 3's repairs stay.
 ### 6. Webhooks after the release
 
 ```sh
-CHANNEX_API_KEY=$CHANNEX_APP_KEY CHANNEX_WEBHOOK_SECRET=<route webhook_secret> corepack yarn channex:webhook --env production
+CHANNEX_API_KEY="$CHANNEX_APP_KEY" CHANNEX_WEBHOOK_SECRET="$CHANNEX_APP_WEBHOOK_SECRET" corepack yarn channex:webhook --env production
 ```
 
-It must report `unchanged`. Use `--apply` only if a new secret was chosen.
+It must report `unchanged`. Resolve any difference before changing the
+staging account's webhooks.
 Then deactivate production's webhook in the staging.channex.io account
 (`PUT /webhooks/<id>` with `is_active: false`, or in Channex's web app). Production no longer reads
 that account, and staging cannot register while it is active. Only after that run
@@ -450,7 +470,8 @@ Rollback: re-activate the staging.channex.io webhook before step 5's rollback.
 
 ### 7. Verify on production
 
-For the business with connected homes:
+For the business with connected homes, use an explicitly authorized canary
+for checks that write or send a message:
 
 - Channex production's webhook log shows 200 responses.
 - The booking revision feed (`ch /booking_revisions/feed`) empties.
@@ -753,7 +774,7 @@ The live INSERT triggers have these effects during the final pass:
 | Trigger | Effect |
 | --- | --- |
 | `search_index_conversations_insert`, `search_index_messages_insert`, `search_index_products_insert`, `search_index_product_stay_configs_insert`, `search_index_business_locations_insert`, `search_index_bookings_insert` | Index the inserted rows. The catch-up excludes search-index rows. |
-| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert, removal of that generated event and the booking's own source events share one D1 batch, so cron cannot see the generated event and a refused booking leaves no event naming it. The source events carry their original delivery state. |
+| `reservation_webhook_insert` | Writes a new reservation-created event. The booking insert, removal of that generated event and the booking's own source events share one D1 batch, so the post-commit delivery cannot see the generated event and a refused booking leaves no event naming it. The source events carry their original delivery state. |
 | `apply_invited_listing_access` | The invite trigger creates listing grants with a fresh `created_at`. Its corresponding source grants are refused on the existing key. Take no action on these invite-created grant refusals. |
 
 Apply the reviewed changes and deletes **before the earliest pending due time
@@ -865,6 +886,83 @@ path.
 
 Never reseed or hand-edit production to hide a renderer, routing or migration
 bug. Fix the source.
+
+## Changing a business's payment fee method
+
+Not run for any business yet. Each one needs the owner's approval by name, and
+its own date.
+
+Stripe [fixes who collects fees](https://docs.stripe.com/connect/accounts-v2/connected-account-configuration)
+when a merchant account is configured, so a business moving between Standard and
+Separate fee billing gets a second Stripe account. New payments go to the new
+account. The earlier one stays connected with its own agreement: its refunds,
+disputes, membership renewals, scheduled rent and late Stripe costs are handled
+there. No charge is replayed or moved.
+
+`yarn payments:account` does each step. Pass `--staging` or `--production`, and
+that environment's `STRIPE_SECRET_KEY`: staging refuses a live key and
+production a test one. Rehearse on staging first with a
+business that takes test payments.
+
+1. **Read what is open.** `--org <slug>` prints both sides without writing:
+   Stripe's responsibilities and requirements, balance, payouts in transit, open
+   disputes, invoices still to collect, memberships, rent autopay, saved
+   payment methods, open checkouts, and the lines of the next Blawby invoice.
+   Keep the output private. Agree a date with the business that avoids open
+   checkouts and disputes needing a response. Check the known limits below
+   against what it prints.
+2. **Send the terms.** The Blawby Payments section of the Terms of Service must
+   be published in the current version. An owner or admin of the business
+   accepts it in writing for the new method. Keep when they did, with its
+   time zone. Tell the business that customers
+   with a saved card are asked for it again, and that memberships and rent
+   autopay continue on the earlier account until each customer signs up again.
+3. **Open the new account.** `--open <standard|separate> --email <contact>
+   --origin https://blawby.com` creates it for the method the business is moving
+   to and prints the onboarding link. The business completes verification
+   itself. `--link <acct> --origin https://blawby.com` prints a new link when
+   that one has expired. Payments still go to the current account.
+4. **Prepare the account at Stripe.** Match the payment methods, Stripe Tax
+   registrations, statement descriptor and payout schedule of the earlier
+   account. These settings do not carry over.
+5. **Move new payments.** `--move <acct> --fee-mode <standard|separate>
+   --accepted-by <member email> --accepted-at <time>` asks Stripe for the account again and refuses
+   one that is not ready, was opened for another business, or has other
+   responsibilities. It then records the agreement and switches checkout in one
+   write. Keep the printed `previous` account, which undoing needs, and its
+   `retained_at`, when the move took effect.
+6. **Check the first payment.** After a move to Standard, its Stripe charge has
+   the 1.4% application fee and the next Blawby invoice gains no Payments fee
+   for it. After a move to Separate, its charge has no application fee and the
+   next invoice gains the Payments fee and Stripe fees for it. In both, check
+   Earnings, the first payout, and a refund on a payment from the earlier
+   account.
+7. **Close the last metered period.** After a move to Standard, leave the
+   Payments fee and Stripe fees prices on the subscription. Captures before
+   `retained_at`, renewals on the earlier account and Stripe costs reported
+   later still bill there, and without usage they bill nothing. Read the first
+   command again after the period closes and compare its invoice with the
+   payments taken before the move.
+
+**Stop and undo.** To stop taking payments on the new account, run `--move
+<acct>` with the `previous` account and no other option. It restores that
+account and its agreement if Stripe still has it ready. Payments already taken
+on the new account stay there and are serviced from it.
+
+**Known limits.** Check each before a move:
+
+- A rent autopay invitation the tenant has not answered was sent from the
+  earlier account. Until the host stops it, asking that tenant for money fails.
+  Have the host stop open invitations first, and invite again after the move.
+- A business that moves to Standard, cancels its plan and subscribes again has
+  no Payments fee price on the new subscription. Renewals still on a Separate
+  earlier account then have nowhere to bill. Before a move, check for
+  memberships and rent autopay on the Separate account and whether the business
+  plans to cancel or change its subscription.
+- Stripe restricting the earlier account is not shown in Blawby. Read its
+  `card_payments` and `requirements` with the first command.
+- Whether released iPhone and Android builds open the right account from "Open
+  previous Stripe Dashboard" is unverified. Use the web dashboard for it.
 
 ## Incident recovery
 

@@ -1,6 +1,6 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Text, TextInput } from '../Typography'
 import { Modal } from '../Dialog'
@@ -14,7 +14,7 @@ import { groupConversationEntries, messageTimes } from '../../../../shared/messa
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, useMessage, Said, type CatalogInk } from './ink'
+import { alpha, tones, useMessage, Said, type CatalogInk } from './ink'
 import { CalendarDays, Plus } from '../Glyphs'
 import { ArrowUp, Clock } from '../ScreenGlyphs'
 import { SurfaceBack, SurfacePath } from '../SaveBar'
@@ -23,6 +23,8 @@ import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../
 import { ChecklistCard, ChecklistDetail, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
 import { ThreadSheet } from './ThreadSheet'
+import { Avatar } from './Rows'
+import { stayChannelBadge } from '../../../../shared/stay-channels'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isPage = (value: unknown): value is ConversationPage => isRecord(value) && isRecord(value.conversation) && Array.isArray(value.entries) && isRecord(value.page)
@@ -36,6 +38,8 @@ type Row =
   | { type: 'reservation'; key: string; to: string; text: string | null }
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
   | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
+
+type SendAttempt = { key: string; body: string; photos: PickedPhoto[]; suggestion?: { generation_id: string; index: number } }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null, times: ReturnType<typeof messageTimes>): Row[] {
@@ -92,19 +96,9 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
 
 /** A moment as this device's wall clock, YYYY-MM-DDTHH:MM, which a date-and-time field shows and `new Date` reads back as local time. */
 const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
-const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
 /** A web link in a message opens: text is split around https:// addresses, never rendered as markup. Blawby's own link is drawn as its label. */
 const linkParts = (text: string, links: ConversationMessage['links'] = []) => links.reduce((body, { label, url }) => body.replace(`${label}:\n${url}`, () => url), text)
   .split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: links.find(({ url }) => url === part)?.label ?? part, to: part.startsWith('https://') ? part : undefined }))
-
-/** A person's circle, as Vue's InboxAvatar: their photo or initial; an Airbnb Support case is Airbnb's own mark, its name on the inverted ground. */
-export function Avatar({ name, image, ink, size = 32, support = false }: { name: string; image: string | null; ink: CatalogInk; size?: number; support?: boolean }) {
-  if (support) return <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.text, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
-    <Text style={{ color: ink.background, fontWeight: '600', fontSize: Math.round(size * 0.28) }}>Airbnb</Text></View>
-  return image ? <Image accessibilityLabel={name} source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.muted, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: ink.text, fontWeight: '600' }}>{initialOf(name)}</Text></View>
-}
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
 export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
@@ -157,7 +151,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [menuFor, setMenuFor] = useState<string | null>(null)
   // A message action that names a document opens it over the thread; leaving it by save, cancel or back closes it.
   const [opened, setOpened] = useState<string | null>(null)
-  const attempt = useRef<{ key: string; body: string; photos: PickedPhoto[] } | null>(null)
+  const attempt = useRef<SendAttempt | null>(null)
+  // Photo messages the server would not take: each stays in the conversation as Not delivered until Try again sends it.
+  const [unsent, setUnsent] = useState<SendAttempt[]>([])
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const nearEnd = useRef(true)
   const readThrough = useRef<string | null>(null)
@@ -229,7 +225,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending, messageTimes(Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(), data.locale, { today: L('cms.today'), yesterday: L('cms_metadata.messages.yesterday') })), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
-  const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
+  const empty = before == null && !unsent.length && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
   const newest = page.entries.findLast(entry => entry.type !== 'day')
@@ -251,7 +247,18 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, active, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
-  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id])
+  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id, unsent.length])
+
+  // Opening the keyboard to write shows the newest message above the composer, as iOS Messages does: the keyboard is up by now, so the end is final.
+  useEffect(() => {
+    if (Platform.OS === 'web') return
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      if (!composer.current?.isFocused()) return
+      nearEnd.current = true
+      scroller.current?.scrollToEnd({ animated: true })
+    })
+    return () => shown.remove()
+  }, [])
 
   const channel = conversation.composer.channel
   const maxPhotos = channel === 'airbnb' ? 1 : 10
@@ -320,33 +327,52 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     setSendAt(instant.toISOString()); setScheduling(null); setFailure('')
   }
   const incompatible = channel === 'airbnb' && Boolean(draft.trim()) && photos.length > 0
-  const send = async () => {
-    const body = draft.trim()
-    if ((!body && !photos.length) || sending || incompatible || (sendAt && photos.length)) return
+  const send = async (again?: SendAttempt) => {
+    const body = again ? again.body : draft.trim()
+    const sendingPhotos = again ? again.photos : photos
+    if ((!body && !sendingPhotos.length) || sending || (!again && (incompatible || Boolean(sendAt && photos.length)))) return
     const suggestion = usedSuggestion ? { suggestion: usedSuggestion } : {}
     setSending(true); setFailure(''); setNotice('')
     nearEnd.current = true
+    // A photo that finished joining while this was sending stays for the next message.
+    const clearComposer = () => {
+      const sentPhotos = new Set(sendingPhotos)
+      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
+    }
+    // A retry borrows the attempt: a message still waiting in the composer keeps its own key.
+    const composed = again ? attempt.current : null
     try {
-      if (sendAt) {
+      if (sendAt && !again) {
         const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
         if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Said(L('cms.the_message_could_not_be_scheduled'))
         host.changed?.()
         setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
         return
       }
-      if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) attempt.current = { key: newRequestId(), body, photos }
-      const current = attempt.current
-      const sent = await (photos.length
-        ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
-        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion }))
+      if (again) {
+        attempt.current = again
+        setUnsent(current => current.filter(item => item.key !== again.key))
+      } else if (!attempt.current || attempt.current.body !== body || attempt.current.photos.length !== photos.length || attempt.current.photos.some((photo, at) => photo.file !== photos[at]!.file)) {
+        attempt.current = { key: newRequestId(), body, photos, ...usedSuggestion ? { suggestion: usedSuggestion } : {} }
+      }
+      const current = attempt.current!
+      const sent = await (current.photos.length
+        ? host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: JSON.stringify(current.suggestion) } : {}) }, current.photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
+        : host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...(current.suggestion ? { suggestion: current.suggestion } : {}) }))
       if ((!isRecord(sent) || !isRecord(sent.message))) throw new Said(L('cms.failed_to_send_reply'))
-      attempt.current = null
-      // A photo that finished joining while this was sending stays for the next message.
-      const sentPhotos = new Set(photos)
-      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
+      attempt.current = composed
+      if (!again) clearComposer()
       if (requestingChange) setChangeSent(true)
       await refresh(true)
-    } catch (cause) { setFailure(say(cause)) } finally { setSending(false) }
+    } catch (cause) {
+      const refused = attempt.current
+      if (refused?.photos.length) {
+        attempt.current = composed
+        setUnsent(current => [...current, refused])
+        if (!again) clearComposer()
+      }
+      setFailure(say(cause))
+    } finally { setSending(false) }
   }
 
   const reportKeys = useRef(new Map<string, string>())
@@ -366,14 +392,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const retry = async (messageId: string) => {
+    setResending(messageId)
     try {
       await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
       await refresh(true)
-    } catch (cause) { setFailure(say(cause)) }
+    } catch (cause) { setFailure(say(cause)) } finally { setResending(null) }
   }
 
   // Resend: the scheduled message sent now; the transcript read again shows it sent, or failed with its new reason.
   const [resending, setResending] = useState<string | null>(null)
+  // The Not delivered mark whose Try again is offered: tapping the mark offers it, as iOS Messages does.
+  const [offered, setOffered] = useState<string | null>(null)
   const resend = async (id: string) => {
     if (!data.org_slug) return
     setResending(id)
@@ -418,7 +447,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
-  const headerPeople = conversation.kind === 'team' || airbnbSupport ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
+  // Airbnb Support is Airbnb writing: its one logo heads the case and stands beside its messages, never beside a teammate's.
+  const supportFace = { name: L('cms.airbnb_support'), image: stayChannelBadge('airbnb') }
+  const headerPeople = airbnbSupport ? [supportFace] : conversation.kind === 'team' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => {
     const filters = new URLSearchParams([...query].filter(([key]) => INBOX_FILTER_KEYS.some(filter => filter === key)))
     void host.openRoute({ to: to === reservationTo ? screenAddress(to, filters) : to, presentation: 'page' })
@@ -435,6 +466,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <Glyph size={19} color={disabled ? ink.disabled : primary ? ink.background : ink.text} /></Pressable>
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
+
+  // A message that was not delivered says so under it with a red "!", as iOS Messages does; tapping it offers Try again when it can be sent again.
+  const notDelivered = (key: string, text: string, again: (() => void) | null, marked = true) => <View testID="conversation-not-delivered" style={{ alignItems: 'flex-end', gap: 6 }}>
+    <Pressable accessibilityRole={again ? 'button' : 'text'} accessibilityLabel={again ? `${text}. ${L('cms.try_again')}` : text} disabled={!again} hitSlop={8}
+      onPress={() => setOffered(offered === key ? null : key)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Text style={{ fontSize: 12, color: marked ? tones(ink).error : ink.secondary }}>{text}</Text>
+      {marked ? <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: tones(ink).error, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: ink.background, fontSize: 12, lineHeight: 14, fontWeight: '700' }}>!</Text></View> : null}
+    </Pressable>
+    {again && offered === key ? button(L('cms.try_again'), () => { setOffered(null); again() }, resending !== null || sending, 'conversation-try-again') : null}
+  </View>
 
   const renderNotificationFailures = (entry: ConversationMessage, mine: boolean) => {
     if (conversation.kind !== 'team') return null
@@ -467,11 +509,13 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
+    const face = airbnbSupport && first.side === 'guest' ? supportFace : { name: first.author, image: person?.image ?? null }
     return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
       {row.runs.map((entry, index) => {
+          const deliveryFailed = conversationDeliveryFailed(entry.deliveries)
           const items = [
             ...(!data.personal ? entry.actions ?? [] : []).flatMap(option => option.action.kind === 'route'
               ? [{ label: option.label, run: () => {
@@ -484,7 +528,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
-        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={airbnbSupport} /></View>}
+        {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><View role="img" accessibilityLabel={face.name}><Avatar label={face.name} image={face.image} ink={ink} size={32} /></View></View>}
 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
@@ -508,11 +552,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         </View>
             {menuFor === entry.id && items.length > 0 ? <View accessibilityRole="menu" style={{ width: 200, alignSelf: 'flex-end', padding: 4, borderRadius: 12, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
               {items.map(item => <Pressable key={item.label} accessibilityRole="menuitem" onPress={() => { setMenuFor(null); item.run() }} style={{ paddingHorizontal: 12, paddingVertical: 8 }}><Text style={text}>{item.label}</Text></Pressable>)}</View> : null}
-        {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
-          {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
+        {(entry.not_delivered || entry.retryable) && !team ? notDelivered(entry.id, entry.receipt ?? L('cms_metadata.messages.not_delivered'), entry.retryable ? () => void retry(entry.id) : null, entry.not_delivered === true)
+          : entry.receipt && (deliveryFailed || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: ink.secondary }}>{entry.receipt}</Text> : null}
         {/* A message Blawby sent on the business's behalf says so under it, with where it is managed, as Airbnb's "Sent via hosting software · Manage". */}
-        {!team && entry.automatic && !data.personal ? <Text testID="conversation-sent-automatically" style={{ fontSize: 12, color: ink.secondary }}>{L('cms_metadata.messages.sent_automatically')}
-          {scheduledTo ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => open(scheduledTo)}>{` · ${L('cms.manage')}`}</Text> : null}</Text> : null}
+        {!team && entry.automatic && !data.personal && (!deliveryFailed || scheduledTo) ? <Text testID={deliveryFailed ? undefined : 'conversation-sent-automatically'} style={{ fontSize: 12, color: ink.secondary }}>
+          {deliveryFailed ? null : L('cms_metadata.messages.sent_automatically')}
+          {scheduledTo ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => open(scheduledTo)}>{`${deliveryFailed ? '' : ' · '}${L('cms.manage')}`}</Text> : null}</Text> : null}
         {renderNotificationFailures(entry, row.mine)}
       </View>})}
     </View>
@@ -525,7 +570,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
       {back}
       <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={airbnbSupport} /></View>)}</View>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} role="img" accessibilityLabel={person.name}
+          // A ring of the page's ground parts each face from the one it overlaps.
+          style={{ marginLeft: index ? -10 : 0, borderRadius: 16, borderWidth: index ? 2 : 0, borderColor: ink.background }}><Avatar label={person.name} image={person.image} ink={ink} size={28} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
           {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
@@ -555,11 +602,16 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           {row.send.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View> : null}
-          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
-          {button(L('cms.refresh_status'), () => void refresh(true), false, 'conversation-refresh-send')}
-          {button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')}
+          {row.send.reason === L('cms_metadata.messages.not_delivered') ? null : <Text style={{ fontSize: 12, color: ink.secondary, textAlign: 'right' }}>{row.send.reason}</Text>}
+          {notDelivered(row.key, L('cms_metadata.messages.not_delivered'), () => void resend(row.send.id), row.send.not_delivered === true)}
         </View>
         : renderRun(row))}
+      {unsent.map(item => <View key={item.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
+        <ThreadPhotos photos={item.photos.map((photo, at) => ({ id: `${item.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null }))}
+          label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: item.photos.length })} open={at => setViewer({ photos: item.photos.map(photo => photo.preview), at })} ink={ink} />
+        {item.body ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{item.body}</Text></View> : null}
+        {notDelivered(`unsent:${item.key}`, L('cms_metadata.messages.not_delivered'), () => void send(item))}
+      </View>)}
       {/* The work the member owes here, at the conversation's foot and seen by them alone, as Airbnb's suggestion card. */}
       {page.owed && !data.personal ? <View testID="conversation-owed" style={{ alignSelf: 'center', width: '100%', maxWidth: 448, marginTop: 12, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 8,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>

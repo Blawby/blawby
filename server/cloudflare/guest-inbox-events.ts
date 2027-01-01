@@ -17,7 +17,7 @@ export function guestInboxTarget(organizationId: string | null, userId: string) 
 }
 
 /** Local deadlines share the business hub's one Durable Object alarm. */
-export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar', 'busy_calendars'] as const
+export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar', 'busy_calendars', 'rent', 'delivery_expiry', 'publications'] as const
 export type BusinessWakeKind = (typeof BUSINESS_WAKE_KINDS)[number]
 
 /** A wake that failed part of its work but finished the rest: the hub reports the failures and still runs it again at `next`. */

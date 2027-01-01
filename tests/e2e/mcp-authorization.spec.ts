@@ -8,9 +8,16 @@ import { seededTenant } from './seed/manifest'
 
 test.describe('stateless MCP server', () => {
 
-  test('a tenant the principal cannot reach yields no tools and no writes', async ({ request, baseURL }) => {
+  test('unscoped tool discovery fits Claude’s limit and inaccessible tenants yield no tools', async ({ request, baseURL }) => {
     await loginAs(request, baseURL!, 'user-e2e-mcp-fresh-inaccessible')
     const missingOrganizationId = `org-missing-${Date.now()}`
+
+    const discovery = await mcpRequest(request, baseURL!, { method: 'tools/list' })
+    expect(discovery.status()).toBe(200)
+    const { result } = await discovery.json()
+    expect(result.tools).toContainEqual(expect.objectContaining({ name: 'list_organizations' }))
+    expect(result.nextCursor).toBeUndefined()
+    expect((await discovery.body()).byteLength).toBeLessThanOrEqual(250_000)
 
     const wrongOrgTools = await mcpRequest(request, baseURL!, { method: 'tools/list', organizationId: missingOrganizationId })
     expect(wrongOrgTools.status()).toBe(200)

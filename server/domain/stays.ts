@@ -1,3 +1,4 @@
+import { ONE_TIME_RENT_CATEGORIES, ONE_TIME_RENT_NOTE_LENGTH, rentRateChangeMonth, type OneTimeRentCategory } from '~/shared/lease-rent'
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
 import { rentSettings } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
@@ -37,7 +38,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { MONEY_REQUEST, cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -2130,15 +2131,15 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
-    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; turnover_before: string | null }
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_preserved_amounts_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; rent_preserved_amounts_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
   const turnover = stay.status === 'confirmed' && today <= stay.check_in_date && today < (stay.actual_check_out_date ?? stay.check_out_date) ? before : null
   const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
-  const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json })
+  const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json, rent_preserved_amounts_json })
   return { ...stay, guest_image_url, ...money, online_payment: money.online_payments[0] ?? null, readiness } as StayDetailView<A>
 }
 
@@ -2380,6 +2381,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       installments_json: unknown[] | null
       rent_due_day: number | null
       rent_schedule_json: RentSchedule | null
+      rent_preserved_amounts_json: Record<string, number> | null
       deposit_received_minor: number
     }
     money = {
@@ -2388,13 +2390,14 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       installments_json: aggregate.installments_json === null ? null : JSON.stringify(aggregate.installments_json),
       rent_due_day: aggregate.rent_due_day,
       rent_schedule_json: aggregate.rent_schedule_json === null ? null : JSON.stringify(aggregate.rent_schedule_json),
+      rent_preserved_amounts_json: aggregate.rent_preserved_amounts_json ? JSON.stringify(aggregate.rent_preserved_amounts_json) : null,
     }
     deposit_received_minor = aggregate.deposit_received_minor
   } else {
     const { offline_payments_json: offline, online_payments_json: online, installments_json: plan } = record
     if (offline === undefined || offline === null || online === undefined || online === null) return {}
     money = { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null,
-      rent_due_day: record.rent_due_day, rent_schedule_json: record.rent_schedule_json }
+      rent_due_day: record.rent_due_day, rent_schedule_json: record.rent_schedule_json, rent_preserved_amounts_json: record.rent_preserved_amounts_json }
     deposit_received_minor = record.deposit_received_minor ?? 0
   }
   const totals = stayMoney(ledgerStay(record), money, now)
@@ -3633,7 +3636,27 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const nightsChanged = before.check_in_date !== fields.check_in_date || before.check_out_date !== fields.check_out_date
   const today = localDateAt(new Date(now), home.timezone)
   const edited = { ...current, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor }
-  const editedMoney = stayMoney(edited, { ...currentRow!, rent_due_day: dueDay, rent_schedule_json: rentSchedule ? JSON.stringify(rentSchedule) : null }, new Date(now))
+  const notified = input.tenant_notified === true
+  let preserved = fields.monthly_rate_minor === null ? undefined : settings.rent_preserved_amounts
+  if (notified) {
+    if (!before.monthly_rate_minor || !fields.monthly_rate_minor || before.monthly_rate_minor === fields.monthly_rate_minor
+      || !current.installments || current.status !== 'confirmed' || settings.rent_schedule?.stopped_on || paidAtCheckout(current.online_payments)
+      || nightsChanged || dueChanged || scheduleChanged) {
+      fail(422, 'INVALID_STAY_FIELD', 'Enter a new monthly rent for the current lease.', 'monthly_rate_minor')
+    }
+    const month = rentRateChangeMonth(current.installments, today)
+    if (!month) fail(409, 'INVALID_STAY_FIELD', 'There is no future rent left to change on this lease.', 'monthly_rate_minor')
+    preserved = Object.fromEntries(current.installments.filter(period => period.period_start.slice(0, 7) < month)
+      .map(period => [period.period_start, period.amount_minor]))
+  }
+  const preservedChanged = preserved !== settings.rent_preserved_amounts
+  const preserveJson = preserved ? JSON.stringify(preserved) : null
+  const moneyRow = { ...currentRow!, rent_due_day: dueDay, rent_schedule_json: rentSchedule ? JSON.stringify(rentSchedule) : null, rent_preserved_amounts_json: preserveJson }
+  if (preserved && !current.ongoing_rent) {
+    const installments = stayMoney(edited, moneyRow, new Date(now)).installments
+    if (installments) edited.total_minor = fields.total_minor = installments.reduce((sum, period) => sum + period.amount_minor, 0)
+  }
+  const editedMoney = stayMoney(edited, moneyRow, new Date(now))
   const availablePeriods = contract ? editedMoney.installments
     : enteredStayInstallments(edited, paidAtCheckout(current.online_payments))
   if ((nightsChanged || scheduleChanged) && current.installments && current.online_payments.some(payment =>
@@ -3641,14 +3664,14 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     fail(409, 'PAYMENT_CHANGED', 'These dates would remove a rent period with a Stripe payment.', 'check_in_date')
   }
   // Another name is another tenant. A new email is the same one: what they were already sent stays payable.
-  const rentChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
-    || before.guest_name !== fields.guest_name
+  const tenantChanged = before.guest_name !== fields.guest_name
+  const rentChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor || tenantChanged
   if (rentChanged) {
     if (settings.autopay?.activated_at || settings.autopay?.stopping_at) {
       fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
     }
     if (settings.autopay) await withdrawRentInvitation(db, env, access.organizationId, stayId, settings.autopay)
-    if (currentRow!.open_rent_invoice) await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
+    if (currentRow!.open_rent_invoice || tenantChanged) await voidStayRentInvoices(db, env, access.organizationId, stayId, null, null, tenantChanged)
   }
   const ranges = nightsChanged ? [[before.check_in_date, before.check_out_date], [fields.check_in_date, fields.check_out_date]] as const : []
   const dates = [...new Set(nightDates(ranges).filter(day => day >= today))]
@@ -3665,16 +3688,15 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeTurnoverBatch(db, [
-      ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null)] : []),
+      ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null, tenantChanged)] : []),
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?,
                   rent_settings_json = CASE WHEN NOT ? THEN rent_settings_json
-                    WHEN ? IS NULL THEN json_remove(json_set(coalesce(rent_settings_json, '{}'), '$.rent_due_day', ?), '$.rent_schedule')
-                    ELSE json_set(coalesce(rent_settings_json, '{}'), '$.rent_due_day', ?, '$.rent_schedule', json(?)) END
+                    ELSE json_patch(json_remove(coalesce(rent_settings_json, '{}'), '$.rent_schedule'), ?) END
                 WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL
                   ${rentChanged ? "AND json_extract(rent_settings_json,'$.autopay.session_id') IS NULL AND json_extract(rent_settings_json,'$.rent_schedule.stopped_on') IS ?" : ''} RETURNING id`,
-        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(dueChanged || scheduleChanged),
-          rentSchedule ? 1 : null, dueDay ?? null, dueDay ?? null, rentSchedule ? JSON.stringify(rentSchedule) : null,
+        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now, Number(dueChanged || scheduleChanged || preservedChanged),
+          JSON.stringify({ rent_due_day: dueDay ?? null, rent_schedule: rentSchedule ?? null, ...(preservedChanged ? { rent_preserved_amounts: preserved ?? null } : {}) }),
           access.organizationId, stayId, current.version, ...(rentChanged ? [settings.rent_schedule?.stopped_on ?? null] : [])],
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),
@@ -4028,7 +4050,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     committed: { query: "EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='cancelled' AND version=?)", params: [access.organizationId, stayId, next] },
   })
   await stopRentAutopay(db, env, access.organizationId, stayId)
-  await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
+  await voidStayRentInvoices(db, env, access.organizationId, stayId, null, null, true)
   const checkout = checkoutResult!.results[0] as Payment | undefined
   if (checkout) await cancelStayInstallments(env, checkout, stayId)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
@@ -4039,7 +4061,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const results = await executeTurnoverBatch(db, [
     ...cancellation.queries,
     ...refund.queries,
-    rentInvoicesClosed(access.organizationId, stayId, null),
+    rentInvoicesClosed(access.organizationId, stayId, null, true),
     stayDetailQuery(access, stayId),
   ], { operation: 'Cancel stay' })
   if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
@@ -4541,11 +4563,16 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   }
   const earlier = await replay()
   if (earlier) return settle(earlier)
+  if (input.mark_as_paid === true) {
+    const period = stay.installments?.find(entry => entry.period_start === payment.period_start)
+    if (stay.status !== 'confirmed' || !period || payment.amount_minor <= 0 || payment.amount_minor > period.amount_minor - period.paid_minor) {
+      fail(409, 'PAYMENT_CHANGED', 'Enter the amount received up to the unpaid rent for this period.', 'amount_minor')
+    }
+  }
   // The stay as this receipt leaves it: the month it pays, or the oldest months, closes on Today.
   const paid = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify([...JSON.parse(row!.offline_payments_json) as StayPayment[], { amount_minor: payment.amount_minor, period_start: payment.period_start }]) })
   const invoicePeriod = rentInvoicePeriod(stay, paid, payment.period_start)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
-  if (invoicePeriod) await voidStayRentInvoices(db, env, access.organizationId, stayId, MONEY_REQUEST)
   const now = new Date().toISOString()
   try {
     await executeBatch(db, [rentInvoicesClosed(access.organizationId, stayId, invoicePeriod), ...stayPaymentInsert(access, stay, payment, key, now), receiptsAre(access.organizationId, stayId, paid.payments),
@@ -4656,7 +4683,6 @@ export async function deleteStayPayment(db: DbClient, env: CloudflareEnv, access
   const without = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify((JSON.parse(row!.offline_payments_json!) as StayPayment[]).filter(payment => payment.id !== paymentId)) })
   const invoicePeriod = rentInvoicePeriod(stay, without, removed.period_start)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
-  if (invoicePeriod) await voidStayRentInvoices(db, env, access.organizationId, stayId, MONEY_REQUEST)
   await settleMonthsOutside(db, env, access, without, removed, `delete:${paymentId}`)
   try {
     await executeBatch(db, [
@@ -4683,11 +4709,13 @@ export async function requestStayMoney(db: DbClient, env: CloudflareEnv, access:
   if (isChannelManagedStay(stay)) channelOwned(stay, 'is paid through')
   const key = typeof input.idempotency_key === 'string' ? input.idempotency_key.trim() : ''
   if (!key || key.length > 200) fail(422, 'INVALID_STAY_FIELD', 'idempotency_key must be 1 to 200 characters', 'idempotency_key')
-  const { note, amount_minor: amount } = input
-  if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > 1000)) fail(422, 'INVALID_STAY_FIELD', 'note must be text up to 1000 characters', 'note')
+  const { note, amount_minor: amount, one_time_category: category } = input
+  if (category !== undefined && !ONE_TIME_RENT_CATEGORIES.some(value => value === category)) fail(422, 'INVALID_STAY_FIELD', 'Choose what this payment is for.', 'one_time_category')
+  const noteLimit = category ? ONE_TIME_RENT_NOTE_LENGTH : 1000
+  if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > noteLimit)) fail(422, 'INVALID_STAY_FIELD', `Use up to ${noteLimit} characters for the note.`, 'note')
   if (amount !== undefined && !Number.isSafeInteger(amount)) fail(422, 'INVALID_STAY_FIELD', 'amount_minor must be a whole amount in minor units', 'amount_minor')
   return sendMoneyRequest(db, env, { organizationId: access.organizationId, bookingId: stay.id, idempotencyKey: key, actorUserId: access.actorId,
-    amountMinor: amount as number | undefined, note: (note as string | null | undefined)?.trim() })
+    amountMinor: amount as number | undefined, oneTimeCategory: category as OneTimeRentCategory | undefined, note: (note as string | null | undefined)?.trim() })
 }
 
 function rentInvoicePeriod(before: StayDetail, after: StayDetail, period: string | null) {

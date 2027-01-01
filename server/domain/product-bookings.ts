@@ -18,7 +18,7 @@ import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
-import { onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
+import { RENT_LEDGER_PAYMENT_SQL, onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
@@ -827,6 +827,7 @@ export interface BookedRecordInRange {
   installments_json?: string | null
   rent_due_day?: number | null
   rent_schedule_json?: string | null
+  rent_preserved_amounts_json?: string | null
   /** The offering's responsible member, and how the team names them. */
   assigned_member_id: string | null
   assigned_member_name: string | null
@@ -920,6 +921,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency, b.version,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
           json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
+          json_extract(b.rent_settings_json, '$.rent_preserved_amounts') AS rent_preserved_amounts_json,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,
@@ -939,7 +941,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
             THEN json_extract(price_snapshot_json, '$.installments') END AS installments
         -- The page's bookings pick their own rows in the join below; naming grid_bookings here materialized it a second time.
-        FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking'
+        FROM payments WHERE organization_id = CASE WHEN ${management} THEN ${viewer.organization} END AND subject_type = 'booking' AND ${RENT_LEDGER_PAYMENT_SQL}
       ), grid_payments AS (
         SELECT subject_id, MAX(installments) AS installments_json, ${onlineLedgerPaymentsSql} AS online_payments_json
         FROM (

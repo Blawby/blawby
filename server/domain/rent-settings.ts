@@ -8,6 +8,7 @@ import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 export const rentSettingsSchema = z.object({
   rent_due_day: z.number().int().min(1).max(31).optional(),
   rent_schedule: rentScheduleSchema.optional(),
+  rent_preserved_amounts: z.record(z.string(), z.number().int().positive()).optional(),
   collection_start: z.string().optional(),
   reminders_enabled_at: z.string().optional(),
   reminder_opt_out_email: z.string().optional(),

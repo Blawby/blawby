@@ -418,6 +418,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const rowGroups = (doc: CatalogScreenDocument, ink: CatalogInk, groups: CatalogScreenDocument['groups']) => <RowGroups doc={{ ...doc, groups }} ink={ink} md={md} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
     anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />
   const leadingGroups = scrollGroups?.filter(group => group.before_fields)
+  const viewBar = (doc: CatalogScreenDocument, ink: CatalogInk) => !doc.business_calendar?.header
+    ? <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} /> : null
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
@@ -425,7 +427,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {!!succeeded && !(failure || unread || oauth) && <Text selectable accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw?.business_calendar && <BusinessCalendarControls doc={raw} control={raw.business_calendar} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
-      {!doc.business_calendar?.header && <ViewBar doc={doc} ink={ink} go={go} press={row => void press(row)} headless={headless} />}
+      {!doc.toolbar_after_leading_groups && viewBar(doc, ink)}
       {/* The review opens under the button that asks for it, above the listings. */}
       {activation && <ActivationPanel action={activation.action} review={activation.review} host={host} ink={ink} cancel={() => setActivation(undefined)}
         done={async sync => { setActivation(undefined); await saved(); if (sync) await host.openRoute({ to: activation.action.airbnb_to, presentation: 'page' }) }} />}
@@ -446,6 +448,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       {leadingGroups?.length ? rowGroups(doc, ink, leadingGroups) : null}
+      {doc.toolbar_after_leading_groups && viewBar(doc, ink)}
       {doc.link_cards_before_fields && <LinkCards doc={doc} host={host} ink={ink} />}
       {form}
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}

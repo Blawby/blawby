@@ -13,13 +13,13 @@ import type {CloudflareEnv} from '~/server/utils/auth'
 
 /** The refunds a booking's approved cancellation or decline queued, one per payment that held money. */
 function bookingRefunds(db:DbClient,organizationId:string,bookingId:string,action:VisitRefundAction){
- return queryAll<{payment_id:string;idempotency_key:string}>(db,`SELECT f.payment_id,f.idempotency_key FROM payment_refunds f JOIN payments p ON p.id=f.payment_id
+ return queryAll<{payment_id:string;idempotency_key:string;amount:number|null}>(db,`SELECT f.payment_id,f.idempotency_key,f.amount FROM payment_refunds f JOIN payments p ON p.id=f.payment_id
    WHERE p.organization_id=? AND p.subject_type='booking' AND p.subject_id=? AND f.idempotency_key=?||':'||p.id ORDER BY p.created_at,p.id`,[organizationId,bookingId,visitRefundKey(action,bookingId)])
 }
 
 /** Every queued refund sent to Stripe; the first failure is reported after the rest were tried. The business cancelled or declined, so Stripe gets no customer reason. */
-async function executeBookingRefunds(db:DbClient,stripe:Stripe,env:CloudflareEnv,organizationId:string,rows:{payment_id:string;idempotency_key:string}[],userId:string,note:string|null){
- const settled=await Promise.allSettled(rows.map(async row=>executeRefund(db,stripe,await requirePayment(db,organizationId,row.payment_id),null,row.idempotency_key,null,userId,env,note??undefined)))
+async function executeBookingRefunds(db:DbClient,stripe:Stripe,env:CloudflareEnv,organizationId:string,rows:{payment_id:string;idempotency_key:string;amount:number|null}[],userId:string,note:string|null){
+ const settled=await Promise.allSettled(rows.map(async row=>executeRefund(db,stripe,await requirePayment(db,organizationId,row.payment_id),row.amount,row.idempotency_key,null,userId,env,note??undefined)))
  const failed=settled.find(result=>result.status==='rejected')
  if(failed)throw failed.reason
  return settled.map(result=>(result as PromiseFulfilledResult<Awaited<ReturnType<typeof executeRefund>>>).value)

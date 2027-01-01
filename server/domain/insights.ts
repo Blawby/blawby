@@ -1,4 +1,5 @@
 import { stayNightClosedSql, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
+import { earnedRefundedSql, refundableSql } from '~/server/domain/payments/fee-treatment'
 import { attributionChannelLabel } from '~/shared/insights'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -771,7 +772,7 @@ function bookingsWithIncome(context: PageContext, also: BatchQuery[] = []) {
   const queries: BatchQuery[] = [{
     query: `WITH scoped AS (${bookings.query}),
       online AS (
-        SELECT p.subject_id AS booking_id, SUM(p.captured_amount - p.refunded_amount) AS amount, SUM(p.refunded_amount) AS refunded, json_group_array(DISTINCT p.currency) AS currencies
+        SELECT p.subject_id AS booking_id, SUM(${refundableSql('p')}) AS amount, SUM(${earnedRefundedSql('p')}) AS refunded, json_group_array(DISTINCT p.currency) AS currencies
           FROM payments p JOIN scoped b ON b.id = p.subject_id
          WHERE p.organization_id = ${context.organization.sql} AND p.subject_type = 'booking' AND p.captured_amount > 0 GROUP BY p.subject_id
       ),

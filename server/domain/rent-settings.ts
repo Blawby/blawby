@@ -5,6 +5,13 @@ import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
+/** One line of a request for money (#2839): rent or a balance, the deposit, or a one-time charge with the host's note. A line stored before there were kinds is rent, and names no amount. */
+const requestedCoverSchema = z.object({
+  kind: z.enum(['rent', 'deposit', 'fee']).default('rent'), period_start: z.string().nullable(), label: z.string(),
+  note: z.string().nullable().default(null), amount_minor: z.number().int().positive().optional(),
+})
+export type RequestedCover = z.infer<typeof requestedCoverSchema>
+
 export const rentSettingsSchema = z.object({
   rent_due_day: z.number().int().min(1).max(31).optional(),
   rent_schedule: rentScheduleSchema.optional(),
@@ -22,7 +29,7 @@ export const rentSettingsSchema = z.object({
     requested_owed_minor: z.number().int().optional(),
     /** The key it was requested under, and what it pays toward. */
     requested_key: z.string().optional(),
-    requested_covers: z.array(z.object({ period_start: z.string().nullable(), label: z.string() })).optional(),
+    requested_covers: z.array(requestedCoverSchema).optional(),
     stopping_at: z.string().optional(),
   }).optional(),
 })

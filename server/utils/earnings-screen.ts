@@ -29,7 +29,7 @@ export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance',
 type FinancialEntry = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; buyer_image: string | null } & PaidFor
 type Refund = FinancialEntry & { created_at: string; payment_timezone: string }
-type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
+type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'return_deposit' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; buyer_image: string | null; guest_name: string | null; guest_image_url: string | null; paid_for: PaidFor
   fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
@@ -38,6 +38,7 @@ const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pendi
 const RETURNED: Record<'refunds' | 'disputes', readonly string[]> = { refunds: ['succeeded'], disputes: ['needs_response', 'under_review', 'lost'] }
 export const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms_metadata.messages.dispute_closed', charge_refunded: 'cms.refunded' }
 const APPROVAL: Record<Approval['action'], [string, string]> = {
+  return_deposit: ['cms.return_value_1_of_the_deposit', 'cms.return_deposit'],
   refund: ['cms.send_a_refund_of_value_1', 'cms.approve_and_send_refund'],
   reject_booking: ['cms.decline_the_booking_and_refund_value_1', 'cms.approve_decline_and_full_refund'],
   cancel_booking: ['cms.cancel_the_booking_and_refund_value_1', 'cms.approve_cancellation_and_full_refund'],
@@ -283,7 +284,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const purchase = paymentTransactionPath(slug, approval.payment_id, null)
     const transaction = paymentTransactionPath(slug, approval.payment_id, approval.subject_type === 'booking' ? approval.subject_id : null)
     const documents = [...new Set([purchase, transaction].flatMap(path => resolveDashboardLevels(path).map(level => level.documentPath)))]
-    return { title: t(approval.action === 'refund' ? 'cms.send_a_refund' : 'cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
+    return { title: t(approval.action === 'return_deposit' ? 'cms.return_deposit' : approval.action === 'refund' ? 'cms.send_a_refund' : 'cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       // Who receives the money and what it paid for, as the refunds list names them, before the reason they will read.
       // A declined or cancelled booking refunds every payment it holds money on: each is named by the day it was paid, with what it gets back.
       rows: [...approval.buyer_name ? [{ id: 'recipient', label: t('cms.to'), value: approval.buyer_name, avatar: true as const, avatar_name: approval.buyer_name, image: approval.buyer_image }] : [],

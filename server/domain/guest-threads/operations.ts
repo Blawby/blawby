@@ -4,7 +4,7 @@ import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } fr
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { closedBookingPaymentTasksQuery, depositTaskQuery } from '~/server/domain/unpaid'
-import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
+import { type RefundablePayment, visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import type { Payment } from '~/server/domain/payments'
 import { recordBookingCancelled, recordBookingDecision } from '~/server/domain/booking-analytics'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -452,7 +452,7 @@ async function executeSourceMutation(
       action: plan.action, organizationId: input.organizationId, actorUserId: input.actorUserId, bookingId: context.record.id,
       authorizationId: input.financialAuthorizationId, financialWritesAllowed: input.financialWritesAllowed, note: input.body, now,
       committed: { query: 'EXISTS(SELECT 1 FROM messages WHERE id=?)', params: [entryId] },
-      payments: await queryAll<Payment>(db, refundPayment.query, refundPayment.params),
+      payments: await queryAll<RefundablePayment>(db, refundPayment.query, refundPayment.params),
       actorRole: async () => (await queryFirst<{ role: string }>(db, 'SELECT role FROM member WHERE organizationId=? AND userId=?', [input.organizationId, input.actorUserId]))?.role ?? null,
     }) : { queries: [], guard: null }
   const stay = nightly ? await loadStays() : null

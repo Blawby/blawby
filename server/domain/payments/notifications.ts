@@ -1,3 +1,6 @@
+import { readBookingDeposit } from '~/server/domain/deposits'
+import { depositStatementLines } from '~/server/domain/deposit-return'
+import { depositReturnSql } from './fee-treatment'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { publishEvent } from '~/server/events'
 import type Stripe from 'stripe'
@@ -126,7 +129,10 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   const deepLink = organization ? `${platformOrigin(env)}${paymentTransactionPath(organization.slug, payment.id, booking ? payment.subject_id : null)}` : null
   // A purchase refunded because its capacity had gone is refunded without being asked, so the buyer is told why.
   const refundedForCapacity = (input.kind === 'refund_pending' || input.kind === 'refund_succeeded') && await queryFirst(db, "SELECT 1 FROM payment_refunds WHERE payment_id=? AND stripe_refund_id=? AND idempotency_key LIKE 'unfulfillable:%'", [payment.id, input.nativeId])
-  const refundReason = !refundedForCapacity ? null : `What you paid for was taken before your payment completed, so your ${payment.subject_type === 'order' ? 'order' : 'booking'} could not be made and your payment ${input.kind === 'refund_pending' ? 'will be' : 'has been'} refunded in full.`
+  // A deposit's refund says it is one, with what was kept of it and why.
+  const depositRefund = input.kind.startsWith('refund_') && payment.subject_type === 'booking' && payment.subject_id && await queryFirst(db, `SELECT 1 FROM payment_refunds r WHERE r.payment_id=? AND r.stripe_refund_id=? AND ${depositReturnSql('r')}`, [payment.id, input.nativeId])
+  const deposit = depositRefund ? await readBookingDeposit(db, payment.organization_id, payment.subject_id!) : null
+  const refundReason = deposit ? depositStatementLines(deposit).join('. ') : !refundedForCapacity ? null : `What you paid for was taken before your payment completed, so your ${payment.subject_type === 'order' ? 'order' : 'booking'} could not be made and your payment ${input.kind === 'refund_pending' ? 'will be' : 'has been'} refunded in full.`
   const actionLabel = input.kind === 'payment_captured' ? 'View in Dashboard' : 'View details'
   const details = {
     organizationName: organization?.name ?? null, amount: input.amount, currency: payment.currency, productTitle: snapshot.title, action: deepLink ? { url: deepLink, label: actionLabel } : null,

@@ -57,7 +57,7 @@ export interface PayoutDetail { created:number; id:string; amount:number; curren
 
 /**
  * One line of the business's transactions list: a Blawby payment (`created_at`, its instant) or a payment the host recorded (`method`, how it was
- * paid, or `withheld` for a deposit kept; no time). `day` is the business's own date for either.
+ * paid, `withheld` for a deposit kept or `nonrefundable` for the part of one never owed back; no time). `day` is the business's own date for either.
  */
 export interface CaptureBalance { currency: CurrencyCode; amount: number; deducted_fee_amount: number; net: number }
 export interface PaymentFeeCredit { amount: number; currency: CurrencyCode }
@@ -68,6 +68,7 @@ export interface TransactionRow { id:string; kind:'payment'|'offline'; day:strin
 export function transactionStateLabel(row: Pick<TransactionRow, 'kind' | 'method' | 'captured_amount' | 'refunded_amount'>, locale = 'en') {
   if (row.kind === 'payment') return paymentStateLabel(row, locale)
   if (row.method === 'withheld') return platformText(locale, 'cms.kept')
+  if (row.method === 'nonrefundable') return platformText(locale, 'cms.deposit_never_owed_back')
   const method = STAY_PAYMENT_METHODS.find(value => value === row.method)
   if (!method) throw new Error(`A recorded payment has no method: ${row.method}`)
   return stayPaymentMethodLabels(locale)[method]

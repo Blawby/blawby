@@ -1,5 +1,5 @@
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
-import { rentSettings } from '~/server/domain/rent-settings'
+import { rentSettings, type RequestedCover } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
@@ -35,7 +35,8 @@ import { createLocation, finishLocationUpdate, loadLocation, prepareLocationUpda
 import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
-import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
+import { visitRefundPaymentQuery, visitRefundQueries, type RefundablePayment } from '~/server/domain/payments/visit-refund'
+import { depositPart, refundableSql } from '~/server/domain/payments/fee-treatment'
 import { MONEY_REQUEST, cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
@@ -225,6 +226,12 @@ export interface StayOnlinePayment {
   amount_minor: number
   captured_minor: number
   refunded_minor: number
+  /** Of `captured_minor`, what paid the deposit and one-time charges, and of `refunded_minor`, what returned the deposit. Left out where a ledger already left them out. */
+  deposit_minor?: number
+  fee_minor?: number
+  deposit_refunded_minor?: number
+  /** What a request for money paid, line by line. */
+  covers?: RequestedCover[] | null
   receipt_url: string | null
   created_at: string
 }
@@ -4083,7 +4090,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
         FROM owned_stay LEFT JOIN product_booking_configs config
           ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
-        SELECT ${tableColumnsSql(paymentsTable, 'p')} FROM payments p WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
+        SELECT ${tableColumnsSql(paymentsTable, 'p')}, ${refundableSql('p')} AS refundable_minor FROM payments p WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
           AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
   ]
   return { queries, read }
@@ -4093,7 +4100,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not yours to cancel', 'booking_id')
   const { has_cancellation_home, check_in_time, confirmed_at, ...stayRow } = row
   const stay = mapStay(stayRow)
-  const payments = paymentRows!.results as unknown as Payment[]
+  const payments = paymentRows!.results as unknown as RefundablePayment[]
   if (!payments[0] || JSON.parse(payments[0].price_snapshot_json).rent_link === true) fail(409, 'STAY_NOT_PAID_ONLINE', 'This stay was not paid on the site. Contact the host to cancel it.', 'booking_id')
   return { stay, payments, home: has_cancellation_home ? { check_in_time } : null, confirmed_at }
   }
@@ -4104,15 +4111,15 @@ async function ownedPaidStay(db: DbClient, organizationId: string, stayId: strin
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the owned stay cancellation facts' }))
 }
 
-/** The guest's refund taken from the newest payments first, each a refund of that payment; null returns all it still holds. */
-function guestStayRefundShares(payments: Payment[], refundMinor: number): { payment: Payment; amount: number | null }[] {
+/** The guest's refund taken from the newest payments first, each a refund of that payment; null returns all it still holds. A deposit in one is returned on its own. */
+function guestStayRefundShares(payments: RefundablePayment[], refundMinor: number): { payment: Payment; amount: number | null }[] {
   const shares: { payment: Payment; amount: number | null }[] = []
   let left = refundMinor
   for (const payment of [...payments].reverse()) {
-    const held = payment.captured_amount - payment.refunded_amount
+    const held = payment.refundable_minor
     if (left <= 0 || held <= 0) continue
     const take = Math.min(held, left)
-    shares.push({ payment, amount: take === held ? null : take })
+    shares.push({ payment, amount: take === payment.captured_amount - payment.refunded_amount ? null : take })
     left -= take
   }
   if (left > 0) throw new Error('A stay refund is more than its payments hold')
@@ -4133,7 +4140,7 @@ async function ownedDirectStay(db: DbClient, organizationId: string, stayId: str
   return mapStay(row)
 }
 
-function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { check_in_time: string | null } | null, confirmedAt: string | null, now: string): StayCancellationQuote {
+function guestStayCancellationQuote(stay: Stay, payments: RefundablePayment[], home: { check_in_time: string | null } | null, confirmedAt: string | null, now: string): StayCancellationQuote {
   if (!stay.cancellation_policy) throw new Error(`Stay ${stay.id} was paid on the site without a cancellation policy`)
   // The checkout payment froze the stay's nights; later monthly payments carry only their period.
   const payment = payments[0]!
@@ -4149,13 +4156,13 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
     if (!Number.isSafeInteger(surcharge) || surcharge < 0 || surcharge > entry.captured_amount) {
       throw new Error('A stay payment has no valid recorded surcharge')
     }
-    const held = entry.captured_amount - entry.refunded_amount
+    const held = entry.refundable_minor
     // Earlier refunds reduce the base first. A payment can only hold as much surcharge as it still holds in total.
     const surchargeHeld = Math.min(held, surcharge)
     heldBase += held - surchargeHeld
     heldSurcharge += surchargeHeld
   }
-  const paid = payments.reduce((sum, entry) => sum + entry.captured_amount, 0)
+  const paid = payments.reduce((sum, entry) => sum + entry.captured_amount - depositPart(JSON.parse(entry.price_snapshot_json) as Record<string, unknown>), 0)
   if (!confirmedAt || !isValidInstant(confirmedAt)) fail(409, 'STAY_CONFIRMATION_TIME_REQUIRED', platformText('en', 'cms.contact_your_host_to_cancel_this_reservation'), 'booking_id')
   const refundable = stayCancellationRefund({ policy: stay.cancellation_policy, nightly: purchase.nightly as StayCancellationInput['nightly'], booked_at: stay.created_at, confirmed_at: confirmedAt, now, timezone: stay.timezone, check_in_time: home.check_in_time })
   const total = purchase.total_minor
@@ -4621,6 +4628,19 @@ export async function deleteStayPayment(db: DbClient, env: CloudflareEnv, access
   return getStay(db, access, stayId)
 }
 
+/** The one-time charges of a request: what each is for, its amount, and the host's note on it. */
+function requestedCharges(value: unknown) {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.length > 10) return fail(422, 'INVALID_STAY_FIELD', 'charges must be a list of at most 10', 'charges')
+  return value.map((charge: Record<string, unknown>) => {
+    const { label, note, amount_minor: amount } = charge ?? {}
+    if (typeof label !== 'string' || !label.trim() || label.trim().length > 100) return fail(422, 'INVALID_STAY_FIELD', 'Name each charge in up to 100 characters', 'charges')
+    if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > 200)) return fail(422, 'INVALID_STAY_FIELD', 'A charge’s note must be text up to 200 characters', 'charges')
+    if (!Number.isSafeInteger(amount) || (amount as number) <= 0) return fail(422, 'INVALID_STAY_FIELD', 'Enter an amount above zero for each charge', 'charges')
+    return { label: label.trim(), note: (note as string | null | undefined)?.trim() || null, amount_minor: amount as number }
+  })
+}
+
 /** Request money from the guest of a stay the business entered, by the people who may record its payments. */
 export async function requestStayMoney(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, input: Record<string, unknown>) {
   requireManager(access)
@@ -4631,8 +4651,9 @@ export async function requestStayMoney(db: DbClient, env: CloudflareEnv, access:
   const { note, amount_minor: amount } = input
   if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > 1000)) fail(422, 'INVALID_STAY_FIELD', 'note must be text up to 1000 characters', 'note')
   if (amount !== undefined && !Number.isSafeInteger(amount)) fail(422, 'INVALID_STAY_FIELD', 'amount_minor must be a whole amount in minor units', 'amount_minor')
+  if (input.deposit !== undefined && typeof input.deposit !== 'boolean') fail(422, 'INVALID_STAY_FIELD', 'deposit must be true or false', 'deposit')
   return sendMoneyRequest(db, env, { organizationId: access.organizationId, bookingId: stay.id, idempotencyKey: key, actorUserId: access.actorId,
-    amountMinor: amount as number | undefined, note: (note as string | null | undefined)?.trim() })
+    amountMinor: amount as number | undefined, deposit: input.deposit as boolean | undefined, charges: requestedCharges(input.charges), note: (note as string | null | undefined)?.trim() })
 }
 
 function rentInvoicePeriod(before: StayDetail, after: StayDetail, period: string | null) {

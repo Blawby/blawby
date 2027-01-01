@@ -1,6 +1,7 @@
 import {HTTPError} from 'nitro'
 import {queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {authorizePayments,requestRefundAuthorization,type Payment} from './index'
+import { refundableSql } from './fee-treatment'
 import { freeCancellationUntil } from '~/shared/availability-settings'
 import { parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
 
@@ -13,14 +14,15 @@ const guestVisitRefundPrefix = 'guest-cancelled-booking:'
 export const guestVisitRefundKey=(bookingId:string)=>`${guestVisitRefundPrefix}${bookingId}`
 const authorizationActionFor=(action:VisitRefundAction)=>action==='reject'?'reject_booking':'cancel_booking'
 
-/** Every payment of the booking still holding money, its checkout payment first. */
+export type RefundablePayment = Payment & { refundable_minor: number }
+/** Every payment of the booking still holding money for the booking, its checkout payment first. A deposit held in one is returned on its own (deposit-return.ts). */
 export function visitRefundPaymentQuery(organizationId: string, bookingId: string): BatchQuery {
- return {query:"SELECT * FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount ORDER BY created_at, id",params:[organizationId,bookingId]}
+ return {query:`SELECT * FROM (SELECT *, ${refundableSql('payments')} AS refundable_minor FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?) WHERE refundable_minor>0 ORDER BY created_at, id`,params:[organizationId,bookingId]}
 }
 
 /** Extends the canonical visit operation's batch, never a second booking writer. */
 /** `committed` is the caller's own write in the same batch: the refund is queued only where it took effect. */
-export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAction;organizationId:string;actorUserId:string;bookingId:string;authorizationId?:string;financialWritesAllowed?:boolean;note?:string;committed:BatchQuery;now:string;payments:Payment[];actorRole:()=>Promise<string|null>}):Promise<{queries:BatchQuery[];guard:BatchQuery|null}> {
+export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAction;organizationId:string;actorUserId:string;bookingId:string;authorizationId?:string;financialWritesAllowed?:boolean;note?:string;committed:BatchQuery;now:string;payments:RefundablePayment[];actorRole:()=>Promise<string|null>}):Promise<{queries:BatchQuery[];guard:BatchQuery|null}> {
  const {payments}=input
  // The operator approves refunding the whole booking once, on its checkout payment.
  const payment=payments[0]
@@ -49,11 +51,11 @@ export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAc
  const keys=payments.map(entry=>visitRefundRowKey(input.action,input.bookingId,entry.id))
  // The approval and the booking write are one batch: the booking still holds money and the approval is the one given for it.
  const guard={query:`EXISTS(SELECT 1 FROM payment_authorizations a WHERE a.payment_id=? AND a.organization_id=? AND a.id=? AND a.user_id=? AND a.action=? AND a.amount IS NULL AND a.approved_at IS NOT NULL AND a.consumed_at IS NULL AND a.expires_at>?)
-   AND (SELECT json_group_array(p.id||':'||(p.captured_amount-p.refunded_amount)) FROM (SELECT * FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount ORDER BY created_at, id) p)=?`,
+   AND (SELECT json_group_array(p.id||':'||p.refundable_minor) FROM (SELECT * FROM (SELECT id, created_at, ${refundableSql('payments')} AS refundable_minor FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=?) WHERE refundable_minor>0 ORDER BY created_at, id) p)=?`,
   // The payments read are still exactly the ones holding money, by the same amounts: a month captured or a refund completed since refuses the change.
-  params:[payment.id,input.organizationId,input.authorizationId!,input.actorUserId,authorizationAction,input.now,input.organizationId,input.bookingId,JSON.stringify(payments.map(entry=>`${entry.id}:${entry.captured_amount-entry.refunded_amount}`))]}
+  params:[payment.id,input.organizationId,input.authorizationId!,input.actorUserId,authorizationAction,input.now,input.organizationId,input.bookingId,JSON.stringify(payments.map(entry=>`${entry.id}:${entry.refundable_minor}`))]}
  return {guard,queries:[
-  ...payments.map((entry,index)=>({query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,NULL,'business',(SELECT note FROM payment_authorizations WHERE id=?),'queued',?,?,? WHERE ${input.committed.query} ON CONFLICT(idempotency_key) DO NOTHING`,params:[crypto.randomUUID(),entry.id,keys[index],input.authorizationId!,input.actorUserId,input.now,input.now,...(input.committed.params ?? [])]})),
+  ...payments.map((entry,index)=>({query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,?,'business',(SELECT note FROM payment_authorizations WHERE id=?),'queued',?,?,? WHERE ${input.committed.query} ON CONFLICT(idempotency_key) DO NOTHING`,params:[crypto.randomUUID(),entry.id,keys[index],entry.refundable_minor===entry.captured_amount-entry.refunded_amount?null:entry.refundable_minor,input.authorizationId!,input.actorUserId,input.now,input.now,...(input.committed.params ?? [])]})),
   {query:'UPDATE payment_authorizations SET consumed_at=? WHERE id=? AND EXISTS(SELECT 1 FROM payment_refunds WHERE idempotency_key=?)',params:[input.now,input.authorizationId!,keys[0]]},
  ]}
 }

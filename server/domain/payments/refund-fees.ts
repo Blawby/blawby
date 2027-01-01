@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { platformLivemode } from '~/server/utils/stripe-connect'
 import { isCurrencyCode } from '~/shared/currencies'
 import { publishEvent } from '~/server/events'
-import { paymentFeeMode, refundsPaymentFee } from './fee-treatment'
+import { depositPart, depositRefundedSql, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { readPaymentsBillingBasis } from './fx'
 import type { Payment } from './index'
 
@@ -123,18 +123,18 @@ async function invoicedVolumeFee(db: DbClient, stripe: Stripe, payment: Payment,
   return null
 }
 
-async function separateFeeCredit(db: DbClient, env: CloudflareEnv, payment: Payment, refunded: number, earliest: number) {
+async function separateFeeCredit(db: DbClient, env: CloudflareEnv, payment: Payment, earned: number, refunded: number, earliest: number) {
   const original = await queryFirst<{ billing_basis_json: string; metadata_json: string | null }>(db, `SELECT billing_basis_json, metadata_json
     FROM usage_events WHERE payment_id = ? AND organization_id = ? AND resource = 'captured_volume' AND provider_occurred_at IS NOT NULL`,
   [payment.id, payment.organization_id])
   if (!original?.billing_basis_json) throw new Error('The original Stripe volume charge has not been recorded')
-  if (!readPaymentsBillingBasis(original.billing_basis_json, payment.captured_amount, payment.currency).amount) return
+  if (!readPaymentsBillingBasis(original.billing_basis_json, earned, payment.currency).amount) return
   const contract = JSON.parse(original.metadata_json ?? 'null') as VolumeContract | null
   if (!contract?.customer || !contract.subscription || !contract.price || !contract.metered_at) throw new Error('Captured volume has no original Stripe contract')
   const stripe = getStripe(env)
   const fee = await invoicedVolumeFee(db, stripe, payment, contract)
   if (!fee) return
-  const target = roundedAmount(BigInt(fee) * BigInt(refunded), BigInt(payment.captured_amount))
+  const target = roundedAmount(BigInt(fee) * BigInt(refunded), BigInt(earned))
   const isCredit = (receipt: Stripe.CustomerBalanceTransaction) => receipt.amount < 0
     && receipt.currency === 'usd' && receipt.customer === contract.customer
     && receipt.livemode === Boolean(payment.livemode) && receipt.type === 'adjustment'
@@ -188,8 +188,11 @@ export async function reconcilePaymentFeeCredits(db: DbClient, stripe: Stripe, e
     earliest = Math.min(earliest, refund.created)
     if (refund.status === 'succeeded') refunded += refund.amount
   }
-  if (ids.size || refunded > payment.captured_amount) throw new Error('Stripe refunds do not match the captured payment')
-  if (refunded) await separateFeeCredit(db, env, payment, refunded, earliest)
+  const earned = payment.captured_amount - depositPart(snapshot)
+  // A deposit is returned without a fee, as it was paid without one.
+  if (earned < payment.captured_amount) refunded -= (await queryFirst<{ deposit: number }>(db, `SELECT ${depositRefundedSql('payments')} AS deposit FROM payments WHERE id=?`, [payment.id]))!.deposit
+  if (ids.size || refunded > earned) throw new Error('Stripe refunds do not match the captured payment')
+  if (refunded) await separateFeeCredit(db, env, payment, earned, refunded, earliest)
 }
 
 /** The same Stripe invoice that bills previously refunded volume releases the corresponding fee credits. */

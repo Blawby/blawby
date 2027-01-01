@@ -1,4 +1,4 @@
-import { readFeeReturns } from './fee-treatment'
+import { earnedRefundedSql, earnedSql, readFeeReturns, refundableSql } from './fee-treatment'
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { channelReservationLabelKey, paidEarnings, type EarningsPerformance, type PaidFor, type PayoutDetail, type PayoutItem, type BookingValueReport, type TransactionRow } from '~/shared/earnings-display'
@@ -51,8 +51,8 @@ const BOOKED_PRODUCT_SQL = '(SELECT product.name FROM products product WHERE pro
 /** What was taken from payment `p` in fees, less what of them came back. A fee settled in another currency, or billed apart from the payment, is no part of its amount. */
 const PAYMENT_FEES_SQL = `(COALESCE(CASE WHEN json_extract(p.capture_balance_json, '$.currency') = p.currency THEN json_extract(p.capture_balance_json, '$.deducted_fee_amount') END, 0)
   - COALESCE((SELECT SUM(json_extract(credit.value, '$.amount')) FROM json_each(p.fee_returns_json, '$.amounts') credit WHERE json_extract(credit.value, '$.currency') = p.currency), 0))`
-/** What the business receives of payment `p`, less only the refunds Stripe has confirmed: the one figure its line in Transactions, its own page and the month it is in all show. */
-const PAYMENT_NET_SQL = `(p.captured_amount - p.refunded_amount - ${PAYMENT_FEES_SQL})`
+/** What the business receives of payment `p`, less only the refunds Stripe has confirmed and a deposit it holds for the guest: the one figure its line in Transactions, its own page and the month it is in all show. */
+const PAYMENT_NET_SQL = `(${refundableSql('p')} - ${PAYMENT_FEES_SQL})`
 export const PAID_FOR_SQL = `${BOOKED_NAME_SQL},
   b.starts_at AS booked_from, CASE WHEN b.product_session_id IS NULL AND NOT ${ONGOING_RENT_SQL} THEN COALESCE(b.actual_check_out_date, b.ends_at) END AS booked_until, b.timezone,
   ${paidPeriodSql('period_start')}, ${paidPeriodSql('period_end')}`
@@ -132,13 +132,13 @@ export function preparePaymentPerformance(
   const periodParams = [...orgParams, new Date(Date.UTC(monthYear!, monthNumber! - 1, 0)).toISOString(), new Date(Date.UTC(monthYear!, monthNumber!, 2)).toISOString()]
   // What the host recorded in the month, by the day it was paid, as the month's paid amount counts it (`paymentMonthsQuery`).
   const recorded = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
-    WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on < ?`
+    WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld', 'deposit_nonrefundable') AND op.paid_on >= ? AND op.paid_on < ?`
   const recordedParams = [...orgParams, `${month}-01`, new Date(Date.UTC(monthYear!, monthNumber!, 1)).toISOString().slice(0, 10)]
   const imagesFor = (ownerType: 'product' | 'business_location', selection: string, params = periodParams) =>
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, ${refundableSql('p')} AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id, ${BOOKED_NAME_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -403,7 +403,8 @@ export function paymentDestinationQuery(organization: string | { sql: string }, 
   const pictures = mediaPlacementsJsonSql({ organizationId: { sql: 'p.organization_id' }, ownerType: 'product',
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')} AS id`, driveFromIds: true } })
   return { query: `SELECT b.id AS booking_id, b.product_id, b.party_size + COALESCE(b.infants, 0) AS party_size, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
-      (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount,
+      (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount, ${refundableSql('p')} AS refundable_minor, json_extract(p.price_snapshot_json, '$.request.covers') AS covers_json,
+      (SELECT json_group_array(refund_id) FROM offline_payments WHERE payment_id = p.id AND refund_id IS NOT NULL) AS deposit_refunds_json,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...pictures.params ?? [], ...(typeof organization === 'string' ? [organization] : []), paymentId] }
@@ -414,7 +415,11 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
+export type PaymentDestinationRow = PaidFor & { party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number
+  /** What a refund can still take of it, the deposit in it left out. */
+  refundable_minor: number
+  /** The lines of the request it paid, and the refunds that returned its deposit. */
+  covers_json: string | null; deposit_refunds_json: string }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {
@@ -464,13 +469,13 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const card = search([PAYER_NAME_SQL, PAYMENT_GUEST_SQL('name'), `CASE WHEN p.subject_type = 'booking' THEN ${code('p.subject_id')} END`])
   const receipts = search(["(SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking')", code('b.id')])
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
-  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, captured_amount AS paid, refunded_amount AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json, ${PAYMENT_NET_SQL} AS net
+  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, ${earnedSql('p')} AS paid, ${earnedRefundedSql('p')} AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json, ${PAYMENT_NET_SQL} AS net
       FROM payments p WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
-        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))${card.sql}${input.blawby_only ? '' : `
+        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN ${earnedRefundedSql('p')} > 0 ELSE refunded_amount < captured_amount END))${card.sql}${input.blawby_only ? '' : `
     UNION ALL
-    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
+    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE op.purpose WHEN 'deposit_withheld' THEN 'withheld' WHEN 'deposit_nonrefundable' THEN 'nonrefundable' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
-      WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
+      WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld', 'deposit_nonrefundable') AND op.paid_on >= ? AND op.paid_on <= ?
         AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${receipts.sql}`}`,
   params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...card.params, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type, ...receipts.params]] }
   const order = 'ORDER BY sort_at DESC, id DESC'
@@ -596,18 +601,18 @@ export function paymentMonths(result: D1Result, periodYear: number, timezone: st
 
 /**
  * Money received by the quarter hour it came in (a Blawby payment) or the day it was paid (a host's recorded payment for a stay, a refund of one as a
- * negative amount, or a deposit kept), which `paymentMonths` files into the business's months. A deposit held is the guest's, not earnings. SQL reads
+ * negative amount, or a deposit kept or never owed back), which `paymentMonths` files into the business's months. A deposit held is the guest's, not earnings. SQL reads
  * a day wider either side of the year, on the payment's own time so its tenant index serves it.
  */
 export function paymentMonthsQuery(organization: string | { sql: string }, year: number): BatchQuery {
   const org = typeof organization === 'string' ? '?' : organization.sql
   const orgParams = typeof organization === 'string' ? [organization] : []
   return { query: `SELECT at, day, currency, SUM(paid) AS paid, SUM(refunded) AS refunded, SUM(fees) AS fees FROM (
-      SELECT ${quarterHourSql('p.created_at')} AS at, NULL AS day, p.currency, p.captured_amount AS paid, p.refunded_amount AS refunded, ${PAYMENT_FEES_SQL} AS fees
+      SELECT ${quarterHourSql('p.created_at')} AS at, NULL AS day, p.currency, ${earnedSql('p')} AS paid, ${earnedRefundedSql('p')} AS refunded, ${PAYMENT_FEES_SQL} AS fees
         FROM payments p WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ?
       UNION ALL
       SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0), 0
-        FROM offline_payments WHERE organization_id = ${org} AND purpose IN ('payment', 'deposit_withheld') AND paid_on >= ? AND paid_on < ?
+        FROM offline_payments WHERE organization_id = ${org} AND purpose IN ('payment', 'deposit_withheld', 'deposit_nonrefundable') AND paid_on >= ? AND paid_on < ?
     ) GROUP BY 1, 2, 3`,
   params: [...orgParams, `${year - 1}-12-31T00:00:00.000Z`, `${year + 1}-01-02T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }

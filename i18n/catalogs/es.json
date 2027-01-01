@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "Usar las cuotas completas del contrato",
   "cms.rent_month_to_month": "Mes a mes",
   "cms.rent_end_collection": "Finalizar el cobro del alquiler",
-  "cms.rent_end_collection_help": "Se detendrán las próximas cuotas y los pagos automáticos. El saldo ya vencido seguirá pendiente en el contrato.",
+  "cms.rent_end_collection_help": "Se detendrán las próximas cuotas y los pagos automáticos. El saldo ya vencido seguirá pendiente en el contrato. La solicitud de pago que tu huésped no haya pagado se cancelará.",
   "cms.rent_calendar_block_ends": "Fin del bloqueo en el calendario",
   "cms.rent_first_full_due_date": "Fecha de la primera cuota completa",
   "cms.rent_last_full_due_date": "Fecha de la última cuota completa",

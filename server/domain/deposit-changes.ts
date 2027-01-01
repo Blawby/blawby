@@ -79,7 +79,7 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   // Money already held is kept with a reason the guest reads on their statement, never by changing the terms it was paid under.
   if (Math.min(nonrefundable ?? 0, received) > Math.min(before?.deposit_nonrefundable_minor ?? 0, received)) fail(409, 'DEPOSIT_HELD', 'The guest already paid this deposit as refundable. To keep part of it, record what you kept and why.', 'deposit_nonrefundable_minor')
   const changes = booking.deposit_minor !== depositMinor || booking.deposit_nonrefundable_minor !== nonrefundable
-  if (changes) await refuseOpenRequest(db, env, actor.organizationId, bookingId)
+  if (changes) await refuseOpenRequest(db, actor.organizationId, bookingId)
   const at = [actor.organizationId, bookingId]
   const queries: BatchQuery[] = [
     ...changes ? [requestClosedQuery(actor.organizationId, bookingId)] : [],
@@ -151,7 +151,7 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
   if (earlier) return earlier
   if (kind === 'returned' && booking.disputed) refuse('DEPOSIT_DISPUTED', 'Wait until the payment dispute is resolved before returning this deposit.')
 
-  if (kind === 'received') await refuseOpenRequest(db, env, actor.organizationId, bookingId)
+  if (kind === 'received') await refuseOpenRequest(db, actor.organizationId, bookingId)
 
   const id = crypto.randomUUID()
   const now = new Date().toISOString()
@@ -189,7 +189,7 @@ export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor
   const removable = `method <> '${BLAWBY_PAYMENT}' AND (purpose <> 'deposit' OR amount_minor < 0 OR ${coversWhatLeft(`(${depositReceivedSql('?', '?')} - amount_minor)`, '(SELECT deposit_nonrefundable_minor FROM bookings WHERE organization_id = ? AND id = ?)')})`
   const covered = [...at, ...at, ...at, ...at, ...at, ...at]
   const receipt = await queryFirst(db, "SELECT 1 FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND method <> ?", [...at, entryId, BLAWBY_PAYMENT])
-  if (receipt) await refuseOpenRequest(db, env, actor.organizationId, bookingId)
+  if (receipt) await refuseOpenRequest(db, actor.organizationId, bookingId)
   const queries: BatchQuery[] = [
     {
       query: `DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN ${ENTRY_PURPOSES} AND ${removable}`,

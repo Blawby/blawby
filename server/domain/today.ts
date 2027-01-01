@@ -590,7 +590,7 @@ async function presentToday(
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
     const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now, dues)
-    const asked = moneyRequested(row, now)
+    const asked = moneyRequested(row)
     const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
     // Rent's line is its period; every other card's line already ends in the amount.
     const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })

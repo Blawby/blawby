@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "계약서의 전액 분할 납부 사용",
   "cms.rent_month_to_month": "월 단위 임대",
   "cms.rent_end_collection": "임대료 수금 종료",
-  "cms.rent_end_collection_help": "향후 분할 청구와 자동 결제를 중지합니다. 이미 납부 기한이 된 잔액은 임대 계약에 남습니다.",
+  "cms.rent_end_collection_help": "향후 분할 청구와 자동 결제를 중지합니다. 이미 납부 기한이 된 잔액은 임대 계약에 남습니다. 게스트가 아직 결제하지 않은 결제 요청은 취소됩니다.",
   "cms.rent_calendar_block_ends": "캘린더 차단 종료",
   "cms.rent_first_full_due_date": "첫 전액 임대료 납부일",
   "cms.rent_last_full_due_date": "마지막 전액 임대료 납부일",

@@ -12,7 +12,7 @@ import { captureBalanceJson, depositPart, paymentApplicationFee, paymentFeeMode,
 import { quotePaymentsBillingFx } from './fx'
 import { executeRefund, requirePayment, type Payment } from './index'
 import { visitRefundRowKey } from './visit-refund'
-import { depositTaskQuery, MONEY_REQUEST_MESSAGE, moneyWithRequest, moveInDueOn, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, type MoneyRequestRefusal, stayDues, stayMoney, stayMoneyQuery, stayMoneyTaskQueries, ledgerStay, depositDue, type StayMoneyFacts } from '~/server/domain/unpaid'
+import { depositTaskQuery, MONEY_REQUEST_MESSAGE, moneyWithRequest, moveInDueOn, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, moneyRequestOpenSql, OPEN_REQUEST_INVOICE_SQL, type MoneyRequestRefusal, stayDues, stayMoney, stayMoneyQuery, stayMoneyTaskQueries, ledgerStay, depositDue, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentStateFrom, rentBooking, rentBookingQuery, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings, type RequestedCover } from '~/server/domain/rent-settings'
 import { depositPaidQueries, depositReceivedSql } from '~/server/domain/deposits'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -40,8 +40,6 @@ const openRentForMonths = `${openRentLink} AND EXISTS (SELECT 1 FROM json_each(?
   WHERE month.value = json_extract(price_snapshot_json,'$.installment.period_start')
      OR month.value IN (SELECT CASE coalesce(json_extract(covered.value,'$.kind'),'rent') WHEN 'rent' THEN coalesce(json_extract(covered.value,'$.period_start'),'') ELSE json_extract(covered.value,'$.kind') END
        FROM json_each(price_snapshot_json,'$.request.covers') AS covered))`
-/** A request for money the guest has not paid. It names no month of its own. */
-const openRequest = `${openRentLink} AND json_extract(price_snapshot_json,'$.installment.period_start') IS NULL`
 
 export const openStayRentInvoiceSql = (booking: string) => `EXISTS (SELECT 1 FROM payments WHERE
   organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${openRentLink})`
@@ -60,7 +58,7 @@ type RentInvoiceInput = { organizationId: string; bookingId: string; allowFuture
 
 const longDate = (day: string) => formatCalendarDate(day, 'en', { month: 'long', day: 'numeric', year: 'numeric' })
 /** What a request collects that another could collect too; a one-time charge belongs to its own request alone. */
-const coveredMonths = (covers: Covered) => JSON.stringify(covers.flatMap(due => due.kind === 'fee' ? [] : [due.kind === 'deposit' ? 'deposit' : due.period_start ?? MONEY_REQUEST]))
+const coveredMonths = (covers: Covered) => JSON.stringify(covers.flatMap(due => due.kind === 'fee' ? [] : [due.kind === 'deposit' ? 'deposit' : due.period_start ?? '']))
 /** What the business keeps of a deposit from the day it is paid, which the tenant reads before paying. */
 const nonrefundableNote = (terms: number | null, received: number, currency: CurrencyCode) => (terms ?? 0) > received ? `${formatMinorAmount(terms! - received, currency, 'en')} is nonrefundable` : null
 const coversDeposit = (covers: Covered) => covers.some(due => due.kind === 'deposit')
@@ -85,8 +83,6 @@ export async function openStayRentInvoice(db: DbClient, env: CloudflareEnv, inpu
   return { pay_url: openInvoiceUrl(await rentInvoice(db, env, input)) }
 }
 
-/** A request for money names no month: this is how its open invoice is named to `voidStayRentInvoices`. */
-export const MONEY_REQUEST = ''
 
 /** The stay as a request for `amountMinor` collects it: one amount for no one month, payable today, or with the deposit in it from the day the stay starts. */
 async function requestState(db: DbClient, organizationId: string, bookingId: string, now: Date, { amountMinor, covers, read }: { amountMinor: number; covers: Covered; read?: { booking: RentBooking; stay: StayMoneyFacts } }) {
@@ -143,7 +139,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
     AND json_extract(price_snapshot_json,'$.installment.period_start') IS ? ${authorization ? "AND json_extract(price_snapshot_json,'$.autopay_session_id')=?" : ''}`,
   [organizationId, bookingId, periodStart, ...(authorization ? [authorization.sessionId] : [])])
   // A request repeated under its key is the same invoice at Stripe; once the amount, the guest or the reservation has changed it is a new one.
-  let id = own?.id ?? (request?.key ? await creationRequestHash([organizationId, bookingId, request.key, amount, lines, email, booking.guest_name, booking.version, booking.rent_settings_json, money.paid_minor]) : crypto.randomUUID())
+  let id = own?.id ?? (request?.key ? await creationRequestHash([organizationId, bookingId, request.key, amount, lines, email, booking.guest_name, booking.version, authorization?.sessionId ?? booking.rent_settings_json, money.paid_minor]) : crypto.randomUUID())
   let invoice: Stripe.Invoice
   const arm = async (draft: Stripe.Invoice) => {
     if (draft.status !== 'draft' || draft.auto_advance) return draft
@@ -197,7 +193,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
     const stamp = now.toISOString()
     const queries: BatchQuery[] = [
       receiptsAre(organizationId, bookingId, money.payments),
-      ...request ? [requestClosedQuery(organizationId, bookingId, null, authorization?.sessionId)] : [],
+      ...request && !authorization ? [requestClosedQuery(organizationId, bookingId)] : [],
       { query: `INSERT INTO payments (id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,price_snapshot_json,created_at,updated_at)
          SELECT ?,?,?,?,?,'booking',?,?,?,?,?,?,?
          WHERE NOT EXISTS (SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${openRentForMonths})
@@ -215,7 +211,7 @@ async function rentInvoice(db: DbClient, env: CloudflareEnv, input: RentInvoiceI
       commit: async () => { await (request?.commit && url ? request.commit(url, queries) : executeBatch(db, queries, { operation: 'Open rent payment' })) },
       committed: { query: 'SELECT 1 FROM payments WHERE id=?', params: [id] }, db,
       undo: () => status === 'draft' ? stripe.invoices.del(invoiceId, {}, account) : stripe.invoices.voidInvoice(invoiceId, {}, account),
-      retire: async () => { for (const open of replaced) await closeReplacedRent(db, env, organizationId, open) },
+      retire: async () => { for (const open of replaced) await closeReplacedRent(db, env, organizationId, open, NOT_SENT) },
     })
   }
   return authorization ? arm(invoice) : invoice
@@ -259,39 +255,27 @@ const REQUEST_OPEN = 'MONEY_REQUEST_OPEN'
 export const requestOpened = (error: unknown) => error instanceof Error && error.message.includes(REQUEST_OPEN)
 export const requestStillOpen = (cause?: unknown) => new HTTPError({ statusCode: 409, message: 'You already sent a payment request for this stay. Cancel it, make your change, then send a new one.', data: { code: REQUEST_OPEN, field: 'booking_id' }, cause })
 
-/**
- * Whether a request for money is open: the guest has its invoice, a charge is
- * scheduled on the payment method they saved, or they have yet to save one.
- * `receipt` narrows it to a request whose rent was worked out from what was
- * received for that month or an earlier one; '' is a receipt for no one month.
- */
-const requestOpenSql = (booking: string) => {
-  const counts = (covers: string) => `(? IS NULL OR EXISTS (SELECT 1 FROM json_each(${covers}) line WHERE coalesce(json_extract(line.value,'$.kind'),'rent')='rent' AND coalesce(json_extract(line.value,'$.period_start'),'9999')>=?))`
-  return `(EXISTS (SELECT 1 FROM payments WHERE organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${openRequest} AND ${counts("price_snapshot_json,'$.request.covers'")})
-    OR (json_extract(${booking}.rent_settings_json,'$.autopay.requested_minor')>0 AND json_extract(${booking}.rent_settings_json,'$.autopay.activated_at') IS NULL
-      AND json_extract(${booking}.rent_settings_json,'$.autopay.session_id') IS NOT ? AND ${counts(`${booking}.rent_settings_json,'$.autopay.requested_covers'`)}))`
-}
-const requestOpenParams = (receipt: string | null, session: string | null) => [receipt, receipt, session, receipt, receipt]
+/** The stay's open request for money. `receipt` narrows it to one asking for rent that money received for that month or a later one pays; '' is money for no one month. */
+const openRequestQuery = (organizationId: string, bookingId: string, receipt: string | null = null): BatchQuery => ({
+  query: `SELECT 1 FROM bookings b WHERE b.organization_id=? AND b.id=? AND ${moneyRequestOpenSql('b')}
+    AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(coalesce((SELECT json_extract(price_snapshot_json,'$.request.covers') FROM payments WHERE organization_id=b.organization_id AND subject_id=b.id AND ${OPEN_REQUEST_INVOICE_SQL}),
+      json_extract(b.rent_settings_json,'$.autopay.requested_covers'))) line WHERE coalesce(json_extract(line.value,'$.kind'),'rent')='rent' AND coalesce(json_extract(line.value,'$.period_start'),'9999')>=?))`,
+  params: [organizationId, bookingId, receipt, receipt] })
 
-/** Stops a write to what a sent request is made of while that request is open. `session` is the invitation the write itself answers or replaces. */
-export function requestClosedQuery(organizationId: string, bookingId: string, receipt: string | null = null, session: string | null = null): BatchQuery {
-  return { query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id=? AND b.id=? AND ${requestOpenSql('b')}) THEN json_extract('{}', '${REQUEST_OPEN}') ELSE 1 END`,
-    params: [organizationId, bookingId, ...requestOpenParams(receipt, session)] }
+/** Stops a write to what a sent request is made of while that request is open. */
+export function requestClosedQuery(organizationId: string, bookingId: string, receipt: string | null = null): BatchQuery {
+  const { query, params } = openRequestQuery(organizationId, bookingId, receipt)
+  return { query: `SELECT CASE WHEN EXISTS (${query}) THEN json_extract('{}', '${REQUEST_OPEN}') ELSE 1 END`, params }
 }
 
-/**
- * Refuses, before anything is written, a change to what an open request is made of: a sent request never changes.
- * A page to save a payment method closes at Stripe after a day; one Stripe has closed is forgotten, and this returns true.
- */
-export async function refuseOpenRequest(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, bookingId: string, receipt: string | null = null): Promise<boolean> {
-  const open = await queryFirst<{ rent_settings_json: string | null }>(db, `SELECT b.rent_settings_json FROM bookings b WHERE b.organization_id=? AND b.id=? AND ${requestOpenSql('b')}`, [organizationId, bookingId, ...requestOpenParams(receipt, null)])
-  if (!open) return false
-  const { autopay } = rentSettings(open.rent_settings_json)
-  if (!autopay?.requested_minor || autopay.activated_at || autopay.stopping_at) throw requestStillOpen()
-  const session = await paymentsStripe(env, autopay.livemode).checkout.sessions.retrieve(autopay.session_id, {}, { stripeAccount: autopay.stripe_account_id })
-  if (session.status !== 'expired') throw requestStillOpen()
-  await forgetEnrollment(db, organizationId, bookingId, autopay.session_id)
-  return true
+export async function hasOpenRequest(db: DbClient, organizationId: string, bookingId: string, receipt: string | null = null) {
+  const { query, params } = openRequestQuery(organizationId, bookingId, receipt)
+  return await queryFirst(db, query, params) !== null
+}
+
+/** Refuses, before anything is written, a change to what an open request is made of: a sent request never changes. */
+export async function refuseOpenRequest(db: DbClient, organizationId: string, bookingId: string, receipt: string | null = null) {
+  if (await hasOpenRequest(db, organizationId, bookingId, receipt)) throw requestStillOpen()
 }
 
 /**
@@ -300,20 +284,20 @@ export async function refuseOpenRequest(db: DbClient, env: Parameters<typeof pay
  * Cancelling again finishes what Stripe refused.
  */
 export async function cancelMoneyRequest(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, paymentId?: string) {
-  const booking = await rentBooking(db, organizationId, bookingId)
+  const [booking, requested, rows] = await Promise.all([rentBooking(db, organizationId, bookingId), !paymentId && hasOpenRequest(db, organizationId, bookingId),
+    queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments WHERE organization_id=? AND subject_id=? AND ${paymentId ? `${openRentLink} AND id=?` : OPEN_REQUEST_INVOICE_SQL}`,
+      [organizationId, bookingId, ...(paymentId ? [paymentId] : [])])])
+  if (!rows.length && !requested) throw new HTTPError({ statusCode: 409, message: 'This request was already paid or cancelled. Reload the reservation.' })
   const { autopay } = rentSettings(booking?.rent_settings_json ?? null)
-  const rows = await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments WHERE organization_id=? AND subject_id=? AND ${paymentId ? `${openRentLink} AND id=?` : openRequest}`,
-    [organizationId, bookingId, ...(paymentId ? [paymentId] : [])])
-  const unanswered = !paymentId && autopay?.requested_minor && !autopay.activated_at
-  if (!rows.length && !unanswered) throw new HTTPError({ statusCode: 409, message: 'This request was already paid or cancelled. Reload the reservation.' })
   const open = await openRentAtStripe(env, rows)
   const authorized = ({ row }: OpenRent) => {
     const { autopay_session_id: session, request } = JSON.parse(row.price_snapshot_json) as RentSnapshot
     return Boolean(request && session && session === autopay?.session_id)
   }
-  // Ending the authorization closes what it scheduled.
-  if (unanswered || open.some(authorized)) await stopRentAutopay(db, env, organizationId, bookingId)
+  // Ending the authorization closes what it scheduled. A request with no invoice yet is the authorization alone.
+  const { paying } = !rows.length || open.some(authorized) ? await stopRentAutopay(db, env, organizationId, bookingId) : { paying: [] }
   for (const entry of open) if (!authorized(entry)) await closeReplacedRent(db, env, organizationId, entry)
+  if (paying.length) throw justPaid(paying, ' The request was not cancelled. Automatic rent payments are off.')
   await refreshRentAutopay(db, env, organizationId, bookingId, null)
   return { money_requested: false }
 }
@@ -384,12 +368,12 @@ export async function rentReminderPayment(db: DbClient, env: CloudflareEnv, inpu
   return { pay_url: invoice.hosted_invoice_url, amount_minor: invoice.amount_remaining }
 }
 
-/** Retire the payable invoice before the ledger changes underneath it. */
+/** Retire the payable invoice before the ledger changes underneath it. Returns those of `sessionId` the guest is paying, which stay for that payment. */
 export async function voidStayRentInvoices(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, bookingId: string, periodStart: string | null, sessionId: string | null = null) {
   const rows = await queryAll<OpenRentRow>(db,
     `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
      WHERE organization_id=? AND subject_id=? AND ${openRentLink}
-       AND (? IS NULL OR coalesce(json_extract(price_snapshot_json, '$.installment.period_start'), '${MONEY_REQUEST}')=?)
+       AND (? IS NULL OR json_extract(price_snapshot_json, '$.installment.period_start')=?)
        AND (? IS NULL OR json_extract(price_snapshot_json, '$.autopay_session_id')=?)
      ORDER BY json_extract(price_snapshot_json, '$.installment.period_start') DESC`,
     [organizationId, bookingId, periodStart, periodStart, sessionId, sessionId])
@@ -397,6 +381,7 @@ export async function voidStayRentInvoices(db: DbClient, env: Parameters<typeof 
   // Stripe does not void an invoice with a payment under way (https://docs.stripe.com/invoicing/partial-payments). When autopay stops, its row waits for that payment's event.
   if (sessionId === null && open.some(entry => entry.settling)) throw paymentProcessing()
   for (const entry of open) if (!entry.settling) await closeReplacedRent(db, env, organizationId, entry)
+  return open.filter(entry => entry.settling)
 }
 
 /**
@@ -410,10 +395,22 @@ export async function rentReplacedByReceipt(db: DbClient, env: CloudflareEnv, or
   [organizationId, bookingId, until, until, periodStart]))
 }
 
-/** Every open rent or request invoice of a stay about to be cancelled. Refused, with nothing changed, while the guest is paying any of them. */
+/** Every open rent or request invoice of a stay. */
+const stayRentRows = (db: DbClient, organizationId: string, bookingId: string) => queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
+  WHERE organization_id=? AND subject_id=? AND ${openRentLink} ORDER BY created_at, id`, [organizationId, bookingId])
+
+/** Every open rent or request invoice of a stay about to be cancelled, or whose rent is ending. Refused, with nothing changed, while the guest is paying any of them. */
 export async function openStayRent(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string): Promise<OpenRent[]> {
-  return openRentAtStripe(env, await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
-    WHERE organization_id=? AND subject_id=? AND ${openRentLink} ORDER BY created_at, id`, [organizationId, bookingId]))
+  return openRentAtStripe(env, await stayRentRows(db, organizationId, bookingId))
+}
+
+/** Closes what a cancelled stay's guest could still pay, and the authorization to charge them. A payment that started meanwhile is returned as it is recorded (recordInstallmentPayment). */
+export async function closeCancelledStayRent(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string) {
+  await stopRentAutopay(db, env, organizationId, bookingId)
+  const open = await Promise.all((await stayRentRows(db, organizationId, bookingId)).map(row => rentAtStripe(env, row)))
+  for (const entry of open) if (!entry.settling) await closeReplacedRent(db, env, organizationId, entry, LATE_PAYMENT)
+  const paying = open.filter(entry => entry.settling)
+  if (paying.length) throw justPaid(paying, LATE_PAYMENT)
 }
 
 type OpenRentRow = Pick<Payment, 'id' | 'livemode' | 'stripe_account_id' | 'price_snapshot_json'>
@@ -441,25 +438,47 @@ async function openRentAtStripe(env: Parameters<typeof paymentsStripe>[0], rows:
 const replaceableRent = async (db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, months: string) => openRentAtStripe(env, await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
   WHERE organization_id=? AND subject_id=? AND ${openRentForMonths} AND json_extract(price_snapshot_json,'$.installment.period_start') IS NOT NULL ORDER BY created_at, id`, [organizationId, bookingId, months]))
 
-/** Runs what Stripe must follow once a change is saved. What it could not close keeps its row, which the stay's payments show with its cancel action. */
-export async function followSavedChange<T>(follow: () => Promise<T>): Promise<T> {
-  try {
-    return await follow()
-  } catch (error) {
-    throw new HTTPError({ statusCode: 409, message: 'Your change was saved, but an earlier payment is still open at Stripe. Reload the reservation, then cancel it from this stay’s payments.', data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true }, cause: error })
+/** What Stripe must follow once a change is saved, each with what is true while it has not. */
+type FollowUp = [failed: string, follow: () => Promise<unknown>]
+export const RENT_STILL_OPEN = 'An earlier payment is still open at Stripe. Reload the reservation, then cancel it from this stay’s payments.'
+
+/** Runs each once a change is saved, and says which failed. An invoice Stripe did not close keeps its row, which the stay's payments show with its cancel action. */
+export async function followSavedChange(steps: FollowUp[], saved = 'Your change was saved.') {
+  const failures: { told: string; error: unknown }[] = []
+  for (const [failed, follow] of steps) {
+    try {
+      await follow()
+    } catch (error) {
+      failures.push({ told: error instanceof HTTPError ? error.message : failed, error })
+    }
   }
+  if (!failures.length) return
+  throw new HTTPError({ statusCode: 409, message: [saved, ...failures.map(failure => failure.told)].join(' '),
+    data: { code: failures.some(failure => failure.told === RENT_STILL_OPEN) ? 'PAYMENT_STILL_OPEN' : 'PAYMENT_FOLLOW_UP_FAILED', field: 'payment_id', committed: true },
+    cause: failures.length === 1 ? failures[0]!.error : new AggregateError(failures.map(failure => failure.error), 'More than one change did not reach Stripe') })
 }
 
 export async function closeReplacedRents(db: DbClient, env: CloudflareEnv, organizationId: string, replaced: OpenRent[]) {
   for (const open of replaced) await closeReplacedRent(db, env, organizationId, open)
 }
 
-async function closeReplacedRent(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, { row, invoice }: OpenRent) {
-  await retireReplacedRent(env, { row, invoice })
+async function closeReplacedRent(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, { row, invoice }: OpenRent, unless = '') {
+  await retireReplacedRent(env, { row, invoice }, unless)
   await forgetRent(db, organizationId, row)
 }
 
-async function retireReplacedRent(env: Parameters<typeof paymentsStripe>[0], { row, invoice }: OpenRent) {
+const LATE_PAYMENT = ' We return the payment when it arrives. A deposit in it stays held for you to return.'
+const NOT_SENT = ' No new request was sent.'
+/** The guest paid before it could be closed. `then` is what that means for what the host was doing. */
+const justPaid = (paid: OpenRent[], then: string, cause?: unknown) => {
+  const labels = paid.flatMap(({ row }) => {
+    const { request, installment: { period_start: start, period_end: end } } = JSON.parse(row.price_snapshot_json) as RentSnapshot
+    return request?.covers.map(due => due.label) ?? (start && end ? [rentLabel(start, end)] : [])
+  })
+  return new HTTPError({ statusCode: 409, message: `The guest has just paid: ${labels.join(', ')}.${then}`, cause })
+}
+
+async function retireReplacedRent(env: Parameters<typeof paymentsStripe>[0], { row, invoice }: OpenRent, unless: string) {
   const { invoices } = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
   try {
@@ -467,9 +486,7 @@ async function retireReplacedRent(env: Parameters<typeof paymentsStripe>[0], { r
     else if (invoice.status !== 'void') await invoices.voidInvoice(invoice.id, {}, account)
   } catch (error) {
     if (!(await rentAtStripe(env, row)).settling) throw error
-    const { request, installment: { period_start: start, period_end: end } } = JSON.parse(row.price_snapshot_json) as RentSnapshot
-    const paid = request?.covers.map(due => due.label) ?? (start && end ? [rentLabel(start, end)] : [])
-    throw new HTTPError({ statusCode: 409, message: `The guest has just paid: ${paid.join(', ')}. No new request was sent.`, cause: error })
+    throw justPaid([{ row, invoice }], unless, error)
   }
 }
 
@@ -783,12 +800,12 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
 }
 
 /** Refuses, before a receipt is saved, one for a month of a stay paid at checkout whose debit Stripe is still processing. */
-export async function refuseProcessingInstallments(env: CloudflareEnv, payment: Payment, bookingId: string, months: string[]): Promise<void> {
+export async function refuseProcessingInstallments(env: CloudflareEnv, payment: Payment, bookingId: string, months?: string[]): Promise<void> {
   if (!checkoutPlan(payment)) return
   const stripe = paymentsStripe(env, Boolean(payment.livemode))
   const account = { stripeAccount: payment.stripe_account_id }
   for await (const { id, metadata } of stripe.invoices.list({ customer: await buyerCustomer(env.DB, payment), status: 'open', limit: 100 }, account)) {
-    if (metadata?.[BOOKING_KEY] !== bookingId || !months.includes(metadata.blawby_period_start ?? '')) continue
+    if (metadata?.[BOOKING_KEY] !== bookingId || (months && !months.includes(metadata.blawby_period_start ?? ''))) continue
     if (rentInvoiceProcessing(await stripe.invoices.retrieve(id, { expand: ['payments.data.payment.payment_intent'] }, account))) {
       throw new HTTPError({ statusCode: 409, message: 'The guest’s payment is processing. Wait for it, then reload the reservation and try again.' })
     }
@@ -972,15 +989,13 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
   const authorizedTotal = ongoing ? 'ongoing' : String(total)
   const { autopay } = settings
   if (autopay && !autopay.activated_at && (autopay.stripe_account_id !== stripeAccount || autopay.livemode !== livemode)) throw new HTTPError({ statusCode: 409, message: 'Stop the previous invitation before changing payment accounts.' })
+  await refuseOpenRequest(db, organizationId, bookingId)
   const old = await pendingEnrollment(env, autopay)
   if (autopay?.activated_at) throw new HTTPError({ statusCode: 409, message: 'Automatic rent payments are already on.' })
-  if (!input.request && (autopay?.requested_minor && old?.status === 'open' || await queryFirst(db, `SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${openRequest}`, [organizationId, bookingId]))) {
-    throw new HTTPError({ statusCode: 409, message: 'The guest has not paid the money you requested yet. Invite them to set up autopay once they have.' })
-  }
   const months = input.request ? coveredMonths(input.request.covers) : '[]'
   const replaced = input.request ? await replaceableRent(db, env, organizationId, bookingId, months) : []
   // The same invitation is sent again while its page is open; each request for money has a page of its own.
-  let session = old?.status === 'open' && !input.request && !autopay?.requested_minor && autopay?.period_start === periodStart
+  let session = old?.status === 'open' && !input.request && autopay?.period_start === periodStart
     && old.metadata?.blawby_maximum_minor === String(maximum) && old.metadata.blawby_total_minor === authorizedTotal ? old : null
   // The same invitation is the same page at Stripe; once what it authorizes has changed it is another.
   const scope = `rent-autopay:${await creationRequestHash([organizationId, bookingId, idempotencyKey, requestMinor, maximum, authorizedTotal, email, booking.guest_name, booking.version, booking.rent_settings_json])}`
@@ -1019,7 +1034,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
     await replacePayPage({ db, committed: enrolled,
       commit: () => invite(moveInPageUrl(env, bookingId, id), [
         receiptsAre(organizationId, bookingId, state.money.payments),
-        requestClosedQuery(organizationId, bookingId, null, superseded?.session_id),
+        requestClosedQuery(organizationId, bookingId),
         mustExist(`SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${openRentForMonths})`, [organizationId, bookingId, months]),
         rentSettingQuery({ organizationId, bookingId, version: booking.version, key: 'autopay', expectedSession: superseded ? null : autopay?.session_id ?? null,
           value: { session_id: id, stripe_account_id: stripeAccount, livemode, period_start: periodStart,
@@ -1028,7 +1043,7 @@ export async function inviteRentAutopay(db: DbClient, env: CloudflareEnv, input:
         ...(input.request && depositPart({ request: input.request }) ? [depositStillOwed(organizationId, bookingId, depositPart({ request: input.request }))] : []),
       ]),
       retire: async () => {
-        for (const open of replaced) await closeReplacedRent(db, env, organizationId, open)
+        for (const open of replaced) await closeReplacedRent(db, env, organizationId, open, NOT_SENT)
         // An open page still asks for what the lease owed when it was sent.
         if (superseded) await closeEnrollment(db, env, organizationId, bookingId, superseded, old)
       } })
@@ -1090,8 +1105,7 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
     await sendPaymentPage(db, env, { ...page, actorUserId: message.author_user_id ?? undefined, body: message.body })
     return result(amountMinor, covers, !payment || Boolean((JSON.parse(payment.price_snapshot_json) as RentSnapshot).autopay_session_id))
   }
-  // A request whose page Stripe has closed is forgotten, and the stay read again without it.
-  if (await refuseOpenRequest(db, env, organizationId, bookingId)) return sendMoneyRequest(db, env, input)
+  await refuseOpenRequest(db, organizationId, bookingId)
 
   // Everything that can refuse the request is asked before anything is closed or created.
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, now)
@@ -1220,13 +1234,13 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
     || (session.metadata?.blawby_rent_schedule ?? 'null') !== JSON.stringify(state.settings.rent_schedule ?? null)
     || session.metadata?.blawby_first_due !== state.periods.find(period => period.period_start === enrollment.period_start)?.due_on
     || due.some(period => period.amount_minor > max) || (!ongoing && due.reduce((sum, period) => sum + period.amount_minor, 0) > total)) {
-    throw new Error('The future rent differs from the amount or schedule the tenant authorized')
+    throw new HTTPError({ statusCode: 409, message: 'The future rent differs from the amount or schedule the tenant authorized.' })
   }
   if (charge) await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { key: enrollment.requested_key, amountMinor: charge, covers, read: { booking: state.booking, stay: state.stay } } },
     { ...authorization, maxMinor: charge, expectedMinor: charge, expectedDate: '' })
   // The months an open request covers wait for it, and any the guest is paying through a link they had.
   const awaited = new Set<string | null>()
-  for (const row of await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments WHERE organization_id=? AND subject_id=? AND ${openRentLink} ORDER BY created_at, id`, [organizationId, bookingId])) {
+  for (const row of await stayRentRows(db, organizationId, bookingId)) {
     const { autopay_session_id: authorized, request, installment } = JSON.parse(row.price_snapshot_json) as RentSnapshot
     if (request || (authorized !== session.id && (await rentAtStripe(env, row)).settling)) for (const month of request?.covers.filter(line => line.period_start) ?? [installment]) awaited.add(month.period_start)
   }
@@ -1236,25 +1250,32 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
   }
   if (!enrollment.activated_at) {
     await writeRentSetting(db, { organizationId, bookingId, version: state.booking.version, key: 'autopay', expectedSession: session.id,
-      value: { ...enrollment, activated_at: new Date().toISOString() } })
+      value: { ...enrollment, failure: undefined, activated_at: new Date().toISOString() } })
     // Stripe may have collected the request already: what it left of a later month is scheduled now that authorization stands.
     if (charge) await refreshRentAutopay(db, env, organizationId, bookingId, null)
   }
 }
 
-export async function stopRentAutopay(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, bookingId: string) {
+/** Keeps why a saved payment method could not be charged where the host reads it: with the request, or the invitation, it was saved for. */
+export function rentActivationFailed(db: DbClient, organizationId: string, session: Stripe.Checkout.Session, error: unknown) {
+  const reason = error instanceof HTTPError ? error.message : 'We couldn’t schedule the payment the guest approved.'
+  return execute(db, `UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.autopay.failure',?) WHERE organization_id=? AND id=?
+    AND json_extract(rent_settings_json,'$.autopay.session_id')=? AND json_extract(rent_settings_json,'$.autopay.activated_at') IS NULL`, [reason, organizationId, session.metadata?.[BOOKING_KEY] ?? '', session.id])
+}
+
+export async function stopRentAutopay(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, bookingId: string): Promise<{ autopay_enabled: false; paying: OpenRent[] }> {
   const booking = await rentBooking(db, organizationId, bookingId)
   const enrollment = booking ? rentSettings(booking.rent_settings_json).autopay : undefined
-  if (!booking || !enrollment) return { autopay_enabled: false }
+  if (!booking || !enrollment) return { autopay_enabled: false, paying: [] }
   await execute(db, "UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.autopay.stopping_at',?) WHERE organization_id=? AND id=? AND json_extract(rent_settings_json,'$.autopay.session_id')=?",
     [enrollment.stopping_at ?? new Date().toISOString(), organizationId, bookingId, enrollment.session_id])
   const stripe = paymentsStripe(env, enrollment.livemode)
   const account = { stripeAccount: enrollment.stripe_account_id }
   const session = await stripe.checkout.sessions.retrieve(enrollment.session_id, {}, account)
   if (session.status === 'open') await stripe.checkout.sessions.expire(session.id, {}, account)
-  await voidStayRentInvoices(db, env, organizationId, bookingId, null, session.id)
+  const paying = await voidStayRentInvoices(db, env, organizationId, bookingId, null, session.id)
   await forgetEnrollment(db, organizationId, bookingId, session.id)
-  return { autopay_enabled: false }
+  return { autopay_enabled: false, paying }
 }
 
 /** Withdraws an invitation the tenant has not answered, before the lease it was for changes. */

@@ -1191,7 +1191,7 @@
   "cms.rent_full_installments": "契約どおりの満額で支払う",
   "cms.rent_month_to_month": "月ごとの賃貸",
   "cms.rent_end_collection": "家賃の徴収を終了",
-  "cms.rent_end_collection_help": "今後の分割請求と自動支払いを停止します。すでに支払期日を迎えた残高は契約に残ります。",
+  "cms.rent_end_collection_help": "今後の分割請求と自動支払いを停止します。すでに支払期日を迎えた残高は契約に残ります。ゲストがまだ支払っていない支払いリクエストはキャンセルされます。",
   "cms.rent_calendar_block_ends": "カレンダーの確保期間の終了",
   "cms.rent_first_full_due_date": "初回の満額家賃の支払日",
   "cms.rent_last_full_due_date": "最終回の満額家賃の支払日",

@@ -62,6 +62,11 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     const seller = (await stripe.accounts.list({ limit: 100 })).data.find(account => account.charges_enabled && account.capabilities?.card_payments === 'active')
     expect(seller, 'the Stripe sandbox has a connected account that can take charges').toBeTruthy()
     const account = { stripeAccount: seller!.id }
+    const deliver = (event: unknown) => {
+      const payload = JSON.stringify(event)
+      return page.request.post('/api/stripe/payments/webhook', { data: payload, headers: { 'content-type': 'application/json',
+        'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
+    }
     const payAndDeliverInvoice = async (invoice: Stripe.Invoice) => {
       expect(invoice.livemode).toBe(false)
       const customer = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer!.id
@@ -72,9 +77,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
         paid = (await stripe.events.list({ type: 'invoice.paid', limit: 20 }, account)).data.find(event => (event.data.object as Stripe.Invoice).id === invoice.id)
         return Boolean(paid)
       }, { timeout: 30_000 }).toBe(true)
-      const payload = JSON.stringify({ ...paid!, account: seller!.id })
-      const delivered = await page.request.post('/api/stripe/payments/webhook', { data: payload, headers: { 'content-type': 'application/json',
-        'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_PAYMENTS_WEBHOOK_SECRET! }) } })
+      const delivered = await deliver({ ...paid!, account: seller!.id })
       expect(delivered.status(), await delivered.text()).toBe(200)
     }
     await localSql(baseURL!, `INSERT INTO subscription (id, plan, referenceId, status, seats) VALUES ('${fixture}', 'business', '${tenant.organizationId}', 'active', 1);
@@ -365,6 +368,24 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
         await captureWholePage(tenantPreview, `${directory}/lease-deposit-tenant-costs-${size.width}.png`)
       }
     } finally { await tenantPreview.close() }
+
+    // Stripe reports the tenant saved a payment method it cannot charge: the host reads that, and can still cancel the request.
+    const asked = (await stripe.checkout.sessions.list({ limit: 20, status: 'open' }, account)).data.find(entry => entry.metadata?.blawby_booking_id === bookingId)!
+    const unchargeable = { id: `evt_${crypto.randomUUID()}`, object: 'event', type: 'checkout.session.completed', livemode: false, account: seller!.id, created: Math.floor(Date.now() / 1000), data: { object: { ...asked, status: 'complete' } } }
+    expect((await deliver(unchargeable)).status()).toBe(500)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment?rent_action=history`)
+      const failed = page.getByTestId('catalog-money-request')
+      await expect(failed).toContainText('Payment failed')
+      await expect(failed).toContainText('We couldn’t schedule the payment the guest approved.')
+      await expect(page.getByTestId('catalog-cancel-request')).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-payment-failed-${size.width}.png`)
+    }
+    await page.getByTestId('catalog-cancel-request').getByText('Cancel request', { exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel request', exact: true }).click()
+    await expect(page.getByTestId('catalog-cancel-request')).toHaveCount(0)
+    expect((await stripe.checkout.sessions.retrieve(asked.id, {}, account)).status).toBe('expired')
 
     // The host returns the entire invoice payment before cancelling the reservation.
     await page.goto(paymentPath)

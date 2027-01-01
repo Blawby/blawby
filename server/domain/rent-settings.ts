@@ -24,6 +24,8 @@ export const rentSettingsSchema = z.object({
     livemode: z.boolean(),
     period_start: z.string(),
     activated_at: z.string().optional(),
+    /** Why the payment method the tenant saved is not charged yet, as the host reads it. */
+    failure: z.string().optional(),
     /** The money the invitation asked for with it. */
     requested_minor: z.number().int().positive().optional(),
     /** The key it was requested under, and what it pays toward. */

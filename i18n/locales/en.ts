@@ -5248,7 +5248,7 @@ export default {
     "rent_full_installments": "Use full installments from the lease",
     "rent_month_to_month": "Month-to-month",
     "rent_end_collection": "End rent collection",
-    "rent_end_collection_help": "Stop future rent installments and automatic payments. Any balance that is already due stays on the lease.",
+    "rent_end_collection_help": "Stop future rent installments and automatic payments. Any balance that is already due stays on the lease. A payment request your guest has not paid is cancelled.",
     "rent_calendar_block_ends": "Calendar block ends",
     "rent_first_full_due_date": "First full rent due date",
     "rent_last_full_due_date": "Last full rent due date",

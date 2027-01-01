@@ -405,13 +405,13 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (stay && owing) {
       // Show the open request and its action before the payments that answered earlier requests.
       const day = (at: string) => formatCalendarDate(localDateAt(new Date(at), timezone), locale, { month: 'short', day: 'numeric' })
-      const requested = (id: string, amount: number, to: string, covers: RequestedCover[], state: Pick<CatalogRow, 'note' | 'value_detail'>): CatalogRow => ({ id, avatar: true, avatar_name: stay.guest_name ?? undefined, image_size: 48, image: stay.guest_image_url ?? null,
+      const requested = (id: string, amount: number, to: string, covers: RequestedCover[], { failure, ...state }: Pick<CatalogRow, 'note' | 'value_detail'> & { failure?: string | null }): CatalogRow => ({ id, avatar: true, avatar_name: stay.guest_name ?? undefined, image_size: 48, image: stay.guest_image_url ?? null,
         label: t('you_requested_value_1_from_value_2', { value_1: paymentHistoryMoney(amount, currency, locale), value_2: stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest') }), summary: t(covers.some(line => line.kind === 'deposit') ? 'move_in_costs' : periods ? 'rent' : 'balance'),
-        lines: [...costs(covers) ?? [], `${stay.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()} · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)}`, owing.product_name], ...state, to, open_label: t('review_details') })
+        lines: [...(failure ? [failure] : []), ...costs(covers) ?? [], `${stay.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()} · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)}`, owing.product_name], ...state, to, open_label: t('review_details') })
       // A request for more than rent names each of its lines.
       const costs = (covers: RequestedCover[]) => covers.some(line => line.kind === 'deposit' || line.kind === 'fee') ? covers.map(line => [line.label, formatMinorAmount(line.amount_minor!, currency, locale), line.note].filter(Boolean).join(' · ')) : null
       if (asked && owing.conversation_id) actions.push(requested('money-request', asked.amount_minor, `/dashboard/${org}/messages/${encodeURIComponent(owing.conversation_id)}`, asked.lines,
-        { note: asked.state === 'failed' ? { label: t('payment_failed'), status: 'warning' } : asked.state === 'scheduled' ? { label: t('charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }), status: 'neutral' }
+        { failure: asked.failure, note: asked.state === 'failed' ? { label: t('payment_failed'), status: 'warning' } : asked.state === 'scheduled' ? { label: t('charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }), status: 'neutral' }
           : { label: t('awaiting_payment_since_value_1', { value_1: day(asked.sent_at) }), status: 'warning' } }))
       if (requestOpen) actions.push(cancels('cancel-request', t('cancel_request')))
       else if (asking?.action) actions.push(asking.action)
@@ -442,7 +442,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       }
       if (!settings.rent_schedule?.stopped_on && stay?.monthly_rate_minor && future.length && !settings.autopay?.activated_at && !requestOpen) {
         const setupQuery = { rent_action: 'autopay' }
-        actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), value: settings.autopay && !settings.autopay.requested_minor ? t('rent_autopay_invitation_pending') : undefined,
+        actions.push({ id: 'rent-autopay-invite', label: t('invite_rent_autopay'), ...(settings.autopay?.failure ? { value: t('payment_failed'), summary: settings.autopay.failure } : { value: settings.autopay ? t('rent_autopay_invitation_pending') : undefined }),
           to: paymentAddress(setupQuery), document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...setupQuery, ...bookingOrigin }) } })
       }
       if (autopayOn || settings.autopay && !settings.autopay.requested_minor) actions.push(request('rent-autopay-stop', t('stop_rent_autopay'), { operation: 'stop_autopay' }))

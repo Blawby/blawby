@@ -47,7 +47,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { cancelStay, createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, deleteStayPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, moveStay, readHomeCalendar, recordSessionPayment, deleteStayPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -63,9 +63,9 @@ import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
 import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
-import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
+import { configureRentReminders, endOngoingRent, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { cancelMoneyRequest, inviteRentAutopay, openStayRentInvoice, readRentRequestPage, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
-import { moneyRequest, openInvoicesQuery, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { moneyRequest, moneyRequested, openInvoicesQuery, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
@@ -2206,7 +2206,8 @@ test('a payment that starts while its stay is being cancelled is recorded, and r
   await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
   const { version } = await getStay(db, access, bookingId)
   // The tenant pays after Stripe was asked and before the cancellation is saved.
-  await assert.rejects(cancelStay(racing(db, async () => { invoices.get('in_1')!.processing = true }, 1), env, access, bookingId, { version }), { status: 409, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
+  await assert.rejects(cancelStay(racing(db, async () => { invoices.get('in_1')!.processing = true }, 1), env, access, bookingId, { version }),
+   { message: /^The stay is cancelled\. The guest has just paid: Rent for .*\. We return the payment when it arrives\./, data: { code: 'PAYMENT_FOLLOW_UP_FAILED', field: 'payment_id', committed: true } })
   assert.deepEqual([(await getStay(db, access, bookingId)).status, refunds.length], ['cancelled', 0])
   invoices.get('in_1')!.processing = false
   await pay('in_1')
@@ -2229,6 +2230,98 @@ test('a request whose total the currency cannot charge is refused before the ten
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 200 })
   const sent = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'even', deposit: true })
   assert.deepEqual([sent.amount_minor, sent.autopay_requested], [100200, true])
+ } finally { await runtime.dispose() }
+})
+
+test('money received for a later month cannot pay a month an open request asks for', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, access, months } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await db.prepare('UPDATE bookings SET total_minor=5000000,monthly_rate_minor=1000000 WHERE id=?').bind(bookingId).run()
+  for (const offset of [-2, -1]) await recordStayPayment(db, env, access, bookingId, { idempotency_key: `paid${offset}`, amount_minor: 1000000, method: 'cash', paid_on: day(0), period_start: day(offset) })
+  const { amount_minor, autopay_requested } = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'february', amount_minor: 1000000 })
+  assert.equal(amount_minor, 1000000)
+  const cash = (key: string, amount: number, period_start = day(1)) => recordStayPayment(db, env, access, bookingId, { idempotency_key: key, amount_minor: amount, method: 'cash', paid_on: day(0), period_start })
+  await assert.rejects(cash('march', 2000000), requestOpen)
+  assert.deepEqual(await months(), [1000000, 1000000, 0, 0, 0])
+  // What pays that later month alone changes nothing the request asks for. Taking it back is the same.
+  const { payment } = await cash('march-alone', 1000000)
+  assert.deepEqual(await months(), [1000000, 1000000, 0, 1000000, 0])
+  await assert.rejects(cash('march-again', 1000000), requestOpen)
+  await deleteStayPayment(db, env, access, bookingId, payment.id)
+  assert.deepEqual([await months(), openIn(invoices)], [[1000000, 1000000, 0, 0, 0], autopay_requested ? [] : [['open', 1000000]]])
+ } finally { await runtime.dispose() }
+})
+
+test('a payment the guest approved that cannot be scheduled says why, and stays cancellable for as long as it stops changes', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, authorize, access, card } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'due' })
+  await db.prepare("UPDATE stripe_connected_accounts SET status='restricted',card_payments_status='restricted' WHERE id='ask-account'").run()
+  await assert.rejects(authorize('cs_1'), /Set up payments/)
+  t.mock.timers.tick(3 * 86_400_000)
+  const row = (await readUnpaidRow(db, ORG, bookingId))!
+  assert.deepEqual([moneyRequested(row)!.state, moneyRequested(row)!.failure, moneyRequest(row, true, env).refusal, (await card()).title], ['failed', 'Set up payments to request rent.', 'requested', 'Payment failed'])
+  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 1000 }), requestOpen)
+  // Once the account is ready Stripe's next delivery schedules it, once, for what was approved.
+  await db.prepare("UPDATE stripe_connected_accounts SET status='ready',card_payments_status='active' WHERE id='ask-account'").run()
+  await authorize('cs_1')
+  assert.deepEqual([...invoices.values()].filter(invoice => !invoice.metadata.blawby_period_start).map(invoice => [invoice.amount, invoice.status]), [[300000, 'open']])
+  assert.deepEqual([moneyRequested((await readUnpaidRow(db, ORG, bookingId))!)!.failure, (await rentState(db, ORG, bookingId))!.settings.autopay!.failure], [null, undefined])
+  // The guest's payment starts while the host cancels: the host is told it went through, and it is recorded.
+  const paid = [...invoices.values()].find(invoice => !invoice.metadata.blawby_period_start)!
+  let looked = 0
+  Object.defineProperty(paid, 'processing', { get: () => ++looked > 1 })
+  await assert.rejects(cancelMoneyRequest(db, env, ORG, bookingId), /^HTTPError: The guest has just paid: Rent for .*The request was not cancelled\. Automatic rent payments are off\./)
+  assert.equal(paid.status, 'open')
+ } finally { await runtime.dispose() }
+})
+
+test('ending month-to-month rent closes the open request, whether it has an invoice or a saved payment method', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, access, waiting } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const schedule = { rent_due_day: 1, rent_schedule: { first_due_on: day(-2), last_due_on: null } }
+  await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify(schedule), bookingId).run()
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'part', amount_minor: 100000 })
+  const ended = async () => (await rentState(db, ORG, bookingId))!.settings.rent_schedule!.stopped_on
+  assert.deepEqual(openIn(invoices), [['open', 100000]])
+  invoices.get('in_1')!.processing = true
+  await assert.rejects(endOngoingRent(db, env, ORG, bookingId), /payment is processing/)
+  assert.deepEqual([await ended(), await waiting()], [undefined, ['in_1']])
+  Object.assign(invoices.get('in_1')!, { processing: false, void_refused: true })
+  await assert.rejects(endOngoingRent(db, env, ORG, bookingId), { message: /^Rent collection has ended\. An earlier payment is still open/, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
+  invoices.get('in_1')!.void_refused = false
+  await endOngoingRent(db, env, ORG, bookingId)
+  assert.deepEqual([await ended(), await waiting(), invoices.get('in_1')!.status], [new Date().toISOString().slice(0, 10), [], 'void'])
+
+  await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify(schedule), bookingId).run()
+  assert.equal((await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'all' })).autopay_requested, true)
+  await endOngoingRent(db, env, ORG, bookingId)
+  assert.deepEqual([(await readUnpaidRow(db, ORG, bookingId))!.money_request_open, sessions.get('cs_1')!.status], [0, 'expired'])
+ } finally { await runtime.dispose() }
+})
+
+test('moving the guest to another home leaves the months owed and the open request as they were sent', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, authorize, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await db.batch([
+   db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','other-home',?,'River flat','river-flat','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('other-variant',?,'other-home','Night','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,created_by,updated_by) VALUES(?,'other-home','ask-site','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,default_capacity,min_nights,scheduling_mode,created_by,updated_by) VALUES('other-home',?,'nights',2,1,'business','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_stay_configs(product_id,organization_id,internal_name,location_id,created_by,updated_by) VALUES('other-home',?,'Unit 9','ask-site','host','host')").bind(ORG),
+  ])
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'due' })
+  const asked = async () => { const { periods, settings } = (await rentState(db, ORG, bookingId))!; return { periods, settings, requested: moneyRequested((await readUnpaidRow(db, ORG, bookingId))!) } }
+  const before = await asked()
+  await moveStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, product_id: 'other-home' }, 'en')
+  assert.equal((await getStay(db, access, bookingId)).product_id, 'other-home')
+  assert.deepEqual(await asked(), before)
+  await authorize('cs_1')
+  assert.deepEqual(openIn(invoices)[0], ['open', before.requested!.amount_minor])
  } finally { await runtime.dispose() }
 })
 
@@ -2554,8 +2647,10 @@ test('a guest with no email is not asked for money until they have one, and a ne
   assert.deepEqual(statuses(), [[100000, 'void'], [150000, 'open']])
   assert.equal(await requested(), 150000)
   // Another name is another tenant, whose rent the open request is not.
+  await assert.rejects(edit({ guest_name: 'Omar' }), requestOpen)
+  assert.deepEqual(statuses(), [[100000, 'void'], [150000, 'open']])
+  await cancelMoneyRequest(db, env, ORG, id)
   await edit({ guest_name: 'Omar' })
-  assert.deepEqual(statuses(), [[100000, 'void'], [150000, 'void']])
 
   // The same for a request that also authorizes later rent.
   assert.equal((await ask('all')).autopay_requested, true)
@@ -2732,12 +2827,22 @@ for (const waiting of [false, true]) test(`authorizing later rent takes over an 
  } finally { await runtime.dispose() }
 })
 
-test('a request the tenant has not answered does not lock the lease, and changing the lease withdraws it', { timeout: 120_000 }, async t => {
+test('a request the tenant has not answered stops a change to the lease until the host cancels it', { timeout: 120_000 }, async t => {
  const { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, meanwhile, waiting, authorize, access, owed } = await handEnteredLease(t)
  try {
   await connectStripe()
   const raise = async (monthly_rate_minor: number) => updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, monthly_rate_minor }, 'en')
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'before' })
+  const unchanged = async () => { const { total_minor, check_out_date, version } = await getStay(db, access, bookingId); return [total_minor, check_out_date, version, sessions.get('cs_1')!.status, (await owed())[0]!.requested] }
+  const before = await unchanged()
+  for (const change of [{ monthly_rate_minor: 110000 }, { check_out_date: day(4) }, { rent_due_day: 5, monthly_rate_minor: 100000 }, { guest_name: 'Another tenant' }]) {
+   await assert.rejects(updateStay(db, env, access, bookingId, { version: before[2] as number, ...change }, 'en'), requestOpen)
+  }
+  assert.deepEqual(await unchanged(), before)
+  await cancelMoneyRequest(db, env, ORG, bookingId)
+  // Sent while the edit was being saved, it stops the edit too.
+  await assert.rejects(updateStay(racing(db, () => requestStayMoney(db, env, access, bookingId, { idempotency_key: 'crossing' })), env, access, bookingId, { version: before[2] as number, monthly_rate_minor: 110000 }, 'en'), requestOpen)
+  await cancelMoneyRequest(db, env, ORG, bookingId)
   await raise(110000)
   assert.equal(sessions.get('cs_1')!.status, 'expired')
   assert.deepEqual(await owed(), [{ owed: 330000, requested: null }])
@@ -2748,7 +2853,7 @@ test('a request the tenant has not answered does not lock the lease, and changin
   await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'refused', amount_minor: 50000 }), /refused/)
   await db.prepare('DROP TRIGGER refuse_message').run()
-  assert.equal(sessions.get('cs_2')!.status, 'expired')
+  assert.equal(sessions.get('cs_3')!.status, 'expired')
   assert.deepEqual([await owed(), await waiting()], [[{ owed: 330000, requested: null }], []])
 
   // Someone copies a month's link while the request for everything due is being made: that link stays the one way to pay the month.
@@ -2761,11 +2866,11 @@ test('a request the tenant has not answered does not lock the lease, and changin
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'after' })
   // Until the tenant answers, a reminder carries the request even where the host collects rent, and an invitation does not take its place.
   await db.prepare("UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.reminders_enabled_at',?) WHERE id=?").bind(NOW, bookingId).run()
-  assert.deepEqual((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(-1)}:3`, new Date().toISOString()))!.links[0], { label: 'Pay the $3,300.00 requested', url: `https://proof.example/rent-autopay?booking_id=${bookingId}&session_id=cs_4` })
+  assert.deepEqual((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(-1)}:3`, new Date().toISOString()))!.links[0], { label: 'Pay the $3,300.00 requested', url: `https://proof.example/rent-autopay?booking_id=${bookingId}&session_id=cs_5` })
   const review = (await rentState(db, ORG, bookingId))!
-  await assert.rejects(inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: day(1), idempotencyKey: 'instead', reviewKey: await rentReviewKey(review.booking.version, review.periods) }), /has not paid the money you requested/)
-  assert.equal(sessions.get('cs_4')!.status, 'open')
-  await authorize('cs_4')
+  await assert.rejects(inviteRentAutopay(db, env, { organizationId: ORG, bookingId, periodStart: day(1), idempotencyKey: 'instead', reviewKey: await rentReviewKey(review.booking.version, review.periods) }), requestOpen)
+  assert.equal(sessions.get('cs_5')!.status, 'open')
+  await authorize('cs_5')
   await assert.rejects(raise(120000), /Stop automatic rent payments/)
  } finally { await runtime.dispose() }
 })

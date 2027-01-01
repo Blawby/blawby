@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "Volle Raten aus dem Mietvertrag verwenden",
   "cms.rent_month_to_month": "Monat für Monat",
   "cms.rent_end_collection": "Mieteinzug beenden",
-  "cms.rent_end_collection_help": "Künftige Raten und automatische Zahlungen enden. Bereits fällige Beträge bleiben im Mietvertrag offen.",
+  "cms.rent_end_collection_help": "Künftige Raten und automatische Zahlungen enden. Bereits fällige Beträge bleiben im Mietvertrag offen. Eine Zahlungsanfrage, die dein Gast noch nicht bezahlt hat, wird storniert.",
   "cms.rent_calendar_block_ends": "Kalenderblock endet",
   "cms.rent_first_full_due_date": "Erste volle Mietfälligkeit",
   "cms.rent_last_full_due_date": "Letzte volle Mietfälligkeit",

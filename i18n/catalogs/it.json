@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "Usa le rate intere del contratto",
   "cms.rent_month_to_month": "Di mese in mese",
   "cms.rent_end_collection": "Termina la riscossione del canone",
-  "cms.rent_end_collection_help": "Le prossime rate e i pagamenti automatici verranno interrotti. Gli importi già dovuti restano a carico del contratto.",
+  "cms.rent_end_collection_help": "Le prossime rate e i pagamenti automatici verranno interrotti. Gli importi già dovuti restano a carico del contratto. Una richiesta di pagamento che l’ospite non ha pagato viene annullata.",
   "cms.rent_calendar_block_ends": "Fine del blocco del calendario",
   "cms.rent_first_full_due_date": "Prima scadenza del canone intero",
   "cms.rent_last_full_due_date": "Ultima scadenza del canone intero",

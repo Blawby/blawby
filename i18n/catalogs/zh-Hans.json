@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "按租约收取全额分期",
   "cms.rent_month_to_month": "逐月租赁",
   "cms.rent_end_collection": "结束收租",
-  "cms.rent_end_collection_help": "停止后续分期和自动付款。已到期的欠款仍保留在租约中。",
+  "cms.rent_end_collection_help": "停止后续分期和自动付款。已到期的欠款仍保留在租约中。客人尚未支付的付款请求将被取消。",
   "cms.rent_calendar_block_ends": "日历锁定结束",
   "cms.rent_first_full_due_date": "首笔全额租金到期日",
   "cms.rent_last_full_due_date": "最后一笔全额租金到期日",

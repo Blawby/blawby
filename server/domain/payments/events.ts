@@ -1,6 +1,6 @@
 import { captureBalanceJson, depositPart, isDisputeOpen, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
-import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
+import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, rentActivationFailed, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
@@ -530,7 +530,12 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
     if (!connected) return
     if (Boolean(connected.livemode) !== event.livemode) throw new Error('Stripe connected event mode mismatch')
     if (rentEnrollment) {
-      await activateRentAutopay(db, stripe, env, connected.organization_id, event.account, event.data.object)
+      try {
+        await activateRentAutopay(db, stripe, env, connected.organization_id, event.account, event.data.object)
+      } catch (error) {
+        await rentActivationFailed(db, connected.organization_id, event.data.object, error)
+        throw error
+      }
       return
     }
     if (event.type === 'charge.updated') {

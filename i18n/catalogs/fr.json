@@ -1156,7 +1156,7 @@
   "cms.rent_full_installments": "Utiliser les échéances complètes du bail",
   "cms.rent_month_to_month": "Au mois",
   "cms.rent_end_collection": "Arrêter la collecte du loyer",
-  "cms.rent_end_collection_help": "Les prochaines échéances et les paiements automatiques seront arrêtés. Les sommes déjà dues restent inscrites au bail.",
+  "cms.rent_end_collection_help": "Les prochaines échéances et les paiements automatiques seront arrêtés. Les sommes déjà dues restent inscrites au bail. Une demande de paiement que votre voyageur n’a pas réglée est annulée.",
   "cms.rent_calendar_block_ends": "Fin du blocage du calendrier",
   "cms.rent_first_full_due_date": "Première échéance de loyer complète",
   "cms.rent_last_full_due_date": "Dernière échéance de loyer complète",

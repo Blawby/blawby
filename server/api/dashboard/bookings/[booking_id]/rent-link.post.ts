@@ -27,7 +27,10 @@ export default defineHandler(async event => {
     return jsonResponse(await cancelStayMoneyRequest(db, env, access, bookingId, paymentId))
   }
   if (body.operation === 'end_ongoing_rent') return jsonResponse(await endOngoingRent(db, env, organizationId, bookingId))
-  if (body.operation === 'stop_autopay') return jsonResponse(await stopRentAutopay(db, env, organizationId, bookingId))
+  if (body.operation === 'stop_autopay') {
+    const { autopay_enabled } = await stopRentAutopay(db, env, organizationId, bookingId)
+    return jsonResponse({ autopay_enabled })
+  }
   if (body.operation === 'collect_outside_blawby') {
     const state = await rentState(db, organizationId, bookingId)
     if (!state) throw new HTTPError({ statusCode: 404, message: 'This reservation has no monthly rent.' })

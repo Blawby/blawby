@@ -125,7 +125,7 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const row = owes!.results[0] as UnpaidRow | undefined
   const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
-  const asked = row ? moneyRequested(row, requestNow(event)) : null
+  const asked = row ? moneyRequested(row) : null
   const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
   const today = workspaceTodayBack(slug, base)
   const booking = today ? bookingEditorPath(slug, bookingId) : base

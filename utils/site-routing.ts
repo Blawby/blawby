@@ -66,7 +66,7 @@ export const CUSTOMER_SITE: PublicSiteDefinition = {
       privacy: '/policies/privacy', terms: '/policies/terms', 'third-party-notices': '/third-party-notices',
       qa: '/qa', reviews: '/reviews',
     },
-    optionalLocalizedPaths: ['/contact', '/reservations'],
+    optionalLocalizedPaths: ['/contact', '/reservations', '/qa'],
     paths: [],
     patterns: ['/locations/:slug()'],
     prefixes: ['/services/'],

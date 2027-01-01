@@ -333,16 +333,18 @@ async function readUploadedPdf(file: File) {
 }
 
 /** Keep a single original intact. For a packet, copy pages in the selected file order. */
-export async function agreementPacket(files: readonly File[]) {
+export async function agreementPacket(files: readonly File[], keepSignedOriginals = false) {
   if (!files.length || files.length > MAX_AGREEMENT_FILES) throw new HTTPError({ statusCode: 422, message: 'Choose between 1 and 10 PDFs', data: { code: 'INVALID_FILE_COUNT', field: 'file' } })
   if (files.length === 1) return readUploadedPdf(files[0]!)
   const { PDFDocument } = await import('pdf-lib')
   const packet = await PDFDocument.create()
   let filename = ''
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     const source = await readUploadedPdf(file)
     if (!filename) filename = source.filename
     for (const page of await packet.copyPages(source.pdf, source.pdf.getPageIndices())) packet.addPage(page)
+    // A copied page cannot carry a signature that covers the original file's bytes.
+    if (keepSignedOriginals) await packet.attach(source.bytes, `${index + 1}-${source.filename}`, { mimeType: 'application/pdf' })
   }
   const bytes = new Uint8Array(await packet.save({ updateFieldAppearances: false }))
   checkAgreementSize(bytes.byteLength)
@@ -359,7 +361,7 @@ export async function saveLeasePacket(env: CloudflareEnv, organizationId: string
     if (!facts.has_template || input.intent !== 'send' || input.files.length) throw new HTTPError({ statusCode: 422, message: 'Choose a lease PDF or your home’s template.' })
     document = { source: 'template', intent: 'send' }
   } else {
-    const { bytes, filename } = await agreementPacket(input.files)
+    const { bytes, filename } = await agreementPacket(input.files, input.intent === 'store')
     const r2_key = buildR2Key(organizationId, crypto.randomUUID(), filename)
     await uploadToR2(env, r2_key, bytes, 'application/pdf', 'private')
     document = { source: 'uploaded', intent: input.intent, r2_key, file_name: filename }
@@ -397,7 +399,7 @@ const leaseVersionGuard = (lease: LeaseDraft) => ({ sql: 'EXISTS (SELECT 1 FROM 
 /** A signed copy the business keeps on the booking. */
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File | readonly File[], lease?: LeaseDraft) {
   const { booking } = await readAgreement(env.DB, conversation)
-  const pdf = await agreementPacket(file instanceof File ? [file] : file)
+  const pdf = await agreementPacket(file instanceof File ? [file] : file, true)
   const label = agreementLabel(booking.productKind, booking.lease).toLowerCase()
   const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`,
     payload: { sha256: await sha256(pdf.bytes) }, ...(lease && { guard: leaseVersionGuard(lease) }) })

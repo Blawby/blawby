@@ -523,19 +523,19 @@ export async function requireStripeCheckoutAcceptance(db: DbClient, env: Cloudfl
   if (!readiness.ready) throw new HTTPError({ statusCode: readiness.statusCode, statusMessage: readiness.statusMessage, data: readiness.handoff })
   const { stripe, connected, handoff } = readiness
   const stripeAccount = connected.stripe_account_id
-  // Which methods the business offers is its Stripe payment method configuration's to decide.
-  const methods = await connectedMethodConfiguration(stripe, stripeAccount, readiness.parent)
-  if ('problem' in methods) throw new HTTPError({ statusCode: 409, statusMessage: methods.problem, data: handoff })
   // Stripe Tax rejects sellers outside its business locations. For supported
   // sellers, only an active registration enables it; provider failures surface.
-  let automaticTax = false
-  if (connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)) {
-    const [taxSettings, registrations] = await Promise.all([
-      stripe.tax.settings.retrieve({}, { stripeAccount }),
-      stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
-    ])
-    automaticTax = taxSettings.status === 'active' && registrations.data.length > 0
-  }
+  const [methods, tax] = await Promise.all([
+    connectedMethodConfiguration(stripe, stripeAccount, readiness.parent),
+    connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)
+      ? Promise.all([
+        stripe.tax.settings.retrieve({}, { stripeAccount }),
+        stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
+      ])
+      : null,
+  ])
+  if ('problem' in methods) throw new HTTPError({ statusCode: 409, statusMessage: methods.problem, data: handoff })
+  const automaticTax = tax !== null && tax[0].status === 'active' && tax[1].data.length > 0
   return { connected, stripe, methodConfigurationId: methods.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points) }
 }
 

@@ -25,7 +25,7 @@ import { getVerticalCopy } from '~/utils/vertical-copy'
 import { paymentHistoryMoney, paymentMoney } from '~/shared/payment-display'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
-import { agreementStatusLine, isLeaseStay } from '~/shared/agreements'
+import { agreementStatusLine } from '~/shared/agreements'
 import { leaseEntryDocument, leaseSetupPane } from '~/server/utils/lease-setup-screen'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
@@ -78,8 +78,8 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
   const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
-  return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
-    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined),
+  return bookingPane(event, slug, bookingId, async ({ read, guidesLease, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
+    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined, guidesLease),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], change ? 'change' : 'document')
 }
 
@@ -123,7 +123,7 @@ function changeWindowStart(from: unknown) {
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
 async function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null,
-  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, asking?: Awaited<ReturnType<typeof moneyRequestFrom>>): Promise<CatalogScreenDocument> {
+  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, asking?: Awaited<ReturnType<typeof moneyRequestFrom>>, guidesLease = false): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -446,9 +446,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   if (leaf === 'agreement' || leaf === 'agreement-start') {
     const agreement = 'agreement' in record ? record.agreement : undefined
     const conversation = 'conversation_id' in record ? record.conversation_id : null
-    const lease = night && night.status === 'confirmed' && night.channel === 'direct' && !isChannelManagedStay(night) && isLeaseStay(night)
-    const canPrepareLease = lease && 'agreement_signers' in record && record.agreement_signers !== undefined
-    if (canPrepareLease && (!agreement || leaf === 'agreement-start')) return leaseEntryDocument(links, t, leaf === 'agreement-start')
+    if (guidesLease && (!agreement || leaf === 'agreement-start')) return leaseEntryDocument(links, t, leaf === 'agreement-start')
     if (leaf === 'agreement-start') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
@@ -463,8 +461,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
     if (agreement.can_manage && agreement.status !== 'signed') {
       rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send',
-        to: bookingChild(canPrepareLease ? 'agreement/start' : 'agreement/prepare') })
-      if (!canPrepareLease) rows.push({ id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
+        to: bookingChild(guidesLease ? 'agreement/start' : 'agreement/prepare') })
+      if (!guidesLease) rows.push({ id: 'store', group: 'actions', label: t('add_a_signed_copy'), icon: 'i-lucide-upload', to: bookingChild('agreement/prepare', { intent: 'store' }) })
       if (agreement.source === 'booking') {
         const label = agreement.status === 'stored' ? t('remove_signed_copy') : t('cancel_signing_request')
         rows.push({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-circle-x',

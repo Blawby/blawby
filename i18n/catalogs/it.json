@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "Costi una tantum",
   "cms.lease_add_fee": "Aggiungi un costo",
   "cms.lease_item_number": "Voce {value_1}",
-  "cms.lease_reminder_promise": "Ti ricorderemo quando un contratto a durata determinata sta per scadere.",
   "cms.lease_signers_promise": "Invieremo il contratto via email a ogni firmatario.",
   "cms.lease_amounts_promise": "Useremo gli importi del canone e del deposito che hai indicato.",
   "cms.agreement_open_failed": "Impossibile aprire {agreement} ({status})",

@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "Cargos únicos",
   "cms.lease_add_fee": "Añadir un cargo",
   "cms.lease_item_number": "Elemento {value_1}",
-  "cms.lease_reminder_promise": "Te avisaremos antes de que termine un contrato de plazo fijo.",
   "cms.lease_signers_promise": "Enviaremos el contrato por correo a cada firmante.",
   "cms.lease_amounts_promise": "Usaremos los importes de alquiler y depósito que indicaste.",
   "cms.agreement_open_failed": "No se pudo abrir {agreement} ({status})",

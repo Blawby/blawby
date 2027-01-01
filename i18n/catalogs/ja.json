@@ -661,7 +661,6 @@
   "cms.lease_one_time_fees": "一時費用",
   "cms.lease_add_fee": "費用を追加",
   "cms.lease_item_number": "項目{value_1}",
-  "cms.lease_reminder_promise": "期間の定めがある契約は、終了前にお知らせします。",
   "cms.lease_signers_promise": "署名者全員に契約書をメールで送ります。",
   "cms.lease_amounts_promise": "入力された賃料と敷金を使用します。",
   "cms.agreement_open_failed": "{agreement}を開けませんでした（{status}）",

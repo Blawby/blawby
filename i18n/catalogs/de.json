@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "Einmalige Gebühren",
   "cms.lease_add_fee": "Gebühr hinzufügen",
   "cms.lease_item_number": "Eintrag {value_1}",
-  "cms.lease_reminder_promise": "Wir erinnern dich, bevor ein befristeter Mietvertrag endet.",
   "cms.lease_signers_promise": "Wir senden den Mietvertrag allen Unterzeichnenden per E-Mail.",
   "cms.lease_amounts_promise": "Wir verwenden die Beträge für Miete und Kaution, die du eingegeben hast.",
   "cms.agreement_open_failed": "{agreement} konnte nicht geöffnet werden ({status})",

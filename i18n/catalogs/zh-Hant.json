@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "一次性費用",
   "cms.lease_add_fee": "新增費用",
   "cms.lease_item_number": "第 {value_1} 項",
-  "cms.lease_reminder_promise": "固定租期結束前，我們會提醒你。",
   "cms.lease_signers_promise": "我們會透過電子郵件將租約傳送給每位簽署人。",
   "cms.lease_amounts_promise": "我們會使用你輸入的租金與押金金額。",
   "cms.agreement_open_failed": "無法開啟{agreement}（{status}）",

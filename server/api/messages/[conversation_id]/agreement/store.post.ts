@@ -1,5 +1,5 @@
 import { defineHandler, HTTPError } from 'nitro'
-import { readLeasePacket, storeAgreement } from '~/server/domain/agreements'
+import { storeAgreement } from '~/server/domain/agreements'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { agreementRequest, requireAgreementManager } from '~/server/utils/agreement-request'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
@@ -12,9 +12,7 @@ export default defineHandler(async event => {
   if (event.req.headers.get('content-type')?.startsWith('application/json')) {
     const data = await readRequiredBody<{ lease_packet?: boolean; lease_version?: number }>(event)
     if (data.lease_packet !== true) throw new HTTPError({ statusCode: 400, message: 'Choose a PDF', data: { code: 'FILE_REQUIRED', field: 'file' } })
-    const { document, bytes, version } = await readLeasePacket(env, conversation.organization_id, conversation.booking_id!, 'store')
-    if (data.lease_version !== version) throw new HTTPError({ statusCode: 409, message: 'The lease changed. Open it again before saving.' })
-    await storeAgreement(env, conversation, actor, new File([bytes], document.file_name, { type: 'application/pdf' }), { document, version })
+    await storeAgreement(env, conversation, actor, { version: data.lease_version })
     return jsonResponse({ stored: true }, { status: 201 })
   }
   const files = (await event.req.formData()).getAll('file')

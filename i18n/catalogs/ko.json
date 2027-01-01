@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "일회성 비용",
   "cms.lease_add_fee": "비용 추가",
   "cms.lease_item_number": "항목 {value_1}",
-  "cms.lease_reminder_promise": "고정 기간 계약이 끝나기 전에 알려드립니다.",
   "cms.lease_signers_promise": "각 서명자에게 계약서를 이메일로 보냅니다.",
   "cms.lease_amounts_promise": "입력한 임대료와 보증금 금액을 사용합니다.",
   "cms.agreement_open_failed": "{agreement}을(를) 열 수 없습니다({status})",

@@ -20,7 +20,7 @@ import { saveHomeChecklist, storePrivateHomePhoto } from '../../server/domain/ho
 import { checklistRevision } from '../../shared/turnover-checklist.ts'
 import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
-import { readBookingAgreement, readLeasePacket, saveLeasePacket } from '../../server/domain/agreements.ts'
+import { readBookingAgreement, readLeasePacket, saveLeasePacket, sendAgreement } from '../../server/domain/agreements.ts'
 import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } from '../../server/domain/lease-setup.ts'
 import { PDFDocument } from 'pdf-lib'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
@@ -822,6 +822,35 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     await save('term', { term: 'monthly', check_in_date: start })
     assert.equal((await getStay(db, manager, stay.id)).ongoing_rent, true)
     assert.equal((await rentState(db, ORG, stay.id))?.settings.rent_schedule?.last_due_on, null)
+    version = (await updateStay(db, env, manager, stay.id, { version, check_out_date: nextRentMonth(nextMonth) }, 'en')).version
+    await save('rent', { monthly_rate_minor: monthLength * 100, rent_due_day: 5, first_period: 'full' })
+    const ongoing = await getStay(db, manager, stay.id)
+    assert.equal(ongoing.total_minor, monthLength * 200)
+    assert.deepEqual(ongoing.installments?.slice(0, 2).map(period => period.amount_minor), [monthLength * 100, monthLength * 100])
+
+    const coOwnerEmail = `${OUTSIDER}@example.test`
+    await db.prepare("UPDATE member SET role = 'admin' WHERE organizationId = ? AND userId = ?").bind(ORG, OUTSIDER).run()
+    await save('host', { co_owner: { name: 'Co-owner', email: coOwnerEmail } })
+    const owner = { userId: OWNER, name: 'Host' }
+    const coOwner = { userId: OUTSIDER, name: 'Co-owner' }
+    const ownerMembership = await resolveOrganizationMembership(env, { userId: OWNER, organizationId: ORG })
+    assert.ok(ownerMembership)
+    const conversation = await assertConversationAccess(db, memberAccessPrincipal(ownerMembership, { env }), stay.conversation_id)
+    const selected = [guest.guest_email, 'other-tenant@example.test', coOwnerEmail]
+    const signingRequest = (actor: typeof owner, file: File) => {
+      const signers = [...selected.map((email, index) => ({ key: `email:${email}`, name: index === 2 ? 'Co-owner' : 'Tenant', role: index === 2 ? 'host' as const : 'guest' as const })),
+        { key: `user:${actor.userId}`, name: actor.name, role: 'host' as const }]
+      return { file, lease_version: version, signers, fields: signers.map((signer, index) => ({ signer_key: signer.key, kind: 'signature' as const, page: 1, x: 0.1, y: 0.1 + index * 0.15, width: 0.2, height: 0.05 })) }
+    }
+    const packet = new File([bytes], 'lease.pdf', { type: 'application/pdf' })
+    await assert.rejects(sendAgreement(env, conversation, owner, signingRequest(owner, files[0]!)), { status: 409 })
+    await assert.rejects(sendAgreement(env, conversation, coOwner, signingRequest(coOwner, packet)), code('DUPLICATE_SIGNER'))
+    await sendAgreement(env, conversation, owner, signingRequest(owner, packet))
+    const { agreement } = await readBookingAgreement(env, conversation, { userId: OUTSIDER, verifiedEmail: coOwnerEmail, canManage: true, guest: false }, coOwner)
+    assert.equal(agreement?.status, 'signing')
+    assert.equal(agreement.viewer_signer_key, `email:${coOwnerEmail}`)
+    const invites = await db.prepare('SELECT email FROM conversation_guest_invites WHERE conversation_id = ? ORDER BY email').bind(conversation.id).all<{ email: string }>()
+    assert.deepEqual(invites.results.map(row => row.email), selected.slice(0, 2).sort())
   } finally {
     await runtime.dispose()
   }

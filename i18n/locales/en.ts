@@ -6151,7 +6151,6 @@ export default {
     "lease_one_time_fees": "One-time fees",
     "lease_add_fee": "Add a fee",
     "lease_item_number": "Item {value_1}",
-    "lease_reminder_promise": "We’ll remind you before a fixed lease ends.",
     "lease_signers_promise": "We’ll email the lease to each signer.",
     "lease_amounts_promise": "We’ll use the rent and deposit amounts you entered.",
     "agreement_open_failed": "The {agreement} could not be opened ({status})",

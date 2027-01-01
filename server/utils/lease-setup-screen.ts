@@ -77,7 +77,7 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
         return { id, label: t(labels[id]), summary: values[id], open_label: t('edit'),
           note: { label: t(complete ? 'lease_complete' : 'lease_needs_info'), status: complete ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) }
       }),
-      ...['lease_reminder_promise', ...(document?.intent === 'send' ? ['lease_signers_promise'] : []), 'lease_amounts_promise'].map(id => ({ id, label: t(id) }))],
+      ...[...(document?.intent === 'send' ? ['lease_signers_promise'] : []), 'lease_amounts_promise'].map(id => ({ id, label: t(id) }))],
       pinned_action: { id: 'continue', label, ...(canContinue ? continueAction : { disabled: true }) } }
   }
   const index = LEASE_SETUP_STEPS.findIndex(id => id === step)

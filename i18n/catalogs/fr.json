@@ -532,7 +532,6 @@
   "cms.lease_one_time_fees": "Frais ponctuels",
   "cms.lease_add_fee": "Ajouter des frais",
   "cms.lease_item_number": "Élément {value_1}",
-  "cms.lease_reminder_promise": "Nous vous rappellerons la fin d’un bail à durée déterminée.",
   "cms.lease_signers_promise": "Nous enverrons le bail par e-mail à chaque signataire.",
   "cms.lease_amounts_promise": "Nous utiliserons les montants du loyer et du dépôt que vous avez saisis.",
   "cms.agreement_open_failed": "Impossible d’ouvrir {agreement} ({status})",

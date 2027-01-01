@@ -661,7 +661,6 @@
   "cms.lease_one_time_fees": "ค่าธรรมเนียมครั้งเดียว",
   "cms.lease_add_fee": "เพิ่มค่าธรรมเนียม",
   "cms.lease_item_number": "รายการ {value_1}",
-  "cms.lease_reminder_promise": "เราจะแจ้งเตือนก่อนสัญญาเช่าแบบกำหนดระยะเวลาสิ้นสุด",
   "cms.lease_signers_promise": "เราจะส่งสัญญาเช่าทางอีเมลให้ผู้ลงนามทุกคน",
   "cms.lease_amounts_promise": "เราจะใช้จำนวนค่าเช่าและเงินประกันที่คุณกรอก",
   "cms.agreement_open_failed": "เปิด{agreement}ไม่สำเร็จ ({status})",

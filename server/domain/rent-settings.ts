@@ -14,7 +14,7 @@ export const leaseSetupSchema = z.object({
   move_in_fees: z.array(z.object({ note: z.string().trim().min(1).max(45), amount_minor: z.number().int().positive().max(99_999_999) })).max(10).optional(),
   document: z.discriminatedUnion('source', [
     z.object({ source: z.literal('template'), intent: z.literal('send') }),
-    z.object({ source: z.literal('uploaded'), intent: z.enum(['send', 'store']), r2_key: z.string(), file_name: z.string() }),
+    z.object({ source: z.literal('uploaded'), intent: z.enum(['send', 'store']), r2_key: z.string(), file_name: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
   ]).optional(),
 })
 export type LeaseSetup = z.infer<typeof leaseSetupSchema>

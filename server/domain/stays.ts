@@ -649,8 +649,12 @@ export function visibleHomes(access: StayAccess, alias = 'c'): { sql: string; pa
   }
 }
 
+export function canManageStay(access: StayAccess): access is Extract<StayAccess, { manage: true }> {
+  return access.manage && !access.operationalOnly
+}
+
 export function requireManager(access: StayAccess): asserts access is StayAccess & { manage: true } {
-  if (!access.manage || access.operationalOnly) fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can perform this operation')
+  if (!canManageStay(access)) fail(403, 'STAY_ROLE_REQUIRED', 'Only workspace owners and admins can perform this operation')
 }
 
 async function stayOperationAccess(db: DbClient, access: StayAccess, target: { listingId: string } | { bookingId: string }, refusal = 'This operation requires access to the home'): Promise<Extract<StayAccess, { manage: true }>> {
@@ -3294,10 +3298,11 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   if (rate !== null && rate <= 0) fail(422, 'INVALID_STAY_FIELD', 'monthly_rate_minor must be more than zero', 'monthly_rate_minor')
   if (rate !== null && nights < LONG_TERM_STAY_NIGHTS) fail(422, 'INVALID_STAY_FIELD', `A monthly rate is for stays of ${LONG_TERM_STAY_NIGHTS} nights or more; enter this stay's total_minor instead`, 'monthly_rate_minor')
   const periods = rent && rate !== null
-    ? contractualRentPeriods({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate }, rent.day, rent.schedule, rentProjectionEnd(rent.schedule.first_due_on)) : null
+    ? contractualRentPeriods({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate }, rent.day, rent.schedule,
+      rent.schedule.first_period ? checkOut : rentProjectionEnd(rent.schedule.first_due_on)) : null
   if (rent && !periods) fail(422, 'INVALID_STAY_FIELD', rent.schedule.first_period ? 'Enter enough monthly rent to cover each part of the lease.'
     : 'Enter the first and last contractual rent dates and valid installment amounts within the lease.', rent.schedule.first_period ? 'monthly_rate_minor' : 'rent_first_due_on')
-  const total = periods && rent?.schedule.last_due_on !== null ? periods.reduce((sum, period) => sum + period.amount_minor, 0)
+  const total = periods && rent && (rent.schedule.last_due_on !== null || rent.schedule.first_period) ? periods.reduce((sum, period) => sum + period.amount_minor, 0)
     : rate === null ? amount(input.total_minor, 'total_minor') : monthlyRateTotal({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate })
   if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
     fail(422, 'INVALID_STAY_FIELD', `A stay at a monthly rate costs what its months add up to (${total}); send monthly_rate_minor or total_minor, not both`, 'total_minor')

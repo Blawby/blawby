@@ -661,7 +661,6 @@
   "cms.lease_one_time_fees": "Phí một lần",
   "cms.lease_add_fee": "Thêm phí",
   "cms.lease_item_number": "Mục {value_1}",
-  "cms.lease_reminder_promise": "Chúng tôi sẽ nhắc bạn trước khi hợp đồng có thời hạn kết thúc.",
   "cms.lease_signers_promise": "Chúng tôi sẽ gửi hợp đồng qua email cho từng người ký.",
   "cms.lease_amounts_promise": "Chúng tôi sẽ dùng số tiền thuê và tiền đặt cọc bạn đã nhập.",
   "cms.agreement_open_failed": "Không thể mở {agreement} ({status})",

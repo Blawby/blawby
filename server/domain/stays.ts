@@ -3491,7 +3491,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     money: stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null, rent_due_day: renewal?.dueDay ?? imported?.rent_due_day }) })
   const previous = renewal ? await prepareStayEdit(db, env, access, renewal.bookingId,
     { version: renewal.version, check_out_date: renewal.endDate }, renewal.locale, undefined, true) : null
-  const preceding = previous ? [...previous.statements, previous.assertCommitted] : []
+  const preceding = previous?.statements ?? []
   let writes: Awaited<ReturnType<typeof executeBatch>>
   try {
     writes = await executeTurnoverBatch(db, [
@@ -3711,6 +3711,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
           rentSchedule ? 1 : null, dueDay ?? null, dueDay ?? null, rentSchedule ? JSON.stringify(rentSchedule) : null,
           access.organizationId, stayId, current.version, ...(rentChanged ? [settings.rent_schedule?.stopped_on ?? null] : [])],
       },
+      { query: "SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract('{}', 'LEASE_VERSION_CONFLICT') END", params: [] },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: home.location_id, guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
       ...(nightsChanged ? reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: current.product_id, ...window,
@@ -3722,17 +3723,12 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
       stayDetailQuery(access, stayId),
   ]
   const refuse = async (error: unknown): Promise<never> => {
+    if (error instanceof Error && error.message.includes('LEASE_VERSION_CONFLICT')) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again.', 'version')
     if (receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))) fail(409, 'PAYMENT_CHANGED', 'A payment on this stay changed while it was being edited. Reload the stay and try again.', 'version')
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, current.product_id, fields.check_in_date, fields.check_out_date, stayId)
     throw error
   }
-  const assertCommitted = {
-    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)
-      THEN 1 ELSE json_extract('{}', 'LEASE_VERSION_CONFLICT') END`,
-    params: [access.organizationId, stayId, next, now],
-  }
   const complete = async (results: Awaited<ReturnType<typeof executeBatch>>) => {
-    if (!versionChanged(rentChanged ? results.slice(1) : results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
     const stay = stayDetailFrom(access, results.at(-1)?.results[0])
     try {
       if (scheduleChanged && rentSchedule?.last_due_on === null && !rentSchedule.stopped_on) {
@@ -3751,7 +3747,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
     }
     return extension ? { ...stay, extension } : stay
   }
-  return { statements, assertCommitted, refuse, complete }
+  return { statements, refuse, complete }
 }
 
 /**

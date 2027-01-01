@@ -1,10 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { LEASE_SETUP_STEPS, leaseMoveIn, leaseSetupCompletion, leaseSetupFrom, leaseSetupQuery } from '~/server/domain/lease-setup'
 import { requireManager, stayAccessFor } from '~/server/domain/stays'
-import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import { bookingLeafLinks, bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { childAddress } from '~/shared/dashboard-route'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -24,11 +23,10 @@ export function leaseChoiceRows(t: Text, destination: (intent: 'send' | 'store')
   ]
 }
 
-export function leaseEntryDocument(base: string, t: Text, choose: boolean): CatalogScreenDocument {
-  const agreement = childAddress(base, 'agreement')
-  return { title: t('add_a_lease'), presentation: dashboardPresentation, fields: [], back_to: choose ? agreement : base,
-    ...(choose ? { rows: leaseChoiceRows(t, intent => childAddress(base, 'agreement/prepare', { phase: 'document', intent })) }
-      : { lead: t('no_lease_yet'), rows: [], pinned_action: { id: 'add', label: t('add_a_lease'), to: childAddress(base, 'agreement/start') } }) }
+export function leaseEntryDocument({ back, bookingChild }: ReturnType<typeof bookingLeafLinks>, t: Text, choose: boolean): CatalogScreenDocument {
+  return { title: t('add_a_lease'), presentation: dashboardPresentation, fields: [], back_to: choose ? bookingChild('agreement') : back,
+    ...(choose ? { rows: leaseChoiceRows(t, intent => bookingChild('agreement/prepare', { phase: 'document', intent })) }
+      : { lead: t('no_lease_yet'), rows: [], pinned_action: { id: 'add', label: t('add_a_lease'), to: bookingChild('agreement/start') } }) }
 }
 
 export function leaseSetupPane(event: H3Event, slug: string, bookingId: string, step: string) {
@@ -43,10 +41,10 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const facts = leaseSetupFrom(rows[0]?.results[0])
   const setup = facts.lease_setup
-  const base = bookingScreenBase(event, slug, bookingId, query.get('back'))
-  const to = (id: string, review = false) => childAddress(base, `agreement/setup/${id}`, review ? { review: 'true' } : {})
+  const { bookingChild } = bookingLeafLinks(event, slug, bookingId, query.get('back'))
+  const to = (id: string, review = false) => bookingChild(`agreement/setup/${id}`, review ? { review: 'true' } : {})
   const document = setup.document
-  const upload = (review = false) => childAddress(base, 'agreement/prepare', { phase: 'document', intent: document?.intent ?? 'send', ...(review && { review: 'true' }) })
+  const upload = (review = false) => bookingChild('agreement/prepare', { phase: 'document', intent: document?.intent ?? 'send', ...(review && { review: 'true' }) })
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
   const conversation = 'conversation_id' in read.booking ? read.booking.conversation_id : null
@@ -68,11 +66,11 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
       document: document?.source === 'uploaded' ? document.file_name : document?.source === 'template' ? t('lease_template') : '',
     }
     const canContinue = Object.values(completed).every(Boolean) && document !== undefined
-    const agreement = childAddress(base, 'agreement')
+    const agreement = bookingChild('agreement')
     const label = t('continue')
     const continueAction = document?.intent === 'store' ? { action: { kind: 'request' as const, label, return_to: agreement,
       requests: [{ path: `/api/messages/${encodeURIComponent(conversation)}/agreement/store`, method: 'POST' as const, body: { lease_packet: true, lease_version: facts.version } }] } }
-      : { to: childAddress(base, 'agreement/prepare', { phase: 'fields' }) }
+      : { to: bookingChild('agreement/prepare', { phase: 'fields' }) }
     return { ...common, title: t('lease_summary'), back_to: to('move-in'),
       rows: [...([...LEASE_SETUP_STEPS, 'document'] as const).map(id => ({ id, label: t(labels[id]), summary: values[id], value: t('edit'),
         badge: { label: t(completed[id] ? 'lease_complete' : 'lease_needs_info'), tone: completed[id] ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) })),

@@ -845,7 +845,9 @@ test('existing stays keep contractual rent independent of the calendar block', {
   } finally { await runtime.dispose() }
 })
 
-test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async () => {
+test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async t => {
+  // The months entered below are paid, upcoming or overdue as of this day.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-01T18:00:00.000Z') })
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
@@ -2484,6 +2486,9 @@ test('a non-refundable stay booked through the site is charged and frozen at its
 })
 
 test('stay request decisions and expiry reconcile the host task and the exact nights', { timeout: 120_000 }, async (t) => {
+  // The clock stands at the test's start, so a run that crosses midnight UTC keeps the dates it names and the home's today together.
+  const started = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now: started })
   const { runtime, db, env: bindings, queue } = await boot()
   try {
     await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
@@ -2496,8 +2501,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     await updateStayHome(env, db, manager, cabin.id, { timezone: 'UTC', cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
     await addHomePhotos(db, ORG, cabin.id)
     await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
-    // One start for the whole test: a run that crosses midnight UTC keeps its dates.
-    const started = Date.now()
     const date = (offset: number) => new Date(started + offset * 86_400_000).toISOString().slice(0, 10)
     const submit = async (key: string, offset: number) => {
       const listing = await readPublicStayHome(db, ORG, cabin.id)
@@ -2560,13 +2563,13 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, Math.min(...deadlines) - 1), Math.min(...deadlines))
     assert.equal(queue.pending.filter(item => item.body.type === 'stay.checkout_expired').length, 0)
     const due = Math.max(...deadlines)
-    t.mock.timers.enable({ apis: ['Date'], now: due })
+    t.mock.timers.setTime(due)
     try {
       assert.equal(await dispatchStayCheckoutDeadlines(env, ORG, due), null)
       assert.deepEqual(queue.pending.flatMap(item => item.body.type === 'stay.checkout_expired' ? [item.body.id] : []).sort(), [approved.id, expired.id].sort())
       await queue.drain(env, 'stay.checkout_expired')
     } finally {
-      t.mock.timers.reset()
+      t.mock.timers.setTime(started)
     }
     for (const entry of [expired, approved]) {
       assert.equal((await getStay(db, manager, entry.id)).cancellation_reason, 'stay_request_expired')

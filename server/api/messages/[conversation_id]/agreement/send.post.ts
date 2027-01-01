@@ -1,4 +1,4 @@
-import { releasedAndroidApp, releasedApp } from '~/server/utils/app-version'
+import { hasCurrentScreens } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { resendLeaseNotices, sendAgreement } from '~/server/domain/agreements'
@@ -29,6 +29,6 @@ export default defineHandler(async event => {
   }
   const { signers, fields, lease_request } = (parsed ?? {}) as { signers?: unknown; fields?: unknown; lease_request?: unknown }
   if (!Array.isArray(signers) || !Array.isArray(fields)) throw new HTTPError({ statusCode: 422, message: 'Signers and fields are required', data: { code: 'VALIDATION_ERROR', field: 'details' } })
-  await sendAgreement(env, conversation, actor, { file, signers, fields, lease_request, locale: applicationLocale(event), releasedClient: releasedApp(event) || releasedAndroidApp(event) })
+  await sendAgreement(env, conversation, actor, { file, signers, fields, lease_request, locale: applicationLocale(event), releasedClient: !hasCurrentScreens(event) })
   return jsonResponse({ sent: true }, { status: 201 })
 })

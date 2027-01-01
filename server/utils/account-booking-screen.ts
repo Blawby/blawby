@@ -25,6 +25,7 @@ import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezon
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { bookingColumns, paidInPart, PAYMENT_STATUS_KEYS, stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
 import { agreementSignScreen } from '~/server/utils/booking-agreement-screen'
+import { hasCurrentScreens } from '~/server/utils/app-version'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
@@ -64,7 +65,7 @@ export function prepareAccountAgreementSign(event: H3Event, account: string | Ba
     const { owned, guestStay, record } = await plan.read(user, results)
     const locale = applicationLocale(event)
     const agreement = guestStay ? guestStay.stay.agreement : record.agreement
-    return agreementSignScreen(locale, { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}` })
+    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}` })
   } }
 }
 

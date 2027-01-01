@@ -38,7 +38,7 @@ export function bookingAgreementStatus(locale: string, agreement: BookingAgreeme
         : { summary: progress, ...(signer.signed_at ? { status: 'success' as const } : {}) }) })
   }
   if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
-  if (lease && agreement.can_manage && agreement.source === 'booking' && agreement.status !== 'stored') {
+  if (lease && agreement.can_manage && agreement.unsent_email) {
     const label = t('resend')
     rows.push({ id: 'resend', group: 'actions', label, icon: 'i-lucide-mail', action: { kind: 'request', label,
       return_to: bookingChild('agreement'), requests: [{ path: `${agreementPath}/send`, method: 'POST', body: { document_id: agreement.document_id } }] } })

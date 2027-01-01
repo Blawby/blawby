@@ -103,6 +103,8 @@ export interface BookingAgreement {
   can_sign: boolean
   /** The viewer may store, send, replace or cancel the booking's document. */
   can_manage: boolean
+  /** For the business: an email about this request or its signatures did not go out. */
+  unsent_email?: boolean
 }
 
 const FIELD_KINDS = new Set<string>(AGREEMENT_FIELD_KINDS)

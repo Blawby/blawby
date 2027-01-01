@@ -44,13 +44,14 @@ const leaseToken = computed(() => route.hash.slice(1))
 const isInviteReturn = computed(() => route.query.invite === '1')
 const storedInvite = ref('')
 const loadedInvite = ref(false)
+// Creating an account finishes from the verification email, which opens another tab: the token waits in this browser, never in the return address.
 const inviteStorageKey = 'blawby.conversation-invitation'
 const token = computed(() => route.hash.slice(1) || (typeof route.query.token === 'string' ? route.query.token : '') || storedInvite.value)
 const redirect = '/messages/invite?invite=1'
 onMounted(() => {
   if (!isLease.value) {
-    if (token.value) sessionStorage.setItem(inviteStorageKey, token.value)
-    else if (isInviteReturn.value) storedInvite.value = sessionStorage.getItem(inviteStorageKey) ?? ''
+    if (token.value) localStorage.setItem(inviteStorageKey, token.value)
+    else if (isInviteReturn.value) storedInvite.value = localStorage.getItem(inviteStorageKey) ?? ''
   }
   loadedInvite.value = true
 })
@@ -85,7 +86,7 @@ async function accept() {
       validate: (value): value is { conversation_id: string; organization_id: string } =>
         isRecord(value) && typeof value.conversation_id === 'string' && value.conversation_id !== '' && typeof value.organization_id === 'string',
     })
-    sessionStorage.removeItem(inviteStorageKey)
+    localStorage.removeItem(inviteStorageKey)
     // A full load: the account's own workspace starts from the session that just joined.
     await navigateTo(`/dashboard/account/messages/${encodeURIComponent(result.conversation_id)}`, { replace: true, external: true })
   } catch (cause) {

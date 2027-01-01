@@ -21,7 +21,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/me
 import { platformText } from '~/shared/platform-locales'
 import { isEmailAddress } from '~/shared/email-address'
 import { LEASE_NOTE_LIMIT } from '~/shared/booking-agreement-screen'
-import { isDeliverySent, resumeReceiptEmail } from './guest-threads/deliveries'
+import { isDeliverySent, resumeReceiptEmail, supersededDeliverySql } from './guest-threads/deliveries'
 import type { GuestThreadDeliveryRow } from './guest-threads/types'
 import { agreementEmail, agreementInvitationSnapshot, notifyLeaseSigned } from './lease-signing'
 import type { ProductKind } from '~/shared/product-details'
@@ -78,7 +78,7 @@ export interface AgreementViewer {
 }
 
 type StoredDocument = { kind: string; provider: string; file_name: string | null; r2_key: string | null; public_url: string | null }
-type AgreementRecord = MessageRow & Partial<StoredDocument> & { asset_id: string | null }
+type AgreementRecord = MessageRow & Partial<StoredDocument> & { asset_id: string | null; unsent_email: number }
 type ListingDocument = StoredDocument & { asset_id: string }
 
 /** A booking's documents are private to its conversation; the listing's own agreement is public, as guests read it before booking. */
@@ -104,7 +104,9 @@ const BOOKING_CONVERSATION = (target: AgreementTarget) => ({
 function recordsQuery(target: AgreementTarget): BatchQuery {
   const conversation = BOOKING_CONVERSATION(target)
   return {
-    query: `SELECT ${tableColumnsSql(schema.messages, 'm')}, ma.id AS asset_id, ma.kind, ma.provider, ma.file_name, ma.r2_key, ma.public_url
+    query: `SELECT ${tableColumnsSql(schema.messages, 'm')}, ma.id AS asset_id, ma.kind, ma.provider, ma.file_name, ma.r2_key, ma.public_url,
+        EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.channel = 'email'
+          AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read') AND NOT ${supersededDeliverySql('d')}) AS unsent_email
       FROM messages m
       LEFT JOIN media_placements mp ON mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.slot = 'agreement' AND mp.status = 'active'
       LEFT JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
@@ -210,6 +212,11 @@ function viewerSigns(signer: { key: string; role: 'guest' | 'host'; invite_id?: 
   return false
 }
 
+/** Who signs before this signer: nobody before a guest, the guests before a co-owner, and everyone before the business's own signer. */
+function signsAfter<T extends z.infer<typeof signerSchema>>(signers: T[], own: T): T[] {
+  return own.role === 'guest' ? [] : signers.filter(signer => signer.key !== own.key && (signer.role === 'guest' || own.invite_id === undefined))
+}
+
 /** What the agreement is now: the current request and its signatures, or the listing's agreement and the booker's. */
 interface AgreementState {
   request: AgreementRecord | null
@@ -270,8 +277,6 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
     }
   })
   const complete = signers.length > 0 && signers.every(signer => signer.signed_at !== null)
-  const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
-  const otherHostsSigned = signers.every(signer => signer.role === 'guest' || signer.key === (own && displayedKey.get(own.key)) || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
   const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields.map(field => ({ ...field, signer_key: displayedKey.get(field.signer_key)! })), viewer_signer_key: own ? displayedKey.get(own.key)! : null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
@@ -289,7 +294,8 @@ async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, bo
       url: await documentLink(env, document, MESSAGE_DOCUMENT),
       signed_url: signedCopy ? await documentLink(env, signedCopy, MESSAGE_DOCUMENT) : null,
       status: complete ? 'signed' : 'signing', completed_at: completedAt, signers,
-      can_sign: own !== null && own.signature === null && (own.role === 'guest' || (guestsSigned && (own.invite_id !== undefined || otherHostsSigned))),
+      can_sign: own !== null && own.signature === null && signsAfter(state.signers, own).every(signer => signer.signature !== null),
+      ...viewer?.canManage && { unsent_email: state.request !== null && (state.request.unsent_email === 1 || state.signers.some(signer => signer.signature?.unsent_email === 1)) },
     }
   }
   const listing = state.listing!
@@ -348,7 +354,7 @@ async function readUploadedPdf(file: File): Promise<{ bytes: Uint8Array<ArrayBuf
   const decoder = new TextDecoder()
   const end = decoder.decode(bytes.subarray(Math.max(0, bytes.length - 1024)))
   const offset = Number(/startxref[\s\0]+([0-9]+)[\s\0]+%%EOF[\s\0]*$/.exec(end)?.[1])
-  if (!Number.isSafeInteger(offset) || offset >= bytes.length || !/^(?:xref\b|[0-9]+\s+[0-9]+\s+obj\b)/.test(decoder.decode(bytes.subarray(offset, offset + 32)))) {
+  if (!Number.isSafeInteger(offset) || offset >= bytes.length || !/^\s*(?:xref\b|[0-9]+\s+[0-9]+\s+obj\b)/.test(decoder.decode(bytes.subarray(offset, offset + 32)))) {
     throw new HTTPError({ statusCode: 422, message: 'This PDF is incomplete. Export it again before uploading.', data: { code: 'INVALID_PDF', field: 'file' } })
   }
   const pdf = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false }).catch((cause: unknown) => {
@@ -479,6 +485,14 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   if (lease && new Set(resolved.map(signer => signer.email)).size !== resolved.length) {
     throw new HTTPError({ statusCode: 422, message: 'Each signer needs a different email address', data: { code: 'DUPLICATE_SIGNER', field: 'signers' } })
   }
+  // The signed copy is drawn once before anyone is asked: a packet that cannot be finished is refused while it can still be changed.
+  const askedAt = new Date().toISOString()
+  const fingerprint = await sha256(pdf.bytes)
+  await renderSignedAgreement(env, {
+    original: pdf.bytes, fingerprint, fields, label: agreementLabel(booking.productKind, booking.lease), fileName: pdf.filename,
+    organizationName: booking.organizationName, timezone: booking.timezone, sentAt: askedAt, completedAt: askedAt,
+    signatures: resolved.map(signer => ({ signer, at: askedAt, signed: { request_id: null, signer_key: signer.key, typed_name: signer.name, initials: signer.name, sha256: fingerprint, ip: null, user_agent: null } })),
+  })
   const principal = { organizationId: conversation.organization_id, userId: actor.userId }
   const recipients = await Promise.all(resolved.filter(signer => signer.key !== hostKey).map(async signer => ({
     signer, invite: lease || signer.key.startsWith('email:')
@@ -490,7 +504,7 @@ export async function sendAgreement(env: CloudflareEnv, conversation: Conversati
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.sent',
     body: `Asked ${joinNames(guests.map(signer => signer.name))} to sign the ${label}`,
-    payload: { sha256: await sha256(pdf.bytes), signers: resolved.map(signer => ({ ...signer, ...(lease && { invite_id: signerInvites.get(signer.key) }) })), fields, lease_request: lease },
+    payload: { sha256: fingerprint, signers: resolved.map(signer => ({ ...signer, ...(lease && { invite_id: signerInvites.get(signer.key) }) })), fields, lease_request: lease },
   })
   if (lease) guardLeaseReplacement(writer, conversation.id, records, current?.request?.id ?? null)
   const logo = await organizationLogo(env.DB, conversation.organization_id)
@@ -597,8 +611,8 @@ export interface SignAgreementInput {
   /** The document the signer reviewed: the request's message, or the listing agreement's asset. */
   documentId: string
   typedName: string
+  /** Absent from a build with no initials control, whose signer types them after the name. */
   initials?: string
-  releasedClient?: boolean
   locale?: string
   consent: boolean
   ip: string | null
@@ -615,7 +629,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const own = state.signers.find(signer => viewerSigns(signer, viewer, signerRows, booking.bookingUserId))!
   const signerKey = own.key
   const initialRequired = state.fields.some(field => field.signer_key === signerKey && field.kind === 'initial')
-  const legacy = input.releasedClient && initialRequired && input.initials === undefined
+  const legacy = initialRequired && input.initials === undefined
   const legacyText = legacy ? /^([^/]+)\s+\/\s+([^/]+)$/.exec(input.typedName.trim()) : null
   const typedName = (legacyText?.[1] ?? input.typedName).trim()
   const initials = (legacyText?.[2] ?? input.initials)?.trim()
@@ -649,14 +663,15 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const signed = { lease: booking.lease, signer_name: own.name, finalized: completes, request_id: requestId, signer_key: signerKey, typed_name: typedName, ...(initialRequired && { initials }), sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
   const seat = participantGuard('c', viewer.userId, viewer.guest ? 'guest' : 'member')
   const lastRequestSequence = records.findLast(record => record.event_name === 'agreement.sent' || record.event_name === 'agreement.stored')?.sequence ?? 0
-  // The observed signature count must still match when the batch writes, including for its finalizer.
+  // The seat, the standing request and the signing order are decided again inside the write.
   const guard = { sql: `c.blocked_at IS NULL AND (${seat.sql})
       AND NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (
         (later.event_name = 'agreement.cancelled' AND json_extract(later.payload_json, '$.request_id') = ?)
         OR (later.event_name IN ('agreement.sent', 'agreement.stored') AND later.sequence > ?)))
-      AND (SELECT COUNT(*) FROM messages signed WHERE signed.conversation_id = c.id AND signed.event_name = 'agreement.signed'
-        AND json_extract(signed.payload_json, '$.request_id') IS ?) = ?`,
-    params: [...seat.params, requestId, lastRequestSequence, requestId, state.signers.filter(signer => signer.signature).length] }
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) earlier WHERE NOT EXISTS (SELECT 1 FROM messages signed
+        WHERE signed.conversation_id = c.id AND signed.event_name = 'agreement.signed'
+          AND json_extract(signed.payload_json, '$.request_id') IS ? AND json_extract(signed.payload_json, '$.signer_key') = earlier.value))`,
+    params: [...seat.params, requestId, lastRequestSequence, JSON.stringify(signsAfter(state.signers, own).map(signer => signer.key)), requestId] }
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: request?.lease_request ? platformText(booking.locale, 'cms.lease_signer_signed', { name: own.name }) : `Signed the ${label}`,
     payload: signed, occurredAt, guard,

@@ -1,7 +1,8 @@
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import type { AgreementField } from '../../shared/agreements.ts'
 import { agreementScreenSchema } from '../../shared/booking-agreement-screen.ts'
-import { acceptConversationGuestInvite, removeConversationGuest } from '../../server/domain/conversation-participants.ts'
+import { anonymousLinkQueries } from '../../server/utils/guest-accounts.ts'
+import { acceptConversationGuestInvite, removeConversationGuest, setListingAccess } from '../../server/domain/conversation-participants.ts'
 import joinLeaseRoute from '../../server/api/messages/invites/lease.post.ts'
 import readInboxRoute from '../../server/api/messages/index.get.ts'
 import readConversationScreen from '../../server/api/messages/[conversation_id]/screen.get.ts'
@@ -85,7 +86,6 @@ import { updateLocation } from '../../server/utils/location-management.ts'
 import { prepareHomesQuote } from '../../server/utils/billing.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, membershipByIdQuery, resolveMembership, resolveOrganizationMembership, withViewer } from '../../server/utils/member-access.ts'
 import { assertConversationAccess } from '../../server/domain/conversations.ts'
-import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { handleStaysTools, STAYS_TOOLS } from '../../server/utils/mcp-tools/stays.ts'
 import { BOOKINGS_TOOLS, handleBookingsTools } from '../../server/utils/mcp-tools/bookings.ts'
@@ -236,8 +236,8 @@ test('Lease invitations seat only their recipient session and the signed packet 
     app.get('/api/messages/:conversation_id/screen', readConversationScreen)
     app.get('/api/media/:asset_id', readPrivateMedia)
     const origin = 'https://proof.example'
-    const request = (path: string, body?: object, cookie?: string) => app.request(Object.assign(new Request(new URL(path, origin), {
-      method: body ? 'POST' : 'GET', headers: { origin, ...(cookie && { cookie }), ...(body && { 'content-type': 'application/json' }) },
+    const request = (path: string, body?: object, cookie?: string, client?: Record<string, string>) => app.request(Object.assign(new Request(new URL(path, origin), {
+      method: body ? 'POST' : 'GET', headers: { origin, ...client, ...(cookie && { cookie }), ...(body && { 'content-type': 'application/json' }) },
       body: body ? JSON.stringify(body) : undefined,
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const mail = async (id: string) => (await db.prepare('SELECT email_json FROM guest_thread_deliveries WHERE message_id = ? ORDER BY id').bind(id).all<{ email_json: string }>()).results
@@ -245,7 +245,7 @@ test('Lease invitations seat only their recipient session and the signed packet 
     const invitation = async (requestId: string, email: string) => {
       const sent = (await mail(requestId)).find(entry => entry.to === email)
       assert(sent?.text.includes('Please read the full packet.'))
-      const url = sent.text.match(/https:\/\/proof\.example\/messages\/invite\?lease=1#[0-9a-f-]+/)?.[0]
+      const url = sent.text.match(/https:\/\/proof\.example\/messages\/invite\?lease=1[^#\s]*#[0-9a-f-]+/)?.[0]
       assert(url)
       return { token: new URL(url).hash.slice(1) }
     }
@@ -285,7 +285,6 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.deepEqual(withdrawn.headers.getSetCookie(), [])
     assert.equal((await request(`/api/messages/${encodeURIComponent(conversation.id)}/screen?scope=account`, undefined, cancelledCookie)).status, 404)
 
-
     const provider = { ...env, EMAIL_DELIVERY_MODE: 'provider', RESEND_API_KEY: 'controlled-lease-fixture', EMAIL_FROM: 'Blawby <leases@proof.example>' } as CloudflareEnv
     const fetchOther = globalThis.fetch
     const deliveries = new Map<string, string>()
@@ -302,7 +301,9 @@ test('Lease invitations seat only their recipient session and the signed packet 
       return Response.json({ id: key })
     })
     await assert.rejects(sendAgreement(provider, conversation, actor, options), code('DELIVERY_INCOMPLETE'))
-    const sent = (await read())!.document_id
+    const undelivered = await read()
+    assert.equal(undelivered?.unsent_email, true)
+    const sent = undelivered.document_id
     await db.prepare("INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES ('verified-lease-fixture','Verified tenant','co-owner@lease.fixture',1,0,0)").run()
     await assert.rejects(acceptConversationGuestInvite(db, env, { ...staleInvite, user: { id: 'verified-lease-fixture', email: 'co-owner@lease.fixture', emailVerified: true } }),
       (error: unknown) => (error as { statusCode?: number }).statusCode === 404)
@@ -313,6 +314,7 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.equal(deliveries.size, failedMailCount)
     const sentReceipts = await db.prepare("SELECT count(*) AS sent FROM guest_thread_deliveries WHERE message_id = ? AND status IN ('sent', 'accepted')").bind(sent).first('sent')
     assert.equal(sentReceipts, 3)
+    assert.equal((await read())?.unsent_email, false)
     Object.assign(env, provider)
     const draft = await read()
     assert(draft)
@@ -379,13 +381,18 @@ test('Lease invitations seat only their recipient session and the signed packet 
     assert.equal((await signedBy(second, 'Tenant Two')).status, 201)
     assert.deepEqual((await read())?.signers.map(entry => Boolean(entry.signed_at)), [true, true, false, false])
     await assert.rejects(signAsHost(sent), code('NOTHING_TO_SIGN'))
-    const coOwnerId = await db.prepare('SELECT accepted_user_id FROM conversation_guest_invites WHERE conversation_id = ? AND email = ? AND accepted_user_id IS NOT NULL')
-      .bind(conversation.id, 'co-owner@lease.fixture').first<string>('accepted_user_id')
-    assert(coOwnerId)
-    const releasedViewer = { userId: coOwnerId, verifiedEmail: null, guest: true, canManage: false }
-    const releasedSignature = { documentId: sent, consent: true, typedName: 'Co Owner', releasedClient: true, ip: null, userAgent: null }
-    await assert.rejects(signAgreement(env, conversation, releasedViewer, releasedSignature), code('INITIALS_REQUIRED'))
-    await signAgreement(env, conversation, releasedViewer, { ...releasedSignature, typedName: 'Co Owner / CO' })
+    // The App Store build draws signature and date places and has no initials control: its name control, labelled by the server, collects both.
+    const released = { 'x-blawby-app-platform': 'ios', 'x-blawby-app-version': '2.0.1 (84)' }
+    const signPath = resolveDashboardLevels(path).at(-1)!.documentPath
+    const releasedScreen = agreementScreenSchema.parse(await (await request(signPath, undefined, coOwner.cookie, released)).json())
+    assert.deepEqual([...new Set(releasedScreen.sign?.agreement.fields.map(field => field.kind))], ['signature'])
+    assert.match(releasedScreen.labels.full_legal_name!, /Alex Lee \/ AL/)
+    const fromReleased = (typed_name: string) =>
+      request(`/api/messages/${encodeURIComponent(conversation.id)}/agreement/sign`, { typed_name, consent: true, document_id: sent }, coOwner.cookie, released)
+    const nameOnly = await fromReleased('Co Owner')
+    assert.equal(nameOnly.status, 422)
+    assert.match(await nameOnly.text(), /Alex Lee \/ AL/)
+    assert.equal((await fromReleased('Co Owner / CO')).status, 201)
     assert.equal((await read())?.signers.find(signer => signer.name === 'Co Owner')?.initials, 'CO')
     await signAsHost(sent)
     const complete = await read()
@@ -428,23 +435,26 @@ test('Lease invitations seat only their recipient session and the signed packet 
     paddedPage.node.addContentStream(paddedPdf.context.register(paddedPdf.context.stream(new Uint8Array(MAX_AGREEMENT_BYTES - 850).fill(32))))
     const paddedFile = new File([new Uint8Array(await paddedPdf.save())], 'large-lease.pdf', { type: 'application/pdf' })
     assert(paddedFile.size < MAX_AGREEMENT_BYTES)
-    const large = (await sendAgreement(env, largeConversation, actor, {
-      file: paddedFile, signers: [signers[0], signers[2]], fields: [fields[0]!, fields[2]!], lease_request: options.lease_request,
-    })).messageId
-    const largeClaim = await request('/api/messages/invites/lease', await invitation(large, 'tenant-one@lease.fixture'))
-    assert.equal(largeClaim.status, 200)
-    const largeCookie = largeClaim.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    const largeSigned = await request(`/api/messages/${encodeURIComponent(largeConversation.id)}/agreement/sign`, {
-      typed_name: 'Tenant One', consent: true, document_id: large,
-    }, largeCookie)
-    assert.equal(largeSigned.status, 201)
-    await assert.rejects(signAgreement(env, largeConversation, owner, {
-      documentId: large, typedName: actor.name, consent: true, ip: null, userAgent: null,
-    }), code('SIGNED_PDF_TOO_LARGE'))
-    const pending = (await readBookingAgreement(env, largeConversation, owner, actor)).agreement
-    assert.equal(pending?.status, 'signing')
-    assert.equal(pending?.signed_url, null)
-    assert.equal(pending?.signers.filter(entry => entry.signed_at).length, 1)
+    const packet = { signers: [signers[0], signers[2]], fields: [fields[0]!, fields[2]!], lease_request: options.lease_request }
+    const readLarge = async () => (await readBookingAgreement(env, largeConversation, owner, actor)).agreement
+    await assert.rejects(sendAgreement(env, largeConversation, actor, { ...packet, file: paddedFile }), code('SIGNED_PDF_TOO_LARGE'))
+    assert.equal(await readLarge(), null)
+
+    // A tenant who signs in to their own account keeps their place on the lease, and canceling it still ends their access.
+    const partial = (await sendAgreement(env, largeConversation, actor, { ...packet, file })).messageId
+    const link = await invitation(partial, 'tenant-one@lease.fixture')
+    assert.equal((await request('/api/messages/invites/lease', link)).status, 200)
+    const visitor = await db.prepare('SELECT accepted_user_id FROM conversation_guest_invites WHERE conversation_id = ?').bind(largeConversation.id).first<string>('accepted_user_id')
+    assert(visitor)
+    const account = { userId: 'linked-lease-fixture', verifiedEmail: 'personal@lease.fixture', guest: true, canManage: false }
+    await db.prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,1,0,0)').bind(account.userId, 'Linked tenant', account.verifiedEmail).run()
+    await executeBatch(db, anonymousLinkQueries(visitor, account.userId, new Date().toISOString()))
+    await signAgreement(env, largeConversation, account, { documentId: partial, typedName: 'Tenant One', consent: true, ip: null, userAgent: null })
+    assert.deepEqual((await readLarge())?.signers.map(entry => Boolean(entry.signed_at)), [true, false])
+    await assert.rejects(storeAgreement(env, largeConversation, actor, file), code('LEASE_HAS_SIGNATURE'))
+    await cancelAgreement(env, largeConversation, actor, partial)
+    assert.equal(await readLarge(), null)
+    assert.equal(await db.prepare("SELECT COUNT(*) AS seats FROM conversation_participants WHERE conversation_id = ? AND role = 'guest'").bind(largeConversation.id).first('seats'), 0)
   } finally {
     await runtime.dispose()
   }

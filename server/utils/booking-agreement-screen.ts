@@ -1,5 +1,6 @@
 import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
+import { hasCurrentScreens } from '~/server/utils/app-version'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingPane, bookingScreenAddresses, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { BatchQuery } from '~/server/db'
@@ -46,15 +47,20 @@ const agreementEndpoints = (conversation: string) => {
 
 /**
  * The screen a signer reads and signs the document on; the business and the booking's own account open the same one. It is named by the
- * document sent, and with none sent it is the booking's agreement, never another kind's document name.
+ * document sent, and with none sent it is the booking's agreement, never another kind's document name. A build without the lease fields draws
+ * the signature and date places it knows and collects initials in its name control, which the server labels for both.
  */
-export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; conversation: string; back: string; view?: boolean; onSignedTo?: string }): AgreementScreen {
+export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; current: boolean; conversation: string; back: string; view?: boolean; onSignedTo?: string }): AgreementScreen {
   const { agreement, conversation, back } = input
   const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...(input.onSignedTo && { on_signed_to: input.onSignedTo }), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
   if (!agreement || (!input.view && !agreement.can_sign)) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
-  return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '', status_line: agreementStatusLine(agreement, locale) } }
+  if (!input.current && agreement.can_sign && agreement.fields.some(field => field.kind === 'initial' && field.signer_key === agreement.viewer_signer_key)) {
+    labels.full_legal_name = platformText(locale, 'cms.lease_legacy_initials')
+  }
+  const drawn = input.current ? agreement : { ...agreement, fields: agreement.fields.filter(field => field.kind === 'signature' || field.kind === 'date') }
+  return { ...screen, labels, sign: { agreement: drawn, default_name: viewer?.name ?? '', status_line: agreementStatusLine(agreement, locale) } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
@@ -88,7 +94,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
       && agreement.signers.every(signer => signer.key === own.key || signer.signed_at !== null)
     const onSignedTo = lease && isFinalSigner && night.monthly_rate_minor && (settings.rent_due_day || settings.rent_schedule)
       && !settings.autopay && !settings.rent_schedule?.stopped_on ? bookingChild('payment') : undefined
-    return agreementSignScreen(locale, { agreement, conversation, back: lease ? bookingChild('agreement') : back, onSignedTo })
+    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back: lease ? bookingChild('agreement') : back, onSignedTo })
   }
   const label = agreement?.label ?? agreementLabel(kind, Boolean(lease), locale)
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
@@ -124,6 +130,6 @@ export function prepareConversationAgreement(event: H3Event, user: string | Batc
     if (access.role !== 'guest') conversationAccessDenied()
     const agreement = await presentBookingAgreement(env, agreementFromResults(rows.slice(1), locale),
       { userId: reader.id, verifiedEmail: reader.emailVerified ? reader.email : null, canManage: false, guest: true }, locale)
-    return agreementSignScreen(locale, { agreement, conversation, back: guestConversationPath('account', conversation), view: true })
+    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back: guestConversationPath('account', conversation), view: true })
   } }
 }

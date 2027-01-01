@@ -3109,7 +3109,8 @@ export const public_resource_cache_invalidations = sqliteTable("public_resource_
 }, (table) => [
 	check("public_resource_cache_invalidations_instants_check", sql`(processed_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', processed_at, '+0 days') IS processed_at) AND (created_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at)`),
 	index("public_resource_cache_invalidations_status_idx").on(table.status, table.created_at),
-	index("public_resource_cache_invalidations_org_idx").on(table.organization_id, table.status),
+	// The rowid follows the organization here, so the newest change is one seek.
+	index("public_resource_cache_invalidations_org_idx").on(table.organization_id),
 ]);
 
 export const analytics_events = sqliteTable("analytics_events", {

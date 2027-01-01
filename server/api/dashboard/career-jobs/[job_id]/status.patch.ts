@@ -4,7 +4,7 @@ import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { updateCareerJob } from '~/server/domain/career-jobs'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CareerJobStatus } from '~/shared/career-jobs'
 
 export default defineHandler(async (event) => {
@@ -20,6 +20,6 @@ export default defineHandler(async (event) => {
     organizationId: organization.id, jobId: getRouterParam(event, 'job_id')!,
     updatedAt: body.updated_at, status: body.status as Extract<CareerJobStatus, 'published' | 'closed'>,
   })
-  await purgePublicResourceCacheNow(env, organization.id)
+  await publishBusinessInvalidation(env, organization.id)
   return jsonResponse({ success: true, job })
 })

@@ -6,7 +6,7 @@ import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesA
 import { HTTPError } from 'nitro';
 import { isRecord } from '~/server/utils/type-guards'
 
-import { executeBatch, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -637,6 +637,17 @@ export function withViewer(membership: MembershipQuery, statement: BatchQuery): 
   return withCte('viewer', membership.viewer ?? membership, statement, true)
 }
 
+/**
+ * Statements that read BATCH_VIEWER or JOINED_VIEWER, as one statement. Their viewer is one row beside them all, so each term is a column of it
+ * rather than a `(SELECT … FROM viewer)` D1 plans at every place it stands. Someone who is not a member has no row to read back.
+ */
+export function mergeViewerStatements(membership: MembershipQuery, statements: BatchQuery[]) {
+  const viewer = membership.viewer ?? membership
+  return mergeStatements(null, statements.map(({ query, params }) => ({
+    query: query.replace(/\(SELECT (\w+) FROM viewer\)/g, 'viewer.$1').replaceAll(JOINED_VIEWER.join, ''), params,
+  })), [{ query: `viewer AS MATERIALIZED (${viewer.query})`, params: viewer.params }], ['viewer'])
+}
+
 export function assignedMemberSql(alias: string, userSql = '?', assignedMember = `${alias}.assigned_member_id`): string {
   return `EXISTS (SELECT 1 FROM member assigned
     WHERE assigned.id = ${assignedMember} AND assigned.organizationId = ${alias}.organization_id AND assigned.userId = ${userSql})`
@@ -648,8 +659,9 @@ export function assignedMemberSql(alias: string, userSql = '?', assignedMember =
  * the product's, never a column on the place.
  */
 export function locationMemberSql(organizationSql: string, locationSql: string, userSql = '?'): string {
-  return `EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs c ON c.organization_id = pl.organization_id AND c.product_id = pl.product_id
-    WHERE pl.organization_id = ${organizationSql} AND pl.location_id = ${locationSql} AND ${assignedMemberSql('c', userSql)})`
+  return `EXISTS (SELECT 1 FROM product_locations pl CROSS JOIN product_booking_configs c ON c.organization_id = pl.organization_id AND c.product_id = pl.product_id
+      CROSS JOIN member assigned ON assigned.id = c.assigned_member_id AND assigned.organizationId = c.organization_id AND assigned.userId = ${userSql}
+    WHERE pl.organization_id = ${organizationSql} AND pl.location_id = ${locationSql})`
 }
 
 /** The offering's responsibility, using the same member matching. */
@@ -693,7 +705,11 @@ export async function assertProductAccess(db: DbClient, input: MemberAccessPrinc
 export function assignedGuestThreadScope(alias: string, user: string | { /** Trusted query column, never request input. */ column: string }): { sql: string; params: string[] } {
   const userSql = typeof user === 'string' ? '?' : user.column
   const sql = `((${alias}.kind = 'booking' AND EXISTS (SELECT 1 FROM bookings b
-        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL AND ${assignedMemberSql('b', userSql, bookingAssignedMemberSql('b'))}))
+        LEFT JOIN products booked ON booked.organization_id = b.organization_id AND booked.id = b.product_id
+        LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+        CROSS JOIN member assigned ON assigned.id = ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'booked.kind')}
+          AND assigned.organizationId = b.organization_id AND assigned.userId = ${userSql}
+        WHERE b.id = ${alias}.booking_id AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL))
       OR (${alias}.kind = 'contact' AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, userSql)}))`
   return { sql, params: typeof user === 'string' ? Array(sql.match(/\?/g)?.length ?? 0).fill(user) : [] }
 }

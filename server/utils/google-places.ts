@@ -7,6 +7,7 @@ import { normalizeGoogleReview, type GoogleReview } from '~/shared/google-review
 import { executeBatch, queryFirst, type BatchQuery } from '~/server/db'
 import { parsePostalAddress, POSTAL_REGION_CODE_PATTERN, type PostalAddress } from '~/utils/postal-address'
 import { toE164 } from '~/utils/phone'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 
 const PLACES_BASE = 'https://places.googleapis.com/v1/places'
 
@@ -207,9 +208,10 @@ export async function syncPlaceToLocation(
       last_synced_at = ?,
       updated_at = ?
     WHERE id = ? AND organization_id = ? AND (${version.query})
-  `, params: [place.mapsUrl, place.rating, place.ratingCount, now, now, locationId, organizationId, ...version.params!] }])
-  if (Number(results.at(-1)?.meta?.changes ?? 0) !== 1) throw changed
-  const reviewsUpserted = results.slice(-1 - reviews.length, -1).reduce((count, result) => count + Number(result.meta?.changes ?? 0), 0)
+  `, params: [place.mapsUrl, place.rating, place.ratingCount, now, now, locationId, organizationId, ...version.params!] },
+  publicResourceCacheInvalidationQuery(organizationId, 'google-place-sync', { query: 'changes() = 1', params: [] })])
+  if (Number(results.at(-2)?.meta?.changes ?? 0) !== 1) throw changed
+  const reviewsUpserted = results.slice(-2 - reviews.length, -2).reduce((count, result) => count + Number(result.meta?.changes ?? 0), 0)
   return { place, reviewsUpserted }
 }
 

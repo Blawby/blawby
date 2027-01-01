@@ -268,7 +268,7 @@ export const platform: Platform = {
     useEffect(() => { void device.resume() }, [sessionId])
     useEffect(() => { services.setUserId(userId ?? null) }, [userId])
     // Billing resumes signed in: honor the analytics choice made while signed out.
-    useEffect(() => { void reconcileAnalyticsConsent() }, [])
+    useEffect(() => { void reconcileAnalyticsConsent().catch(error => reportExpoError(error, 'Dashboard background refresh')) }, [])
     // On a phone a paired reservation is addressed before the reader actually opens it.
     const level = paintedLevels(levels, widthNow('lg')).at(-1)
     const tab = new URLSearchParams(url.split('?')[1]).get('tab')

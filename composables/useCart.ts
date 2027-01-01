@@ -1,6 +1,6 @@
 /**
  * The buyer's cart on one business's site: the variants and quantities chosen,
- * kept in a first-party cookie so it survives reloads and server rendering.
+ * kept in a first-party cookie so it survives reloads. The server never draws it.
  * Prices, stock and shipping are never stored here; the cart is priced by the
  * server each time it is shown.
  */
@@ -11,10 +11,11 @@ export type { CartLine } from '~/shared/goods'
 const MAX_BYTES = 3500
 
 export function useCart(organizationId: string) {
-  const cookie = useCookie<CartLine[]>(`cart_${organizationId}`, { default: () => [], sameSite: 'lax', maxAge: 60 * 60 * 24 * 30, path: '/' })
+  // No default: the server would set it as an empty cart on every page, and a page that sets a cookie is never cached.
+  const cookie = useCookie<CartLine[] | undefined>(`cart_${organizationId}`, { sameSite: 'lax', maxAge: 60 * 60 * 24 * 30, path: '/' })
   // One cart per page, read from the cookie once: the header, buy box and cart page all see the same lines as they change.
   const state = useState<CartLine[]>(`cart:${organizationId}`, () => [])
-  onMounted(() => { state.value = cartLinesSchema.parse(cookie.value) })
+  onMounted(() => { state.value = cartLinesSchema.parse(cookie.value ?? []) })
   const lines = computed(() => cartLinesSchema.parse(state.value))
   const locationId = computed(() => lines.value.find(line => line.location_id)?.location_id ?? null)
   const count = computed(() => lines.value.reduce((sum, line) => sum + line.quantity, 0))

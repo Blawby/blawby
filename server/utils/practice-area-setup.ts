@@ -10,7 +10,7 @@ import { bookingConfigurationWriteError, firstBookableOpening, prepareProductBoo
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { createProduct, prepareProductLocation, productLocationWriteError, resolveVariantPrice, updateProduct } from '~/server/utils/product-management'
 import { requireTrimmedProductString } from '~/server/utils/product-validation'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { isValidTimezone, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { answeredAddressFields, offeringAddressFields, offeringHasStreetAddress, saveOfferingAddress } from '~/server/utils/offering-address'
@@ -372,7 +372,7 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
   }
-  await purgePublicResourceCacheNow(env, organizationId)
+  await publishBusinessInvalidation(env, organizationId)
   if (exit) return { to: exitTo }
   if (step === 'fee') return offeringDestination(orgSlug, 'service', productId)
   return { to: index < resumeIndex ? stepPath(applicable[index + 1]!) : guide, guide: true }

@@ -565,13 +565,8 @@ async function attemptOrganizationUpdate(
   }))
   const homeBooking = updates.lodging_booking && await prepareWorkspaceHomeBookingMethod(db, env, organizationId, userId, updates.lodging_booking.confirmation_mode)
   const isRename = updates.name !== undefined && subdomain !== null && subdomain !== organization.subdomain
-  const publicSettingsWritten = updates.name !== undefined || updates.status !== undefined || updates.address_visibility !== undefined || updates.inquiry_questions !== undefined
-    || updates.font_preset !== undefined || updates.palette !== undefined || updates.announcement !== undefined || updates.navigation !== undefined
-    || SITE_RECIPE_KEYS.some(key => updates[key] !== undefined)
-    || mediaWrites.length > 0
-    || updates.brand_description !== undefined || updates.seo_title !== undefined || updates.seo_description !== undefined
-    || updates.default_currency !== undefined || (updates.contact_email !== undefined && organization.vertical !== 'lodging')
-    || CONFIG_EMAIL_KEYS.some(key => updates[key] !== undefined)
+  // Every setting but these two is on the public site; homeBooking answers for its own.
+  const publicSettingsWritten = Object.entries(updates).some(([key, value]) => value !== undefined && key !== 'automatic_review_requests' && key !== 'lodging_booking')
   const organizationWrites = [
     ...(setParts.length > 0 ? [organizationUpdate] : []),
     ...(guards.length === 0 ? [] : [{ query: "SELECT CASE WHEN changes() = 1 THEN NULL ELSE json_extract('{}', 'ORGANIZATION_SETTINGS_CHANGED') END" }]),

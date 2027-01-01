@@ -3,8 +3,10 @@ import { guestRequestMappingQuery, threadOperationalRecordFromRow, threadOperati
 import { buyerRequestActivityFromRows, buyerRequestActivityQuery } from '~/server/domain/payments/buyer'
 import { guestCancellationRefunds, retryGuestVisitRefundQuery } from '~/server/domain/payments/visit-refund'
 import { paidOnlineFromRows, paidOnlineQuery } from '~/server/domain/payments'
+import { readGuestStay, readStayLink } from '~/server/domain/stays'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
-import type { BatchQuery, DbClient } from '~/server/db'
+import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { buyerRequestActivityUrl } from '~/server/utils/dashboard-notification-links'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { publicLocalizationsQuery, indexStoredPublicLocalizations, projectExactLocalizedResource, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
@@ -139,6 +141,38 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
     }
   }
 }
+
+/** A stay as its guest's link cancels it: its nights, what was paid and what cancelling now returns, by the policy it was booked under. */
+export async function readGuestStayReceipt(env: CloudflareEnv, organizationId: string, conversationId: string, token: string) {
+  const link = await readStayLink(env, organizationId, conversationId, await hashReservationCancelToken(token))
+  if (!link) return null
+  const { stay, home, cancellation } = await readGuestStay(env, { userId: link.userId, verifiedEmail: null }, conversationId)
+  const paid = paidOnlineQuery({ query: '?', params: [organizationId] }, { query: '?', params: [stay.id] })
+  // A cancellation can stand while Stripe has not taken its refund; cancelling again sends it.
+  const unsent = stay.status === 'cancelled' && stay.cancellation_reason === 'guest_cancelled' && await queryFirst(env.DB,
+    `SELECT f.id FROM payment_refunds f JOIN payments p ON p.id = f.payment_id
+      WHERE p.organization_id = ? AND p.subject_type = 'booking' AND p.subject_id = ? AND f.idempotency_key = 'guest-cancelled-stay:' || p.subject_id || ':' || p.id AND f.stripe_refund_id IS NULL`,
+    [organizationId, stay.id])
+  return {
+    kind: 'stay' as const,
+    product_kind: 'stay' as const,
+    name: stay.guest_name,
+    product_name: home.name,
+    status: stay.status,
+    guests: stay.adults + stay.children,
+    check_in_date: stay.check_in_date,
+    check_out_date: stay.check_out_date,
+    check_in_time: home.check_in_time,
+    check_out_time: home.check_out_time,
+    paid: paidOnlineFromRows(await queryAll(env.DB, paid.query, paid.params)),
+    // Whether the guest may cancel it or withdraw their request now, as their account offers it.
+    action: stay.available_actions.includes('withdraw') ? 'withdraw' as const : stay.available_actions.includes('cancel') ? 'cancel' as const : null,
+    quote: cancellation,
+    can_retry_cancellation: Boolean(unsent),
+  }
+}
+
+export type GuestStayReceipt = NonNullable<Awaited<ReturnType<typeof readGuestStayReceipt>>>
 
 export type GuestReceiptRead = {
   requestId: string

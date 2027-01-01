@@ -62,6 +62,13 @@ configuration for Nuxt, Wrangler, setup scripts and E2E tests; if an older
 checkout has `.dev.vars`, move its values into `.env` and delete it, because
 Wrangler skips `.env` when `.dev.vars` exists.
 
+In a shallow checkout, fetch the released dashboard revision before running
+`yarn test:d1` so the Today test can load the installed build's decoders locally.
+
+```bash
+git fetch --no-tags --depth=1 origin "$(cat tests/ios-contract/dashboard-revision)"
+```
+
 The standalone Expo app (`apps/blawby`) needs `EXPO_PUBLIC_API_BASE_URL` (the
 API it signs in to; EAS sets it per profile in `apps/blawby/eas.json`) on the
 command that builds and serves it, for example

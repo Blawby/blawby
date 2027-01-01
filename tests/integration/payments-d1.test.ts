@@ -3253,12 +3253,18 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   // A paid order refunded in full before it ships is cancelled too, and what it took from stock comes back.
   const refundedCheckout = await checkout('refunded-order')
   statuses[refundedCheckout.payment_id] = 'requires_capture'
+  // The item's page shows its stock, so each change to it moves the site's cache revision.
+  const siteRevision = () => db.prepare('SELECT id FROM public_resource_cache_invalidations WHERE organization_id = ? ORDER BY rowid DESC LIMIT 1').bind(ORG).first<string>('id')
+  const unsold = await siteRevision()
   await processPaymentEvent(db, getStripe(env), authorized(refundedCheckout.payment_id), env)
+  const sold = await siteRevision()
+  assert.notEqual(sold, unsold)
   await events.drain(env, 'payment.captured')
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 0)
   const refundedPayment = await requirePayment(db, ORG, refundedCheckout.payment_id)
   await reconcileRefundState(db, getStripe(env), refundedPayment, { id: `re_${refundedCheckout.payment_id}`, object: 'refund', created: Math.floor(Date.now() / 1000), amount: 10000, currency: 'usd', status: 'succeeded', payment_intent: `pi_${refundedCheckout.payment_id}`, reason: 'requested_by_customer', metadata: {} } as unknown as Stripe.Refund, env)
   assert.equal(await db.prepare('SELECT status FROM orders WHERE id = ?').bind(refundedPayment.subject_id).first('status'), 'cancelled')
+  assert.notEqual(await siteRevision(), sold)
   await assert.rejects(() => readyAction(refundedPayment.subject_id!), orderError(409, 'ORDER_NOT_PAID'))
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'ruby'").first('available'), 1)
   assert.equal(await db.prepare("SELECT available FROM inventory_levels WHERE product_variant_id = 'celadon'").first('available'), 0)

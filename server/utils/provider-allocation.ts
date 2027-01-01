@@ -1,7 +1,7 @@
 import { PUBLISHED_PROFILE_SQL } from '~/shared/member-scheduling'
 import { PERSONAL_BOOKING_KINDS } from '~/shared/product-kinds'
 
-const BOOKED_PERSON_KINDS_SQL = PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')
+export const BOOKED_PERSON_KINDS_SQL = PERSONAL_BOOKING_KINDS.map(kind => `'${kind}'`).join(', ')
 
 export function keepsBookedMember(kind: string): boolean {
   return PERSONAL_BOOKING_KINDS.some(bookable => kind === bookable)

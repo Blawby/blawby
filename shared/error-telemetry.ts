@@ -39,7 +39,7 @@ export const EXPO_ERROR_CONTEXTS = [
   'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
 ] as const
 export const EXPO_ERROR_NAMES = [
-  'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'ZodError', '$ZodError',
+  'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'AsyncRequireError', 'ZodError', '$ZodError',
   'InvalidPDFException', 'PasswordException', 'UnknownErrorException', 'ResponseException', 'FormatError',
 ] as const
 const expoFrameLimit = 24

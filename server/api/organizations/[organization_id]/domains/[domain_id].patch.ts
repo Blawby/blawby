@@ -1,5 +1,6 @@
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { execute, queryFirst } from '~/server/db'
+import { executeBatch, queryFirst } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { setCanonicalDomain } from '~/server/utils/domains'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 
@@ -51,7 +52,6 @@ export default defineHandler(async (event) => {
 
     if (body.status === 'disabled') {
       const now = new Date().toISOString()
-      let promotedDomain: OrganizationDomainRow | null = null
 
       const existing = await queryFirst<OrganizationDomainRow>(db, `
         SELECT *
@@ -63,47 +63,17 @@ export default defineHandler(async (event) => {
         return jsonResponse({ error: 'Domain not found' }, { status: 404 })
       }
 
-      const priorCanonical = await queryFirst<OrganizationDomainRow>(db, `
-        SELECT * FROM organization_domains WHERE organization_id = ? AND role = 'canonical' LIMIT 1
-      `, [organizationId])
-
-      try {
-        await execute(db, `
-          UPDATE organization_domains
-          SET status = 'disabled', role = 'secondary', updated_at = ?
-          WHERE id = ? AND organization_id = ? AND type = 'custom'
-        `, [now, domainId, organizationId])
-
-        if (existing.role === 'canonical') {
-          promotedDomain = await queryFirst<OrganizationDomainRow>(db, `
-            SELECT *
-            FROM organization_domains
-            WHERE organization_id = ?
-              AND type = 'custom'
-              AND status = 'active'
-              AND id != ?
-            ORDER BY created_at ASC
-            LIMIT 1
-          `, [organizationId, domainId])
-
-          if (promotedDomain) {
-            await execute(db, `
-              UPDATE organization_domains
-              SET role = 'canonical', updated_at = ?
-              WHERE id = ?
-            `, [now, promotedDomain.id])
-          }
-        }
-      } catch (error) {
-        if (priorCanonical) {
-          await execute(db, `
-            UPDATE organization_domains
-            SET role = 'canonical', updated_at = ?
-            WHERE id = ?
-          `, [now, priorCanonical.id])
-        }
-        throw error
-      }
+      // One batch, so the site is never left with no canonical domain.
+      const [, promoted] = await executeBatch(db, [
+        { query: `UPDATE organization_domains SET status = 'disabled', role = 'secondary', updated_at = ?
+            WHERE id = ? AND organization_id = ? AND type = 'custom'`, params: [now, domainId, organizationId] },
+        { query: `UPDATE organization_domains SET role = 'canonical', updated_at = ?
+            WHERE id = (SELECT id FROM organization_domains WHERE organization_id = ? AND type = 'custom' AND status = 'active' ORDER BY created_at LIMIT 1)
+              AND NOT EXISTS (SELECT 1 FROM organization_domains WHERE organization_id = ? AND role = 'canonical') RETURNING *`,
+          params: [now, organizationId, organizationId] },
+        publicResourceCacheInvalidationQuery(organizationId, 'domain'),
+      ], { operation: 'Disable custom domain' })
+      const promotedDomain = (promoted!.results[0] as OrganizationDomainRow | undefined) ?? null
 
       const domain = await queryFirst<OrganizationDomainRow>(db, `
         SELECT * FROM organization_domains
@@ -112,7 +82,7 @@ export default defineHandler(async (event) => {
       `, [domainId, organizationId])
 
       if (!domain) return jsonResponse({ error: 'Domain not found' }, { status: 404 })
-      return jsonResponse({ success: true, domain, promoted_domain: promotedDomain || null })
+      return jsonResponse({ success: true, domain, promoted_domain: promotedDomain })
     }
 
     return jsonResponse({ error: 'No supported update provided' }, { status: 400 })

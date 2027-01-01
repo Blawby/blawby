@@ -514,6 +514,7 @@ export default {
     "change_link_help": "Check your link or contact the business.",
     "change_failed": "Your response could not be saved. Please try again.",
     "confirmed_message": "Your booking is confirmed.",
+    "consultation_confirmed_message": "Your consultation is confirmed.",
     "pending_message": "Your request is waiting for confirmation from the business.",
     "receipt": "Booking details",
     "receipt_failed": "Booking details could not be loaded",
@@ -550,7 +551,12 @@ export default {
     "body": "Create a free Blawby account to see your bookings, messages and receipts from every business you use, in one place.",
     "body_email": "Create a free Blawby account with {email} to see this booking, your messages and receipts from every business you use, in one place.",
     "create": "Create an account",
-    "sign_in": "Already have an account? Sign in"
+    "sign_in": "Already have an account? Sign in",
+    "consultation": {
+      "title": "Keep track of your consultations",
+      "body": "Create a free Blawby account to see your consultations, messages and receipts from every business you use, in one place.",
+      "body_email": "Create a free Blawby account with {email} to see this consultation, your messages and receipts from every business you use, in one place."
+    }
   },
   "legal": {
     "powered_by": "Powered by Blawby",
@@ -674,6 +680,7 @@ export default {
       "optional": "Optional",
       "party_size": "Party size",
       "per_person": "per person",
+      "per_booking": "per booking",
       "phone_number": "Phone number",
       "processing": "Processing…",
       "select_time": "Select a time",
@@ -1893,6 +1900,7 @@ export default {
       "image_with_text_fd4558": "Image with text",
       "a_picture_and_the_words_beside_it_c8a97b": "A picture and the words beside it.",
       "standard_ef6691": "Standard",
+      "wide_image": "Wide image",
       "editorial_5ad6a4": "Editorial",
       "background_ea2b8a": "Background",
       "product_name_bfa93e": "Product name",

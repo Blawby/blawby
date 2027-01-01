@@ -1,4 +1,5 @@
-import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, readCachedHtml } from '~/server/utils/edge-cache'
+import { localPartsAt } from '~/utils/timezone'
+import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery, readCachedHtml } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
@@ -29,11 +30,12 @@ import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { requestNow } from '~/server/utils/request-scope'
+import { readPersonalWorkspace } from '~/server/utils/workspace-description'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
-import { applicationLocale, publishedTranslatedLocalesQuery, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { publicDocumentMissing, publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { applicationLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
 import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -285,13 +287,15 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const redirected = ruleRows.some(rule => rule.results.length)
   const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
   if (missing) event.context.publicDocumentMissing = true
-  await readAhead(db, [...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+  const steady = !authoredApi && !redirected && !missing && publicDocumentSteady(request)
+  await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
     operation: 'Read the public tenant document', at: now, known: [
       { ...sourceLocaleQuery(tenant.id), rows: source },
       { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
       ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
+  if (steady) await keepSteadyHtml(event, db, tenant, now)
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,
@@ -303,19 +307,6 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
 // Blawby's own tenant is the one active organization running the platform
 // site. Platform hosts differ per environment (localhost, staging, the
 // apex), so the host itself is not the key; the site is.
-function platformTenantQuery() {
-  return { query: `
-      ${TENANT_SELECT_SQL},
-             canonical.domain AS canonical_domain
-      FROM organization o
-      LEFT JOIN organization_domains canonical
-        ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
-      WHERE o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')})
-        AND ${publicTenantVisibilitySql('o', false)}
-      LIMIT 1
-    `, params: [...PLATFORM_THEME_IDS] }
-}
-
 async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<TenantRow | null> {
   return readTenantFromHost(event, db, 'canonical.domain', `
     FROM organization o
@@ -328,10 +319,10 @@ async function resolvePlatformTenant(event: H3Event, db: DbClient): Promise<Tena
 
 type DashboardPanes = ReturnType<typeof prepareDashboardPanes>
 
-async function resolveDashboardTenant(event: H3Event, slug: string, panel: string) {
+/** A workspace page's one batch, read into the request for its handler. Signed out, it reads nothing. */
+async function readWorkspacePage(event: H3Event, slug: string, panel: string) {
   const env = cloudflareEnv(event)
   const db = env.DB
-  if (!db) return null
   const { prepareDashboardPanes } = await import('~/server/utils/dashboard-first-paint')
   // The panes are planned with the rest of the page's batch, once there is a session to read it for.
   const panes = (user: string | BatchQuery) => prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`, user)
@@ -339,11 +330,11 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   // 500. A request the batch cannot be planned for (an unsupported language, an invalid filter, a malformed path) is that reader's error once
   // they are signed in; signed out, they are sent to sign in first.
   let refused: { error: unknown } | undefined
-  let plan: ReturnType<typeof prepareDashboardTenant> | undefined
+  let plan: ReturnType<typeof prepareWorkspacePage> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
       try {
-        plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panes(dashboardSessionUserQuery(token)))
+        plan = prepareWorkspacePage(event, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panes(dashboardSessionUserQuery(token)))
         return plan.queries
       } catch (error) {
         refused = { error }
@@ -352,26 +343,28 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
     },
   }
   const session = await getDashboardSession(event, env, read)
-  if (!session?.user.id) return null
+  if (!session?.user.id) return
   if (refused) throw refused.error
-  plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panes(session.user.id))
-  const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
-  return plan.present(results, session)
+  plan ??= prepareWorkspacePage(event, env, membershipBySlugQuery(slug, session.user.id), slug, panes(session.user.id))
+  // What the page holds whatever its rows say is made while D1 answers.
+  const [results] = await Promise.all([
+    read.results ?? executeBatch(db, plan.queries, { operation: 'Read the dashboard document' }),
+    readPersonalWorkspace(event),
+    import('~/server/utils/dashboard-web-page').then(({ readPage }) => readPage()),
+  ])
+  await plan.present(results, session)
 }
 
 /**
- * An account page's one batch: the host, the reader's session read from its row (account screens show what the session holds now), the shell
- * and the account panes the URL draws.
+ * An account page's one batch: the reader's session read from its row (account screens show what the session holds now), the shell and the
+ * account panes the URL draws.
  */
-async function resolveAccountTenant(event: H3Event) {
+async function readAccountPage(event: H3Event) {
   const env = cloudflareEnv(event)
-  const db = env.DB
-  if (!db) return null
   const { prepareAccountPage } = await import('~/server/utils/dashboard-first-paint')
   // The page is planned only for a reader with a session: someone signed out is sent to sign in whatever the URL or their language says.
   let prepared: ReturnType<typeof prepareAccountPage> | undefined
   const page = (user: string | BatchQuery) => (prepared ??= prepareAccountPage(event, event.url.pathname + event.url.search))(user)
-  const host = platformTenantQuery()
   // As a workspace page's batch: a URL a pane cannot be planned for is that reader's error once they are signed in, not Better Auth's 500.
   let refused: { error: unknown } | undefined
   let plan: ReturnType<typeof page> | undefined
@@ -379,7 +372,7 @@ async function resolveAccountTenant(event: H3Event) {
     queries(token) {
       try {
         plan = page(dashboardSessionUserQuery(token))
-        return [host, ...plan.queries]
+        return plan.queries
       } catch (error) {
         refused = { error }
         return []
@@ -387,20 +380,17 @@ async function resolveAccountTenant(event: H3Event) {
     },
   }
   const session = await getDashboardSession(event, env, read, true)
-  if (!session?.user.id) return null
+  if (!session?.user.id) return
   if (refused) throw refused.error
   plan ??= page(session.user.id)
-  const [tenantResult, ...rows] = read.results ?? await executeBatch(db, [host, ...plan.queries], { operation: 'Read the account page' })
-  plan.keep(session, rows)
+  plan.keep(session, read.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read the account page' }))
   setResponseHeader(event, 'cache-control', 'private, no-store')
-  return (tenantResult!.results[0] as TenantRow | undefined) ?? null
 }
 
-/** The page's one batch: the host, the viewer's membership and workspace, Today or the catalog, and the statements of the panes the URL opens. */
-function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string,
+/** The page's one batch: the viewer's membership and workspace, Today or the catalog, and the statements of the panes the URL opens. */
+function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string,
   panes: DashboardPanes) {
   const user = { sql: BATCH_VIEWER.user }
-  const host = platformTenantQuery()
   const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, false, applicationLocale(event), requestNow(event))
   const todayPresentation = { env, event, notificationOffers: false, query: panes.today }
   const today = panes.today ? prepareToday({
@@ -410,7 +400,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const catalogQuery = panes.menu ?? panes.list
   const catalog = catalogQuery ? prepareDashboardCatalog(catalogQuery, applicationLocale(event)) : null
   const statements = [
-    host, membership,
+    membership,
     ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
@@ -419,27 +409,22 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   ]
   // A read two parts of the page make (the workspace's calendar and a calendar pane's, its features and the inbox's) is sent once.
   const queries: BatchQuery[] = []
-  const sent = new Map<string, number>()
+  // Compared as they are: a key made of each statement's whole text costs a copy of all the page's SQL.
   const slots = statements.map(statement => {
-    const key = `${statement.query}\0${JSON.stringify(statement.params ?? [])}`
-    let slot = sent.get(key)
-    if (slot === undefined) sent.set(key, slot = queries.push(statement) - 1)
-    return slot
+    const slot = queries.findIndex(sent => sent.query === statement.query && JSON.stringify(sent.params ?? []) === JSON.stringify(statement.params ?? []))
+    return slot < 0 ? queries.push(statement) - 1 : slot
   })
   return { queries, present: (results: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) => present(slots.map(slot => results[slot]!), session) }
 
-  async function present([tenantResult, viewerResult, ...rest]: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) {
-    const tenant = tenantResult!.results[0] as TenantRow | undefined
-    if (!tenant) return null
-    await readPublicSourceLocale(event, db, tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[])
+  async function present([viewerResult, ...rest]: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) {
     const viewer = await readDashboardMembership(event, slug, async () => viewerResult!.results[0])
     // The Expo handler serves the unavailable-business state from this batch’s missing membership.
-    if (!viewer) return tenant
+    if (!viewer) return
     const organization = dashboardOrganizationFrom(viewer)
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
     event.context.dashboardWorkspaceSlug = organization.slug
-    await readDashboardWorkspaceAccess(event, { db, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
+    await readDashboardWorkspaceAccess(event, { db: env.DB, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy
@@ -450,10 +435,9 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
     const paneRows = panelRows.slice((today ? today.queries.length - 1 : 0) + (catalog?.queries.length ?? 0))
-    panes.keep({ env, db, session, organization, userId }, paneRows.slice(0, panes.statements.length), paneRows.slice(panes.statements.length))
+    panes.keep({ env, db: env.DB, session, organization, userId }, paneRows.slice(0, panes.statements.length), paneRows.slice(panes.statements.length))
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
-    return tenant
   }
 }
 
@@ -592,6 +576,7 @@ function setResolvedTenantContext(
     vertical: metadata.vertical,
     // The business's own clock: a visit is counted on its local day.
     timezone: tenant.timezone,
+    copyright_year: localPartsAt(new Date(), tenant.timezone).year,
     payments: publicPaymentAccount(cloudflareEnv(event), tenant.payment_account),
     source_locale: sourceLocaleFromRows(tenant.id, JSON.parse(tenant.source_locale_rows) as unknown[]).locale,
     published_locales: JSON.parse(tenant.published_locales) as string[],
@@ -632,21 +617,25 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const isPlatformRequest = requestedSlug === null && isPlatformHost(host, env)
   // Sign-in needs no platform site. Tenant addresses still resolve their successor or return Gone.
   if (isPlatformRequest && tenantPath === '/api/post-login') return
-  const workspaceSlug = isPlatformRequest && event.method === 'GET'
-    ? /^\/dashboard\/([^/]+)(?:\/|$)/.exec(tenantPath)?.[1] : undefined
-  const workspaceDocument = workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)
-  const workspaceTenant = workspaceDocument
-    ? await resolveDashboardTenant(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length)) : undefined
-  const accountDocument = isPlatformRequest && event.method === 'GET' && dashboard && !workspaceDocument
-  const accountTenant = accountDocument ? await resolveAccountTenant(event) : undefined
+  // A dashboard page is the reader's own. Its host says only that it is Blawby's, so it reads nothing of Blawby's site.
+  const dashboardPage = isPlatformRequest && event.method === 'GET' && dashboard
+  if (dashboardPage) {
+    const workspaceSlug = /^\/dashboard\/([^/]+)(?:\/|$)/.exec(tenantPath)?.[1]
+    if (workspaceSlug && !DASHBOARD_SEGMENTS.includes(workspaceSlug)) await readWorkspacePage(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length))
+    else await readAccountPage(event)
+  }
   if (event.method === 'GET' && dashboard && !(await getDashboardSession(event, env))?.user.id) {
     return redirect(buildLoginUrl({ redirect: `${url.pathname}${url.search}` }), 302)
   }
 
-  const tenant = workspaceDocument ? workspaceTenant : accountDocument ? accountTenant
-    : requestedSlug !== null
-      ? env.db && /^[a-z0-9-]+$/.test(requestedSlug) ? await resolveRegisteredSubdomainTenant(event, env.db, requestedSlug) : null
-      : isPlatformRequest ? env.db ? await resolvePlatformTenant(event, env.db) : null : await resolveTenant(host, event)
+  if (dashboardPage) {
+    event.context.tenantType = TENANT_TYPES.PLATFORM
+    return
+  }
+
+  const tenant = requestedSlug !== null
+    ? env.db && /^[a-z0-9-]+$/.test(requestedSlug) ? await resolveRegisteredSubdomainTenant(event, env.db, requestedSlug) : null
+    : isPlatformRequest ? env.db ? await resolvePlatformTenant(event, env.db) : null : await resolveTenant(host, event)
 
   // The return route carries the live host predicate into its settlement batch.
   if (event.context.authorizedPaymentReturn) return

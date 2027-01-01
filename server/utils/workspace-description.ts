@@ -1,3 +1,6 @@
+import type { HTTPEvent } from 'nitro/h3'
+import { applicationLocale } from '~/server/utils/localization'
+import { oncePerRequest } from '~/server/utils/request-scope'
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { dashboardPresentation, type DashboardDocumentLink, type DashboardPresentation } from '~/shared/dashboard-presentation'
 import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
@@ -116,6 +119,10 @@ export function personalWorkspace(locale = 'en'): WorkspaceDescription {
     section('menu', { to: ACCOUNT_MENU_PATH, document: accountMenu! }, locale),
   ] }
 }
+
+/** The personal workspace every dashboard page carries, worded once for its request: a page asks for it while D1 answers. */
+export const readPersonalWorkspace = (event: HTTPEvent) =>
+  oncePerRequest(event, 'personal-workspace', async () => personalWorkspace(applicationLocale(event)))
 
 /** The workspace's tabs are the member's own: Calendar only where their calendar has a view (`default_mode`), Catalog only where their role opens one. */
 export function describeWorkspace(organization: { name: string; slug: string; vertical: string | null; role: string }, locale: string, calendarMode: CalendarCapabilities['default_mode']): WorkspaceDescription {

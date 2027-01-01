@@ -58,7 +58,7 @@ import { changeNightPrice, selectPrice, stayWeekendPrice, type Price, type Price
 import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, readAirbnbInventory, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
-import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
+import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, bookingConfirmedAtSql, stayRequestConfirmationKey, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, requireBookingConfig } from '~/server/utils/availability'
 import { GUEST_NOTE_EVENT, openingMessageQueries, openingSentence } from '~/server/domain/guest-threads/opening'
@@ -6156,8 +6156,8 @@ export async function dispatchStayCheckoutDeadlines(env: CloudflareEnv, organiza
 /** Read the approved booking under its guest, using the terms accepted with the request. */
 export async function readApprovedStayCheckout(db: DbClient, organizationId: string, bookingId: string, buyerUserId: string) {
   const now = new Date().toISOString()
-  const approved = await queryFirst<{ policy_json: string; conversation_id: string; version: number; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
-    SELECT b.policy_json, r.id AS conversation_id, b.version, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
+  const approved = await queryFirst<{ policy_json: string; conversation_id: string; version: number; ends_at: string; pay_by: string | null; in_flight: number; tax_code: string | null }>(db, `
+    SELECT b.policy_json, r.id AS conversation_id, b.version, b.ends_at, p.tax_code, ${stayRequestPayBySql('r.id')} AS pay_by, NOT (${noStayRequestPaymentInFlightSql('r.id')}) AS in_flight
       FROM bookings b JOIN conversations r ON r.booking_id=b.id AND r.organization_id=b.organization_id AND r.kind='booking'
       JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
      WHERE b.organization_id=? AND b.id=? AND b.user_id=? AND r.user_id=b.user_id AND ${CURRENT_GUEST_SQL('r')}
@@ -6188,7 +6188,7 @@ export async function readApprovedStayCheckout(db: DbClient, organizationId: str
   const guest: CheckoutStay['guest'] = { ...thread.payload.guest, name: thread.payload.guest.name, email: thread.payload.guest.email, notes: note?.body ?? null, answers: stay.answers }
   return { quote: quote as unknown as StayQuote, guest, policy, taxCode: approved.tax_code,
     voucherCodeHash: isRecord(request) && typeof request.voucher_code_hash === 'string' ? request.voucher_code_hash : null,
-    expiresAt: approved.pay_by, conversationId: approved.conversation_id, version: approved.version }
+    expiresAt: approved.pay_by, conversationId: approved.conversation_id, version: approved.version, endsAt: approved.ends_at }
 }
 
 export function checkoutStayChangedEvent(input: {
@@ -6223,7 +6223,7 @@ export async function confirmGiftCoveredStay(db: DbClient, env: CloudflareEnv, i
       params: [now, JSON.stringify({ nightly: quote.nightly, total_minor: quote.total_minor }), organizationId, bookingId,
         ...guard.params, conversationId, now],
       event: checkoutStayChangedEvent({ organizationId, stayId: bookingId, productId: quote.product_id, locationId: quote.location_id,
-        version: version + 1, range: null, endsAt: quote.check_out_date }),
+        version: version + 1, range: null, endsAt: approved.endsAt }),
     },
     assertBookingBatchWrite({ query: 'changes()=1', params: [] }),
     organizationEventQuery({ organizationId, locationId: quote.location_id, actorId: buyerUserId, eventType: 'stay.updated',

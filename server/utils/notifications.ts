@@ -2490,7 +2490,6 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
   raiseSettledFailures('notifyOrderPlaced', `orderId ${orderId}`, results)
 }
 
-/** A cancelled order: the buyer is told it is off and whether anything was charged, and the business that there is nothing to ship. */
 export async function notifyGiftVoucherOrder(env: CloudflareEnv, db: DbClient, payment: Payment, order: OrderSnapshot) {
   const recipient = order.voucher_recipient
   if (!recipient) throw new Error('Paid gift voucher order has no recipient')
@@ -2522,6 +2521,7 @@ export async function notifyGiftVoucherOrder(env: CloudflareEnv, db: DbClient, p
   }
 }
 
+/** A cancelled order: the buyer is told it is off and whether anything was charged, and the business that there is nothing to ship. */
 export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, organizationId: string, orderId: string) {
   const { readOrder } = await loadGoods()
   const order = await readOrder(db, organizationId, { orderId })

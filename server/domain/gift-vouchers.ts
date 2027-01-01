@@ -54,14 +54,18 @@ export function giftVoucherCode(env: Pick<CloudflareEnv, 'EMAIL_REPLY_SECRET'>, 
 }
 
 /** The same calculation checks a quote and the predicate in the spending batch. */
-function balanceSql(includeHolds: boolean, excludedPayment = 'NULL') {
-  return `CASE WHEN p.refunded_amount >= p.captured_amount THEN 0 ELSE v.amount + COALESCE((
+function voucherChangesSql(includeHolds: boolean, excludedPayment = 'NULL') {
+  return `COALESCE((
     SELECT SUM(e.amount) FROM gift_voucher_entries e
     WHERE e.organization_id=v.organization_id AND e.voucher_id=v.id
       AND (e.booking_id IS NOT NULL${includeHolds ? ` OR (e.payment_id IS NOT ${excludedPayment} AND EXISTS (
         SELECT 1 FROM payment_checkout_holds h WHERE h.organization_id=e.organization_id AND h.payment_id=e.payment_id
           AND h.status='active' AND h.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))` : ''})
-  ), 0) END`
+  ), 0)`
+}
+
+function balanceSql(includeHolds: boolean, excludedPayment = 'NULL') {
+  return `CASE WHEN p.refunded_amount >= p.captured_amount THEN 0 ELSE v.amount + ${voucherChangesSql(includeHolds, excludedPayment)} END`
 }
 
 const source = `FROM gift_voucher_entries v
@@ -76,7 +80,7 @@ export function giftVouchersQuery(organization: string | BatchQuery, filter?: { 
     query: `SELECT v.id, o.id AS order_id, o.number AS order_number, l.title, o.location_id, place.title AS location_title, place.slug AS location_slug,
       v.eligible_product_id, target.slug AS eligible_product_slug, target.kind AS eligible_product_kind, target.name AS eligible_product_title,
       v.currency, v.amount, ${balanceSql(Boolean(filter && 'code_hash' in filter))} AS balance,
-      v.amount - (${balanceSql(false)}) AS redeemed, (p.refunded_amount>=p.captured_amount) AS refunded, v.created_at
+      -${voucherChangesSql(false)} AS redeemed, (p.refunded_amount>=p.captured_amount) AS refunded, v.created_at
       ${source}
       JOIN business_locations place ON place.organization_id=o.organization_id AND place.id=o.location_id
       LEFT JOIN products target ON target.organization_id=v.organization_id AND target.id=v.eligible_product_id

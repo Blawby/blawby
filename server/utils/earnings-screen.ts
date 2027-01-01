@@ -80,10 +80,9 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
       const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `gift_vouchers.${key}`, values)
       const money = (amount: number, currency: string) => paymentMoney(amount, currency, locale)
       const totals = (vouchers: GiftVoucher[]): CatalogRow[] => {
-        const active = vouchers.filter(voucher => !voucher.refunded)
         return ['sold', 'redeemed', 'outstanding'].map(id => ({
           id, label: t(id), value: [...new Set(vouchers.map(voucher => voucher.currency))].map(currency => {
-            const entries = (id === 'sold' ? vouchers : active).filter(voucher => voucher.currency === currency)
+            const entries = vouchers.filter(voucher => voucher.currency === currency)
             return money(entries.reduce((sum, voucher) => sum + (id === 'sold' ? voucher.amount : id === 'redeemed' ? voucher.redeemed : voucher.balance), 0), currency)
           }).join(' · '),
         }))

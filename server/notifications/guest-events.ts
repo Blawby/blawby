@@ -564,7 +564,7 @@ export function guestGiftVoucherMessage(input: {
       { key: 'code', label: t('code'), value: input.code },
     ],
     primaryAction: { url: input.url, label: t('view') },
-    emailPurpose: 'transactional', emailReason: t('email_reason'),
+    emailPurpose: 'transactional', emailReason: t('email_reason'), category: 'reservations_bookings',
   }
 }
 

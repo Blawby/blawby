@@ -552,8 +552,6 @@ export default {
     "receipt_missing": "No booking found",
     "receipt_missing_description": "Open the booking link in your confirmation email to view your details.",
     "free": "Free",
-    "amount_only": "Voucher for an amount",
-    "unavailable": "This gift voucher has no available value for this booking.",
     "choose_location": "Choose a location",
     "online": "Online",
     "phone_country": "Phone country",

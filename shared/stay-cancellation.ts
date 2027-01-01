@@ -57,12 +57,15 @@ export function nonRefundableOffered(nights: number, enabled: boolean, policy: S
   return arrivalLeadDays >= nonRefundableLeadDays[policy]
 }
 
-/** The sentence a guest reads before cancelling: the catalog key under `cms.` and its values. */
-export function stayRefundSentence(quote: { refund_minor: number; paid_minor: number }, policy: StayBookedPolicy, locale: string, money: (minor: number) => string): { key: 'cancel_refund_full' | 'cancel_refund_partial' | 'cancel_refund_none'; values: Record<string, string> } {
-  if (quote.refund_minor === quote.paid_minor) return { key: 'cancel_refund_full', values: { amount: money(quote.paid_minor) } }
+/** What a guest reads before cancelling: what comes back to them, and how much of it goes to their gift voucher. */
+export function stayRefundSentence(quote: { refund_minor: number; paid_minor: number; voucher_return_minor?: number }, policy: StayBookedPolicy, locale: string,
+  money: (minor: number) => string, t: (key: string, values: Record<string, string>) => string): string {
+  const returned = quote.refund_minor + (quote.voucher_return_minor ?? 0)
   const { label } = bookedPolicyTerms(policy, 'guest', locale)
-  return quote.refund_minor > 0 ? { key: 'cancel_refund_partial', values: { policy: label, refund: money(quote.refund_minor), paid: money(quote.paid_minor) } }
-    : { key: 'cancel_refund_none', values: { policy: label, paid: money(quote.paid_minor) } }
+  const sentence = returned === quote.paid_minor ? t('cms.cancel_refund_full', { amount: money(quote.paid_minor) })
+    : returned > 0 ? t('cms.cancel_refund_partial', { policy: label, refund: money(returned), paid: money(quote.paid_minor) })
+      : t('cms.cancel_refund_none', { policy: label, paid: money(quote.paid_minor) })
+  return quote.voucher_return_minor ? `${sentence} ${t('gift_vouchers.returns_on_cancel', { amount: money(quote.voucher_return_minor) })}` : sentence
 }
 
 const HOUR = 3_600_000

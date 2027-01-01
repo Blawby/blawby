@@ -2353,6 +2353,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const settled = await coveredStay()
     assert.partialDeepStrictEqual(settled.booking, { status: 'confirmed', payment_status: 'paid', balance_minor: 0, gift_voucher: { amount_minor: expected, tax_minor: 1_000 } })
     assert.ok(settled.booking.available_actions.includes('cancel'))
+    assert.partialDeepStrictEqual(settled.cancellation, { paid_minor: expected, refund_minor: 0, voucher_return_minor: expected })
     const left = await call(`/api/account/bookings/${coveredId}/cancel`, { version: settled.booking.version })
     assert.equal(left.status, 200, await left.clone().text())
     assert.equal((await getStay(db, manager, coveredId)).status, 'cancelled')

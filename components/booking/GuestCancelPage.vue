@@ -139,8 +139,7 @@ const refundSentence = computed(() => {
   const value = stay.value
   if (value?.action !== 'cancel' || !value.quote) return null
   const { currency } = value.quote
-  const sentence = stayRefundSentence(value.quote, value.quote.policy, locale.value, minor => formatMinorAmount(minor, currency as never, locale.value))
-  return t(`cms.${sentence.key}`, sentence.values)
+  return stayRefundSentence(value.quote, value.quote.policy, locale.value, minor => formatMinorAmount(minor, currency as never, locale.value), t)
 })
 const moneyRows = computed(() => bookingMoneyRows(booking.value?.paid, visit.value?.voucher, t, locale.value))
 // Where a guest goes to start over: the catalogue they booked from, or the

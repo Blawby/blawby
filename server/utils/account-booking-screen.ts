@@ -154,8 +154,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       const pending = actions.includes('withdraw')
       let detail = ''
       if (!pending && cancellation) {
-        const sentence = stayRefundSentence(cancellation, cancellation.policy, locale, money)
-        detail = t(sentence.key, sentence.values)
+        detail = stayRefundSentence(cancellation, cancellation.policy, locale, money, tx)
       }
       const label = pending ? tx('stay.withdraw_request') : t('cancel_reservation')
       add({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-ban',

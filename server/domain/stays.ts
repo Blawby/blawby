@@ -4110,7 +4110,9 @@ export async function cancelFailedCheckoutStay(db: DbClient, env: StayMutationEn
 }
 
 /** What cancelling a stay returns to its guest now, by the policy they booked under, out of what they paid. */
-export interface StayCancellationQuote { policy: StayBookedPolicy; paid_minor: number; refund_minor: number; currency: string; voucher_refund_minor?: number }
+export interface StayCancellationQuote { policy: StayBookedPolicy; paid_minor: number; refund_minor: number; currency: string
+  /** What a gift voucher gets back of the price, and with the tax it paid. */
+  voucher_refund_minor?: number; voucher_return_minor?: number }
 
 /** The guest's own direct stay, with every payment its cancellation may refund: the checkout first, then each month paid. */
 type BoundTerm = { sql: string; params: unknown[] }
@@ -4216,7 +4218,8 @@ function guestStayCancellationQuote(stay: Stay, payments: Payment[], home: { che
   const refundBase = refundableHeld - voucherRefund
   const divisor = BigInt(heldBase)
   const refund = heldBase === 0 ? 0 : refundBase + Number((BigInt(heldSurcharge) * BigInt(refundBase) + divisor / 2n) / divisor)
-  return { policy: stay.cancellation_policy, paid_minor: paid + (voucher ? voucher.paid + voucher.tax : 0), refund_minor: refund, currency: stay.currency, ...(voucher?.paid ? { voucher_refund_minor: voucherRefund } : {}) }
+  return { policy: stay.cancellation_policy, paid_minor: paid + (voucher ? voucher.paid + voucher.tax : 0), refund_minor: refund, currency: stay.currency, 
+    ...(voucher?.paid ? { voucher_refund_minor: voucherRefund, voucher_return_minor: voucherRefund + Math.round(voucher.tax * voucherRefund / voucher.paid) } : {}) }
 }
 
 export interface StayReservationHome {
@@ -4486,7 +4489,8 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     `SELECT f.payment_id, f.idempotency_key, f.amount, COALESCE(f.amount, p.captured_amount - p.refunded_amount) AS owed FROM payment_refunds f
      JOIN payments p ON p.id = f.payment_id WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
   // The stay is cancelled from here: the host, the guest and the channels learn it even if a Stripe call below fails.
-  const owed = refunds.reduce((sum, refund) => sum + refund.owed, 0)
+  const returned = await queryFirst<{ amount: number }>(db, "SELECT COALESCE(SUM(amount),0) AS amount FROM gift_voucher_entries WHERE organization_id = ? AND booking_id = ? AND kind = 'returned'", [organizationId, stayId])
+  const owed = refunds.reduce((sum, refund) => sum + refund.owed, returned!.amount)
   await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, owed)
   await cancelMonthlyPayments(db, env, organizationId, stayId)
   let refundMinor = 0

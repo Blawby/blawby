@@ -139,6 +139,9 @@ export interface Stay {
   check_in_date: string
   check_out_date: string
   /** A lease without a contractual end to its recurring rent. The calendar block is managed independently. */
+  /** When the host decided the date a lease ends; null while it is undecided. */
+  lease_end_confirmed_at: string | null
+  /** Rent month to month, until the host confirms when the lease ends. */
   ongoing_rent: boolean
   /** The day an Airbnb guest actually left, when a host released the remaining nights. */
   actual_check_out_date: string | null
@@ -558,7 +561,7 @@ const STAY_COLUMNS = `s.id, s.product_id, s.booked_product_id,
     JOIN products p ON p.organization_id=home.organization_id AND p.id=home.product_id
     WHERE home.organization_id=s.organization_id AND home.product_id=s.booked_product_id) AS booked_home_name,
   s.location_id, s.timezone, s.channel, s.owner, s.status, ${overbookedStaySql('s')} AS overbooked, s.starts_at, s.ends_at, s.actual_check_out_date,
-  json_type(s.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null' AS ongoing_rent,
+  s.lease_end_confirmed_at, s.lease_end_confirmed_at IS NULL AND json_type(s.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null' AS ongoing_rent,
   s.adults, s.children, s.infants, s.party_size, json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
   s.user_id, s.total_minor, s.monthly_rate_minor, s.currency, s.private_notes, s.provider, s.external_booking_id, s.channel_booking_id, r.id AS conversation_id, s.cancelled_at, s.cancellation_reason,
   json_extract(s.policy_json, '$.cancellation') AS cancellation_policy, ${historicalNoShowAtSql('r')} AS no_show_at, s.answers, s.version, s.created_at, s.updated_at,
@@ -2121,7 +2124,7 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 /** `stay` is the stay's ID, or a SQL term for it a batch resolves (the guest's owned stay). */
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean | 'edit', scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
-  const editColumns = manage === 'edit' ? `, s.lease_end_confirmed_at, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
+  const editColumns = manage === 'edit' ? `, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
   return {
     query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}${editColumns}
       FROM ${STAY_FROM}
@@ -2132,7 +2135,7 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, lease_end_confirmed_at: _leaseEnd, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
     & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
@@ -2141,7 +2144,7 @@ export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, no
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
   const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json })
-  return { ...stay, guest_image_url, ...money, online_payment: money.online_payments[0] ?? null, readiness } as StayDetailView<A>
+  return { ...stay, guest_image_url, ...money, ongoing_rent: stay.ongoing_rent, online_payment: money.online_payments[0] ?? null, readiness } as StayDetailView<A>
 }
 
 export async function getStay<A extends StayAccess>(db: DbClient, access: A, stayId: string): Promise<StayDetailView<A>> {
@@ -4038,6 +4041,9 @@ export async function releaseStayNights(db: DbClient, env: StayMutationEnv, inpu
   return publishCheckout(stayDetailFrom(access, results.at(-1)?.results[0]), changedTaskIds(results))
 }
 
+/** The renewal a term has now, by the term's ID. */
+const liveRenewal = "lease_renewal_of = ? AND status <> 'cancelled'"
+
 async function stayCancellationQueries(db: DbClient, organizationId: string, stay: Stay, now: string, input: {
   reason: string | null; guard: BatchQuery
   actorId?: string; metadata?: unknown; homes?: TurnoverHomeClock[]
@@ -4066,12 +4072,13 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
  */
 export async function cancelStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; reason?: unknown; authorization_id?: string; financial_writes_allowed?: boolean; actorRole: string }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
-  const [currentResult, paymentResult, homeResult, checkoutResult, renewedResult] = await executeBatch(db, [
+  const [currentResult, paymentResult, homeResult, checkoutResult, renewedResult, renewalResult] = await executeBatch(db, [
     stayDetailQuery(access, stayId),
     visitRefundPaymentQuery(access.organizationId, stayId),
     stayTurnoverHomesQuery({ query: '?', params: [access.organizationId] }, stayId),
     stayCheckoutPaymentQuery(access.organizationId, stayId),
     renewedLeaseQuery(access.organizationId, stayId),
+    { query: `SELECT id FROM bookings WHERE ${liveRenewal}`, params: [stayId] },
   ], { operation: 'Read stay for cancellation' })
   const current = stayDetailFrom(access, currentResult?.results[0])
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -4084,6 +4091,8 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     await cancelMonthlyPayments(db, env, access.organizationId, stayId)
     return replayed
   }
+  // The renewal holds this term's deposit and dates, and gives them back only while this term stands.
+  if (renewalResult!.results.length) fail(409, 'LEASE_RENEWED', 'This lease was renewed. Cancel the renewal first.', 'booking_id')
   const next = current.version + 1
   const now = new Date().toISOString()
   const refund = await visitRefundQueries(db, {
@@ -4101,8 +4110,8 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   if (checkout) await cancelStayInstallments(env, checkout, stayId)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
     reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
-    guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,
-      params: [current.version, ...(refund.guard?.params ?? [])] },
+    guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND NOT EXISTS (SELECT 1 FROM bookings WHERE ${liveRenewal}) AND (${refund.guard?.query ?? '1 = 1'})`,
+      params: [current.version, stayId, ...(refund.guard?.params ?? [])] },
   })
   const statements = [...cancellation.queries, ...refund.queries, rentInvoicesClosed(access.organizationId, stayId, null)]
   const results = await executeTurnoverBatch(db, [

@@ -98,7 +98,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
         ...item ? [] : [{ key: 'name', label: t('name'), kind: 'text' as const, value: '', max_length: 100 }],
         { key: 'rating', kind: 'radio', label: kind === 'move_out' ? t('condition_move_out') : t('condition_rating'), value: item?.rating ?? '', choices: CONDITION_RATINGS.map(value => ({ value, label: rating(value) })) },
         { key: 'note', kind: 'textarea', label: t('note'), value: item?.note ?? '', optional: true, max_length: 2000, empty_as_null: true },
-        { key: 'cost_minor', kind: 'money', label: t('condition_cost'), value: item?.cost_minor == null ? '' : minorAmountToMajor(item.cost_minor, currency), suffix: currency, minor_digits: currencyFractionDigits(currency), optional: true, empty_as_null: true },
+        { key: 'cost_minor', kind: 'money', label: t('condition_cost'), value: item?.cost_minor == null ? '' : minorAmountToMajor(item.cost_minor, currency), suffix: currency, minor_digits: currencyFractionDigits(currency), min: 0, optional: true, empty_as_null: true },
         { key: 'photo_ids', kind: 'photos', label: t('photos_5e3147'), value: '', values: item?.photo_ids ?? [], display_urls: links, optional: true, max_items: CONDITION_PHOTO_LIMIT,
           upload: { ...photoUpload(locale, member.organization.id), path: `${api}/photos?org=${encodeURIComponent(slug)}` } },
       ], 'save_item', address('items'), address('items'), { room: room.id, ...(itemId ? { item: itemId } : {}) }, t('save')), ...top }
@@ -128,6 +128,6 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     const groups = [{ id: 'tenants', label: t('tenant_information') }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
     if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, groups, lead: progress(4) }
     return { ...page, title: t('condition_summary'), lead: t(status), rows, groups, back_to: address('items'),
-      ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: bookingScreenChild(slug, bookingId, base, 'deposit/return') } } : {}) }
+      ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: bookingScreenChild(slug, bookingId, base, 'deposit') } } : {}) }
   }, statements)
 }

@@ -216,13 +216,13 @@ const leaseReminderSelect = `SELECT b.id,b.location_id,b.starts_at,b.ends_at,b.m
   JOIN organization o ON o.id=b.organization_id
   JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
   JOIN messages m ON m.id=(SELECT request.id FROM messages request WHERE request.conversation_id=c.id
-    AND request.event_name IN ('agreement.sent','agreement.stored') ORDER BY request.sequence DESC LIMIT 1)
+    AND (request.event_name IN ('agreement.sent','agreement.stored') OR request.event_name='agreement.signed' AND json_extract(request.payload_json,'$.request_id') IS NULL) ORDER BY request.sequence DESC LIMIT 1)
   WHERE b.organization_id=? AND b.product_session_id IS NULL AND b.status='confirmed' AND b.owner='app' AND b.channel='direct'
     AND b.lease_end_confirmed_at IS NULL AND COALESCE(json_type(b.rent_settings_json,'$.rent_schedule.last_due_on'),'missing') <> 'null'
     AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id=c.id AND x.event_name='agreement.cancelled' AND json_extract(x.payload_json,'$.request_id')=m.id)
     AND (m.event_name='agreement.stored' OR EXISTS (SELECT 1 FROM messages x JOIN media_placements a ON a.organization_id=b.organization_id
       AND a.owner_type='message' AND a.owner_id=x.id AND a.slot='agreement' AND a.status='active' WHERE x.conversation_id=c.id
-      AND x.event_name='agreement.signed' AND json_extract(x.payload_json,'$.request_id')=m.id))
+      AND x.event_name='agreement.signed' AND (x.id=m.id OR json_extract(x.payload_json,'$.request_id')=m.id)))
     AND NOT EXISTS (SELECT 1 FROM activity_entries a WHERE a.organization_id=b.organization_id AND a.dedupe_key='alert:lease-end:' || b.id || ':' || b.ends_at)`
 
 function leaseReminderDue(lease: LeaseReminder) {

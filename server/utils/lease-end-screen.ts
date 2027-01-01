@@ -57,7 +57,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
     if (!isValidCalendarDate(priorEnd)) throw new HTTPError({ statusCode: 422, message: 'Choose when the current lease will end.' })
     const dates = { lease_end_date: priorEnd }
     if (leaf === 'lease-end-term') return form(t('lease_new_dates'), [
-      { key: 'start_later', label: t('lease_start_later'), kind: 'toggle', value: 'false' },
+      { key: 'start_later', label: t('lease_start_later'), kind: 'toggle', value: 'false', clears: ['next_check_in_date'] },
       { ...date('next_check_in_date', t('lease_start_date'), priorEnd), visible_when: [{ field: 'start_later', values: ['true'] }] },
       { ...date('next_check_out_date', t('lease_end_date'), [addLocalDays(priorEnd, 365), addLocalDays(today, STAY_CALENDAR_DAYS)].sort()[0]!), not_before: { field: 'next_check_in_date', days: LONG_TERM_STAY_NIGHTS } },
     ], childAddress(renew, 'current'), 'review_dates', { check_out_date: priorEnd })

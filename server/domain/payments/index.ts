@@ -131,7 +131,7 @@ export const PAYMENT_GUEST_SQL = (field: 'name' | 'email') => `(SELECT json_extr
         AND pf.subject_type = 'membership' AND pf.subject_id = p.subject_id AND json_type(pf.price_snapshot_json, '$.membership.conversation_id') = 'text' LIMIT 1) END))`
 
 /** A lease whose rent has no last month, until its guest checks out: `b` is its booking. */
-export const ONGOING_RENT_SQL = "(b.actual_check_out_date IS NULL AND json_type(b.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null')"
+export const ONGOING_RENT_SQL = "(b.actual_check_out_date IS NULL AND b.lease_end_confirmed_at IS NULL AND json_type(b.rent_settings_json, '$.rent_schedule.last_due_on') IS 'null')"
 
 /** The clock a single payment's own record is dated by: its booking's, else its place's, else its business's. Null when none of them is left. Money reports use the business's clock alone. */
 export const paymentTimezoneSql = (payment: string) => `COALESCE(

@@ -163,10 +163,10 @@ export async function changeConditionReport(env: CloudflareEnv, organizationId: 
           VALUES (?,?,?,?,?,?,?,?, CASE WHEN (SELECT COUNT(DISTINCT a.id) FROM json_each(?) j JOIN media_assets a ON a.id = j.value
               JOIN media_placements p ON p.asset_id = a.id AND p.organization_id = a.organization_id
               WHERE a.organization_id = ? AND a.kind = 'image' AND a.status = 'active' AND p.status = 'active'
-              AND p.owner_type = 'product' AND p.owner_id = ? AND instr(p.slot, ?) = 1) = ? THEN ? ELSE NULL END)
+              AND p.owner_type = 'product' AND instr(p.slot, ?) = 1) = ? THEN ? ELSE NULL END)
           ON CONFLICT(report_id,room,item) DO UPDATE SET rating=excluded.rating,note=excluded.note,cost_minor=excluded.cost_minor,photo_ids=excluded.photo_ids`,
         params: [previous?.id ?? crypto.randomUUID(), reportId, command.room, previous?.item ?? crypto.randomUUID(), previous ? previous.name : command.name, command.rating, command.note || null, command.cost_minor ?? null,
-          JSON.stringify(photos), organizationId, read.booking.product_id, `condition_report.${reportId}.`, photos.length, JSON.stringify(photos)],
+          JSON.stringify(photos), organizationId, `condition_report.${reportId}.`, photos.length, JSON.stringify(photos)],
       })
       break
     }

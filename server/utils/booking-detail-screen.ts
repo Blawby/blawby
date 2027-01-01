@@ -423,7 +423,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }
   if (managed?.owner === 'app' && managed.channel === 'direct' && managed.status === 'confirmed'
-    && (managed.monthly_rate_minor != null || calendarDayOffset(managed.check_in_date, managed.check_out_date) >= LONG_TERM_STAY_NIGHTS)
+    && (managed.monthly_rate_minor != null || managed.lease_end_confirmed_at !== null || calendarDayOffset(managed.check_in_date, managed.check_out_date) >= LONG_TERM_STAY_NIGHTS)
     && (agreement?.status === 'signed' || agreement?.status === 'stored')) {
     add({ id: 'condition-move-in', group: 'details', label: t('condition_move_in'), icon: 'i-lucide-clipboard-list', to: bookingScreenChild(slug, bookingId, base, 'condition-reports/move_in') })
     add({ id: 'lease-end', group: 'details', label: t('lease_end'), icon: 'i-lucide-calendar-days', to: bookingScreenChild(slug, bookingId, base, 'lease-end') })

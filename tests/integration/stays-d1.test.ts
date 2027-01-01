@@ -3649,6 +3649,8 @@ test('a tenant acknowledges a submitted condition snapshot and move-out retains 
         const spare = await uploadConditionPhoto(env, chosen, kind, OWNER, new File([new Uint8Array(pixels)], 'spare.avif', { type: 'image/avif' }))
         await changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'save_item', version: version++, room: room.id, item: 'walls', rating: 'good', photo_ids: [spare.asset_id] })
         await deleteMediaAsset(db, env, spare.asset_id, ORG, OWNER)
+        await assert.rejects(changeConditionReport(env, ORG, OWNER, stay.id, kind, { action: 'save_item', version, room: room.id, item: 'walls', rating: 'good' }), /report changed/)
+        version++
         const walls = (await readConditionReports(db, ORG, stay.id)).reports.find(report => report.kind === kind)!.items.find(item => item.item === 'walls')
         assert.deepEqual(walls?.photo_ids, [])
         // One the host takes off an item has no other use, so its file goes with it.
@@ -3740,6 +3742,9 @@ test('a renewal ends the old term and keeps its signed PDF while reserving the n
     assert.deepEqual([original.nights, original.lease_end_confirmed_at], [92, null])
     const again = await finishLease(env, manager, stay.id, { ...input, next_check_out_date: '2027-03-15', version: (await getStay(db, manager, stay.id)).version, tenant_notified: true }, 'en')
     assert.equal((await term()).rent_settings_json.rent_schedule.stopped_on, '2027-01-14')
+    const closed = await getStay(db, manager, stay.id)
+    assert.equal(closed.ongoing_rent, false)
+    await assert.rejects(cancelStay(db, env, manager, stay.id, { version: closed.version, actorRole: 'owner' }), code('LEASE_RENEWED'))
     await cancelStay(db, env, manager, again.id, { version: again.version, actorRole: 'owner' })
     assert.deepEqual(await term(), original)
     assert.equal((await getStay(db, manager, again.id)).status, 'cancelled')

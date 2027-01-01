@@ -276,8 +276,10 @@ const mustExist = (query: string, params: unknown[]): BatchQuery => ({ query: `S
 const depositStillOwed = (organizationId: string, bookingId: string, minor: number) => mustExist(
   `SELECT 1 FROM bookings b WHERE b.organization_id=? AND b.id=? AND b.deposit_minor - ${depositReceivedSql('b.organization_id', 'b.id')} >= ?`, [organizationId, bookingId, minor])
 
-const rentChanged = (error: unknown) => receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))
-  ? new HTTPError({ statusCode: 409, message: 'Rent changed while the payment link was being opened. Reload the reservation.', cause: error }) : error
+const rentChanged = (error: unknown, message = 'Rent changed while the payment link was being opened. Reload the reservation.') => receiptsChanged(error)
+  || (error instanceof Error && /RENT_PAYMENT_CHANGED|DEPOSIT_IN_USE/u.test(error.message)) ? new HTTPError({ statusCode: 409, message, cause: error }) : error
+/** Another write changed the deposit or opened a request for it first, so this one wrote nothing. */
+export const depositChanged = (error: unknown): never => { throw rentChanged(error, 'The deposit or its payment request changed at the same time. Reload the reservation and try again.') }
 
 function rentInvoiceProcessing(invoice: Stripe.Invoice) {
   return invoice.payments?.data.some(({ payment }) => typeof payment.payment_intent === 'object'
@@ -900,14 +902,15 @@ export async function replaceDepositRequest(db: DbClient, env: CloudflareEnv, in
   const applied = mustExist(`SELECT 1 FROM (${depositNowQuery(bookingId).query}) WHERE organization_id=? AND received=? AND deposit_minor IS ? AND terms IS ?`,
     [bookingId, organizationId, received, revised.amount, revised.nonrefundable])
   if (JSON.stringify(covers) === JSON.stringify(existing)) {
-    await executeBatch(db, [unchanged, ...receipt, applied], { operation: 'Record the deposit receipt change' })
+    await executeBatch(db, [unchanged, ...receipt, applied], { operation: 'Record the deposit receipt change' }).catch(depositChanged)
     return true
   }
   if (!amountMinor) {
     const current = await rentAtStripe(env, previous!)
     if (current.settling) throw new HTTPError({ statusCode: 409, message: 'The guest’s payment is processing. Wait for it before you record the deposit.' })
     await retireReplacedRent(env, current)
-    await executeBatch(db, [unchanged, forgetRentQuery(organizationId, current.row), ...receipt, applied], { operation: 'Record the deposit and close the paid request' })
+    await executeBatch(db, [unchanged, forgetRentQuery(organizationId, current.row), ...receipt, applied, depositRequestsClosed(organizationId, bookingId)],
+      { operation: 'Record the deposit and close the paid request' }).catch(depositChanged)
     return true
   }
   const key = input.terms ? `deposit-terms:${await creationRequestHash([previous!.id, revised])}` : `deposit-receipt:${receivedMinor < 0 ? 'removed' : 'recorded'}:${receiptKey}`

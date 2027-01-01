@@ -4,7 +4,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { depositDisputedSql, depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
 import { depositReturnableSql, depositReturnSql, disputeOpenSql, disputedSql } from '~/server/domain/payments/fee-treatment'
-import { closeDepositRequests, depositRequestsClosed, refreshRentAutopay, replaceDepositRequest, resendHostedDepositReceipt } from '~/server/domain/payments/installments'
+import { closeDepositRequests, depositChanged, depositRequestsClosed, refreshRentAutopay, replaceDepositRequest, resendHostedDepositReceipt } from '~/server/domain/payments/installments'
 import { requestRefundAuthorization, type FinancialPrincipal } from '~/server/domain/payments'
 import { rentBooking, rentSettings } from '~/server/domain/rent-settings'
 import { findMessageByDedupeKey } from '~/server/domain/conversations'
@@ -89,7 +89,7 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const replaced = changes && await replaceDepositRequest(db, env, { organizationId: actor.organizationId, bookingId, actorId: actor.actorId,
     receivedMinor: 0, receipt: queries, terms: { amount: depositMinor, nonrefundable } })
   const closed = changes && !replaced && await closeDepositRequests(db, env, actor.organizationId, bookingId, true)
-  if (!replaced) await executeBatch(db, [...queries, ...changes ? [depositRequestsClosed(actor.organizationId, bookingId)] : []], { operation: 'Set booking deposit' })
+  if (!replaced) await executeBatch(db, [...queries, ...changes ? [depositRequestsClosed(actor.organizationId, bookingId)] : []], { operation: 'Set booking deposit' }).catch(depositChanged)
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor || (saved?.deposit_nonrefundable_minor ?? null) !== nonrefundable) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
   // The same terms saved again finish a save whose closed request could not be made again.
@@ -174,7 +174,7 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
   })
   if (!replaced) {
     const closed = kind === 'received' && await closeDepositRequests(db, env, actor.organizationId, bookingId, true)
-    const [inserted] = await executeBatch(db, [...queries, ...(kind === 'received' ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Record deposit entry' })
+    const [inserted] = await executeBatch(db, [...queries, ...(kind === 'received' ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Record deposit entry' }).catch(depositChanged)
     if ((inserted?.meta.changes ?? 0) === 0) {
       const concurrent = await replay()
       if (concurrent) return concurrent
@@ -212,7 +212,7 @@ export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor
   const replaced = receipt && await replaceDepositRequest(db, env, {
     organizationId: actor.organizationId, bookingId, actorId: actor.actorId, receiptKey, receivedMinor: -receipt.amount_minor, receipt: queries,
   })
-  const [deleted] = replaced ? [] : await executeBatch(db, [...queries, ...(receipt ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Delete deposit entry' })
+  const [deleted] = replaced ? [] : await executeBatch(db, [...queries, ...(receipt ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Delete deposit entry' }).catch(depositChanged)
   const deposit = await readBookingDeposit(db, actor.organizationId, bookingId)
   if (!replaced && (deleted?.meta.changes ?? 0) === 0) {
     const kept = deposit?.entries.find(entry => entry.id === entryId)

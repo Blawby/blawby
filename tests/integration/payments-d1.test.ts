@@ -176,6 +176,7 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   const billingCredits: Stripe.CustomerBalanceTransaction[] = []
   const invoice = { id: 'in_volume', livemode: false, status: 'paid', parent: { subscription_details: { subscription: 'sub_billing' } } } as Stripe.Invoice
   const line = { id: 'il_volume', amount: 1, quantity: 100, currency: 'usd', period: { start: at - 60, end: at + 60 }, pricing: { price_details: { price: 'price_volume' } } }
+  const rentLine = { ...line, id: 'il_rent', amount: 10, pricing: { price_details: { price: 'price_rent' } } }
   const list = (data: unknown[]) => Response.json({ object: 'list', has_more: false, data })
   const originalFetch = globalThis.fetch
   t.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
@@ -198,7 +199,7 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
    if (url.pathname === '/v1/application_fees') return list([{ id: 'fee_standard', account, application: 'ca_blawby', charge: 'ch_standard', livemode: false, amount: 14, currency: 'usd' }])
    if (url.pathname === '/v1/application_fees/fee_standard/refunds' && init?.method === 'GET') return list(feeReceipts)
    if (url.pathname === '/v1/invoices') return list(finalized ? [invoice] : [])
-   if (url.pathname === '/v1/invoices/in_volume/lines') return list([line])
+   if (url.pathname === '/v1/invoices/in_volume/lines') return list([line, rentLine])
    if (url.pathname === '/v1/customers/cus_operating/balance_transactions') {
     if (init?.method !== 'POST') return list(billingCredits)
     const entry = { id: `cbtxn_${billingCredits.length}`, amount: Number(body.get('amount')), currency: 'usd', customer: 'cus_operating',
@@ -261,6 +262,29 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await update('separate-a', 're_a', 30, 'failed')
   await update('separate-a', 're_replacement', 50, 'succeeded')
   assert.deepEqual(billingCredits.map(row => row.amount), [-1])
+
+  // $1 of rent and a $2 deposit: the refund the business made returns rent alone, and the deposit another refund returned takes nothing from its fee.
+  await db.batch([
+   db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','fee-home',?,'Fee home','fee-home','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('fee-variant',?,'fee-home','Night','host','host')").bind(ORG),
+   db.prepare(`INSERT INTO bookings(id,organization_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,deposit_minor,currency)
+     VALUES('fee-stay',?,'fee-home','fee-variant','2026-12-14','2026-12-16','UTC',1,1,0,0,'confirmed','{}',100,200,'USD')`).bind(ORG),
+   paymentRow.bind('move-in', ORG, account, 300, 300, 'pi_move-in', 'ch_move-in', JSON.stringify({ title: 'Move-in costs', fee_mode: 'separate', fee_terms_version: PAYMENTS_FEE_TERMS_VERSION,
+    request: { covers: [{ kind: 'rent', period_start: null, label: 'Balance', amount_minor: 100 }, { kind: 'deposit', period_start: null, label: 'Security deposit', amount_minor: 200 }] } }), NOW, NOW),
+   db.prepare("UPDATE payments SET subject_id='fee-stay' WHERE id='move-in'"),
+   db.prepare(`INSERT INTO offline_payments(id,organization_id,booking_id,amount_minor,currency,method,paid_on,purpose,payment_id,idempotency_key,created_at,created_by)
+     VALUES('fee-deposit',?,'fee-stay',200,'USD','blawby_payment',?,'deposit','move-in','deposit-payment:move-in',?,'stripe')`).bind(ORG, NOW.slice(0, 10), NOW),
+   db.prepare(`INSERT INTO usage_events(id,organization_id,resource,source,provider,quantity,unit,idempotency_key,metadata_json,payment_id,billing_basis_json,provider_occurred_at)
+     VALUES('move-in',?,'captured_volume','payments','stripe',100,'USD','move-in',?,'move-in',?,?)`).bind(ORG,
+    JSON.stringify({ customer: 'cus_operating', subscription: 'sub_billing', price: 'price_rent', metered_at: at, rate: '0.014' }), JSON.stringify(paymentsBillingBasis(100, 'USD')), NOW),
+  ])
+  await update('move-in', 're_rent', 50, 'succeeded')
+  await update('move-in', 're_rest', 150, 'succeeded', true, false)
+  assert.equal((await readBookingDeposit(db, ORG, 'fee-stay'))!.returned_minor, 100)
+  billingCredits.length = 0
+  await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, 'move-in'))
+  assert.deepEqual(billingCredits.map(row => row.amount), [-5])
+  assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'move-in')).fee_returns_json!), { amounts: [{ currency: 'USD', amount: 5 }] })
  } finally {
   await runtime.dispose()
  }
@@ -2160,6 +2184,39 @@ test('changing deposit terms preserves the hosted rent and one-time charges', { 
   assert.equal(balance.money_requested?.amount_minor, 77500)
   assert.deepEqual([...invoices.values()].map(invoice => [invoice.status, invoice.amount]), [['void', 82500], ['open', 77500]])
   assert.ok((await messages()).some(message => message.includes('Spare key: $25.00') && message.endsWith('https://invoice.stripe.com/i/in_2')))
+ } finally { await runtime.dispose() }
+})
+
+test('a deposit request sent under the old terms while they are being saved stops the save', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, access } = await handEnteredLease(t, 50000)
+ try {
+  await connectStripe()
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
+  const request = (key: string) => requestStayMoney(db, env, access, bookingId, { idempotency_key: key, amount_minor: 0, deposit: true })
+  /** The database as the save uses it, with a colleague's request committed just before the save's own batch. */
+  const racing = (key: string) => {
+   let sent = false
+   return new Proxy(db, { get(target, property) {
+    if (property === 'batch') return async (statements: D1PreparedStatement[]) => {
+     if (statements.length > 1 && !sent) { sent = true; await request(key) }
+     return target.batch(statements)
+    }
+    const value = Reflect.get(target, property)
+    return typeof value === 'function' ? value.bind(target) : value
+   } })
+  }
+  const open = async () => [(await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!.money_requested?.amount_minor, [...invoices.values()].filter(invoice => invoice.status === 'open').map(invoice => invoice.amount)]
+  // Nothing was requested when the save began.
+  await assert.rejects(setBookingDeposit(racing('first'), env, access, bookingId, { deposit_minor: 20000 }), { status: 409 })
+  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 30000)
+  assert.deepEqual(await open(), [30000, [30000]])
+  // The request the save was closing was replaced by another for the same deposit.
+  await assert.rejects(setBookingDeposit(racing('second'), env, access, bookingId, { deposit_minor: null }), { status: 409 })
+  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 30000)
+  assert.deepEqual(await open(), [30000, [30000]])
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: null })
+  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, null)
+  assert.deepEqual(await open(), [undefined, []])
  } finally { await runtime.dispose() }
 })
 

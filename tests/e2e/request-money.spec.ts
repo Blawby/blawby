@@ -332,7 +332,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
 
     await expense('600')
     await payments.getByText('Mark as paid', { exact: true }).click()
-    await expect(payments.getByText('Method', { exact: true }).first()).toBeVisible()
+    await expect(payments.getByRole('combobox', { name: 'Method', exact: true })).toBeVisible()
     await evidence('request-mark-paid')
     const marked = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/payments'))
     await page.getByTestId('catalog-save').click()

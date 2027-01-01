@@ -30,6 +30,7 @@ export function refundWindow(method: string | null, paidAt: string, now = new Da
   if (days === undefined) return { open: false, until: null }
   if (days === null) return { open: true, until: null }
   const until = Date.parse(paidAt) + days * 86_400_000
+  if (!Number.isFinite(until)) throw new Error('The payment has an invalid capture date')
   return { open: now.getTime() < until, until: new Date(until).toISOString() }
 }
 
@@ -83,9 +84,9 @@ export function depositLabel(kind: ProductKind, locale = 'en'): string {
 export function depositStatusLine(deposit: BookingDeposit, format: (minor: number) => string, locale = 'en'): string {
   if (deposit.returning_minor > 0) return platformText(locale, 'cms.deposit_return_on_its_way', { amount: format(deposit.returning_minor) })
   if (deposit.held_minor > 0) return platformText(locale, deposit.cancelled ? 'cms.deposit_to_return' : 'cms.value_1_held', deposit.cancelled ? { amount: format(deposit.held_minor) } : { value_1: format(deposit.held_minor) })
-  if (deposit.entries.length && !deposit.returned_minor) return deposit.withheld_minor > 0 ? platformText(locale, 'cms.deposit_kept', { amount: format(deposit.withheld_minor) })
-    : platformText(locale, 'cms.deposit_nonrefundable_paid', { amount: format(deposit.nonrefundable_minor) })
-  if (deposit.entries.length) return deposit.withheld_minor > 0 ? platformText(locale, 'cms.deposit_kept_rest_returned', { amount: format(deposit.withheld_minor) }) : platformText(locale, 'cms.returned')
+  if (deposit.returned_minor > 0) return deposit.withheld_minor > 0 ? platformText(locale, 'cms.deposit_kept_rest_returned', { amount: format(deposit.withheld_minor) }) : platformText(locale, 'cms.returned')
+  if (deposit.withheld_minor > 0) return platformText(locale, 'cms.deposit_kept', { amount: format(deposit.withheld_minor) })
+  if (deposit.nonrefundable_minor > 0) return platformText(locale, 'cms.deposit_nonrefundable_paid', { amount: format(deposit.nonrefundable_minor) })
   return deposit.required_minor === null ? platformText(locale, 'cms.none') : platformText(locale, 'cms.deposit_not_received_yet', { amount: format(deposit.required_minor) })
 }
 

@@ -152,7 +152,7 @@ export function preparePaymentPerformance(
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL UNION SELECT b.product_id ${recorded}`, [...periodParams, ...recordedParams]),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
   {
-    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
+    query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.payment_id, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
   },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
@@ -165,7 +165,14 @@ export function preparePaymentPerformance(
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
     const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'created_at' | 'currency'>
       & { kept: number; net: number; tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
-    const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; paid: number }>
+    const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; payment_id: string | null; paid: number }>
+    const allocations = Map.groupBy(recordedMonths, row => row.payment_id)
+    for (const payment of payments) {
+      const allocated = (allocations.get(payment.id) ?? []).reduce((sum, row) => sum + row.paid, 0)
+      payment.kept += allocated
+      payment.net += allocated
+      allocations.delete(payment.id)
+    }
     const productIds = [...payments, ...recordedMonths].flatMap(({ product_id }) => product_id ? [product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)
@@ -205,7 +212,7 @@ export function preparePaymentPerformance(
     }
     let count = kept.length
     let counted = kept.reduce((sum, payment) => sum + payment.net, 0)
-    for (const booking of Map.groupBy(recordedMonths, row => row.booking_id).values()) {
+    for (const booking of Map.groupBy(recordedMonths.filter(row => allocations.has(row.payment_id)), row => row.booking_id).values()) {
       const { product_id, booked_name, title: productTitle } = booking[0]!
       const title = booked_name ?? productTitle
       const entry = byTitle.get(title) ?? { title, image_url: products.get(product_id)?.imageUrl ?? null, paid: 0, count: 0 }
@@ -432,7 +439,7 @@ const quarterHourSql = (column: string) => `strftime('%Y-%m-%dT%H:', ${column}) 
 
 const HOUR = 3_600_000
 const shiftInstant = (day: string, hours: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + hours * HOUR).toISOString()
-type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: string; day: string | null; currency: string; paid: number; refunded: number; method: string | null
+type TransactionEntry = { source: 'payment' | 'offline'; id: string; sort_at: string; day: string | null; currency: string; paid: number; captured_amount: number; refunded_amount: number; method: string | null
   location_id: string | null; price_snapshot_json: string | null; capture_balance_json: string | null; fee_returns_json: string | null; net: number }
 
 /**
@@ -469,11 +476,11 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   const card = search([PAYER_NAME_SQL, PAYMENT_GUEST_SQL('name'), `CASE WHEN p.subject_type = 'booking' THEN ${code('p.subject_id')} END`])
   const receipts = search(["(SELECT json_extract(c.payload_json, '$.guest.name') FROM conversations c WHERE c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking')", code('b.id')])
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
-  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, ${earnedSql('p')} AS paid, ${earnedRefundedSql('p')} AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json, ${PAYMENT_NET_SQL} AS net
+  const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, ${earnedSql('p')} AS paid, ${earnedRefundedSql('p')} AS refunded, captured_amount, refunded_amount, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json, ${PAYMENT_NET_SQL} AS net
       FROM payments p WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
         AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN ${earnedRefundedSql('p')} > 0 ELSE ${refundableSql('p')} > 0 END))${card.sql}${input.blawby_only ? '' : `
     UNION ALL
-    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE op.purpose WHEN 'deposit_withheld' THEN 'withheld' WHEN 'deposit_nonrefundable' THEN 'nonrefundable' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
+    SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE op.purpose WHEN 'deposit_withheld' THEN 'withheld' WHEN 'deposit_nonrefundable' THEN 'nonrefundable' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
       WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld', 'deposit_nonrefundable') AND op.paid_on >= ? AND op.paid_on <= ?
         AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${receipts.sql}`}`,
@@ -533,7 +540,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
         const picture = entry.source === 'payment' ? cardPictures.get(entry.id) : offlinePictures.get(entry.id)
         if (!picture) throw new Error(`Transaction ${entry.id} is missing from its business`)
         return { id: entry.id, kind: entry.source, day: dayOf(entry), created_at: entry.source === 'payment' ? entry.sort_at : null, method: entry.method,
-          currency: entry.currency, amount: entry.paid, captured_amount: entry.paid, refunded_amount: entry.refunded, net_amount: entry.net,
+          currency: entry.currency, amount: entry.paid, captured_amount: entry.captured_amount, refunded_amount: entry.refunded_amount, net_amount: entry.net,
           capture_balance: entry.capture_balance_json ? JSON.parse(entry.capture_balance_json) : null,
           separately_billed_costs: billedCosts.get(entry.id)?.map(({ currency, amount }) => ({ currency, amount })),
           fee_credits: readFeeReturns(entry.fee_returns_json),

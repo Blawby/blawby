@@ -143,10 +143,10 @@ const depositDebits = `SELECT json_group_array(json_object(
  * first, in order. If a debit is reversed later, what survives is split again.
  */
 export async function settleDeposit(db: DbClient, input: {
-  organizationId: string; bookingId: string; paymentId: string; currency: string; timezone: string
+  organizationId: string; stay: { id: string; timezone: string } | null; paymentId: string; currency: string
   capturedMinor: number; depositMinor: number; debit: DepositDebit; settled: boolean
 }) {
-  const { organizationId, bookingId, paymentId, currency, timezone, capturedMinor, depositMinor, debit, settled } = input
+  const { organizationId, stay, paymentId, currency, capturedMinor, depositMinor, debit, settled } = input
   const params = [paymentId, paymentId]
   const { debits } = (await queryFirst<{ debits: string }>(db, depositDebits, params))!
   const active = (JSON.parse(debits) as DepositDebit[]).filter(entry => entry.id !== debit.id)
@@ -158,21 +158,21 @@ export async function settleDeposit(db: DbClient, input: {
     earnedLeft -= earned
     const amount = Math.min(depositLeft, entry.amount - earned)
     depositLeft -= amount
-    return amount > 0 ? [{ ...entry, amount, paid_on: localDateAt(new Date(entry.occurred_at), timezone) }] : []
+    return amount > 0 ? [{ ...entry, amount }] : []
   })
   // Refuse a projection whose source changed before this batch. A Stripe
   // redelivery reads the committed state before trying the event again.
   const unchanged: BatchQuery = { query: `SELECT CASE WHEN (${depositDebits}) = ? THEN 1 ELSE json_extract('{}', 'DEPOSIT_SETTLEMENT_CHANGED') END`, params: [...params, debits] }
-  const queries: BatchQuery[] = [
+  const queries: BatchQuery[] = stay ? [
     { query: "DELETE FROM offline_payments WHERE payment_id = ? AND purpose = 'deposit' AND amount_minor < 0", params: [paymentId] },
     { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_at, created_by)
         SELECT value->>'$.id', ?, ?, -(value->>'$.amount'), ?, '${BLAWBY_PAYMENT}', value->>'$.paid_on', value->>'$.note',
                'deposit', ?, value->>'$.refund_id', value->>'$.id', value->>'$.occurred_at', value->>'$.actor'
-          FROM json_each(?)`, params: [organizationId, bookingId, currency, paymentId, JSON.stringify(allocations)] },
-    ...nonrefundablePartQueries(organizationId, bookingId),
-  ]
+          FROM json_each(?)`, params: [organizationId, stay.id, currency, paymentId, JSON.stringify(allocations.map(entry => ({ ...entry, paid_on: localDateAt(new Date(entry.occurred_at), stay.timezone) })))] },
+    ...nonrefundablePartQueries(organizationId, stay.id),
+  ] : []
   return {
-    unchanged, queries,
+    unchanged, queries, allocations,
     returnedMinor: allocations.find(entry => entry.id === debit.id)?.amount ?? 0,
     refundedMinor: active.reduce((total, entry) => total + (entry.refund_id ? entry.amount : 0), 0),
     refundedDepositMinor: allocations.reduce((total, entry) => total + (entry.refund_id ? entry.amount : 0), 0),

@@ -148,7 +148,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { sent: { const: true }, agreement: { type: ['object', 'null'] } }, required: ['sent', 'agreement'] },
   }),
   organizationTool({ name: 'set_booking_deposit', domain: 'bookings', minimumRole: 'admin',
-    description: 'Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.',
+    description: 'Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received.',
     inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' },
       deposit_nonrefundable_minor: { type: ['integer', 'null'], minimum: 1, description: 'The part of it the lease says is never returned. Omit to leave as is.' } },
     required: ['booking_id', 'deposit_minor'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },

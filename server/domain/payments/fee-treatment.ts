@@ -52,6 +52,8 @@ export const paidLinesSql = (p: string, kind: 'deposit' | 'fee') => `CASE WHEN $
 export const depositRefundedSql = (p: string) => `CASE WHEN ${p}.refunded_amount > 0 AND json_type(${p}.price_snapshot_json, '$.request') IS NOT NULL THEN (SELECT COALESCE(-SUM(back.amount_minor), 0)
   FROM offline_payments back WHERE back.payment_id = ${p}.id AND back.purpose = 'deposit' AND back.refund_id IS NOT NULL) ELSE 0 END`
 export const depositReversedSql = (payment: string) => `(SELECT COALESCE(-SUM(amount_minor), 0) FROM offline_payments WHERE payment_id = ${payment} AND purpose = 'deposit' AND amount_minor < 0)`
+export const depositNonrefundableSql = (payment: string) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM offline_payments WHERE payment_id = ${payment} AND purpose = 'deposit_nonrefundable')`
+export const depositReturnableSql = (p: string) => `(${paidLinesSql(p, 'deposit')} - ${depositReversedSql(`${p}.id`)} - ${depositNonrefundableSql(`${p}.id`)})`
 /** What a payment `p` (SQL) paid toward its stay, and what was refunded of that: a refund that is not the deposit's returns one-time charges before rent. */
 export const rentPaidSql = (p: string) => `(${p}.captured_amount - ${paidLinesSql(p, 'deposit')} - ${paidLinesSql(p, 'fee')})`
 export const rentRefundedSql = (p: string) => `MAX(0, ${p}.refunded_amount - ${depositRefundedSql(p)} - ${paidLinesSql(p, 'fee')})`

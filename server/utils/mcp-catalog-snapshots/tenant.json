@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:301eb54f33dd0df1ff9cf9c17fb9f9ad09412cdaf1691a1f3209ce9adbfc4318",
-  "documentationFingerprint": "sha256:76f3de895e4a98302ef63070335e910726599b701f6acff4c2f559ab450cc373",
+  "fingerprint": "sha256:3449d6fe25a5a86815f5cfad17bb1c997ea2e2fad1f00a0a40ad39e6fe2cc9b1",
+  "documentationFingerprint": "sha256:9e32cc380e3895ed30f4695a7a9aa3976f4388d5e1a2ca04fe87137301194c4f",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -89045,7 +89045,7 @@
     {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
-      "description": "Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.",
+      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

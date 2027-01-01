@@ -581,12 +581,14 @@ async function presentToday(
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(to) })
     const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor + (ask.deposit?.owed_minor ?? 0)) : amount) : ''
     // A deposit alone is requested only where its guest can pay it: a session's, or one before its stay starts, is left to the reservation.
-    const collect = due.every(entry => entry.reason === 'deposit') && !ask?.deposit && !asked ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
-      : !ask && refusal !== 'guest_email' ? null
-        : asked ? pays(asked.state === 'failed' ? platformText(locale, 'cms.payment_failed') : asked.state === 'scheduled' ? platformText(locale, 'cms.charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
-          : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
+    const requestedMoveIn = asked?.lines.some(line => line.kind === 'deposit')
+    const collect = due.every(entry => entry.reason === 'deposit') && !ask?.deposit && !asked ? null
+      : refusal === 'payments' && !requestedMoveIn ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
+        : !ask && refusal !== 'guest_email' && !requestedMoveIn ? null
+          : asked ? pays(asked.state === 'failed' ? platformText(locale, 'cms.payment_failed') : asked.state === 'scheduled' ? platformText(locale, 'cms.charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
+            : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
               to: webEditor(`${bookingEditorPath(viewer.slug, bookingId)}/guest?${new URLSearchParams({ back: workspaceTodayPath(viewer.slug, range, category) })}`, true) }
-            : pays(platformText(locale, ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
+              : pays(platformText(locale, ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,

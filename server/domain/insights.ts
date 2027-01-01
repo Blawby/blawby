@@ -1,5 +1,5 @@
 import { stayNightClosedSql, staySegmentShares, staySegmentsFrom, staySegmentsSql } from '~/server/domain/stays'
-import { earnedRefundedSql, refundableSql } from '~/server/domain/payments/fee-treatment'
+import { depositNonrefundableSql, earnedRefundedSql, refundableSql } from '~/server/domain/payments/fee-treatment'
 import { attributionChannelLabel } from '~/shared/insights'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -772,14 +772,15 @@ function bookingsWithIncome(context: PageContext, also: BatchQuery[] = []) {
   const queries: BatchQuery[] = [{
     query: `WITH scoped AS (${bookings.query}),
       online AS (
-        SELECT p.subject_id AS booking_id, SUM(${refundableSql('p')}) AS amount, SUM(${earnedRefundedSql('p')}) AS refunded, json_group_array(DISTINCT p.currency) AS currencies
+        SELECT p.subject_id AS booking_id, SUM(${refundableSql('p')} + ${depositNonrefundableSql('p.id')}) AS amount,
+               SUM(${earnedRefundedSql('p')} + (SELECT COALESCE(-SUM(r.amount_minor), 0) FROM offline_payments r WHERE r.payment_id = p.id AND r.purpose = 'deposit_nonrefundable' AND r.amount_minor < 0)) AS refunded, json_group_array(DISTINCT p.currency) AS currencies
           FROM payments p JOIN scoped b ON b.id = p.subject_id
          WHERE p.organization_id = ${context.organization.sql} AND p.subject_type = 'booking' AND p.captured_amount > 0 GROUP BY p.subject_id
       ),
       offline AS (
         SELECT p.booking_id, SUM(p.amount_minor) AS amount, SUM(-MIN(p.amount_minor, 0)) AS refunded, json_group_array(DISTINCT p.currency) AS currencies
           FROM offline_payments p JOIN scoped b ON b.id = p.booking_id
-         WHERE p.organization_id = ${context.organization.sql} AND p.purpose <> 'deposit' GROUP BY p.booking_id
+         WHERE p.organization_id = ${context.organization.sql} AND p.purpose <> 'deposit' AND (p.purpose <> 'deposit_nonrefundable' OR p.payment_id IS NULL) GROUP BY p.booking_id
       )
       SELECT b.*, online.amount AS online_amount, online.refunded AS online_refunded,
              offline.amount AS offline_amount, offline.refunded AS offline_refunded, online.currencies AS online_currencies, offline.currencies AS offline_currencies

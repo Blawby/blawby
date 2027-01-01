@@ -3,7 +3,7 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { depositDisputedSql, depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
-import { depositReversedSql, depositReturnSql, disputeOpenSql, disputedSql, paidLinesSql } from '~/server/domain/payments/fee-treatment'
+import { depositReturnableSql, depositReturnSql, disputeOpenSql, disputedSql } from '~/server/domain/payments/fee-treatment'
 import { closeDepositRequests, hostedDepositRequestClosed, refreshRentAutopay, replaceHostedDepositRequest, resendHostedDepositRequest } from '~/server/domain/payments/installments'
 import { requestRefundAuthorization, type FinancialPrincipal } from '~/server/domain/payments'
 import { rentBooking, rentSettings } from '~/server/domain/rent-settings'
@@ -228,7 +228,7 @@ type PaidDeposit = { payment_id: string; method: string | null; created_at: stri
 export function depositPaymentsQuery(target: DepositTarget): BatchQuery {
   return {
     query: `SELECT p.id AS payment_id, json_extract(p.price_snapshot_json, '$.payment_method_type') AS method, p.created_at,
-        ${paidLinesSql('p', 'deposit')} - ${depositReversedSql('p.id')}
+        ${depositReturnableSql('p')}
           - (SELECT COALESCE(SUM(r.amount), 0) FROM payment_refunds r WHERE r.payment_id = p.id AND ${depositReturnSql('r')} AND r.status IN ('queued', 'creating', 'pending', 'requires_action')) AS unreturned_minor,
         ${disputedSql('p')} AS disputed,
         EXISTS (SELECT 1 FROM payment_disputes d WHERE d.payment_id = p.id AND ${disputeOpenSql('d.status')}) AS dispute_open

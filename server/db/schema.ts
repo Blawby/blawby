@@ -1750,6 +1750,7 @@ export const offline_payments = sqliteTable("offline_payments", {
 	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "offline_payments_booking_scope_fk" }).onDelete("cascade"),
 	unique("offline_payments_idempotency_unique").on(table.organization_id, table.idempotency_key),
 	index("offline_payments_booking_idx").on(table.booking_id, table.paid_on),
+	index("offline_payments_payment_idx").on(table.payment_id),
 	check("offline_payments_amount_check", sql`amount_minor <> 0 AND length(currency) = 3 AND currency = upper(currency)`),
 	check("offline_payments_method_check", sql`method IN ('cash', 'bank_transfer', 'card_external', 'other', 'blawby_payment')`),
 	check("offline_payments_paid_on_check", sql`date(paid_on, '+0 days') IS paid_on`),

@@ -302,6 +302,13 @@
       "when": 1798776232261,
       "tag": "0044_lease_deposit",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1798793076200,
+      "tag": "0045_index_deposit_payment",
+      "breakpoints": true
     }
   ]
 }

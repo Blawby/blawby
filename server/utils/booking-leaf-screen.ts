@@ -300,6 +300,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       const title = t(moveIn ? 'move_in_costs' : 'request_money')
       const amountLabel = t('amount_value_1', { value_1: currency })
       const lines = asked?.lines ?? []
+      const charges = lines.flatMap(line => line.kind === 'fee' ? [{ label: line.label, amount_minor: line.amount_minor!, note: line.note }] : [])
       const lineMinor = (kind: RequestedCover['kind']) => lines.reduce((sum, line) => sum + (line.kind === kind ? line.amount_minor ?? 0 : 0), 0)
       const digits = currencyFractionDigits(currency)
       const rentMinor = asked ? asked.amount_minor - lineMinor('deposit') - lineMinor('fee') : ask.due_minor
@@ -315,12 +316,12 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: from_above }) : t('request_money_at_least', { value_1: from_above }) } }) }
       const noteField: CatalogField = { key: 'note', label: t('note'), hint: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
         character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true }
-      const commit = { kind: 'submit_request' as const, path: endpoint, method: 'POST' as const, base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment', { rent_action: 'history' }) }
+      const commit = { kind: 'submit_request' as const, path: endpoint, method: 'POST' as const, base: { operation: 'request_money', ...(!moveIn && charges.length ? { charges } : {}) }, idempotency_key: 'idempotency_key', return_to: childAddress(back, 'payment', { rent_action: 'history' }) }
       if (moveIn) return form(title, [
         ...(ask.owed_minor ? [amountField] : []),
         { key: 'deposit', label: `${moveIn.label} · ${formatMinorAmount(moveIn.owed_minor, currency, locale)}`, kind: 'toggle', value: String(!asked || lineMinor('deposit') > 0) },
         { key: 'charges', label: t('one_time_charges'), kind: 'records', optional: true,
-          value: JSON.stringify(lines.filter(line => line.kind === 'fee').map(line => ({ label: line.label, amount_minor: minorAmountToMajor(line.amount_minor!, currency), note: line.note ?? '' }))),
+          value: JSON.stringify(charges.map(charge => ({ ...charge, amount_minor: minorAmountToMajor(charge.amount_minor, currency), note: charge.note ?? '' }))),
           records: { item_label: t('charge_value_1'), remove_label: t('remove_value_1'), add_label: t('add_a_charge'), columns: [
             { key: 'label', label: t('what_it_s_for'), kind: 'text' }, { key: 'amount_minor', label: t('amount'), kind: 'money', minor_digits: digits, suffix: currency },
             { key: 'note', label: t('note'), kind: 'text', optional: true, hint: t('optional') },

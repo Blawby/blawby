@@ -25,6 +25,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
   let bookingId: string | undefined
   let upcomingId: string | undefined
   let moveInId: string | undefined
+  const disputeId = crypto.randomUUID()
   try {
     await mkdir(directory, { recursive: true })
     await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -340,8 +341,8 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
 
     const sizes = [{ width: 390, height: 844 }, { width: 1440, height: 900 }]
     const depositEndpoint = (id: string) => `/api/dashboard/bookings/${id}/deposit`
-    const setDeposit = (id: string, amount: number) => page.request.put(depositEndpoint(id), {
-      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: amount },
+    const setDeposit = (id: string, amount: number, nonrefundable?: number) => page.request.put(depositEndpoint(id), {
+      params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: { deposit_minor: amount, deposit_nonrefundable_minor: nonrefundable },
     })
     const originalDeposit = await setDeposit(upcomingId, 30000)
     expect(originalDeposit.status(), await originalDeposit.text()).toBe(200)
@@ -369,7 +370,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     expect(moveIn.status(), await moveIn.text()).toBe(201)
     const moveInBooking = (await moveIn.json()).booking
     moveInId = moveInBooking.booking_id as string
-    const terms = await setDeposit(moveInId, 30000)
+    const terms = await setDeposit(moveInId, 30000, 15000)
     expect(terms.status(), await terms.text()).toBe(200)
     const askMoveIn = await page.request.post(`/api/dashboard/bookings/${moveInId}/rent-link`, {
       params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!),
@@ -385,12 +386,27 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       await page.goto(`${dashboard}/messages/${moveInBooking.conversation_id}`)
       await expect(page.getByRole('link', { name: 'Pay THB 700.00', exact: true })).toBeVisible()
       await captureWholePage(page, `${directory}/lease-deposit-revised-request-${size.width}.png`)
+      await page.goto(dashboard)
+      await expect(page.getByTestId(`today-item:unpaid:${moveInId}`)).toContainText('Money requested · ')
+      await captureWholePage(page, `${directory}/lease-deposit-today-request-${size.width}.png`)
     }
     const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.metadata?.blawby_booking_id === moveInId)!
     expect(replacement.amount_due).toBe(70000)
     await payAndDeliverInvoice(replacement)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${dashboard}/earnings/transactions?q=Move-in`)
+      await expect(page.getByText('Paid · Move-in Guest', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-transaction-${size.width}.png`)
+      await page.goto(`${dashboard}/earnings/performance?month=${firstOfMonth(0).slice(0, 7)}`)
+      await expect(page.getByTestId('dashboard-menu-selected-month').getByText('Paid', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-performance-${size.width}.png`)
+      await page.goto(`${dashboard}/insights/rates/income-by-channel?start_date=${firstOfMonth(-3)}&end_date=${localDateAt(new Date(), tenant.timezone)}`)
+      await expect(page.getByText('Income by channel', { exact: true }).first()).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-insights-${size.width}.png`)
+    }
     await localSql(baseURL!, `INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,updated_at)
-      SELECT 'move-in-evidence-dispute',id,'du_evidence',captured_amount,currency,'general','needs_response',updated_at
+      SELECT '${disputeId}',id,'du_evidence',captured_amount,currency,'general','needs_response',updated_at
       FROM payments WHERE id='${replacement.metadata!.blawby_payment_id}' AND captured_amount > 0`)
     const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`
     for (const size of sizes) {
@@ -407,7 +423,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     }
   } finally {
     try {
-      await localSql(baseURL!, `DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
+      await localSql(baseURL!, `DELETE FROM payment_disputes WHERE id = '${disputeId}'; DELETE FROM stripe_connected_accounts WHERE id = '${fixture}'; DELETE FROM subscription WHERE id = '${fixture}'${
         [bookingId, upcomingId, moveInId].map(id => id ? `; UPDATE bookings SET status = 'cancelled' WHERE id = '${id}'; DELETE FROM tasks WHERE subject_id = '${id}'` : '').join('')}`)
     } finally { await release() }
   }

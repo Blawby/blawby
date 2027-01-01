@@ -29,6 +29,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { depositTaskQuery, readStayMoney, refundedStayTaskQueries, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
 import { DEPOSIT_DISPUTE_KEY, settleDeposit } from '~/server/domain/deposits'
+import { retainedWithoutTenant } from './retention'
 import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
 import { checkoutStayChangedEvent, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
@@ -555,9 +556,10 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
     }
     if (requestFailure) {
       const invoice = await stripe.invoices.retrieve((event.data.object as Stripe.Invoice).id!, {}, { stripeAccount: event.account })
+      if (invoice.status !== 'open') return
       const payment = await requirePayment(db, connected.organization_id, invoice.metadata?.blawby_payment_id ?? '')
       if (payment.subject_id !== invoice.metadata?.blawby_booking_id || payment.stripe_account_id !== event.account || Boolean(payment.livemode) !== invoice.livemode) throw new Error('Stripe request failure is outside its payment scope')
-      if (invoice.status !== 'open' || payment.captured_amount) return
+      if (payment.captured_amount) return
       await execute(db, "UPDATE payments SET price_snapshot_json=json_set(price_snapshot_json,'$.request_failed_at',?),updated_at=? WHERE id=? AND captured_amount=0", [new Date(event.created * 1000).toISOString(), new Date().toISOString(), payment.id])
       await publishPaymentNotification(env, payment, { kind: 'payment_failed', nativeId: invoice.id!, status: `${event.type}:${invoice.attempt_count}`, amount: invoice.amount_remaining, hostedInvoiceId: invoice.id! })
       return
@@ -632,9 +634,9 @@ async function reconcileDisputeState(db:DbClient,stripe:Stripe,payment:Payment,d
  const depositMinor=depositPart(JSON.parse(payment.price_snapshot_json))
  const changesDeposit=depositMinor>0&&(dispute.status==='lost'||previous?.status==='lost')
  const stay=changesDeposit?await readStayMoney(db,payment.organization_id,payment.subject_id!):null
- if(changesDeposit&&!stay)throw new Error('A disputed move-in payment has no stay')
- const settlement=stay?await settleDeposit(db,{organizationId:payment.organization_id,bookingId:stay.id,paymentId:payment.id,
-  currency:payment.currency,timezone:stay.timezone,capturedMinor:payment.captured_amount,depositMinor,settled:dispute.status==='lost',
+ if(changesDeposit&&!stay&&!await retainedWithoutTenant(db,payment))throw new Error('A disputed move-in payment has no stay')
+ const settlement=changesDeposit?await settleDeposit(db,{organizationId:payment.organization_id,stay,paymentId:payment.id,
+  currency:payment.currency,capturedMinor:payment.captured_amount,depositMinor,settled:dispute.status==='lost',
   debit:{id:DEPOSIT_DISPUTE_KEY+dispute.id,refund_id:null,amount:dispute.amount,occurred_at:occurredAt,deposit_only:false,note:'Payment dispute lost',actor:'stripe'}}):null
  await executeBatch(db,[
   {query:`SELECT CASE WHEN (SELECT json_array(status,updated_at) FROM payment_disputes WHERE payment_id=? AND stripe_dispute_id=?) IS ?

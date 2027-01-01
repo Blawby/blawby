@@ -1,4 +1,11 @@
 import {executeBatch,queryFirst,type DbClient} from '~/server/db'
+import type { Payment } from './index'
+
+export async function retainedWithoutTenant(db: DbClient, payment: Payment) {
+ return Boolean(await queryFirst(db, `SELECT 1 FROM payment_servicing_tenants WHERE organization_id=? AND stripe_account_id=? AND livemode=?
+   AND NOT EXISTS (SELECT 1 FROM organization WHERE id=?)`, [payment.organization_id,payment.stripe_account_id,payment.livemode,payment.organization_id]))
+}
+
 /** Called only by the existing authorized tenant deletion orchestration. */
 export async function retainPaymentsForTenantDeletion(db:DbClient,organizationId:string) {
  if(await queryFirst(db,`SELECT 1 FROM payment_servicing_tenants retained JOIN (SELECT organization_id,stripe_account_id,livemode FROM payments WHERE organization_id=? UNION SELECT organization_id,stripe_account_id,livemode FROM stripe_connected_accounts WHERE organization_id=? AND stripe_account_id IS NOT NULL) owned ON owned.stripe_account_id=retained.stripe_account_id AND owned.livemode=retained.livemode WHERE retained.organization_id<>owned.organization_id LIMIT 1`,[organizationId,organizationId]))throw new Error('Stripe connected account has conflicting Payments servicing ownership')

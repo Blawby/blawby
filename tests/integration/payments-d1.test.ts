@@ -18,7 +18,7 @@ import { createProductBooking, preparePublicTimedQuote } from '../../server/doma
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
 import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
 import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
-import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, preparePaymentTransactions, paymentTransactionDestination } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
@@ -2068,6 +2068,10 @@ test('a cash receipt replaces the hosted move-in link with the remaining balance
   assert.equal(balance.money_requested?.amount_minor, 72500)
   assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 10000)
   assert.equal(invoices.get('in_1')!.status, 'void')
+  await processPaymentEvent(db, getStripe(env), {
+   id: 'evt_closed_request_failure', type: 'invoice.payment_failed', created: Math.floor(Date.now() / 1000), livemode: false, account: 'acct_seller',
+   data: { object: { id: 'in_1', metadata: invoices.get('in_1')!.metadata } },
+  } as unknown as Stripe.Event, env)
   const [replacement] = [...invoices.values()].filter(invoice => invoice.status === 'open')
   assert.equal(replacement!.amount, 72500)
   const sent = await messages()
@@ -2142,6 +2146,62 @@ test('an open move-in dispute blocks returns and a lost dispute takes its deposi
   assert.equal(deposit.entries.find(entry => entry.kind === 'returned')!.paid_on, new Date((openedAt + 86400) * 1000).toISOString().slice(0, 10))
   await assert.rejects(requestDepositReturn(db, principal, bookingId, undefined), /Nothing is held/)
   await assert.rejects(recordDepositEntry(db, env, access, bookingId, returnCash), /Only what is held/)
+ } finally { await runtime.dispose() }
+})
+
+test('two deposit payments each return only what they hold and report the capture independently of earnings', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, pay, access, refunds } = await handEnteredLease(t, 10000)
+ try {
+  await connectStripe()
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000, deposit_nonrefundable_minor: 5000 })
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
+  await pay('in_1')
+  t.mock.timers.tick(1000)
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 40000 })
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'remaining-deposit', deposit: true })
+  await pay('in_2')
+  const transactions = preparePaymentTransactions(ORG, { from: day(0), through: day(1), all: true })
+  const read = transactions.read(await executeBatch(db, transactions.queries), 'payments', { timezone: 'UTC', from: day(0), through: day(1) })
+  assert.equal(read.payments.filter(row => row.kind === 'payment' && row.amount === 0)[0]!.captured_amount, 20000)
+  const month = day(0).slice(0, 7)
+  const performance = preparePaymentPerformance(ORG, Number(month.slice(0, 4)), month, true)
+  const report = performance.read(await executeBatch(db, performance.queries), ORG)
+  assert.equal(report.statistics.find(stat => stat.key === 'payments')?.display, '1')
+  const principal = { organizationId: ORG, userId: 'host', role: 'owner' }
+  const first = await requestDepositReturn(db, principal, bookingId, undefined)
+  assert.equal(first.amount, 15000)
+  await approveRefundAuthorization(db, principal, first.authorization_id)
+  await refundPayment(db, getStripe(env), principal, first.authorization_id, env)
+  const deposit = (await readBookingDeposit(db, ORG, bookingId))!
+  assert.deepEqual([deposit.held_minor, deposit.nonrefundable_minor, deposit.returned_minor], [20000, 5000, 15000])
+  assert.deepEqual(refunds.map(refund => [refund.amount, refund.payment_intent]), [[15000, 'pi_in_1']])
+  assert.equal((await requestDepositReturn(db, principal, bookingId, undefined)).amount, 20000)
+ } finally { await runtime.dispose() }
+})
+
+test('retained move-in payments still record refund and dispute outcomes after tenant deletion', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, pay, access, refunds } = await handEnteredLease(t, 10000)
+ try {
+  await connectStripe()
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000 })
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
+  await pay('in_1')
+  const paymentId = (await db.prepare('SELECT id FROM payments WHERE subject_id=? AND captured_amount>0').bind(bookingId).first<{ id: string }>())!.id
+  await retainPaymentsForTenantDeletion(db, ORG)
+  await db.prepare('DELETE FROM organization WHERE id=?').bind(ORG).run()
+  assert.equal(await readBookingDeposit(db, ORG, bookingId), null)
+  const event = { account: 'acct_seller', livemode: false, created: Math.floor(Date.now() / 1000) }
+  refunds.push({ amount: 15000, status: 'succeeded', fee: false, payment_intent: 'pi_in_1', metadata: {} })
+  await processPaymentEvent(db, getStripe(env), {
+   ...event, id: 'evt_retained_refund', type: 'refund.created', data: { object: { id: 're_1' } },
+  } as unknown as Stripe.Event, env)
+  await processPaymentEvent(db, getStripe(env), {
+   ...event, id: 'evt_retained_dispute', type: 'charge.dispute.closed', data: { object: {
+    id: 'du_retained', status: 'lost', amount: 15000, currency: 'usd', payment_intent: 'pi_in_1', livemode: false, reason: 'general', evidence_details: { due_by: null },
+   } },
+  } as unknown as Stripe.Event, env)
+  assert.equal((await requirePayment(db, ORG, paymentId)).refunded_amount, 15000)
+  assert.deepEqual(await db.prepare('SELECT status, amount FROM payment_disputes WHERE payment_id=?').bind(paymentId).first(), { status: 'lost', amount: 15000 })
  } finally { await runtime.dispose() }
 })
 

@@ -18,6 +18,7 @@ import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
+import { rentPaidSql, rentRefundedSql } from '~/server/domain/payments/fee-treatment'
 import { onlineLedgerPaymentsSql, stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
@@ -934,7 +935,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
         WHERE k.viewer_known OR k.viewer_calendar OR k.viewer_cleaning
       ), grid_receipts AS (
-        SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
+        SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, ${rentPaidSql('payments')} AS rent_paid, ${rentRefundedSql('payments')} AS rent_refunded,
           CASE WHEN json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL THEN 'true' ELSE 'false' END AS requested,
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
             THEN json_extract(price_snapshot_json, '$.installments') END AS installments
@@ -943,7 +944,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
       ), grid_payments AS (
         SELECT subject_id, MAX(installments) AS installments_json, ${onlineLedgerPaymentsSql} AS online_payments_json
         FROM (
-          SELECT subject_id, period_start, requested, SUM(captured_amount) AS captured_amount, SUM(refunded_amount) AS refunded_amount,
+          SELECT subject_id, period_start, requested, SUM(rent_paid) AS rent_paid, SUM(rent_refunded) AS rent_refunded,
             MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start, requested
         ) GROUP BY subject_id
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
@@ -962,7 +963,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
   // A summary carries the receipts themselves, so their sum is not read beside them.
   const paid = workspaceSummary ? '' : `, ${readsMoney ? `CASE WHEN ${readsMoney} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
-      + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
+      + (SELECT COALESCE(SUM(${rentPaidSql('pay')} - ${rentRefundedSql('pay')}), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
     ELSE 0 END` : '0'} AS paid_minor`
   const dues = management && range.includePayments === true ? `, b.created_at, CASE WHEN ${management} THEN b.deposit_minor END AS deposit_minor,
     CASE WHEN ${management} THEN ${depositReceivedSql('b.organization_id', 'b.id')} ELSE 0 END AS deposit_received_minor` : ''

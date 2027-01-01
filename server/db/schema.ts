@@ -1257,9 +1257,12 @@ export const bookings = sqliteTable("bookings", {
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.
 	// Not part of total_minor. What was received, returned or kept is its
-	// offline_payments rows (purpose deposit / deposit_withheld).
+	// offline_payments rows (the deposit purposes).
 	// server/domain/deposits.ts writes it; >0 when set.
 	deposit_minor: integer(),
+	// The part of deposit_minor the lease says is never owed back: income when
+	// it is received, never held. >0 and at most deposit_minor when set.
+	deposit_nonrefundable_minor: integer(),
 	idempotency_key: text(),
 	version: integer().default(1).notNull(),
 	channel: text().$type<'airbnb' | 'vrbo' | 'booking_com' | 'direct'>().default("direct").notNull(),
@@ -1707,16 +1710,21 @@ export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
 `)
 
 
-// Row meaning: the host recorded receiving (or, negative, refunding) this
-//   amount for a booking outside Stripe: cash, a bank transfer, a card taken
-//   elsewhere. Not Blawby-processed volume. A payments row is a Stripe
-//   PaymentIntent (account, mode, captured and refunded amounts kept by
-//   webhooks); this has none of those, so it is its own row of Payments.
+// Row meaning: an amount the business received, or, negative, gave back for a
+//   booking. Purpose 'payment' is money the host recorded outside Stripe: cash,
+//   a bank transfer, a card taken elsewhere; a Stripe payment is a payments row.
+//   The deposit purposes are the booking's one deposit ledger, wherever the
+//   money moved: method 'blawby_payment' names the payments row that carried the
+//   deposit in payment_id, and the payment_refunds row that returned it in
+//   refund_id.
 // `idempotency_key` makes a retried record the same row, never a second payment.
 // purpose: 'payment' is money toward the booking's total. 'deposit' is the
 //   booking's refundable deposit received (positive) or returned (negative); it
 //   is a liability, never revenue. 'deposit_withheld' moves that much of the
 //   held deposit to the business (damage, unpaid charges) and counts as paid.
+//   'deposit_nonrefundable' is the part of a receipt that was never owed back
+//   (bookings.deposit_nonrefundable_minor): the business's from the day it is
+//   received. Its idempotency_key names the receipt.
 //   Validated by server/domain/deposits.ts, not a CHECK.
 // Deletion: cascades from the booking. A mistaken entry is deleted by the host.
 export const offline_payments = sqliteTable("offline_payments", {
@@ -1725,14 +1733,16 @@ export const offline_payments = sqliteTable("offline_payments", {
 	booking_id: text().notNull(),
 	amount_minor: integer().notNull(),
 	currency: text().notNull(),
-	method: text().$type<'cash' | 'bank_transfer' | 'card_external' | 'other'>().notNull(),
+	method: text().$type<'cash' | 'bank_transfer' | 'card_external' | 'other' | 'blawby_payment'>().notNull(),
 	paid_on: text().notNull(),
 	reference: text(),
 	note: text(),
-	purpose: text().$type<'payment' | 'deposit' | 'deposit_withheld'>().default("payment").notNull(),
+	purpose: text().$type<'payment' | 'deposit' | 'deposit_withheld' | 'deposit_nonrefundable'>().default("payment").notNull(),
 	// For a stay paid monthly, the first night (YYYY-MM-DD) of the month this
 	// receipt pays; null for a receipt toward the whole booking.
 	period_start: text(),
+	payment_id: text().references((): AnySQLiteColumn => payments.id, { onDelete: "restrict" }),
+	refund_id: text().references((): AnySQLiteColumn => payment_refunds.id, { onDelete: "restrict" }),
 	idempotency_key: text().notNull(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	created_by: text().notNull(),
@@ -1740,8 +1750,9 @@ export const offline_payments = sqliteTable("offline_payments", {
 	foreignKey({ columns: [table.organization_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.id], name: "offline_payments_booking_scope_fk" }).onDelete("cascade"),
 	unique("offline_payments_idempotency_unique").on(table.organization_id, table.idempotency_key),
 	index("offline_payments_booking_idx").on(table.booking_id, table.paid_on),
+	index("offline_payments_payment_idx").on(table.payment_id),
 	check("offline_payments_amount_check", sql`amount_minor <> 0 AND length(currency) = 3 AND currency = upper(currency)`),
-	check("offline_payments_method_check", sql`method IN ('cash', 'bank_transfer', 'card_external', 'other')`),
+	check("offline_payments_method_check", sql`method IN ('cash', 'bank_transfer', 'card_external', 'other', 'blawby_payment')`),
 	check("offline_payments_paid_on_check", sql`date(paid_on, '+0 days') IS paid_on`),
 	check("offline_payments_created_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at`),
 ]);

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:80222b611b3a1dd1c974d2e0864dbda04a114178c39cb9fda201bae5c6904f1f",
+  "documentationFingerprint": "sha256:e723b895d46f48d7ec3c5d0ba62e40fb7b431feefafb03e62d656e32d091f8f4",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -1394,6 +1394,73 @@
       "effects": [
         "payment",
         "access"
+      ],
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "cancel_money_request",
+      "title": "Cancel a Stripe payment request",
+      "description": "Cancel a stay’s unpaid payment request, so its amounts can change and a new one can be sent. Automatic payments the guest authorized with it stop too. Refused while the guest is paying.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "money_requested": {
+            "const": false
+          }
+        },
+        "required": [
+          "booking_id",
+          "money_requested"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Cancel a Stripe payment request"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "effects": [
+        "payment"
       ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
@@ -30711,7 +30778,7 @@
     {
       "name": "delete_booking_deposit_entry",
       "title": "Delete booking deposit entry",
-      "description": "Remove a deposit entry recorded by mistake.",
+      "description": "Remove a deposit entry recorded by mistake. A receipt is refused while a payment request is open: cancel_money_request first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -30742,7 +30809,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -43731,6 +43798,13 @@
                 "currency": {
                   "type": "string"
                 },
+                "deposit_amount": {
+                  "description": "Deposits in these payments, left out of captured_amount.",
+                  "type": "integer"
+                },
+                "deposit_returned_amount": {
+                  "type": "integer"
+                },
                 "disputed_amount": {
                   "type": "integer"
                 },
@@ -50411,7 +50485,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -50626,7 +50700,7 @@
                 "type": "string"
               },
               "deposit": {
-                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
+                "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.",
                 "type": [
                   "object",
                   "null"
@@ -50910,6 +50984,18 @@
                             "currency": {
                               "minLength": 1,
                               "type": "string"
+                            },
+                            "deposit_minor": {
+                              "description": "The deposit inside captured_minor: held for the guest, never earnings.",
+                              "type": "integer"
+                            },
+                            "deposit_refunded_minor": {
+                              "description": "The deposit returned inside refunded_minor.",
+                              "type": "integer"
+                            },
+                            "fee_minor": {
+                              "description": "One-time charges inside captured_minor.",
+                              "type": "integer"
                             },
                             "payment_id": {
                               "minLength": 1,
@@ -85677,7 +85763,7 @@
     {
       "name": "record_booking_deposit",
       "title": "Record booking deposit",
-      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue.",
+      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue. A receipt is refused while a payment request is open: cancel_money_request first. A deposit paid through Blawby is refunded from its dashboard page.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -85768,7 +85854,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -86301,19 +86387,50 @@
     {
       "name": "request_money",
       "title": "Send a Stripe payment request",
-      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent.",
+      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent. Include the deposit to request the move-in costs in one payment due on the start date. A stay has one open request: cancel_money_request before sending another.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "amount_minor": {
-            "description": "Omit for everything due, or what falls due next.",
-            "minimum": 1,
+            "description": "The rent or balance part. Omit for everything due, or what falls due next.",
+            "minimum": 0,
             "type": "integer"
           },
           "booking_id": {
             "description": "From list_product_bookings.",
             "minLength": 1,
             "type": "string"
+          },
+          "charges": {
+            "description": "One-time charges.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "amount_minor": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "label": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "note": {
+                  "maxLength": 200,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "amount_minor"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "deposit": {
+            "description": "Include the deposit still owed. Omit: only when nothing else is owed.",
+            "type": "boolean"
           },
           "idempotency_key": {
             "description": "Reuse only to retry the identical call.",
@@ -86364,6 +86481,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "deposit_minor": {
+            "type": "integer"
+          },
           "money_requested": {
             "type": "boolean"
           }
@@ -86374,6 +86494,7 @@
           "amount_minor",
           "currency",
           "covers",
+          "deposit_minor",
           "autopay_requested"
         ],
         "type": "object"
@@ -89287,7 +89408,7 @@
     {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
-      "description": "Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.",
+      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. Refused while a payment request is open: cancel_money_request first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -89297,6 +89418,14 @@
           },
           "deposit_minor": {
             "description": "Minor units, or null.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "deposit_nonrefundable_minor": {
+            "description": "The part of it the lease says is never returned. Omit to leave as is.",
             "minimum": 1,
             "type": [
               "integer",
@@ -89321,7 +89450,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deposit": {
-            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.",
+            "description": "The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.",
             "type": [
               "object",
               "null"
@@ -127029,7 +127158,7 @@
         "cancel_product_booking": "sha256:92d94cf2bfee74f2310e3f8015e1b096dc548e634f707bdb847823c35bd9d354",
         "confirm_product_booking": "sha256:9218b4ebfa376ac6cbffcaacfb30b5f8620a2471e0576974ee4becde29891dfc",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
+        "get_product_booking": "sha256:6241318836a74b9978201abcdd64570922cc22bd4040e712eaa4aadfaef00849",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",

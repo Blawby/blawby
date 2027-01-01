@@ -117,7 +117,7 @@ export const moneyRequestQueries = (bookingId: string): BatchQuery[] => [
 ]
 
 /**
- * Whether this booking's guest can be asked for money, and the row the reservation ends in: Request money, Change the amount of one waiting, or the
+ * Whether this booking's guest can be asked for money, and the row the reservation ends in: Request money, the request already waiting, or the
  * one thing it waits for. No row when nothing the host does makes it possible.
  */
 export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: string, base: string, { env, db, organization }: BookingDraw['member'], [owes, seller]: D1Result[]) {
@@ -125,7 +125,7 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const row = owes!.results[0] as UnpaidRow | undefined
   const setup = await readStripeCheckoutSetup(db, organization.id, env, checkoutSellerFromRows(seller!.results))
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
-  const asked = row ? moneyRequested(row, requestNow(event)) : null
+  const asked = row ? moneyRequested(row) : null
   const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
   const today = workspaceTodayBack(slug, base)
   const booking = today ? bookingEditorPath(slug, bookingId) : base
@@ -133,7 +133,8 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
     const scope = today ? { ...query, back: today } : query
     return { to: childAddress(booking, leaf, scope), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, scope) } }
   }
-  const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
+  const action: CatalogRow | null = refusal === 'requested' ? { id: 'request-money', label: platformText(locale, 'cms.payment_request'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'history' }) }
+    : ask ? { id: 'request-money', label: platformText(locale, ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
       : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, today ? 'today' : openerOf(slug, base)) } : null
   return { row, ask, asked, refusal, action }
@@ -457,7 +458,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
       for (const online of withPayments.online_payments) {
         add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), ...(online.refunded_minor > 0 ? { lines: [paymentStateLabel({ captured_amount: online.captured_minor, refunded_amount: online.refunded_minor }, locale)] } : {}), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
-        if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
+        if (online.captured_minor - (online.deposit_minor ?? 0) > online.refunded_minor - (online.deposit_refunded_minor ?? 0)) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
           to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
       }
     }

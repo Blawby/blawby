@@ -10,7 +10,7 @@ import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { addLocalDays, formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
-import { refreshRentAutopay, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
+import { cancelMoneyRequest, followSavedChange, hasOpenRequest, openStayRent, refreshRentAutopay, RENT_STILL_OPEN, rentReminderPayment, stopRentAutopay, voidStayRentInvoices } from '~/server/domain/payments/installments'
 
 import { contractualRentPeriods, nextRentMonth, rentProjectionEnd } from '~/shared/stay-installments'
 import { receiptsAre, receiptsChanged, stayMoneyTaskQueries } from '~/server/domain/unpaid'
@@ -154,32 +154,34 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
   if (!state || schedule?.last_due_on !== null) throw new HTTPError({ statusCode: 404, message: 'This reservation has no month-to-month rent schedule.' })
   const now = new Date().toISOString()
   const stoppedOn = schedule.stopped_on ?? localDateAt(new Date(now), state.stay.timezone)
-  if (state.settings.autopay) await stopRentAutopay(db, env, organizationId, bookingId)
   const { rent_due_day: dueDay } = state.settings
   const { monthly_rate_minor: rate } = state.stay
   if (!dueDay || !rate) throw new Error('The month-to-month schedule is missing its due day or monthly rent')
   const periods = contractualRentPeriods({ ...state.stay, monthly_rate_minor: rate }, dueDay, { ...schedule, stopped_on: undefined },
     rentProjectionEnd(stoppedOn < schedule.first_due_on ? schedule.first_due_on : stoppedOn))
   if (!periods) throw new Error('The month-to-month schedule does not match its reservation')
-  for (const period of periods) {
-    if (period.due_on > stoppedOn) await voidStayRentInvoices(db, env, organizationId, bookingId, period.period_start)
-  }
-  // Read once the invoices are void: the schedule stops and the months it no longer has close in one batch.
-  const current = await rentState(db, organizationId, bookingId, new Date(now))
-  if (!current) throw rentSettingRefused()
+  await openStayRent(db, env, organizationId, bookingId)
   const ended = { ...schedule, stopped_on: stoppedOn }
-  const online = onlinePaidIs(organizationId, bookingId, current.money.online_payments)
+  const online = onlinePaidIs(organizationId, bookingId, state.money.online_payments)
   try {
     await executeBatch(db, [
-      receiptsAre(organizationId, bookingId, current.money.payments),
-      rentSettingQuery({ organizationId, bookingId, version: state.booking.version, key: 'rent_schedule', value: ended, expectedSession: null }),
+      receiptsAre(organizationId, bookingId, state.money.payments),
+      rentSettingQuery({ organizationId, bookingId, version: state.booking.version, key: 'rent_schedule', value: ended, expectedSession: state.settings.autopay?.session_id ?? null }),
       assertBookingBatchWrite({ query: `changes() = 1 AND ${online.query}`, params: online.params }),
-      ...stayMoneyTaskQueries(organizationId, { ...current.stay, rent_schedule_json: JSON.stringify(ended) }, now),
+      ...stayMoneyTaskQueries(organizationId, { ...state.stay, rent_schedule_json: JSON.stringify(ended) }, now),
     ], { operation: 'End month-to-month rent' })
   } catch (error) {
     if (bookingBatchWriteRefused(error) || receiptsChanged(error)) throw rentSettingRefused()
     throw error
   }
   await planRentReminders(db, organizationId, bookingId, now)
+  // Once the schedule has ended nothing can open again. Repeating it closes what Stripe refused.
+  await followSavedChange([
+    ['Automatic rent payments are still on. End the rent again to stop them.', () => stopRentAutopay(db, env, organizationId, bookingId)],
+    [RENT_STILL_OPEN, async () => {
+      if (await hasOpenRequest(db, organizationId, bookingId)) await cancelMoneyRequest(db, env, organizationId, bookingId)
+      for (const period of periods) if (period.due_on > stoppedOn) await voidStayRentInvoices(db, env, organizationId, bookingId, period.period_start)
+    }],
+  ], 'Rent collection has ended.')
   return { stopped_on: stoppedOn }
 }

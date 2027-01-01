@@ -23,7 +23,7 @@ import { TIMED_BOOKING_FIELDS, updateTimedBooking } from '~/server/domain/bookin
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { NOT_HANDLED, requiredString, optionalString, resolveUserUploadedMediaFile, toolFileReference, type McpExecutorContext } from './execution'
 import { MAX_AGREEMENT_BYTES, readBookingAgreement, sendAgreement } from '~/server/domain/agreements'
-import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '~/server/domain/deposits'
+import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '~/server/domain/deposit-changes'
 import { readStayMoney, readUnpaid, sessionBalance } from '~/server/domain/unpaid'
 import { generateAgreementFromTemplate } from '~/server/domain/agreement-templates'
 import type { ConversationRow } from '~/server/domain/conversations'
@@ -64,7 +64,7 @@ function mcpBookingProvenance(provenance: ThreadPayload['provenance'] | null) {
   return provenance ? { source: provenance.source, external_reference: provenance.external_reference, guest_acknowledgement: provenance.guest_acknowledgement } : null
 }
 
-const depositOutput = { type: ['object', 'null'], description: 'The booking’s refundable deposit: what the business asks for (required_minor), holds now (held_minor), returned and kept, and each recorded entry. A cancelled booking asks for none, and what is held is to be returned.' }
+const depositOutput = { type: ['object', 'null'], description: 'The booking’s refundable deposit: what the business asks for (required_minor), holds now and owes back (held_minor), the part never owed back (nonrefundable_minor), what a refund is returning (returning_minor), returned and kept, and each entry; method blawby_payment was paid or refunded through Blawby. A cancelled booking asks for none, and what is held is to be returned.' }
 const depositEntryKinds = ['received', 'returned', 'withheld']
 const unpaidItem = { type: 'object', properties: {
   reason: { type: 'string', enum: ['rent', 'balance', 'deposit'] }, label: { ...text, description: 'What it is for: "Rent for Dec 1 – Jan 1", "Balance", or the deposit’s label (Security deposit, Retainer in trust).' },
@@ -148,12 +148,13 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { sent: { const: true }, agreement: { type: ['object', 'null'] } }, required: ['sent', 'agreement'] },
   }),
   organizationTool({ name: 'set_booking_deposit', domain: 'bookings', minimumRole: 'admin',
-    description: 'Set the refundable deposit or retainer a booking asks for, or null for none. It isn’t part of the total or revenue.',
-    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' } },
+    description: 'Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. Refused while a payment request is open: cancel_money_request first.',
+    inputSchema: { booking_id: bookingId, deposit_minor: { type: ['integer', 'null'], minimum: 1, description: 'Minor units, or null.' },
+      deposit_nonrefundable_minor: { type: ['integer', 'null'], minimum: 1, description: 'The part of it the lease says is never returned. Omit to leave as is.' } },
     required: ['booking_id', 'deposit_minor'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
   organizationTool({ name: 'record_booking_deposit', domain: 'bookings', minimumRole: 'admin',
-    description: 'Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue.',
+    description: 'Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue. A receipt is refused while a payment request is open: cancel_money_request first. A deposit paid through Blawby is refunded from its dashboard page.',
     inputSchema: {
       // Money that moved names how; money kept names why.
       allOf: [{ if: { properties: { kind: { const: 'withheld' } } }, then: { required: ['note'] }, else: { required: ['method'] } }],
@@ -165,7 +166,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     outputSchema: { type: 'object', properties: { deposit: depositOutput, entry: { type: 'object' } }, required: ['deposit', 'entry'] },
   }),
   organizationTool({ name: 'delete_booking_deposit_entry', domain: 'bookings', minimumRole: 'admin',
-    description: 'Remove a deposit entry recorded by mistake.',
+    description: 'Remove a deposit entry recorded by mistake. A receipt is refused while a payment request is open: cancel_money_request first.',
     inputSchema: { booking_id: bookingId, entry_id: { ...text, description: 'From get_product_booking deposit.entries.' } },
     required: ['booking_id', 'entry_id'], outputSchema: { type: 'object', properties: { deposit: depositOutput }, required: ['deposit'] },
   }),
@@ -296,7 +297,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
     await assertRoleAllows({ ...principal, permissions: { payments: ['refund'] } })
     const id = requiredString(args, 'booking_id')
     const actor = { organizationId, actorId: organization.userId }
-    if (toolName === 'set_booking_deposit') return { deposit: await setBookingDeposit(db, env, actor, id, args.deposit_minor ?? null) }
+    if (toolName === 'set_booking_deposit') return { deposit: await setBookingDeposit(db, env, actor, id, args) }
     if (toolName === 'record_booking_deposit') return await recordDepositEntry(db, env, actor, id, args)
     return { deposit: await deleteDepositEntry(db, env, actor, id, requiredString(args, 'entry_id')) }
   }

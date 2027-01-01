@@ -1,0 +1,1 @@
+CREATE INDEX `offline_payments_payment_idx` ON `offline_payments` (`payment_id`);

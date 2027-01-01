@@ -1,3 +1,4 @@
+import type { RequestedCover } from '~/server/domain/rent-settings'
 import type { H3Event } from 'nitro'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
@@ -88,9 +89,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   if (leaf === 'refund') {
     const paid = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))
     if (!paid) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
-    if (!booked.booking_id) return refundScreen(locale, slug, base, paid.payment, { name: paid.payer_name, image: purchase.guest_image_url })
+    if (!booked.booking_id) return refundScreen(locale, slug, base, { ...paid.payment, refundable_minor: booked.refundable_minor }, { name: paid.payer_name, image: purchase.guest_image_url })
     const trip = [bookedDays(booked, locale, true), booked.party_size === null ? null : resolveBookingPresentation(booked.booked_kind!, vertical, locale).formatCount(booked.party_size)].filter(Boolean).join(' • ')
-    return refundScreen(locale, slug, base, paid.payment, { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip })
+    return refundScreen(locale, slug, base, { ...paid.payment, refundable_minor: booked.refundable_minor }, { name: booked.guest_name, image: booked.guest_image_url, listing: booked.booked_name ?? purchase.name, trip })
   }
   if (leaf === 'fulfil') {
     if (!order || !capabilities.can_fulfill_order || order.delivery_method !== 'shipping') throw new HTTPError({ statusCode: 404, message: t('this_order_could_not_be_found') })
@@ -186,15 +187,26 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const money = (amount: number, currency: string = payment.currency) => paymentMoney(amount, currency, locale)
     const line = (id: string, label: string, amount: number, currency?: string): CatalogRow => ({ id: `${payment.id}-${id}`, group: 'payments', label, value: money(amount, currency), value_align: 'end' })
     const [amountPaid, ...rest] = paymentRows(entry, locale, purchase.timezone)
+    const covers = (booked.covers_json ? JSON.parse(booked.covers_json) as RequestedCover[] : []).filter(cover => cover.amount_minor)
+    const depositMinor = covers.reduce((sum, cover) => sum + (cover.kind === 'deposit' ? cover.amount_minor! : 0), 0)
+    const depositRefunds = JSON.parse(booked.deposit_refunds_json) as Record<string, number>
     const nights = (booked.nightly_json ? JSON.parse(booked.nightly_json) as Array<{ date: string; price_minor: number }> : [])
       .filter(night => !booked.period_start || night.date >= booked.period_start && night.date < booked.period_end!)
     const priced = nights.length ? stayNightlyGroups(nights.map(night => night.price_minor)).map((group, at) => line(`nights-${at}`,
       tx('stay.nightly_line', { price: money(group.price), nights: group.nights === 1 ? tx('stay.one_night') : tx('stay.nights_count', { count: group.nights }) }), group.price * group.nights))
+      // Money requested of a tenant is made of the lines they were asked for.
+      : covers.length ? covers.map((cover, at) => ({ ...line(`cover-${at}`, cover.label, cover.amount_minor!), ...(cover.note ? { summary: cover.note } : {}) }))
       : booked.period_start ? [line('period', paidDays(booked, locale)!, payment.amount)] : []
     const tax = payment.captured_amount - payment.amount - payment.surcharge_amount
     const made = payment.captured_amount && priced.length ? [...priced, ...(tax > 0 ? [line('tax', tx('payment.tax'), tax)] : []), ...(payment.surcharge_amount ? [line('surcharge', tx('payment.surcharge'), payment.surcharge_amount)] : [])] : []
     // Only a refund Stripe has confirmed is taken from the total; one on its way, failed or cancelled is named with its amount alone.
-    const refunds = rest.filter(row => row.value).map(row => entry.refunds.some(refund => row.id === `${payment.id}-${refund.id}` && refund.status !== 'succeeded') ? row : { ...row, value: `-${row.value}` })
+    // A deposit leaves the total once, and returning it takes nothing more: what the business keeps of it is its own line in Transactions.
+    const returns = entry.refunds.flatMap(refund => depositRefunds[refund.id] ? [line(`deposit-${refund.id}`, t('deposit_returned'), depositRefunds[refund.id]!)] : [])
+    const refunds = rest.filter(row => row.value).flatMap((row): CatalogRow[] => {
+      const refund = entry.refunds.find(made => row.id === `${payment.id}-${made.id}`), back = refund ? depositRefunds[refund.id] : 0
+      if (back) return refund!.amount! > back ? [{ ...row, value: `-${money(refund!.amount! - back)}` }] : []
+      return [refund && refund.status !== 'succeeded' ? row : { ...row, value: `-${row.value}` }]
+    })
     const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
     const fees = [...balance ? [{ id: 'deducted', label: t('service_fee'), amount: -balance.deducted_fee_amount, currency: balance.currency }] : [],
       ...(readFeeReturns(booked.fee_returns_json) ?? []).map(credit => ({ id: `returned-${credit.currency}`, label: t('blawby_payment_fee_returned'), amount: credit.amount, currency: credit.currency }))]
@@ -202,18 +214,18 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     // A fee settled in another currency, or billed apart from the payment, is no part of what is received of it, so it follows the total.
     const [own, other] = [fees.filter(fee => fee.currency === payment.currency), fees.filter(fee => fee.currency !== payment.currency)]
       .map(part => part.map(fee => line(`fee-${fee.id}`, fee.label, fee.amount, fee.currency))) as [CatalogRow[], CatalogRow[]]
-    const changes = [...refunds, ...own]
+    const changes = [...(depositMinor && payment.captured_amount ? [line('deposit-held', t('deposit_not_in_total'), -depositMinor)] : []), ...refunds, ...own]
     // The amount alone is already said: by the title of a booking's payment, or by its own line on any other purchase.
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
-      booked.net_amount)] : []), ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
+      booked.net_amount)] : []), ...returns, ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
     const recipient = stayGuestFirstName(entry.payer_name)
     for (const refunded of entry.refunds) {
       if (recipient && refunded.status === 'succeeded' && refunded.amount !== null) add({ id: `sent-${refunded.id}`, group: booking ? 'refund' : 'payments',
         label: t('you_sent_value_1_to_value_2', { value_1: paymentHistoryMoney(refunded.amount, payment.currency, locale), value_2: recipient }),
         avatar: true, avatar_name: entry.payer_name!, image: purchase.guest_image_url })
     }
-    if (payment.captured_amount > payment.refunded_amount) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
+    if (booked.refundable_minor > 0) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
   }
 
   for (const dispute of disputes) add({ id: `dispute-${dispute.id}`, group: 'disputes', label: formatMinorAmount(dispute.amount, dispute.currency.toUpperCase() as never, locale),

@@ -590,19 +590,20 @@ async function presentToday(
     const rentPeriod = oldest.reason === 'rent' && !row.installments_json ? oldest.period_start : null
     // A stay the business entered is paid through Stripe on request: the card opens the request, or what it waits for, then says it was sent.
     const { ask, refusal } = moneyRequest(row, takesPayments, paymentsEnv!, now, dues)
-    const asked = moneyRequested(row, now)
+    const asked = moneyRequested(row)
     const rentScreen = `${bookingEditorPath(viewer.slug, bookingId)}/payment`
     // Rent's line is its period; every other card's line already ends in the amount.
     const toCollect = (money: string) => platformText(locale, 'cms_metadata.today.amount_to_collect', { amount: money })
     const pays = (title: string, detail: string, to: string) => ({ action: { title, detail, icon: 'i-lucide-credit-card' as const }, to: webEditor(cardDestination(to)) })
-    const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor) : amount) : ''
-    // A deposit is not paid through a request, so a card about nothing else does not offer one.
-    const collect = due.every(entry => entry.reason === 'deposit') ? null : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
-      : !ask && refusal !== 'guest_email' ? null
-        : asked ? pays(platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), shown(asked.amount_minor), `${rentScreen}?rent_action=history`)
-          : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
+    const askFor = rentPeriod ? toCollect(ask ? shown(ask.due_minor + (ask.deposit?.owed_minor ?? 0)) : amount) : ''
+    // A deposit alone is requested only where its guest can pay it: a session's, or one before its stay starts, is left to the reservation.
+    const collect = refusal === 'requested' ? pays(!asked ? platformText(locale, 'cms.payment_request') : asked.state === 'failed' ? platformText(locale, 'cms.payment_failed') : asked.state === 'scheduled' ? platformText(locale, 'cms.charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.money_requested_date', { date: formatCalendarDate(localDateAt(new Date(asked.sent_at), zone), locale, { month: 'short', day: 'numeric' }) }), asked ? shown(asked.amount_minor) : amount, `${rentScreen}?rent_action=history`)
+      : due.every(entry => entry.reason === 'deposit') && !ask?.deposit ? null
+        : refusal === 'payments' ? setUpPayments && pays(paymentStep.label, askFor, paymentStep.to)
+          : !ask && refusal !== 'guest_email' ? null
+            : !ask ? { action: { title: platformText(locale, 'cms.add_guest_email'), detail: askFor, icon: 'i-lucide-pencil' as const },
               to: webEditor(fromToday(`${bookingEditorPath(viewer.slug, bookingId)}/guest`), true) }
-            : pays(platformText(locale, 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
+              : pays(platformText(locale, ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), askFor, `${rentScreen}?rent_action=request`)
     add({ id: `unpaid:${bookingId}`, noun: 'payment', order: [1, oldest.due_at], bookings: [], day: today(zone), late,
       when: late ? platformText(locale, 'cms_metadata.today.overdue_since_date', { date: formatCalendarDate(oldest.due_on, locale, { month: 'short', day: 'numeric' }) }) : platformText(locale, 'cms_metadata.today.due_today'),
       image_url: row.product_kind === 'table' ? picture('business_location', row.location_id) : picture('product', row.product_id), guest: portrait(guest, row.guest_image_url), icon: 'i-lucide-credit-card', headline,

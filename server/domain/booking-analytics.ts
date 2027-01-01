@@ -1,3 +1,4 @@
+import { depositPart } from '~/server/domain/payments/fee-treatment'
 import { queryFirst, type DbClient } from '~/server/db'
 import { conversionSnapshotAttribution, recordOrganizationConversionEvent, websiteSourceOf, type ConversionOriginSnapshot } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
@@ -93,19 +94,21 @@ export async function checkoutWebsiteSource(db: DbClient, payment: Payment, conv
   return websiteSourceOf(started.touch ? JSON.parse(started.touch) as AttributionTouch : null)
 }
 
-/** A captured payment: its value excludes tax, its collected amount is what the buyer paid. */
+/** A captured payment: its value excludes tax, its collected amount is what the buyer paid. A deposit in it is neither. */
 export async function recordPaymentPaid(db: DbClient, payment: Payment, intentId: string, savedCard: boolean) {
+  const earned = payment.captured_amount - depositPart(JSON.parse(payment.price_snapshot_json))
+  if (!earned) return
   const subject = await paymentSubject(db, payment)
   await recordOrganizationConversionEvent(db, null, {
     organizationId: payment.organization_id, eventName: 'payment_paid', stage: 'completed', surface: 'stripe',
     locationId: payment.location_id, productId: subject.productId, variantId: subject.variantId,
     entityType: 'payment', entityId: payment.id, attribution: await checkoutAttribution(db, payment),
-    value: { basis: 'purchase', amount_minor: payment.captured_amount - payment.tax_amount, collected_minor: payment.captured_amount, currency: payment.currency, transaction_id: intentId },
+    value: { basis: 'purchase', amount_minor: earned - payment.tax_amount, collected_minor: earned, currency: payment.currency, transaction_id: intentId },
     properties: { member_id: subject.memberId, saved_card: savedCard },
   })
 }
 
-/** A refund that reached the buyer. Approval time is from the business's request to its approval. */
+/** A refund that reached the buyer, less what of it was their deposit. Approval time is from the business's request to its approval. */
 export async function recordPaymentRefunded(db: DbClient, payment: Payment, refund: { id: string; amount: number }, refundRowId: string) {
   const subject = await paymentSubject(db, payment)
   const origin = await queryFirst<{ idempotency_key: string; created_by: string | null; approval_seconds: number | null }>(db, `
@@ -122,7 +125,7 @@ export async function recordPaymentRefunded(db: DbClient, payment: Payment, refu
     actor: origin?.created_by ? { type: 'staff', id: origin.created_by } : null,
     properties: {
       member_id: subject.memberId,
-      full: refund.amount === payment.captured_amount,
+      full: refund.amount === payment.captured_amount - depositPart(JSON.parse(payment.price_snapshot_json)),
       with_cancellation: Boolean(origin && /^(rejected|cancelled):/.test(origin.idempotency_key)),
       approval_seconds: origin?.approval_seconds ?? null,
     },

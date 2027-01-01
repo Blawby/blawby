@@ -99,7 +99,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     const { currency } = deposit
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: currency }))
     const lines = guestDepositLines(deposit, kind, minor => formatMinorAmount(minor, currency, locale), locale)
-    if (lines) add({ id: 'deposit', group: 'agreement', label: depositLabel(kind, locale), icon: 'i-lucide-shield-check', value: lines.status, ...(lines.terms ? { lines: [lines.terms] } : {}) })
+    if (lines) add({ id: 'deposit', group: 'agreement', label: depositLabel(kind, locale), icon: 'i-lucide-shield-check', value: lines.status, ...(lines.lines.length ? { lines: lines.lines } : {}) })
   }
   const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t(isStay ? 'contact_your_host' : 'contact') }
   const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null, phone: string | null): CatalogScreenDocument => {

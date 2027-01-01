@@ -13,7 +13,7 @@ import { createSession, listBookableSessions, setProductBookingConfig } from '..
 import { createProductBooking } from '../../server/domain/product-bookings.ts'
 import { createTables } from './support/table-product.ts'
 import { cancelStay, createStay, createStayRequest, quoteStay, readPublicStayHome, recordStayPayment, stayCheckoutPolicy, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
-import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
+import { recordDepositEntry, setBookingDeposit } from '../../server/domain/deposit-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { addHomePhotos } from './support/home-photos.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
@@ -1245,7 +1245,7 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     assert.deepEqual(await today(OWNER, localDateTimeToInstant(addLocalDays(day, 6), '18:00', ZONE), false), [`departure:${stay.id}`])
 
     // A deposit is work until it is received.
-    await setBookingDeposit(db, env, manager, stay.id, 20_000)
+    await setBookingDeposit(db, env, manager, stay.id, { deposit_minor: 20_000 })
     assert.deepEqual(await today(OWNER), [`unpaid:${stay.id}`])
     await recordDepositEntry(db, env, manager, stay.id, { kind: 'received', amount_minor: 20_000, method: 'cash', paid_on: day, idempotency_key: 'diana-deposit' })
     assert.deepEqual(await today(OWNER), [])

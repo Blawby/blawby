@@ -22,7 +22,8 @@ import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { readBookingAgreement } from '../../server/domain/agreements.ts'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
-import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
+import { deleteDepositEntry, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposit-changes.ts'
+import { readBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { deleteSeasonalRule, saveSeasonalRule } from '../../server/domain/seasonal-rules.ts'
 import { closeTask, createTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
@@ -924,7 +925,7 @@ test('a channel stay is read-only here and is paid through its channel; an app s
 
     // The deposit is a liability: it never counts as paid, and only what is held can go back or be kept.
     const depositor = { organizationId: ORG, actorId: OWNER }
-    assert.equal((await setBookingDeposit(db, env, depositor, stay.id, 50_000))?.required_minor, 50_000)
+    assert.equal((await setBookingDeposit(db, env, depositor, stay.id, { deposit_minor: 50_000 }))?.required_minor, 50_000)
     assert.deepEqual([await depositTask(), await owes()], ['open', [['deposit', 50_000]]])
     const received = await recordDepositEntry(db, env, depositor, stay.id, { kind: 'received', amount_minor: 50_000, method: 'bank_transfer', paid_on: '2026-11-01', idempotency_key: 'dep-1' })
     assert.deepEqual([await depositTask(), await owes()], ['done', []])
@@ -947,14 +948,14 @@ test('a channel stay is read-only here and is paid through its channel; an app s
     // A deposit received and given back at checkout was paid; it is not owed again.
     assert.deepEqual([await depositTask(), await owes()], ['done', []])
     // Asking for more opens it again; cancelling the stay closes it in the cancellation's own batch.
-    await setBookingDeposit(db, env, depositor, stay.id, 60_000)
+    await setBookingDeposit(db, env, depositor, stay.id, { deposit_minor: 60_000 })
     assert.deepEqual([await depositTask(), await owes()], ['open', [['deposit', 10_000]]])
     await cancelStay(db, env, manager, stay.id, { version: (await getStay(db, manager, stay.id)).version, reason: 'Guest changed plans' })
     assert.deepEqual([await depositTask(), await owes()], ['cancelled', []])
     // A cancelled stay expects no deposit, and what was received and not given back is to be returned.
     const afterCancel = await readBookingDeposit(db, ORG, stay.id)
     assert.deepEqual([afterCancel?.required_minor, afterCancel?.cancelled], [null, true])
-    await assert.rejects(setBookingDeposit(db, env, depositor, stay.id, 70_000), code('BOOKING_CANCELLED'))
+    await assert.rejects(setBookingDeposit(db, env, depositor, stay.id, { deposit_minor: 70_000 }), code('BOOKING_CANCELLED'))
 
     // A guest who already paid: the stay and its first payment are one write, and a replay adds no second payment.
     const withPayment = { product_id: cabin.id, idempotency_key: 'paid-up-front', check_in_date: '2026-12-10', check_out_date: '2026-12-12', ...guest, payment: { amount_minor: 45_000, method: 'cash', paid_on: '2026-12-01', reference: 'cash at the door' } }
@@ -1506,9 +1507,9 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal(refunds, 2, 'the strict cancellation does not send the surcharge to Stripe as a refund')
     assert.equal((await requirePayment(db, ORG, 'site-strict-stay-payment')).refunded_amount, 0)
 
-    // A monthly stay's cancellation that cannot stop its future charges is not saved: the same Cancel completes it.
+    // A monthly stay's cancellation is not saved until Stripe says none of its charges is being paid. What Stripe then refuses to close, the same Cancel closes.
     // Their checkouts froze monthly terms; Stripe holds each stay's later months as advancing invoices.
-    const invoices = new Map<string, { id: string; status: 'draft' | 'open'; auto_advance: boolean; metadata: Record<string, string> }>()
+    const invoices = new Map<string, { id: string; status: 'draft' | 'open'; auto_advance: boolean; metadata: Record<string, string>; payments?: unknown }>()
     for (const [index, monthly] of [firstMonthStay, linkedMonthStay].entries()) {
       const payment = `${index ? 'site-linked-month-stay' : 'site-first-month-stay'}-payment`
       await db.prepare(`UPDATE payments SET price_snapshot_json = json_set(price_snapshot_json, '$.installments', json(?), '$.stay.timezone', 'America/Denver', '$.price.tax_behavior', 'unspecified', '$.automatic_tax', json('false')) WHERE id = ?`)
@@ -1516,8 +1517,13 @@ test('a business’s site shows a guest the stay its signed link names, from any
       for (const status of ['draft', 'open'] as const) invoices.set(`in_${status}_${index}`, { id: `in_${status}_${index}`, status, auto_advance: true, metadata: { blawby_booking_id: monthly.id } })
     }
     await db.prepare("INSERT INTO stripe_connected_customers(user_id,stripe_account_id,livemode,stripe_customer_id,created_at) VALUES(?,'acct_seller',0,'cus_other',?),(?,'acct_seller',0,'cus_link',?)").bind(otherGuest.id, NOW, linkGuest.id, NOW).run()
+    // The host also asked this guest to pay for a longer stay.
+    await db.prepare(`INSERT INTO payments(id,organization_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,price_snapshot_json,created_at,updated_at) VALUES('site-request',?,'acct_seller',0,'booking',?,'USD',5000,?,(SELECT created_at FROM payments WHERE id='site-linked-month-stay-payment'),?)`)
+      .bind(ORG, linkedMonthStay.id, JSON.stringify({ rent_link: true, invoice_id: 'in_request', installment: { period_start: null, period_end: null }, request: { covers: [{ kind: 'rent', period_start: null, label: 'Balance', note: null, amount_minor: 5000 }] } }), NOW).run()
+    invoices.set('in_request', { id: 'in_request', status: 'open', auto_advance: false, metadata: {}, payments: { data: [{ payment: { type: 'payment_intent', payment_intent: { status: 'processing' } } }] } })
     const stripeFetch = globalThis.fetch
     let stripeRefuses = true
+    let voidRefused = true
     context.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(request instanceof Request ? request.url : String(request))
       if (url.origin !== 'https://api.stripe.com' || !url.pathname.startsWith('/v1/invoices')) return stripeFetch(request, init)
@@ -1525,7 +1531,9 @@ test('a business’s site shows a guest the stay its signed link names, from any
       const [, , , id, action] = url.pathname.split('/')
       if (!id) return Response.json({ object: 'list', has_more: false, url: '/v1/invoices',
         data: [...invoices.values()].filter(invoice => invoice.status === url.searchParams.get('status') && invoice.id.endsWith(url.searchParams.get('customer') === 'cus_other' ? '_0' : '_1')) })
+      if (!action && init?.method !== 'DELETE') return Response.json(invoices.get(id))
       assert(init?.method === 'DELETE' || action === 'void')
+      if (voidRefused) return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refused to void it' } }, { status: 400 })
       invoices.delete(id)
       return Response.json({ id })
     })
@@ -1542,8 +1550,15 @@ test('a business’s site shows a guest the stay its signed link names, from any
     const status = (id: string) => db.prepare('SELECT status FROM bookings WHERE id = ?').bind(id).first<string>('status')
     assert.equal((await accountCancel(otherGuest.cookie, monthly.booking.version, otherGuestHeaders, firstMonthStay.id)).status, 400)
     assert.equal((await linkCancel()).status, 400)
-    assert.deepEqual([await status(firstMonthStay.id), await status(linkedMonthStay.id), invoices.size], ['confirmed', 'confirmed', 4])
+    assert.deepEqual([await status(firstMonthStay.id), await status(linkedMonthStay.id), invoices.size], ['confirmed', 'confirmed', 5])
     stripeRefuses = false
+    assert.equal((await linkCancel()).status, 409)
+    assert.deepEqual([await status(linkedMonthStay.id), invoices.size, refunds], ['confirmed', 5, 2])
+    delete invoices.get('in_request')!.payments
+    const unclosed = await linkCancel()
+    assert.deepEqual([unclosed.status, /cancelled, but a payment for it was still open/.test(await unclosed.text())], [409, true])
+    assert.deepEqual([await status(linkedMonthStay.id), invoices.size, refunds], ['cancelled', 5, 3])
+    voidRefused = false
     const linked = await linkCancel()
     assert.equal(linked.status, 200, await linked.clone().text())
     assert.deepEqual([await status(linkedMonthStay.id), [...invoices.keys()].sort(), (await requirePayment(db, ORG, 'site-linked-month-stay-payment')).refunded_amount],

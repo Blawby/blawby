@@ -15,7 +15,7 @@ import { prepareTodayWork } from '~/server/domain/tasks'
 import { oncePerRequest, requestNow } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import { applicationLocale } from '~/server/utils/localization'
-import { describeWorkspace, personalWorkspace, type WorkspaceDescription } from '~/server/utils/workspace-description'
+import { describeWorkspace, readPersonalWorkspace, workspaceAppearance, type WorkspaceDescription } from '~/server/utils/workspace-description'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 
 /** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
@@ -121,20 +121,21 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       work.query,
       ...(plan && locations ? [plan.query, organizationFeaturesQuery(organizationId), ...locations.queries] : []),
     ],
-    read([unread, workspaceRows, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string) {
+    read([unread, workspaceRows, workRows, subscription, featureRows, ...locationRows]: D1Result[], resolvedId: string, personal?: WorkspaceDescription) {
       const language = typeof locale === 'string' ? locale : locale()
       const working = work.read(workRows!)
       const rows = workspaceRows!.results as Array<Omit<DashboardWorkspaceLink, 'workspace' | 'has_today_work'> & { vertical: string | null; role: string; calendar_json: string }>
       const active = rows.find(row => row.id === resolvedId)
       const calendar = capabilities.decode(active?.calendar_json)
-      const workspace = describeWorkspace(active!, language, calendar.default_mode)
+      const appearance = personal ?? workspaceAppearance(language)
+      const workspace = describeWorkspace(active!, language, calendar.default_mode, appearance)
       return {
         calendar,
         workspace,
         has_unread: presentHasUnread(unread!),
         workspaces: rows.map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({
           ...link, has_today_work: working.has(link.id),
-          workspace: link.id === resolvedId ? workspace : describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, language, capabilities.readDefaultMode(calendar_json)),
+          workspace: link.id === resolvedId ? workspace : describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, language, capabilities.readDefaultMode(calendar_json), appearance),
         })),
         full: plan && locations ? {
           effective_plan: plan.read(subscription!, resolvedId),
@@ -162,19 +163,19 @@ export async function loadDashboardContext(
   const resourcesStartedAt = performance.now()
   const access = plan ? plan.read(context.rows, organization.id) : await readDashboardWorkspaceAccess(event, context, full)
   recordRequestPhase(event, 'resources', resourcesStartedAt)
-  return presentDashboardContext(organization, access, applicationLocale(event))
+  return presentDashboardContext(organization, access, await readPersonalWorkspace(event))
 }
 
 /** A dashboard page carries what its shell draws; `/api/dashboard/context` adds the plan, features, media and locations. */
 export function presentDashboardContext(
   organization: DashboardOrganizationRow,
   { calendar, workspace, has_unread, workspaces, full }: Awaited<ReturnType<typeof readDashboardWorkspaceAccess>>,
-  locale: string,
+  personal: WorkspaceDescription,
 ) {
   const { memberId, ...business } = organization
   return {
     success: true as const,
-    personal_workspace: personalWorkspace(locale),
+    personal_workspace: personal,
     organization: { ...business, ...full && { effective_plan: full.effective_plan, media: full.media, features: full.features }, calendar,
       workspace, member_id: memberId },
     ...full && { locations: full.locations },

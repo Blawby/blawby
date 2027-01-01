@@ -2600,6 +2600,8 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
   const fonts = '**/*.woff2'
   const download = Promise.withResolvers<undefined>()
   let requestedFont = false
+  const chip = page.getByTestId('today-range-upcoming')
+  let initialChip: Awaited<ReturnType<Locator['boundingBox']>>
   await page.route(fonts, async route => {
     requestedFont = true
     await download.promise
@@ -2611,11 +2613,14 @@ test('Today draws its title and agenda while dashboard fonts are still downloadi
     await expect(page.getByTestId('today-schedule').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
     await expect.poll(() => requestedFont).toBe(true)
     expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+    await expect(chip).toBeVisible()
+    initialChip = await chip.boundingBox()
   } finally {
     download.resolve(undefined)
     await page.unrouteAll({ behavior: 'wait' })
   }
   await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded')
+  expect(await chip.boundingBox()).toEqual(initialChip)
 })
 
 test('Today that cannot draw fails in its pane, with the tabs, Try again and Back', async ({ page, baseURL }) => {

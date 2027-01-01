@@ -1,7 +1,7 @@
 import icons from '#dashboard-frame-icons'
 import type { ShellWorkspace } from '../../apps/dashboard/src/host'
 import type { DashboardLevel } from '~/shared/dashboard-route'
-import { calendarFramePressEnd, calendarFrameVisible, dashboardFrameCommit, dashboardFrameFonts, dashboardFrameId as id } from '~/shared/dashboard-frame'
+import { calendarFramePressEnd, calendarFrameVisible, dashboardFrameCommit, dashboardFrameId as id } from '~/shared/dashboard-frame'
 import { dashboardGridCss, dashboardGridId, layoutGridSteps } from '~/shared/dashboard-grid'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardInkVariable, dashboardWidthQueries } from '~/shared/dashboard-web-css'
@@ -31,8 +31,7 @@ const css = `#${id}{position:fixed;inset:0;z-index:20;display:flex;flex-directio
 #${id} .ds-failure button{background:var(--ink-text);color:var(--ink-background);border:0;padding:var(--ds-gutter);border-radius:${dashboardPresentation.corner_radius}px;cursor:pointer}
 `
 
-const todayCss = `#${id}[${dashboardFrameFonts}]>:is(.dashboard-nav,.ds-content),#${id}[${dashboardFrameFonts}]~#root{visibility:hidden}
-#${id} .ds-layout{width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column;align-items:center;font-size:14px}
+const todayCss = `#${id} .ds-layout{width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column;align-items:center;font-size:14px}
 #${id} .ds-layout :where(div,main,a,img,p,h1,h2){position:relative;min-width:0;min-height:0;flex-shrink:0;border-style:solid;border-width:0}
 #${id} .ds-layout :where(p,h1,h2,span){white-space:pre-wrap;overflow-wrap:break-word}
 #${id} .ds-layout :where(a){color:inherit;text-decoration:none}
@@ -45,7 +44,7 @@ const todayCss = `#${id}[${dashboardFrameFonts}]>:is(.dashboard-nav,.ds-content)
 // Listen ahead of the defer tags. React owns the commit and the inline code handles boot failures.
 const boot = `(()=>{const hooks=new AbortController(),options={capture:true,signal:hooks.signal};let failed=false;
 const fail=()=>{failed=true;const frame=document.getElementById('${id}'),template=frame?.querySelector('template');if(!template)return;
-frame.removeAttribute('data-calendar-fonts');frame.removeAttribute('${dashboardFrameFonts}');frame.replaceChildren(template.content);frame.querySelector('button').addEventListener('click',()=>location.reload());hooks.abort()};
+frame.removeAttribute('data-calendar-fonts');frame.replaceChildren(template.content);frame.querySelector('button').addEventListener('click',()=>location.reload());hooks.abort()};
 window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement?e.target.src.startsWith(location.origin+'/_expo/static/js/web/'):
 e instanceof ErrorEvent&&(!e.filename||e.filename.startsWith(location.origin+'/_expo/static/js/web/')))fail()},options);
 window.addEventListener('unhandledrejection',fail,options);
@@ -193,7 +192,7 @@ export function dashboardStaticFrame(workspace: ShellWorkspace, levels: readonly
   const agenda = level?.screen === 'today' ? todayFrame(document, url) : undefined
   const preview = calendar ?? agenda ?? (level?.screen === 'business_calendar' ? calendarYearFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
-  const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : agenda ? ' ' + dashboardFrameFonts : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, marks, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
+  const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, marks, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
   // Fetch the editors and Messages after the opening calendar paints. Metro evaluates them through its existing imports.
   const warm = calendar && idleScripts.length ? `requestAnimationFrame(()=>{
     const read=()=>{
@@ -230,9 +229,7 @@ export function dashboardStaticFrame(workspace: ShellWorkspace, levels: readonly
     requestAnimationFrame(()=>requestAnimationFrame(()=>void parsed.then(open)));
     ${warm}
   })` : ''
-  // Reveal the agenda in its own faces while Expo loads independently.
-  const agendaFonts = agenda ? `void frame.offsetWidth;document.fonts.ready.then(()=>frame.removeAttribute('${dashboardFrameFonts}'));` : ''
-  const announce = `{const frame=document.getElementById('${id}');window.dispatchEvent(new Event('${id}'));${present}${agendaFonts}}`
+  const announce = `{const frame=document.getElementById('${id}');window.dispatchEvent(new Event('${id}'));${present}}`
   return {
     calendar: calendar !== undefined,
     beforeHead: `<script>${boot}</script>`,

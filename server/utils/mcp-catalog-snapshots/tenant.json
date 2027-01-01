@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:8c67c5ed3c4a31cdf88d09dfc03c343f539feb23b83ba7487d421426a13a4196",
-  "documentationFingerprint": "sha256:d1aec715f314caef52346ca552e91870e3192a63aa940f6becdc927a0ec0f9e3",
+  "fingerprint": "sha256:5fbb3cefb5e3e510752a9e23e5e6aa010787c6f1625bc5e15e860e3b8fe81c5e",
+  "documentationFingerprint": "sha256:93370a73fe482f40213d4327d2d0a34794d6799d684e98d77c7a4ff02d5a780e",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -31885,8 +31885,8 @@
     },
     {
       "name": "delete_stay_payment",
-      "title": "Delete an offline payment record",
-      "description": "Remove an offline payment recorded by mistake. Use the ID from get_product_booking. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.",
+      "title": "Delete an offline payment or withdraw a request",
+      "description": "Remove an offline payment recorded by mistake, or withdraw an unpaid one-time request so the tenant can no longer pay it. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -31902,7 +31902,7 @@
             "type": "string"
           },
           "payment_id": {
-            "description": "From get_product_booking record.payments. Removes the offline record, not money.",
+            "description": "From get_product_booking record.payments, or a one-time request or its receipt from request_money, record_stay_payment or list_payments. Moves no money.",
             "minLength": 1,
             "type": "string"
           }
@@ -31961,7 +31961,7 @@
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Delete an offline payment record"
+        "title": "Delete an offline payment or withdraw a request"
       },
       "securitySchemes": [
         {
@@ -85811,7 +85811,7 @@
     {
       "name": "record_stay_payment",
       "title": "Record an offline payment or refund",
-      "description": "Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.",
+      "description": "Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund. Refused while the tenant’s payment for that month is processing.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -85858,6 +85858,11 @@
           },
           "paid_on": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "An unpaid one-time request this pays in full, from request_money or list_payments. Never counts toward rent.",
+            "minLength": 1,
             "type": "string"
           },
           "period_start": {
@@ -86399,6 +86404,11 @@
           },
           "money_requested": {
             "type": "boolean"
+          },
+          "payment_id": {
+            "description": "The one-time request.",
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [

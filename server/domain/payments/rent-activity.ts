@@ -1,7 +1,7 @@
 import type Stripe from 'stripe'
 import { execute, type BatchQuery, type DbClient } from '~/server/db'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import type { OneTimeRentCategory } from '~/shared/lease-rent'
+import { ONE_TIME_RENT_CATEGORIES, type OneTimeRentCategory } from '~/shared/lease-rent'
 
 export type RentPaymentActivity = {
   id: string
@@ -20,6 +20,8 @@ export type RentPaymentActivity = {
   payout_at: number | null
   arrival_at: number | null
   payout_status: Stripe.Payout['status'] | null
+  /** The day a one-time request was paid outside Blawby; null for a Stripe payment. */
+  paid_on: string | null
 }
 
 export function rentActivityQuery(bookingId: string): BatchQuery {
@@ -35,10 +37,13 @@ export function rentActivityQuery(bookingId: string): BatchQuery {
       json_extract(price_snapshot_json, '$.rent_payout.id') AS payout_id,
       json_extract(price_snapshot_json, '$.rent_payout.created') AS payout_at,
       json_extract(price_snapshot_json, '$.rent_payout.arrival_date') AS arrival_at,
-      json_extract(price_snapshot_json, '$.rent_payout.status') AS payout_status
+      json_extract(price_snapshot_json, '$.rent_payout.status') AS payout_status, NULL AS paid_on
       FROM payments WHERE organization_id=${BATCH_VIEWER.organization} AND subject_type='booking' AND subject_id=?
-      AND json_extract(price_snapshot_json, '$.invoice_id') IS NOT NULL ORDER BY created_at DESC, id`,
-    params: [bookingId],
+      AND json_extract(price_snapshot_json, '$.invoice_id') IS NOT NULL
+      UNION ALL SELECT id, amount_minor, amount_minor, 0, paid_on || 'T12:00:00.000Z', NULL, NULL, purpose, note, NULL, NULL, NULL, NULL, NULL, NULL, NULL, paid_on
+      FROM offline_payments WHERE organization_id=${BATCH_VIEWER.organization} AND booking_id=? AND purpose IN (SELECT value FROM json_each(?))
+      ORDER BY created_at DESC, id`,
+    params: [bookingId, bookingId, JSON.stringify(ONE_TIME_RENT_CATEGORIES)],
   }
 }
 

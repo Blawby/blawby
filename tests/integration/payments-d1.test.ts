@@ -18,7 +18,7 @@ import { createProductBooking, preparePublicTimedQuote } from '../../server/doma
 import publicBookingRoute from '../../server/api/public/products/[slug]/book.post.ts'
 import publicOrderRoute from '../../server/api/public/orders/index.post.ts'
 import publicMembershipRoute from '../../server/api/public/memberships/index.post.ts'
-import { paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
+import { paymentMonthsQuery, paymentPayoutExport, payoutFilters, paymentPayouts, preparePaymentPerformance, paymentTransactionDestination  } from '../../server/domain/payments/earnings.ts'
 import { projectStripeConnectedAccount, requireStripeCheckoutAcceptance, reserveStripeConnectedAccount, servicedStripeAccountsQuery, type ServicedStripeAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
@@ -63,7 +63,7 @@ import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/
 import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
-import { inviteRentAutopay, openStayRentInvoice, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
+import { inviteRentAutopay, openStayRentInvoice, rentReminderPayment, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
@@ -2026,6 +2026,83 @@ test('changing rent after tenant notice preserves existing dues and a future mon
   assert.deepEqual(after?.periods.map(({ due_on, amount_minor, paid_minor }) => [due_on, amount_minor, paid_minor]), [
    [day(-2), 100000, 0], [day(-1), 100000, 0], [day(0), 100000, 0], [day(1), 100000, 100000], [day(2), 125000, 0],
   ])
+ } finally { await runtime.dispose() }
+})
+
+test('a month whose bank debit is processing cannot be marked as paid, and the debit is what pays it', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, waiting, pay, access, months } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  for (const periodStart of [day(-2), day(-1)]) await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart })
+  const debit = invoices.get('in_1')!
+  debit.processing = true
+  const cash = { amount_minor: 100000, method: 'cash', paid_on: day(0) }
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, { ...cash, idempotency_key: 'twice', mark_as_paid: true, period_start: day(-2) }),
+   (error: HTTPError) => error.statusCode === 409 && /payment is processing/.test(error.message))
+  // The oldest month is the one being paid, so a receipt naming no month waits too, and closes nothing.
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, { ...cash, idempotency_key: 'loose' }), /payment is processing/)
+  assert.deepEqual([...invoices.values()].map(invoice => invoice.status), ['open', 'open'])
+  assert.deepEqual(await months(), [0, 0, 0, 0, 0])
+  // Another month is unaffected.
+  await recordStayPayment(db, env, access, bookingId, { ...cash, idempotency_key: 'second', mark_as_paid: true, period_start: day(-1) })
+  assert.deepEqual(await waiting(), ['in_1'])
+  debit.processing = false
+  await pay('in_1')
+  assert.deepEqual(await months(), [100000, 100000, 0, 0, 0])
+ } finally { await runtime.dispose() }
+})
+
+test('a one-time request can be withdrawn or marked as paid, and neither touches the rent', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, waiting, access, owed, months } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const ask = async (idempotency_key: string) => (await requestStayMoney(db, env, access, bookingId, { idempotency_key, one_time_category: 'pet_fee', amount_minor: 4000, note: 'Small dog' })).payment_id!
+  const receipts = async () => (await db.prepare('SELECT purpose, amount_minor, note FROM offline_payments WHERE booking_id=?').bind(bookingId).all()).results
+  const activity = async () => {
+   const { query, params } = rentActivityQuery(bookingId)
+   return (await db.prepare(`WITH viewer(organization_id) AS (VALUES (?)) ${query}`).bind(ORG, ...params ?? []).all<RentPaymentActivity>()).results
+  }
+  const earned = async () => (await db.prepare(paymentMonthsQuery(ORG, 2026).query).bind(...paymentMonthsQuery(ORG, 2026).params!).all<{ paid: number }>()).results.reduce((sum, row) => sum + row.paid, 0)
+
+  const mistaken = await ask('mistaken')
+  assert.equal(await ask('mistaken'), mistaken)
+  invoices.get('in_1')!.processing = true
+  await assert.rejects(deleteStayPayment(db, env, access, bookingId, mistaken), /payment is processing/)
+  assert.deepEqual([invoices.get('in_1')!.status, await waiting()], ['open', ['in_1']])
+  invoices.get('in_1')!.processing = false
+  await deleteStayPayment(db, env, access, bookingId, mistaken)
+  assert.deepEqual([invoices.get('in_1')!.status, await waiting(), await activity()], ['void', [], []])
+  await assert.rejects(deleteStayPayment(db, env, access, bookingId, mistaken), /not on this stay/)
+
+  const payment_id = await ask('paid-elsewhere')
+  const cash = { idempotency_key: 'pet-cash', payment_id, amount_minor: 4000, method: 'cash', paid_on: day(0) }
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, { ...cash, amount_minor: 3000 }), /full amount/)
+  assert.equal(invoices.get('in_2')!.status, 'open')
+  const { payment } = await recordStayPayment(db, env, access, bookingId, cash)
+  assert.equal((await recordStayPayment(db, env, access, bookingId, cash)).payment.id, payment.id)
+  assert.deepEqual([invoices.get('in_2')!.status, await waiting()], ['void', []])
+  assert.deepEqual(await receipts(), [{ purpose: 'pet_fee', amount_minor: 4000, note: 'Small dog' }])
+  assert.deepEqual((await activity()).map(entry => [entry.id, entry.one_time_category, entry.captured_amount, entry.paid_on]), [[payment.id, 'pet_fee', 4000, day(0)]])
+  assert.equal(await earned(), 4000)
+  assert.deepEqual([await months(), await owed()], [[0, 0, 0, 0, 0], [{ owed: 300000, requested: null }]])
+  await deleteStayPayment(db, env, access, bookingId, payment.id)
+  assert.deepEqual([await receipts(), await earned()], [[], 0])
+ } finally { await runtime.dispose() }
+})
+
+test('a rent change leaves a past-due request payable at its amount and closes one for a later month', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, waiting, pay, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
+  await rentReminderPayment(db, env, { organizationId: ORG, bookingId, periodStart: day(1), expectedMinor: 100000, currency: 'USD', collected: true })
+  assert.deepEqual(await waiting(), ['in_1', 'in_2'])
+  await updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, monthly_rate_minor: 125000, tenant_notified: true }, 'en')
+  assert.deepEqual([...invoices.values()].map(invoice => [invoice.status, invoice.amount]), [['open', 100000], ['void', 100000]])
+  assert.deepEqual(await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) }), { pay_url: 'https://invoice.stripe.com/i/in_1' })
+  await pay('in_1')
+  assert.deepEqual((await rentState(db, ORG, bookingId))!.periods.map(({ amount_minor, paid_minor }) => [amount_minor, paid_minor]),
+   [[100000, 100000], [100000, 0], [100000, 0], [125000, 0], [125000, 0]])
  } finally { await runtime.dispose() }
 })
 

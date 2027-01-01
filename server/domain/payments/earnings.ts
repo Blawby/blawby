@@ -132,7 +132,7 @@ export function preparePaymentPerformance(
   const periodParams = [...orgParams, new Date(Date.UTC(monthYear!, monthNumber! - 1, 0)).toISOString(), new Date(Date.UTC(monthYear!, monthNumber!, 2)).toISOString()]
   // What the host recorded in the month, by the day it was paid, as the month's paid amount counts it (`paymentMonthsQuery`).
   const recorded = `FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
-    WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on < ?`
+    WHERE op.organization_id = ${org} AND op.purpose <> 'deposit' AND op.paid_on >= ? AND op.paid_on < ?`
   const recordedParams = [...orgParams, `${month}-01`, new Date(Date.UTC(monthYear!, monthNumber!, 1)).toISOString().slice(0, 10)]
   const imagesFor = (ownerType: 'product' | 'business_location', selection: string, params = periodParams) =>
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
@@ -470,7 +470,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE WHEN op.purpose = 'deposit_withheld' THEN 'withheld' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id
-      WHERE op.organization_id = ${org} AND op.purpose IN ('payment', 'deposit_withheld') AND op.paid_on >= ? AND op.paid_on <= ?
+      WHERE op.organization_id = ${org} AND op.purpose <> 'deposit' AND op.paid_on >= ? AND op.paid_on <= ?
         AND (? IS NULL OR b.location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN op.amount_minor < 0 ELSE op.amount_minor > 0 END))${receipts.sql}`}`,
   params: [...orgParams, olderStart, newerEnd, location, location, type, type, ...card.params, ...input.blawby_only ? [] : [...orgParams, input.from, input.through, location, location, type, type, ...receipts.params]] }
   const order = 'ORDER BY sort_at DESC, id DESC'
@@ -607,7 +607,7 @@ export function paymentMonthsQuery(organization: string | { sql: string }, year:
         FROM payments p WHERE p.organization_id = ${org} AND p.created_at >= ? AND p.created_at < ?
       UNION ALL
       SELECT NULL, paid_on, currency, MAX(amount_minor, 0), MAX(-amount_minor, 0), 0
-        FROM offline_payments WHERE organization_id = ${org} AND purpose IN ('payment', 'deposit_withheld') AND paid_on >= ? AND paid_on < ?
+        FROM offline_payments WHERE organization_id = ${org} AND purpose <> 'deposit' AND paid_on >= ? AND paid_on < ?
     ) GROUP BY 1, 2, 3`,
   params: [...orgParams, `${year - 1}-12-31T00:00:00.000Z`, `${year + 1}-01-02T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }

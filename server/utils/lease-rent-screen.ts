@@ -3,6 +3,7 @@ import type { RentPaymentActivity } from '~/server/domain/payments/rent-activity
 import type { RentSettings } from '~/server/domain/rent-settings'
 import type { StayDetail, StayLedgerPeriod } from '~/server/domain/stays'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { STAY_PAYMENT_METHODS, stayPaymentMethodLabels } from '~/shared/bookings'
 import { bookingScreenEndpoint } from '~/shared/catalog-routes'
 import { currencyFractionDigits, stripeAmountStep, stripeMinimumCharge, type CurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -17,11 +18,13 @@ type LeaseStay = Pick<StayDetail, 'check_in_date' | 'check_out_date' | 'guest_na
 
 export function leaseRentScreen(input: {
   slug: string; bookingId: string; locale: string; back: string; endpoint: string; editEndpoint: string;
+  /** Where a payment outside Blawby is recorded, or one payment of this booking removed. */
+  paymentEndpoint: (id?: string) => string;
   address: (options?: Record<string, string>) => string; query: URLSearchParams;
   stay: LeaseStay; monthlyRate: number | null; periods: StayLedgerPeriod[]; today: string; currency: CurrencyCode;
   settings: RentSettings; activity: RentPaymentActivity[]; actions: CatalogRow[];
 }): CatalogScreenDocument {
-  const { slug, bookingId, locale, back, endpoint, editEndpoint, address, query, stay, monthlyRate, periods, today, currency, settings, activity, actions } = input
+  const { slug, bookingId, locale, back, endpoint, editEndpoint, paymentEndpoint, address, query, stay, monthlyRate, periods, today, currency, settings, activity, actions } = input
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, 'cms.' + key, values)
   const money = (amount: number) => formatMinorAmount(amount, currency, locale)
   const date = (day: string) => formatCalendarDate(day, locale)
@@ -125,6 +128,26 @@ export function leaseRentScreen(input: {
   const payment = query.get('payment')
   const periodStart = query.get('period_start')
 
+  /** A one-time request the tenant has neither paid nor is paying. */
+  const unpaidRequest = (entry: RentPaymentActivity) => Boolean(entry.one_time_category) && !entry.captured_amount && entry.attempt !== 'processing'
+  const removal = (id: string, label: string, title: string, detail: string): CatalogRow => ({ id: `remove-${id}`, label, action: {
+    kind: 'request', label, requests: [{ path: paymentEndpoint(id), method: 'DELETE' }], return_to: page,
+    confirm: { title, detail, confirm_label: label, cancel_label: t('cancel') },
+  } })
+
+  if (operation === 'request_paid') {
+    const request = activity.find(entry => entry.id === payment && unpaidRequest(entry))
+    if (!request) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
+    const labels = stayPaymentMethodLabels(locale)
+    const paidOn = localDateAt(new Date(), stay.timezone)
+    return { ...editor(t('lease_rent_mark_paid'), [
+      { key: 'method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })) },
+      { key: 'paid_on', label: t('date'), kind: 'date', value: paidOn, today: paidOn },
+      { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
+    ], { kind: 'submit_request', path: paymentEndpoint(), method: 'POST', base: { payment_id: request.id, amount_minor: request.amount }, idempotency_key: 'idempotency_key', return_to: page }),
+    lead: `${historyLabel(request)} · ${money(request.amount)}`, save_label: t('lease_rent_mark_paid'), allow_unchanged: true,
+    back_to: address({ ...tabQuery, rent_action: 'rent_timeline', payment: request.id }) }
+  }
   if (operation === 'rent_timeline') {
     const timeline = { ...frame, back_to: page }
     const receipt = payment ? activity.find(entry => entry.id === payment) : undefined
@@ -132,8 +155,15 @@ export function leaseRentScreen(input: {
     const period = periodStart ? periods.find(entry => entry.period_start === periodStart) : undefined
     if (receipt) return { ...timeline, title: historyLabel(receipt), lead: receipt.note ?? undefined, rows: [
       { id: 'payment-amount', label: t('amount'), value: money(receipt.captured_amount || receipt.amount), note: receiptStatus(receipt) },
-      ...providerRows(receipt),
-      ...(receipt.captured_amount ? [{ id: 'review-payment', label: t('review_details'),
+      ...(receipt.paid_on ? [
+        { id: 'paid-outside', label: t('lease_rent_paid_outside'), value: date(receipt.paid_on), icon: 'i-lucide-circle-check' },
+        removal(receipt.id, t('delete_payment_of_value_1', { value_1: money(receipt.amount) }), t('delete_payment_of_value_1', { value_1: money(receipt.amount) }), t('this_cannot_be_undone')),
+      ] : providerRows(receipt)),
+      ...(unpaidRequest(receipt) ? [
+        { ...open('mark-as-paid', t('lease_rent_mark_paid'), { ...tabQuery, rent_action: 'request_paid', payment: receipt.id }), icon: 'i-lucide-receipt-text' },
+        removal(receipt.id, t('lease_charge_withdraw'), t('lease_charge_withdraw_title'), t('lease_charge_withdraw_detail')),
+      ] : []),
+      ...(receipt.captured_amount && !receipt.paid_on ? [{ id: 'review-payment', label: t('review_details'),
         to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(receipt.id)}` }] : []),
     ] }
     if (offline) return { ...timeline, title: t('rent_payment'), rows: [
@@ -167,9 +197,9 @@ export function leaseRentScreen(input: {
     past_due: total(pastDue),
   }
   const byReceiptDate = [
-    ...completedInvoices.map(entry => ({ day: localDateAt(new Date(entry.created_at), stay.timezone), row: {
+    ...completedInvoices.map(entry => ({ day: entry.paid_on ?? localDateAt(new Date(entry.created_at), stay.timezone), row: {
       ...open(entry.id, historyLabel(entry), { ...tabQuery, rent_action: 'rent_timeline', payment: entry.id }),
-      value: money(entry.captured_amount), lines: [sentLine(entry) ?? t('paid_on_value_1', { value_1: instantDay(Date.parse(entry.created_at) / 1000) }), depositLine(entry)].filter((line): line is string => line !== null), note: receiptStatus(entry),
+      value: money(entry.captured_amount), lines: entry.paid_on ? [t('lease_rent_paid_outside_on', { date: date(entry.paid_on) })] : [sentLine(entry) ?? t('paid_on_value_1', { value_1: instantDay(Date.parse(entry.created_at) / 1000) }), depositLine(entry)].filter((line): line is string => line !== null), note: receiptStatus(entry),
     } })),
     ...offlineReceipts.map(entry => ({ day: entry.paid_on, row: {
       ...open(entry.id, entry.period_start ? titleFor(periods.find(period => period.period_start === entry.period_start)?.due_on ?? entry.period_start) : t('rent_payment'),

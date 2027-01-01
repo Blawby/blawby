@@ -38,7 +38,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, dispatchTaxedStandardInstallments, openOneTimeRequest, openStayInvoiceSql, refuseProcessingInstallments, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, rentPaymentsUnchanged, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -3637,6 +3637,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const today = localDateAt(new Date(now), home.timezone)
   const edited = { ...current, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor }
   const notified = input.tenant_notified === true
+  // The months whose open rent requests this edit closes; null is every one.
+  let repriced: string[] | null = null
   let preserved = fields.monthly_rate_minor === null ? undefined : settings.rent_preserved_amounts
   if (notified) {
     if (!before.monthly_rate_minor || !fields.monthly_rate_minor || before.monthly_rate_minor === fields.monthly_rate_minor
@@ -3648,6 +3650,8 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     if (!effective) fail(409, 'INVALID_STAY_FIELD', 'There is no future rent left to change on this lease.', 'monthly_rate_minor')
     preserved = Object.fromEntries(current.installments.filter(period => period.period_start.slice(0, 7) < effective.slice(0, 7))
       .map(period => [period.period_start, period.amount_minor]))
+    const kept = preserved
+    repriced = current.installments.flatMap(({ period_start: start }) => start in kept ? [] : [start])
   }
   const preservedChanged = preserved !== settings.rent_preserved_amounts
   const preserveJson = preserved ? JSON.stringify(preserved) : null
@@ -3672,7 +3676,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     }
     if (settings.autopay) await withdrawRentInvitation(db, env, access.organizationId, stayId, settings.autopay)
     if (tenantChanged ? currentRow!.open_invoice : currentRow!.open_rent_invoice) {
-      await voidStayRentInvoices(db, env, access.organizationId, stayId, null, null, tenantChanged)
+      await voidStayRentInvoices(db, env, access.organizationId, stayId, tenantChanged ? null : repriced, null, tenantChanged)
     }
   }
   const ranges = nightsChanged ? [[before.check_in_date, before.check_out_date], [fields.check_in_date, fields.check_out_date]] as const : []
@@ -3695,7 +3699,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeTurnoverBatch(db, [
-      ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null, tenantChanged)] : []),
+      ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, tenantChanged ? null : repriced, tenantChanged)] : []),
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?,
                   rent_settings_json = ${rentSettingsEdit.query}
@@ -4522,16 +4526,50 @@ function stayPaymentFields(input: unknown, prefix: string, allowRefund: boolean)
   }
 }
 
-function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: string; location_id: string | null }, payment: StayPaymentFields, key: string, now: string, entity: 'stay' | 'booking' = 'stay'): BatchQuery[] {
+function stayPaymentInsert(access: StayAccess, stay: { id: string; currency: string; location_id: string | null }, payment: StayPaymentFields, key: string, now: string, entity: 'stay' | 'booking' = 'stay', purpose: 'payment' | OneTimeRentCategory = 'payment'): BatchQuery[] {
   const id = crypto.randomUUID()
   return [
     {
-      query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, reference, note, period_start, idempotency_key, created_at, created_by)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [id, access.organizationId, stay.id, payment.amount_minor, stay.currency, payment.method, payment.paid_on, payment.reference, payment.note, payment.period_start, key, now, access.actorId],
+      query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, reference, note, purpose, period_start, idempotency_key, created_at, created_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [id, access.organizationId, stay.id, payment.amount_minor, stay.currency, payment.method, payment.paid_on, payment.reference, payment.note, purpose, payment.period_start, key, now, access.actorId],
     },
     organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId, eventType: `${entity}.payment_recorded`, entityType: entity, entityId: stay.id, metadata: { payment_id: id, amount_minor: payment.amount_minor } }),
   ]
+}
+
+/** Marks a one-time request paid elsewhere: the receipt is for what was requested, never for rent. */
+async function recordOneTimePayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stay: StayDetail, input: Record<string, unknown>): Promise<{ stay: StayDetail; payment: StayPayment }> {
+  const payment = stayPaymentFields(input, '', false)
+  if (typeof input.payment_id !== 'string' || payment.period_start !== null || input.mark_as_paid !== undefined) fail(422, 'INVALID_STAY_FIELD', 'Name a one-time request or a month of rent, not both.', 'payment_id')
+  const key = typeof input.idempotency_key === 'string' ? input.idempotency_key.trim() : ''
+  if (!key || key.length > 200) fail(422, 'INVALID_STAY_FIELD', 'idempotency_key must be 1 to 200 characters', 'idempotency_key')
+  const recorded = async () => {
+    const row = await queryFirst<StayPayment & { purpose: string }>(db, `SELECT id, booking_id, amount_minor, currency, method, paid_on, reference, note, period_start, created_at, created_by, purpose
+      FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?`, [access.organizationId, key])
+    if (!row) return null
+    const { purpose, ...saved } = row
+    if (saved.booking_id !== stay.id || !ONE_TIME_RENT_CATEGORIES.some(value => value === purpose) || saved.amount_minor !== payment.amount_minor || saved.method !== payment.method
+      || saved.paid_on !== payment.paid_on || saved.reference !== payment.reference) fail(409, 'IDEMPOTENCY_CONFLICT', 'This idempotency_key was already used for a different payment', 'idempotency_key')
+    await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, location_id: stay.location_id, product_id: stay.product_id, booking_id: stay.id }, { version: stay.version })
+    return { stay, payment: saved }
+  }
+  const earlier = await recorded()
+  if (earlier) return earlier
+  const request = await openOneTimeRequest(db, env, access.organizationId, stay.id, input.payment_id)
+  if (!request) fail(404, 'PAYMENT_NOT_FOUND', 'That unpaid one-time request is not on this stay', 'payment_id')
+  if (payment.amount_minor !== request.amount_minor) fail(422, 'INVALID_AMOUNT', 'Enter the full amount of this request.', 'amount_minor')
+  await request.close()
+  try {
+    await executeBatch(db, [...request.removed, ...stayPaymentInsert(access, stay, { ...payment, note: payment.note ?? request.note }, key, new Date().toISOString(), 'stay', request.one_time_category)],
+      { operation: 'Record one-time payment' })
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED')) fail(409, 'PAYMENT_CHANGED', 'This request changed. Reload the stay and try again.', 'payment_id')
+    throw error
+  }
+  const saved = await recorded()
+  if (!saved) fail(409, 'PAYMENT_CHANGED', 'The payment was recorded but removed before readback. Reload the stay before another change.', 'payment_id', { committed: true, booking_id: stay.id })
+  return saved
 }
 
 export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, input: Record<string, unknown>): Promise<{ stay: StayDetail; payment: StayPayment }> {
@@ -4541,6 +4579,7 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   const stay = stayDetailFrom(access, row)
   if (isChannelManagedStay(stay)) channelOwned(stay, 'is paid through')
   if (stay.request_status) fail(409, 'STAY_REQUEST_PENDING', 'The guest pays for this stay online after approval.', 'booking_id')
+  if (input.payment_id !== undefined) return recordOneTimePayment(db, env, access, stay, input)
   const payment = stayPaymentFields(input, '', true)
   // A receipt for one month names a month of this stay's own plan.
   if (payment.period_start !== null && !stay.installments?.some(period => period.period_start === payment.period_start)) {
@@ -4579,6 +4618,8 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
   // The stay as this receipt leaves it: the month it pays, or the oldest months, closes on Today.
   const paid = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify([...JSON.parse(row!.offline_payments_json) as StayPayment[], { amount_minor: payment.amount_minor, period_start: payment.period_start }]) })
   const invoicePeriod = rentInvoicePeriod(stay, paid, payment.period_start)
+  const outside = await monthsOutside(db, access, paid, payment)
+  if (outside) await refuseProcessingInstallments(env, outside.payment, stayId, outside.months.map(month => month.period_start))
   await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
   const now = new Date().toISOString()
   try {
@@ -4618,6 +4659,7 @@ export async function recordSessionPayment(db: DbClient, env: CloudflareEnv, acc
   const { facts, location_id: locationId, currency } = await sessionMoney(db, access, bookingId)
   const payment = stayPaymentFields(input, '', true)
   if (payment.period_start !== null) fail(422, 'INVALID_STAY_FIELD', 'A session’s balance is paid as a whole; leave period_start empty', 'period_start')
+  if (input.payment_id !== undefined) fail(422, 'INVALID_STAY_FIELD', 'Only a lease has one-time requests; leave payment_id empty', 'payment_id')
   const key = typeof input.idempotency_key === 'string' ? input.idempotency_key.trim() : ''
   if (!key || key.length > 200) fail(422, 'INVALID_STAY_FIELD', 'idempotency_key must be 1 to 200 characters', 'idempotency_key')
   const result = async (id: string) => {
@@ -4680,13 +4722,34 @@ export async function deleteSessionPayment(db: DbClient, env: CloudflareEnv, acc
   return { currency, paid_minor: money.paid_minor, total_minor: after.total_minor, payment_status: money.payment_status }
 }
 
+/** Withdraws a one-time request the tenant has not paid, or removes the receipt of one marked paid by mistake. */
+async function removeOneTimePayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stay: StayDetail, paymentId: string): Promise<StayDetail> {
+  const request = await openOneTimeRequest(db, env, access.organizationId, stay.id, paymentId)
+  await request?.close()
+  const event = (eventType: 'stay.payment_request_withdrawn' | 'stay.payment_deleted') => organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId,
+    eventType, entityType: 'stay', entityId: stay.id, metadata: { payment_id: paymentId }, onlyIfPreviousChangedOneRow: true })
+  try {
+    const results = await executeBatch(db, request ? [...request.removed, event('stay.payment_request_withdrawn')] : [
+      { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN (SELECT value FROM json_each(?))',
+        params: [access.organizationId, stay.id, paymentId, JSON.stringify(ONE_TIME_RENT_CATEGORIES)] },
+      event('stay.payment_deleted'),
+    ], { operation: 'Remove one-time payment' })
+    if (!request && !results[0]?.meta.changes) fail(404, 'PAYMENT_NOT_FOUND', 'That payment is not on this stay')
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED')) fail(409, 'PAYMENT_CHANGED', 'This request changed. Reload the stay and try again.', 'payment_id')
+    throw error
+  }
+  await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, location_id: stay.location_id, product_id: stay.product_id, booking_id: stay.id }, { version: stay.version })
+  return stay
+}
+
 export async function deleteStayPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, paymentId: string): Promise<StayDetail> {
   requireManager(access)
   const { query, params } = stayDetailQuery(access, stayId)
   const row = await queryFirst<Record<string, unknown> & { offline_payments_json?: string }>(db, query, params)
   const stay = stayDetailFrom(access, row)
   const removed = stay.payments.find(payment => payment.id === paymentId)
-  if (!removed) fail(404, 'PAYMENT_NOT_FOUND', 'That payment is not on this stay')
+  if (!removed) return removeOneTimePayment(db, env, access, stay, paymentId)
   // Stripe is told first, from the ledger as it will be without this receipt, so a failure leaves the receipt
   // in place and the same delete retries the same Stripe writes; the delete commits only once Stripe holds the month.
   const without = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify((JSON.parse(row!.offline_payments_json!) as StayPayment[]).filter(payment => payment.id !== paymentId)) })
@@ -4741,12 +4804,16 @@ function rentInvoicePeriod(before: StayDetail, after: StayDetail, period: string
  * repeats Stripe's own idempotent writes and a later change makes new ones.
  */
 async function settleMonthsOutside(db: DbClient, env: CloudflareEnv, access: StayAccess, stay: StayDetail, receipt: Pick<StayPayment, 'period_start'>, change: string) {
+  const outside = await monthsOutside(db, access, stay, receipt)
+  if (outside) for (const month of outside.months) await settleInstallmentOutside(env, outside.payment, stay.id, month.period_start, month.amount_minor - month.paid_minor, change)
+}
+
+/** The later months of a stay paid at checkout that a receipt bears on, with the payment Stripe collects them through. */
+async function monthsOutside(db: DbClient, access: StayAccess, stay: StayDetail, receipt: Pick<StayPayment, 'period_start'>) {
   const checkout = stay.online_payments[0]
-  if (!checkout || !stay.installments || stay.status === 'cancelled') return
+  if (!checkout || !stay.installments || stay.status === 'cancelled') return null
   const months = stay.installments.slice(1).filter(period => receipt.period_start === null || period.period_start === receipt.period_start)
-  if (!months.length) return
-  const payment = await requirePayment(db, access.organizationId, checkout.payment_id)
-  for (const month of months) await settleInstallmentOutside(env, payment, stay.id, month.period_start, month.amount_minor - month.paid_minor, change)
+  return months.length ? { months, payment: await requirePayment(db, access.organizationId, checkout.payment_id) } : null
 }
 
 /**

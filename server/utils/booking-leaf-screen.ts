@@ -421,7 +421,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentTab = query.get('rent_tab')
     if (lease && stay && periods && stay.payments && (rentAction ? rentAction !== 'record' && rentAction !== 'record_payment' : !selected)) {
       const offline = { rent_action: 'record_payment', ...(rentTab ? { rent_tab: rentTab } : {}) }
-      return leaseRentScreen({ slug, bookingId, locale, back, query, endpoint, editEndpoint: `${path}?org=${org}`, address: paymentAddress,
+      return leaseRentScreen({ slug, bookingId, locale, back, query, endpoint, editEndpoint: `${path}?org=${org}`, paymentEndpoint: id => `${path}/payments${id ? `/${encodeURIComponent(id)}` : ''}?org=${org}`, address: paymentAddress,
         stay: { ...stay, payments: stay.payments }, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
           ...actions,
           { id: 'record-offline-payment', label: t('record_a_payment'), to: paymentAddress(offline),

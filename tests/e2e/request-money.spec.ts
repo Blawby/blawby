@@ -295,6 +295,49 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     const { booking } = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
     expect(booking.installments.map(month => month.paid_minor).slice(0, 2)).toEqual([1_000_000, 500_000])
 
+    // A one-time request sent by mistake is withdrawn; another is marked as paid. Neither changes the rent.
+    const expense = async (amount_minor: number) => {
+      const asked = await page.request.post(`/api/dashboard/bookings/${bookingId}/rent-link`, { params: { org: tenant.slug },
+        data: { operation: 'request_money', one_time_category: 'utilities', note: 'Electricity', amount_minor, idempotency_key: crypto.randomUUID() } })
+      expect(asked.status(), await asked.text()).toBe(200)
+      const { payment_id: requestId } = await asked.json() as { payment_id: string }
+      await page.goto(`${bookingEditorPath(tenant.slug, bookingId!)}/payment?${new URLSearchParams({ rent_action: 'rent_timeline', payment: requestId })}`)
+      return requestId
+    }
+    const payments = page.locator('#dashboard-panel-booking-payment')
+    const evidence = async (name: string) => {
+      for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+        await page.setViewportSize({ width, height })
+        await captureWholePage(page, info.outputPath(`lease-rent-${name}-${width}.png`))
+      }
+    }
+    const withdrawnId = await expense(50_000)
+    await expect(payments.getByText('Withdraw request', { exact: true })).toBeVisible()
+    await evidence('request-unpaid')
+    await payments.getByText('Withdraw request', { exact: true }).click()
+    await expect(page.getByText('Withdraw this request?', { exact: true })).toBeVisible()
+    await evidence('request-withdraw')
+    const withdrawn = page.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith(`/payments/${withdrawnId}`))
+    await page.getByRole('button', { name: 'Withdraw request', exact: true }).last().click()
+    expect((await withdrawn).status()).toBe(200)
+    await expect(payments.getByRole('tab', { name: /^Completed/ })).toBeVisible()
+    await expect(payments.getByTestId(`catalog-${withdrawnId}`)).toHaveCount(0)
+
+    await expense(60_000)
+    await payments.getByText('Mark as paid', { exact: true }).click()
+    await expect(payments.getByText('Method', { exact: true }).first()).toBeVisible()
+    await evidence('request-mark-paid')
+    const marked = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/payments'))
+    await page.getByTestId('catalog-save').click()
+    expect((await marked).status()).toBe(201)
+    await payments.getByRole('tab', { name: /^Completed/ }).click()
+    await expect(payments.getByText('Utilities', { exact: true })).toBeVisible()
+    await expect(payments.getByText(/^Paid outside Blawby on /)).toBeVisible()
+    await evidence('request-paid')
+    const unchanged = await (await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: tenant.slug } })).json() as { booking: { installments: Array<{ paid_minor: number }> } }
+    expect(unchanged.booking.installments.map(({ paid_minor: paidMinor }) => paidMinor).slice(0, 2)).toEqual([1_000_000, 500_000])
+    await page.setViewportSize({ width: 375, height: 812 })
+
     // An invitation to authorize later rent draws its page the same way.
     await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
     await page.getByTestId('catalog-rent-autopay-invite').click()

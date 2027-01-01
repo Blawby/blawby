@@ -266,10 +266,10 @@ export interface TenantPageScope {
 
 export function pageRepresentationQuery(
   target: string | BatchQuery | (({ path: string } | { product_id: string }) & { locale: string | { sql: string; params?: unknown[] }; preview: boolean }),
-  organization?: string | { sql: string }, authoring?: 'editor' | 'write',
+  organization?: string | { sql: string }, projection?: 'editor' | 'write' | 'identity',
 ): BatchQuery {
   const scope = typeof organization === 'string' ? '?' : organization?.sql
-  const publication = authoring === 'editor' ? `,
+  const publication = projection === 'editor' ? `,
     CASE WHEN ${publicTenantPageSql('p')} AND EXISTS (SELECT 1 FROM organization_locales l
       WHERE l.organization_id = v.organization_id AND l.locale = v.locale
         AND (v.row_role = 'root' OR l.status = 'published'))
@@ -280,14 +280,15 @@ export function pageRepresentationQuery(
         ${target.preview ? '' : `AND ${publicTenantPageSql('p')}`}`,
     params: ['product_id' in target ? target.product_id : target.path, ...(typeof target.locale === 'string' ? [target.locale] : target.locale.params ?? [])],
   } : bound(target)
+  const identity = 'v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.product_id'
   return {
-    query: `SELECT v.id, COALESCE(v.root_id, v.id) AS page_id, v.organization_id, v.locale, p.path, p.path AS source_path,
-      v.title, v.summary, p.product_id, v.kind, v.row_role, v.root_id, v.created_at,
-      ${authoring ? '(SELECT theme_id FROM organization WHERE id = p.organization_id) AS theme_id,' : ''}
-      json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at, ${COVER_SELECT}${publication}
+    query: `SELECT ${identity}${projection === 'identity' ? '' : `,
+      p.path AS source_path, v.title, v.summary, v.kind, v.row_role, v.root_id, v.created_at,
+      ${projection ? '(SELECT theme_id FROM organization WHERE id = p.organization_id) AS theme_id,' : ''}
+      json_extract(p.metadata_json, '$.page_type') AS page_type, json_extract(p.metadata_json, '$.recipe') AS recipe, p.sort_order, v.updated_at, ${COVER_SELECT}${publication}`}
       FROM content_documents v JOIN content_documents p ON p.id = COALESCE(v.root_id, v.id)
         AND p.row_role = 'root' AND p.kind = 'page' AND p.organization_id = v.organization_id
-      ${coverJoinSql('v')}
+      ${projection === 'identity' ? '' : coverJoinSql('v')}
       WHERE v.row_role IN ('root','representation') AND v.kind = 'page' AND ${byRoute ? where.query : `v.id = ${where.query}`} ${scope ? `AND v.organization_id = ${scope}` : ''} LIMIT 1`,
     params: [...where.params, ...(typeof organization === 'string' ? [organization] : [])],
   }
@@ -519,13 +520,16 @@ export function prepareTenantPageTranslation(organization: string | { sql: strin
 export type PublicPageIdentity = Pick<PageRepresentationRow, 'id' | 'page_id' | 'organization_id' | 'locale' | 'path' | 'product_id'>
 
 export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, identity: PublicPageIdentity | null = null) {
-  return prepareTenantPageSnapshot(pageRepresentationQuery({ path: normalizeTenantPagePath(path), locale, preview }, organization), 'page', identity)
+  const target = { path: normalizeTenantPagePath(path), locale, preview }
+  return prepareTenantPageSnapshot(pageRepresentationQuery(target, organization), 'page',
+    identity ?? pageRepresentationQuery(target, organization, 'identity'))
 }
 
-function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation', identity: PublicPageIdentity | null = null) {
-  // D1 plans a CTE again at every reference, so a page already identified is named by its values.
-  const scope: BatchQuery = identity ? { query: 'SELECT ? AS id, ? AS page_id, ? AS organization_id, ? AS locale, ? AS path, ? AS product_id',
-    params: [identity.id, identity.page_id, identity.organization_id, identity.locale, identity.path, identity.product_id] } : page
+function prepareTenantPageSnapshot(page: BatchQuery, mode: 'page' | 'editor' | 'translation', identity: PublicPageIdentity | BatchQuery = page) {
+  // The page's related records need its keys. When its identity is already known,
+  // there is no need to plan the lookup again.
+  const scope: BatchQuery = 'query' in identity ? identity : { query: 'SELECT ? AS id, ? AS page_id, ? AS organization_id, ? AS locale, ? AS path, ? AS product_id',
+    params: [identity.id, identity.page_id, identity.organization_id, identity.locale, identity.path, identity.product_id] }
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const pageWithFaq = { sql: `(SELECT path FROM page_scope WHERE EXISTS (

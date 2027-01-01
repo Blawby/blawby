@@ -1,5 +1,5 @@
 import { localPartsAt } from '~/utils/timezone'
-import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery, readCachedHtml } from '~/server/utils/edge-cache'
+import { findCachedHtml, keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
@@ -35,7 +35,7 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { preparePublicHomeReads, publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
 import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -49,6 +49,7 @@ import { prepareGuestBookingReceipt, type GuestReceiptRead } from '~/server/util
 import { readBearerToken } from '~/server/utils/reservation-cancel-token'
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
 import { isPublicWebsite } from '~/shared/onboarding-flow'
+import { isDemoOrganization } from '~/shared/demo'
 import { platformLocale } from '~/shared/platform-locales'
 import { isRecord } from '~/server/utils/type-guards'
 import { readAnalyticsConsent } from '~/utils/zaraz-consent'
@@ -67,6 +68,7 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   name: string;
   brand_description: string | null;
   media_json: string;
+  address_visibility: string | null;
   vertical: string | null;
   timezone: string;
   facebook_page_id: string | null;
@@ -97,6 +99,7 @@ const TENANT_MEDIA_SELECT_SQL = `(SELECT COALESCE(json_group_array(json_object(
 const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              ${PUBLIC_CACHE_REVISION_SQL} AS public_cache_revision, o.subdomain, o.status, o.onboarding_status,
              ${TENANT_MEDIA_SELECT_SQL} AS media_json, o.timezone,
+             json_extract(o.settings_json, '$.compliance.address_visibility') AS address_visibility,
              (SELECT json_object('stripe_account_id', account.stripe_account_id, 'livemode', account.livemode)
                FROM stripe_connected_accounts account WHERE account.organization_id = o.id AND account.status = 'ready') AS payment_account,
              (SELECT json_group_array(json_object('id', src.id, 'organization_id', src.organization_id,
@@ -129,8 +132,8 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
     return queryFirst<TenantRow>(db, host.query, host.params)
   }
 
-  const authorized = { query: `SELECT o.id ${selection}
-    AND ${publicTenantVisibilitySql('o', false)} LIMIT 1`, params: parameters }
+  const visible = `${selection} AND ${publicTenantVisibilitySql('o', false)}`
+  const authorized = { query: `SELECT o.id ${visible} LIMIT 1`, params: parameters }
   const tenantScope = { query: `(${authorized.query})`, params: authorized.params }
   const path = normalizedPath(event.url.pathname)
   if (event.method === 'POST') {
@@ -251,32 +254,57 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const pagePath = !authoredApi ? normalizeTenantPagePath(sourcePath)
     : apiPath?.startsWith('/') && !apiPath.startsWith('//') ? normalizeTenantPagePath(apiPath) : null
 
-  // The records the path names and its redirect rule are read beside the tenant: a cached page, a
-  // redirect and an unknown address stop here, and any other page is read in the one batch below.
   const document = servedHere && !authoredApi
     ? { query: `${read.query}, ${canonicalDomain} AS canonical_domain, ${servedHere.sql} AS served_here ${selection} LIMIT 1`, params: [...read.params, ...servedHere.params, ...parameters] }
     : { query: `${read.query}, ${canonicalDomain} AS canonical_domain, 1 AS served_here ${selection} LIMIT 1`, params: [...read.params, ...parameters] }
   const documentLocale = authoredApi ? event.url.searchParams.get('locale') : requestedLocale
   const rules = authoredApi ? [] : publicRedirectQueries({ sql: '(SELECT id FROM viewer)' }, path, platform)
-  const [hostRows, targetRows, ...ruleRows] = await executeBatch(db, [document,
+  const now = requestNow(event)
+  // The home address already names the source document. Its readers can use the
+  // same host predicate without bringing the tenant ID back first.
+  const homeRequest = !authoredApi && !platform && sourcePath === '/'
+  const homeHtml = homeRequest ? await findCachedHtml(event) : null
+  const candidate = homeHtml?.candidate
+  const candidateCurrent = candidate && !isDemoOrganization(candidate)
+    ? { sql: `(o.id = ? AND o.subdomain IS ? AND ${PUBLIC_CACHE_REVISION_SQL} IS ?)`,
+        params: [candidate.organizationId, candidate.subdomain, candidate.revision] } : null
+  const home = homeRequest ? preparePublicHomeReads({
+    query: `SELECT o.id, o.vertical, ${requestedLocale ? '?' : '(SELECT locale FROM organization_locales WHERE organization_id = o.id AND is_source = 1)'} AS locale,
+      json_type(o.settings_json, '$.compliance') = 'object' AS has_compliance,
+      o.consultation_settings_json ->> '$.mode' AS consultation_mode
+      ${visible} ${servedHere ? `AND ${servedHere.sql}` : ''}
+      AND lower(trim(o.theme_id)) NOT IN (${PLATFORM_THEME_IDS.map(id => `'${id}'`).join(', ')})
+      ${candidateCurrent ? `AND NOT ${candidateCurrent.sql}` : ''}
+      ${requestedLocale ? `AND EXISTS (SELECT 1 FROM organization_locales l
+        WHERE l.organization_id = o.id AND l.locale = ? AND l.is_source = 0 AND l.status = 'published')` : ''}
+      AND EXISTS (SELECT 1 FROM content_documents d
+        WHERE d.organization_id = o.id AND d.path = '/' AND d.row_role = 'root' AND d.kind = 'page'
+          AND d.product_id IS NULL)
+      LIMIT 1`,
+    params: [...requestedLocale ? [requestedLocale] : [], ...parameters, ...servedHere?.params ?? [],
+      ...candidateCurrent?.params ?? [], ...requestedLocale ? [requestedLocale] : []],
+  }, now, { locale: requestedLocale || null, keepHtml: homeHtml?.keep === true }) : null
+  const [hostRows, targetRows, ...reads] = await executeBatch(db, [document,
     withViewer(authorized, publicDocumentTargetQuery('(SELECT id FROM viewer)', authoredApi ? '' : sourcePath, pagePath, documentLocale || null)),
-    ...rules.map(rule => withViewer(authorized, rule))], {
-    operation: 'Read public tenant, the records its path names and its redirect',
-  })
+    ...rules.map(rule => withViewer(authorized, rule)),
+    ...home?.queries ?? [],
+  ], { operation: 'Read public tenant document' })
+  const ruleRows = reads.slice(0, rules.length)
   const tenant = hostRows!.results[0] as (TenantRow & { served_here: number }) | undefined
   if (!tenant || !isPublicWebsite(tenant) || !tenant.served_here) return tenant ?? null
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
   await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
-  const html = await readCachedHtml(event, tenant.id, tenant.subdomain)
-  if (html) {
-    event.context.publicHtmlCacheHit = html
+  const htmlCache = homeRequest ? homeHtml : await findCachedHtml(event)
+  const html = htmlCache?.candidate
+  if (html?.organizationId === tenant.id && html.subdomain === tenant.subdomain
+    && html.revision === tenant.public_cache_revision && !isDemoOrganization(tenant)) {
+    event.context.publicHtmlCacheHit = html.response
     return tenant
   }
 
   const target = readPublicDocumentTarget(targetRows!.results[0] as Parameters<typeof readPublicDocumentTarget>[0])
   const locale = documentLocale || source[0]!.locale
-  const now = requestNow(event)
   const request = { tenant, sourcePath, pagePath, locale, sourceLocale: source[0]!.locale, target, now }
   const returningId = /^\/pay\/([a-f0-9-]+)$/.exec(sourcePath)?.[1]
   const returnPlan = returningId && typeof claim === 'string' && /^[a-f0-9-]{72}$/u.test(claim)
@@ -287,14 +315,25 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const redirected = ruleRows.some(rule => rule.results.length)
   const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
   if (missing) event.context.publicDocumentMissing = true
-  const steady = !authoredApi && !redirected && !missing && publicDocumentSteady(request)
-  await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
-    operation: 'Read the public tenant document', at: now, known: [
-      { ...sourceLocaleQuery(tenant.id), rows: source },
-      { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
-      ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
-    ],
-  })
+  const steady = htmlCache?.keep === true && !isDemoOrganization(tenant) && !authoredApi && !redirected && !missing && publicDocumentSteady(request)
+  const known = [
+    { ...sourceLocaleQuery(tenant.id), rows: source },
+    { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
+    ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
+  ]
+  if (home && target.page && !target.page.identity.product_id && !missing && !redirected
+    && !PLATFORM_THEME_IDS.includes(String(tenant.theme_id).trim().toLowerCase())) {
+    const { record, known: homeReads } = home.read(reads.slice(rules.length), tenant.id, locale, {
+      site: tenant, social_image: organizationSocialMediaFromJson(tenant.media_json).social_image,
+    })
+    if (!record) throw new Error('Published home page is missing from its document batch')
+    event.context.publicHomePage = record
+    await readAhead(db, [], { operation: 'Read public home', at: now, known: [...known, ...homeReads] })
+  } else {
+    await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+      operation: 'Read the public tenant document', at: now, known,
+    })
+  }
   if (steady) await keepSteadyHtml(event, db, tenant, now)
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
@@ -613,10 +652,11 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
 
   // The local harness and the staging alias name the tenant explicitly.
   // An unresolvable selector must never become the platform's homepage.
-  const previewSlug = usesTenantHeader(host) ? event.req.headers.get("x-preview-tenant") : null
+  const platformHost = isPlatformHost(host, env)
+  const previewSlug = platformHost && usesTenantHeader(host) ? event.req.headers.get("x-preview-tenant") : null
   const aliasSlug = environmentTenantAliasSlug(host, env)
   const requestedSlug = previewSlug ?? aliasSlug
-  const isPlatformRequest = requestedSlug === null && isPlatformHost(host, env)
+  const isPlatformRequest = requestedSlug === null && platformHost
   // Sign-in needs no platform site. Tenant addresses still resolve their successor or return Gone.
   if (isPlatformRequest && tenantPath === '/api/post-login') return
   // A dashboard page is the reader's own. Its host says only that it is Blawby's, so it reads nothing of Blawby's site.
@@ -693,30 +733,28 @@ export async function resolveTenant(
 ): Promise<TenantRow | SpentSubdomainResolution | null> {
   const runtimeEnv = cloudflareEnv(event);
   const db = runtimeEnv.db;
-  const hostname = hostnameOf(host);
+  const hostname = hostnameOf(host).toLowerCase().replace(/\.$/, '')
 
-  if (!db || !hostname) return null;
-  // tenant-routing redirects a page on any host but the canonical one, unless the canonical one is a free subdomain.
+  if (!db || !hostname) return null
   const freeDomainSuffix = `.${platformHostname(runtimeEnv)}`
-
-  // Local development support (e.g., demo.localhost)
-  if (hostname.includes(".localhost")) {
-    const subdomain = hostname.split(".")[0];
-    if (!subdomain) return null
-    return await readTenantFromHost(event, db, "o.subdomain || '.localhost'", `
-      FROM organization o
-      WHERE o.subdomain = ?
-    `, [subdomain]);
-  }
-
-  const tenant = await readTenantFromHost(event, db, 'COALESCE(canonical.domain, sd.domain)', `
-    FROM organization o
-    JOIN organization_domains sd ON o.id = sd.organization_id
+  const local = hostname.endsWith('.localhost')
+  const registered = `SELECT organization_id, domain FROM organization_domains
+    WHERE domain = ? AND type IN ('custom', 'subdomain') AND status = 'active'`
+  // A registered address takes precedence over the local development shorthand.
+  const address = local ? `${registered}
+    UNION ALL SELECT id, NULL FROM organization WHERE subdomain = ?
+    ORDER BY domain DESC LIMIT 1` : registered
+  const tenant = await readTenantFromHost(event, db,
+    "CASE WHEN sd.domain IS NULL THEN o.subdomain || '.localhost' ELSE COALESCE(canonical.domain, sd.domain) END", `
+    FROM (${address}) sd
+    JOIN organization o ON o.id = sd.organization_id
     LEFT JOIN organization_domains canonical
       ON canonical.organization_id = o.id AND canonical.role = 'canonical' AND canonical.status = 'active'
-    WHERE sd.domain = ? AND sd.type IN ('custom', 'subdomain') AND sd.status = 'active'
-  `, [hostname], { sql: '(canonical.domain IS NULL OR canonical.domain = sd.domain OR substr(canonical.domain, -?) = ?)',
-    params: [freeDomainSuffix.length, freeDomainSuffix] })
+    WHERE 1 = 1
+  `, local ? [hostname, hostname.split('.')[0]!] : [hostname], {
+    sql: '(sd.domain IS NULL OR canonical.domain IS NULL OR canonical.domain = sd.domain OR substr(canonical.domain, -?) = ?)',
+    params: [freeDomainSuffix.length, freeDomainSuffix],
+  })
   if (tenant || event.context.authorizedPaymentReturn) return tenant
 
   const spent = await queryFirst<{ successor_domain: string | null }>(

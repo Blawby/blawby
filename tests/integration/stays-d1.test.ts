@@ -844,7 +844,9 @@ test('existing stays keep contractual rent independent of the calendar block', {
   } finally { await runtime.dispose() }
 })
 
-test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async () => {
+test('a channel stay is read-only here and is paid through its channel; an app stay records offline payments', { timeout: 120_000 }, async t => {
+  // The months entered below are paid, upcoming or overdue as of this day.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-01T18:00:00.000Z') })
   const { runtime, db, env } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })

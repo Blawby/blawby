@@ -825,17 +825,17 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 }
 
 /** Who the business may ask to sign: the booking's guests in its conversation, and the business's own signer last. */
-function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host' }[] {
+function availableSigners(booking: AgreementBooking, guests: SignerRow[], actor: AgreementActor): { key: string; name: string; role: 'guest' | 'host'; email?: string }[] {
   // A guest with an account signs as it; one who booked without one is invited by the email they booked with.
   return [
     ...guests.flatMap(guest => {
       if (guest.anonymous) {
         const email = guest.booked_email?.trim().toLowerCase()
-        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const }] : []
+        return email && guest.booked_name?.trim() ? [{ key: `email:${email}`, name: guest.booked_name.trim(), role: 'guest' as const, email }] : []
       }
       // Whoever booked signs under the guest's name given for the booking, not the account's.
       const name = guest.user_id === booking.bookingUserId ? booking.guestName : guest.name?.trim()
-      return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const }] : []
+      return name ? [{ key: `user:${guest.user_id}`, name, role: 'guest' as const, ...(guest.email && { email: guest.email }) }] : []
     }),
     { key: `user:${actor.userId}`, name: actor.name, role: 'host' as const },
   ]

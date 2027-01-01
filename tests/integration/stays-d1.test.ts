@@ -792,6 +792,7 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     }
     await save('term', { term: 'fixed', check_in_date: start, one_year: true })
     await save('tenants', { guest_name: 'Primary Tenant', guest_email: guest.guest_email, additional_tenants: [{ name: 'Other Tenant', email: 'other-tenant@example.test' }] })
+    await assert.rejects(saveLeaseSetup(db, env, manager, stay.id, { step: 'host', version, co_owner: { name: 'Host', email: `${OWNER}@example.test` } }), { status: 422 })
     await save('host', { co_owner: { name: 'Co-owner', email: 'co-owner@example.test' } })
     await save('rent', { monthly_rate_minor: monthLength * 100, rent_due_day: 5, first_period: 'prorate' })
     await setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 4000, version)
@@ -812,6 +813,9 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     assert.equal(Object.values(leaseSetupCompletion(facts)).every(Boolean), true)
     const { bytes } = await readLeasePacket(env, ORG, stay.id, 'send')
     assert.deepEqual((await PDFDocument.load(bytes)).getPages().map(page => page.getWidth()), [300, 500])
+    await save('term', { term: 'monthly', check_in_date: start })
+    assert.equal((await getStay(db, manager, stay.id)).ongoing_rent, true)
+    assert.equal((await rentState(db, ORG, stay.id))?.settings.rent_schedule?.last_due_on, null)
   } finally {
     await runtime.dispose()
   }

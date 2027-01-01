@@ -99,10 +99,14 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
   if (fields && (source?.intent !== 'send' || !Object.values(leaseSetupCompletion(setup)).every(Boolean))) throw new HTTPError({ statusCode: 422, message: t('lease_finish_setup_first') })
   const agreementBack = setup && phase === 'document' ? review ? summary : childAddress(back, 'agreement/start') : setup ? childAddress(back, 'agreement') : back
   const emailSigner = (person: { email: string; name: string }, role: 'guest' | 'host') => ({ key: `email:${person.email}`, name: person.name, role })
-  const configured = fields ? [...(setup.lease_setup.additional_tenants ?? []).map(person => emailSigner(person, 'guest')),
-    ...(setup.lease_setup.co_owner ? [emailSigner(setup.lease_setup.co_owner, 'host')] : [])] : []
-  const primary = setup?.guest_email && setup.guest_name && !signers.some(person => person.role === 'guest') ? [emailSigner({ email: setup.guest_email, name: setup.guest_name }, 'guest')] : []
-  const chosen = [...primary, ...configured.filter(person => !signers.some(signer => signer.key === person.key)), ...signers]
+  const tenantSigner = (person: { email: string; name: string }) => {
+    const seated = signers.find(signer => signer.role === 'guest' && signer.email === person.email.toLowerCase())
+    return seated ? { key: seated.key, role: 'guest' as const, name: person.name } : emailSigner(person, 'guest')
+  }
+  const chosen = fields && setup.guest_name && setup.guest_email ? [tenantSigner({ name: setup.guest_name, email: setup.guest_email }),
+    ...(setup.lease_setup.additional_tenants ?? []).map(tenantSigner),
+    ...(setup.lease_setup.co_owner ? [emailSigner(setup.lease_setup.co_owner, 'host')] : []), ...signers.filter(person => person.role === 'host')]
+    : signers
   return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: agreementBack, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints,
     ...(setup && phase === 'document' && { lease_upload: { path: packet, next_to: review ? summary : childAddress(back, 'agreement/setup/term'), max_files: MAX_AGREEMENT_FILES, version: setup.version } }),
     ...(fields && { lease_fields: { packet_path: source?.source === 'uploaded' ? packet : null, file_name: source?.source === 'uploaded' ? source.file_name : null, summary_to: summary, version: setup.version } }),

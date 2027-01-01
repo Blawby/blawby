@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { type BatchQuery, type DbClient, queryFirst } from '~/server/db'
+import { type BatchQuery, type DbClient, executeBatch, queryFirst } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import { leaseSetupSchema, rentSettings } from '~/server/domain/rent-settings'
 import { requireManager, updateStay, type StayAccess } from '~/server/domain/stays'
@@ -89,7 +89,12 @@ function leaseSchedule(start: string, end: string, term: 'fixed' | 'monthly', fi
 /** The stay owns all contact, date and rent writes. Its version also guards the lease-only answers. */
 export async function saveLeaseSetup(db: DbClient, env: Parameters<typeof updateStay>[1], access: StayAccess, bookingId: string, body: Record<string, unknown>, locale = 'en') {
   requireManager(access)
-  const facts = await readLeaseSetup(db, access.organizationId, bookingId)
+  const [booking, operator] = await executeBatch(db, [leaseSetupQuery('?', bookingId, [access.organizationId]), {
+    query: 'SELECT lower(email) AS email FROM user WHERE id = ?', params: [access.actorId],
+  }], { operation: 'Read the lease and host for setup' })
+  const facts = leaseSetupFrom(booking?.results[0])
+  const actor = operator?.results[0] as { email: string } | undefined
+  if (!actor) throw new Error('The lease host has no Better Auth account')
   const setup = { ...facts.lease_setup }
   const patch: Record<string, unknown> & { version: unknown } = { version: body.version }
   let schedule: RentSchedule | undefined
@@ -107,7 +112,7 @@ export async function saveLeaseSetup(db: DbClient, env: Parameters<typeof update
     }
     case 'tenants': {
       const { guest_name, guest_email, additional_tenants } = leaseInput(tenants, body, 'Enter each tenant’s name and email address.')
-      const emails = [guest_email, ...additional_tenants.map(person => person.email), ...(setup.co_owner ? [setup.co_owner.email] : [])]
+      const emails = [actor.email, guest_email, ...additional_tenants.map(person => person.email), ...(setup.co_owner ? [setup.co_owner.email] : [])]
       if (new Set(emails).size !== emails.length) throw new HTTPError({ statusCode: 422, message: 'Enter a different email address for each signer.' })
       Object.assign(patch, { guest_name, guest_email })
       setup.additional_tenants = additional_tenants
@@ -115,7 +120,7 @@ export async function saveLeaseSetup(db: DbClient, env: Parameters<typeof update
     }
     case 'host': {
       const { co_owner } = leaseInput(host, body.has_co_owner === false ? { co_owner: null } : body, 'Enter the co-owner’s name and email address.')
-      if (co_owner && [facts.guest_email?.toLowerCase(), ...setup.additional_tenants?.map(person => person.email) ?? []].includes(co_owner.email)) {
+      if (co_owner && [actor.email, facts.guest_email?.toLowerCase(), ...setup.additional_tenants?.map(person => person.email) ?? []].includes(co_owner.email)) {
         throw new HTTPError({ statusCode: 422, message: 'Enter a different email address for each signer.' })
       }
       setup.co_owner = co_owner

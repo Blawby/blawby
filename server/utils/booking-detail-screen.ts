@@ -106,7 +106,7 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
 
 /** Child actions preserve a Today return without using Today as the booking's address. */
 export function bookingScreenAddresses(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
-  const today = workspaceTodayBack(slug, requested)
+  const today = workspaceTodayBack(slug, typeof requested === 'string' ? requested : undefined)
   const back = today ?? bookingScreenBase(event, slug, bookingId, requested)
   const booking = today ? bookingEditorPath(slug, bookingId) : back
   const bookingOrigin: Record<string, string> = today ? { back: today } : {}

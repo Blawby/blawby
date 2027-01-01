@@ -174,7 +174,7 @@
       <!-- Location posts preview -->
       <template v-if="locationPosts.length">
         <SocialPosts :posts="locationPosts" />
-        <div class="pb-20 text-center">
+        <div v-if="location.sections.posts" class="pb-20 text-center">
           <TenantButton :to="localePath(`/locations/${slug}/posts`)" variant="outline">{{ t('site.posts.view_all') }}</TenantButton>
         </div>
       </template>
@@ -265,13 +265,6 @@
       </section>
 
     </template>
-
-    <!-- Not found -->
-    <div v-else class="mx-auto max-w-xl px-4 py-24 text-center">
-      <TenantIcon name="map-pin" class="mx-auto mb-4 size-12 text-muted" />
-      <h1 class="tenant-display-sm text-default">{{ t('site.location.not_found') }}</h1>
-      <TenantButton :to="localePath('/locations')" class="mt-8">{{ t('site.location.view_all_locations') }}</TenantButton>
-    </div>
   </div>
 </template>
 
@@ -313,6 +306,7 @@ const {
   collections,
   location_reviews,
   reviews_aggregate,
+  sections,
   tenantPage,
   pending,
   config: pageConfig,
@@ -442,7 +436,8 @@ const collectionProductGroups = computed(() => {
         unavailable: !product.active || offer === null,
       }]
     })
-    return items.length ? [{ surface, items, label: t(`site.footer.${surface}`), path: locationSurfacePath(location.value!.slug, surface) }] : []
+    const listed = surface === 'stays' ? sections.value?.stays : location.value!.sections[surface]
+    return items.length ? [{ surface, items, label: t(`site.footer.${surface}`), path: listed ? locationSurfacePath(location.value!.slug, surface) : null }] : []
   })
 })
 

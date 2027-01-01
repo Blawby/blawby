@@ -27,7 +27,7 @@ export function stayNextPane(event: H3Event, slug: string, productId: string, ch
       rows: chooseLease ? leaseChoiceRows(t, intent => `${stay}&lease=${intent}`) : [
         { id: 'lease', label: t('add_a_lease'), icon: 'i-lucide-file-text', to: `${next}/lease` },
         { id: 'stay', label: t('add_stay'), icon: 'i-lucide-calendar-plus', to: stay },
-        { id: 'channel', label: t('sync_a_channel'), icon: 'i-lucide-refresh-cw', to: `${root}/integrations/airbnb` },
+        { id: 'channel', label: t('sync_a_channel'), icon: 'i-lucide-refresh-cw', to: `${root}/integrations?category=channels` },
       ] }
   } }
 }

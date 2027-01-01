@@ -5876,7 +5876,8 @@ test.describe('dashboard pane hierarchy', () => {
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
       await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
-      // A law firm adds only practice areas, so Add opens that form with no kind to choose.
+      await expect(page).toHaveURL(`${services}/products/new`)
+      await page.getByTestId('catalog-service').click()
       await expect(page).toHaveURL(`${services}/products/new?kind=service`)
       const kind = page.locator('#dashboard-panel-product')
       // The name has a step of its own; the introduction follows it, and one commit writes both.

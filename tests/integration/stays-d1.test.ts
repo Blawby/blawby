@@ -2844,7 +2844,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const [card] = landing.cards!
     assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,736.65', [['Paid', '$5,736.65']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
     assert.deepEqual(card!.chart!.bars.map(bar => [bar.height, bar.to]), [[100, undefined]])
-    assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['refunds', undefined]])
+    assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [
+      ['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['gift-vouchers', undefined], ['refunds', undefined],
+    ])
     // Card and recorded payments are one month's money, net of refunds and fees: one given back whole, either way it was paid, is not counted, averaged or listed.
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
       VALUES ('given-back', ?, 'acct_seller', 0, 'booking', 'USD', 30000, 30000, 30000, '{"title":"Boat trip"}', ?, ?)`).bind(ORG, NOW, NOW).run()

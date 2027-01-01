@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "应付金额",
+  "cms.deposit_match_lease": "请输入租约中约定的押金金额。如果租约未约定押金，请留空。",
+  "cms.deposit_nonrefundable_help": "请输入租约规定不会退还给租客的金额。付款前，我们会将这笔金额显示在押金旁。",
+  "cms.move_in_deposit_due_on": "如包含押金，入住费用应于 {date} 支付。",
   "cms.you_sent_value_1_to_value_2": "你已向 {value_2} 汇款 {value_1}",
   "cms.send_money_maximum": "你最多可以汇款 {amount}。",
   "cms.send_to": "收款人",

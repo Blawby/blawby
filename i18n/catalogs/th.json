@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "ยอดค้างชำระ",
+  "cms.deposit_match_lease": "กรอกเงินประกันตามที่ระบุในสัญญาเช่า หากไม่มีเงินประกันให้เว้นว่างไว้",
+  "cms.deposit_nonrefundable_help": "กรอกส่วนที่สัญญาเช่าระบุว่าจะไม่คืนให้ผู้เช่า เราจะแสดงยอดนี้คู่กับเงินประกันก่อนชำระเงิน",
+  "cms.move_in_deposit_due_on": "หากรวมเงินประกัน ค่าใช้จ่ายวันย้ายเข้าจะครบกำหนดชำระวันที่ {date}",
   "cms.you_sent_value_1_to_value_2": "คุณส่ง {value_1} ให้ {value_2} แล้ว",
   "cms.send_money_maximum": "คุณส่งเงินได้สูงสุด {amount}",
   "cms.send_to": "ส่งให้",

@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "未払い額",
+  "cms.deposit_match_lease": "賃貸借契約書に記載されている敷金を入力してください。敷金がない場合は空欄にしてください。",
+  "cms.deposit_nonrefundable_help": "契約書で返金されないと定められている金額を入力してください。支払い前に敷金とあわせて入居者に表示します。",
+  "cms.move_in_deposit_due_on": "敷金を含める場合、入居費用の支払期限は{date}です。",
   "cms.you_sent_value_1_to_value_2": "{value_2}さんに{value_1}を送金しました",
   "cms.send_money_maximum": "最大{amount}まで送金できます。",
   "cms.send_to": "送金先",

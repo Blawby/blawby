@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "Offener Betrag",
+  "cms.deposit_match_lease": "Gib die Kaution aus dem Mietvertrag ein. Lass das Feld leer, wenn keine Kaution vereinbart ist.",
+  "cms.deposit_nonrefundable_help": "Gib den laut Mietvertrag nicht erstattungsfähigen Betrag ein. Wir zeigen ihn vor der Zahlung neben der Kaution an.",
+  "cms.move_in_deposit_due_on": "Mit Kaution sind die Einzugskosten am {date} fällig.",
   "cms.you_sent_value_1_to_value_2": "Du hast {value_1} an {value_2} gesendet",
   "cms.send_money_maximum": "Du kannst bis zu {amount} senden.",
   "cms.send_to": "Senden an",

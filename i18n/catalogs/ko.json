@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "미지급 금액",
+  "cms.deposit_match_lease": "임대차 계약서에 명시된 보증금을 입력하세요. 보증금이 없으면 비워 두세요.",
+  "cms.deposit_nonrefundable_help": "계약서에 따라 임차인에게 반환하지 않는 금액을 입력하세요. 결제 전에 보증금과 함께 표시됩니다.",
+  "cms.move_in_deposit_due_on": "보증금을 포함하면 입주 비용의 결제 기한은 {date}입니다.",
   "cms.you_sent_value_1_to_value_2": "{value_2}님에게 {value_1}을(를) 보냈어요",
   "cms.send_money_maximum": "최대 {amount}까지 보낼 수 있어요.",
   "cms.send_to": "받는 사람",

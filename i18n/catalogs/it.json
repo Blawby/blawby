@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "Importo dovuto",
+  "cms.deposit_match_lease": "Inserisci il deposito cauzionale indicato nel contratto. Lascia vuoto il campo se il contratto non prevede un deposito.",
+  "cms.deposit_nonrefundable_help": "Inserisci la parte che il contratto prevede di non restituire all’inquilino. La mostriamo accanto al deposito prima del pagamento.",
+  "cms.move_in_deposit_due_on": "Se includi il deposito, i costi di ingresso sono dovuti il {date}.",
   "cms.you_sent_value_1_to_value_2": "Hai inviato {value_1} a {value_2}",
   "cms.send_money_maximum": "Puoi inviare fino a {amount}.",
   "cms.send_to": "Invia a",

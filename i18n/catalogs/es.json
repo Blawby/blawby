@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "Importe adeudado",
+  "cms.deposit_match_lease": "Introduce el depósito indicado en el contrato de alquiler. Deja el campo vacío si no hay depósito.",
+  "cms.deposit_nonrefundable_help": "Introduce la parte que, según el contrato, no se devolverá al inquilino. La mostramos junto al depósito antes del pago.",
+  "cms.move_in_deposit_due_on": "Si incluyes el depósito, los gastos de entrada vencen el {date}.",
   "cms.you_sent_value_1_to_value_2": "Enviaste {value_1} a {value_2}",
   "cms.send_money_maximum": "Puedes enviar hasta {amount}.",
   "cms.send_to": "Enviar a",

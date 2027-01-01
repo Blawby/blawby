@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "Số tiền còn nợ",
+  "cms.deposit_match_lease": "Nhập khoản đặt cọc ghi trong hợp đồng thuê. Để trống nếu hợp đồng không yêu cầu đặt cọc.",
+  "cms.deposit_nonrefundable_help": "Nhập phần tiền mà hợp đồng quy định không hoàn lại cho người thuê. Chúng tôi hiển thị khoản này bên cạnh tiền đặt cọc trước khi thanh toán.",
+  "cms.move_in_deposit_due_on": "Nếu có tiền đặt cọc, chi phí dọn vào đến hạn vào {date}.",
   "cms.you_sent_value_1_to_value_2": "Bạn đã gửi {value_1} cho {value_2}",
   "cms.send_money_maximum": "Bạn có thể gửi tối đa {amount}.",
   "cms.send_to": "Gửi cho",

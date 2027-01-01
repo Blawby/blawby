@@ -1,4 +1,8 @@
 {
+  "cms.deposit_amount_owed": "Montant dû",
+  "cms.deposit_match_lease": "Saisissez le dépôt de garantie indiqué dans le bail. Laissez le champ vide si aucun dépôt n’est prévu.",
+  "cms.deposit_nonrefundable_help": "Saisissez la part que le bail prévoit de ne pas rendre au locataire. Nous l’affichons à côté du dépôt avant le paiement.",
+  "cms.move_in_deposit_due_on": "Si le dépôt est inclus, les frais d’emménagement sont dus le {date}.",
   "cms.you_sent_value_1_to_value_2": "Vous avez envoyé {value_1} à {value_2}",
   "cms.send_money_maximum": "Vous pouvez envoyer jusqu’à {amount}.",
   "cms.send_to": "Envoyer à",

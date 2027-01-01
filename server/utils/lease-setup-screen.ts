@@ -5,6 +5,7 @@ import { bookingLeafLinks, bookingPane, type BookingDraw } from '~/server/utils/
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { agreementLabel } from '~/shared/agreements'
 import { platformText } from '~/shared/platform-locales'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -107,7 +108,7 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
         ...(facts.rent_due_day ? [{ id: 'due', label: t('lease_rent_due_day'), value: String(facts.rent_due_day) }] : [])],
       deposit: [{ id: 'deposit', label: t('lease_security_deposit'), value: money(moveIn.deposit_minor) }],
     }
-    const change: CatalogRow = facts.out ? { id: 'change', label: t('agreement'), icon: 'i-lucide-file-text', to: bookingChild('agreement') }
+    const change: CatalogRow = facts.out ? { id: 'change', label: agreementLabel('stay', true, locale), icon: 'i-lucide-file-text', to: bookingChild('agreement') }
       : { id: 'change', label: t('lease_change_rent'), icon: 'i-lucide-pencil', to: bookingChild('payment', { rent_action: 'terms' }) }
     return { ...common, title, back_to: back, lead: t(facts.out ? 'lease_locked_signing' : 'lease_locked_rent'), rows: [...shown[id]!, change],
       pinned_action: { id: 'continue', label: next, to: onward } }

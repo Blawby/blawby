@@ -22,6 +22,8 @@ import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { leaseSignerConversation, readBookingAgreement, readLeasePacket, saveLeasePacket, sendAgreement, signAgreement } from '../../server/domain/agreements.ts'
 import { leaseEntryDocument } from '../../server/utils/lease-setup-screen.ts'
+import { accountLeaseSignScreen } from '../../server/utils/lease-signer-screen.ts'
+import { agreementScreenSchema } from '../../shared/booking-agreement-screen.ts'
 import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } from '../../server/domain/lease-setup.ts'
 import { PDFDocument } from 'pdf-lib'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
@@ -3764,6 +3766,11 @@ test('a long stay with rent in use keeps it: direct lease actions, locked wizard
       const { agreement } = await readBookingAgreement(env, signerConversation, viewer, { userId: OUTSIDER, name: 'Signer' })
       await signAgreement(env, signerConversation, viewer, { documentId: agreement!.document_id, typedName: 'Signer Name', consent: true, ip: null, userAgent: null })
     }
+    const signing = agreementScreenSchema.parse(await accountLeaseSignScreen(new H3Event(new Request('https://example.test/dashboard')), env,
+      { id: OUTSIDER, name: 'Co-owner', email: coOwnerEmail, emailVerified: true }, conversation.id))
+    assert.ok(signing.document_url)
+    await assert.rejects(accountLeaseSignScreen(new H3Event(new Request('https://example.test/dashboard')), env,
+      { id: OWNER, name: 'Host', email: coOwnerEmail, emailVerified: false }, conversation.id), { status: 404 })
     const read = await readBookingAgreement(env, conversation, { userId: OWNER, verifiedEmail: null, canManage: true, guest: false }, { userId: OWNER, name: 'Host' })
     assert.equal(read.agreement?.signers.find(signer => signer.key === `email:${coOwnerEmail}`)?.signed_name, 'Signer Name')
     const seat = await db.prepare('SELECT COUNT(*) AS seats FROM conversation_participants WHERE conversation_id = ? AND user_id = ?').bind(conversation.id, OUTSIDER).first<{ seats: number }>()

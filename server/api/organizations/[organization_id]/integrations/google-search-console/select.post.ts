@@ -7,7 +7,7 @@ import {
 } from '~/server/utils/google-search-console'
 import { readIntegration, storeIntegration } from '~/server/utils/organization-integrations'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 
 /**
  * Connecting a Search Console property.
@@ -53,11 +53,8 @@ export default defineHandler(async (event) => {
       }, { status: 400 })
     }
 
-    await verifyAndAddProperty(env, organization.id, accountId, ownUrl, async () => {
-      // The tag has to be on the live page before Google fetches it, and the
-      // public HTML is cached.
-      await purgePublicResourceCacheNow(env, organization.id)
-    })
+    await verifyAndAddProperty(env, organization.id, accountId, ownUrl)
+    await publishBusinessInvalidation(env, organization.id)
 
     return jsonResponse({ success: true, site_url: ownUrl, verified: true })
   } catch (error) {

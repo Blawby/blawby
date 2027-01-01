@@ -250,6 +250,13 @@ test('every way a member leaves clears their homes and cleaning orders, hands on
     const dropped = await post('/organization/update-member-role', tokens.owner!, { organizationId: ORG, memberId: 'm-owner', role: ['maintenance'] })
     assert.equal(dropped.status, 400, await dropped.clone().text())
     assert.equal((await ownRow()).role, 'owner,maintenance')
+
+    // A rename is on every page of the site, so it moves the site's cache revision.
+    const changes = () => db.prepare('SELECT COUNT(*) AS n FROM public_resource_cache_invalidations WHERE organization_id = ?').bind(ORG).first<number>('n')
+    const before = await changes()
+    const renamed = await post('/organization/update', tokens.owner!, { organizationId: ORG, data: { name: 'Renamed' } })
+    assert.equal(renamed.status, 200, await renamed.clone().text())
+    assert.equal(await changes(), before! + 1)
   } finally {
     await runtime.dispose()
   }

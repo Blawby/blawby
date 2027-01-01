@@ -6,7 +6,7 @@ import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { createLocation, type CreateLocationInput, type LocationRecord } from '~/server/utils/location-management'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 
 export default defineHandler(async (event) => {
@@ -32,7 +32,7 @@ export default defineHandler(async (event) => {
   }, session.user.id)
   if (result.status !== 201) return jsonResponse(result.data, { status: result.status })
 
-  await purgePublicResourceCacheNow(env, organization.id)
+  await publishBusinessInvalidation(env, organization.id)
   return jsonResponse({ success: true, location: (result.data as { location: LocationRecord }).location }, { status: 201 })
 })
 import { defineHandler } from 'nitro';

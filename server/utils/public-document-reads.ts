@@ -144,6 +144,18 @@ export function publicDocumentMissing({ tenant, sourcePath, locale, sourceLocale
     || ((route.category || route.careerJob || route.review) && !target.record_id))
 }
 
+/**
+ * Whether the page draws only what the site's own records say: no open-now state, bookable times or nights. Its words, prices, stock
+ * and today's hours change with a site change or at an instant `publicHtmlEdgesQuery` names.
+ */
+export function publicDocumentSteady({ sourcePath, target }: PublicDocumentRequest): boolean {
+  const product = target.page?.product ?? target.product
+  if (product) return product.kind === 'dish'
+  const route = parsePublicDocumentPath(sourcePath)
+  return Boolean(target.article || route.collection || target.post_id || sourcePath === '/posts' || sourcePath === '/careers' || route.careerJob)
+    || Boolean(target.page) && sourcePath !== '/schedule' && !LAYOUT_PAGE.test(sourcePath)
+}
+
 /** The statements of a public page's readers: the site's shell and what the page draws. */
 export function publicDocumentQueries(request: PublicDocumentRequest): BatchQuery[] {
   const { tenant, sourcePath, pagePath, locale, sourceLocale, target, now } = request

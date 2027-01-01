@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { memberSchedulingList, readMemberScheduling, readMemberSchedulingSettings, requireSchedulingAccess, writeMemberScheduling, selectBusyCalendars } from '~/server/domain/member-scheduling'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { requiredString, NOT_HANDLED, type McpExecutorContext } from './execution'
 const member={member_id:{type:'string',minLength:1,description:'Member ID from list_organization_members, not userId. Ordinary members: only their own.'}}
 const interval={type:'object',properties:{start:{type:'string',format:'date-time'},end:{type:'string',format:'date-time'}},required:['start','end'],additionalProperties:false}
@@ -44,7 +44,7 @@ export async function handleProvidersTools(ctx:McpExecutorContext):Promise<unkno
  if(toolName==='set_member_scheduling' || toolName==='update_member_public_profile') {
   const input={...args};delete input.member_id
   const saved=await writeMemberScheduling(actor,memberId,input as unknown as Parameters<typeof writeMemberScheduling>[2])
-  await purgePublicResourceCacheNow(actor.env,actor.organizationId)
+  await publishBusinessInvalidation(actor.env,actor.organizationId)
   return toolName==='update_member_public_profile'?{profile:profileRead(saved)}:{scheduling:{member_id:saved.member_id,updated_at:saved.updated_at,timezone:saved.timezone,weekly:saved.weekly,time_off:saved.time_off}}
  }
  if(toolName==='set_member_busy_calendars') {

@@ -4,7 +4,7 @@ import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { updateCareerJob } from '~/server/domain/career-jobs'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 
 export default defineHandler(async (event) => {
   const query = getQuery(event)
@@ -15,6 +15,6 @@ export default defineHandler(async (event) => {
   const body = await readRequiredBody<{ job?: unknown; updated_at?: unknown }>(event)
   if (typeof body.updated_at !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'The job version is required' })
   const job = await updateCareerJob(db, { organizationId: organization.id, jobId: getRouterParam(event, 'job_id')!, updatedAt: body.updated_at, job: body.job })
-  if (job.status === 'published') await purgePublicResourceCacheNow(env, organization.id)
+  if (job.status === 'published') await publishBusinessInvalidation(env, organization.id)
   return jsonResponse({ success: true, job })
 })

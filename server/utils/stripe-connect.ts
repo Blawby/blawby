@@ -1,6 +1,7 @@
 import { HTTPError } from 'nitro'
 import type Stripe from 'stripe'
-import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readCheckoutSeller } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -389,7 +390,8 @@ export async function projectStripeConnectedAccount(
   input: StripeConnectProjection,
 ): Promise<StripeConnectedAccount> {
   const status = input.financialContractSupported === false ? 'restricted' : deriveStripeConnectStatus(input)
-  const updated = await queryFirst<StripeConnectedAccountRow>(db, `
+  // Whether a paid offering can be bought is on the site's pages.
+  const [written] = await executeBatch(db, [{ query: `
     UPDATE stripe_connected_accounts
     SET stripe_account_id = ?, country = ?, status = ?, card_payments_status = ?,
         requirements_json = ?, stripe_refreshed_at = ?, last_error = NULL,
@@ -397,7 +399,7 @@ export async function projectStripeConnectedAccount(
     WHERE id = ? AND organization_id = ? AND livemode = ?
       AND (stripe_account_id IS NULL OR stripe_account_id = ?)
     RETURNING ${CONNECTED_ACCOUNT_COLUMNS}
-  `, [
+  `, params: [
     input.stripeAccountId,
     input.country,
     status,
@@ -409,7 +411,8 @@ export async function projectStripeConnectedAccount(
     input.organizationId,
     input.livemode ? 1 : 0,
     input.stripeAccountId,
-  ])
+  ] }, publicResourceCacheInvalidationQuery(input.organizationId, 'payments-account', { query: 'changes() = 1', params: [] })], { operation: 'Save the connected Stripe account' })
+  const updated = written!.results[0] as StripeConnectedAccountRow | undefined
   if (!updated) throw new Error('Stripe Connect account projection did not match its reservation')
   return mapConnectedAccount(updated)
 }

@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { type BatchQuery, type DbClient, executeBatch, queryFirst } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
-import { isMonthToMonth, leaseOutSql, leaseSetupSchema, rentSettings } from '~/server/domain/rent-settings'
+import { isMonthToMonth, leaseOutSql, leaseTermsLocked, leaseSetupSchema, rentSettings } from '~/server/domain/rent-settings'
 import { requireManager, updateStay, type StayAccess } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { isLeaseStay } from '~/shared/agreements'
@@ -68,7 +68,7 @@ export function leaseSetupCompletion(facts: ReturnType<typeof leaseSetupFrom>) {
     host: setup.co_owner !== undefined,
     rent: facts.rent_locked || Boolean(facts.monthly_rate_minor && facts.rent_due_day && facts.rent_schedule?.first_period),
     deposit: setup.deposit_confirmed === true || facts.out,
-    move_in: setup.move_in_fees !== undefined && (facts.rent_locked || leaseMoveIn(facts).total_minor !== null),
+    move_in: facts.out || (setup.move_in_fees !== undefined && (facts.rent_locked || leaseMoveIn(facts).total_minor !== null)),
     document: setup.document?.source === 'uploaded' || (setup.document?.source === 'template' && facts.has_template),
   }
 }
@@ -95,7 +95,6 @@ function leaseSchedule(start: string, end: string, term: 'fixed' | 'monthly', fi
 }
 
 const leaseLocked = (message: string) => new HTTPError({ statusCode: 409, message, data: { code: 'LEASE_LOCKED' } })
-const LEASE_OUT = 'This lease is out for signature or signed. Cancel the signing request before changing it.'
 const RENT_SET = 'Rent on this stay is already set up. Change it from Payment.'
 
 /** The stay owns all contact, date and rent writes. Its version also guards the lease-only answers. */
@@ -120,9 +119,8 @@ export async function saveLeaseSetup(db: DbClient, env: Parameters<typeof update
       const datesChanged = start !== facts.check_in_date || end !== facts.check_out_date
       const termChanged = (setup.term !== undefined && answer.term !== setup.term)
         || (facts.rent_schedule !== undefined && (answer.term === 'monthly') !== (facts.rent_schedule.last_due_on === null))
-      // A value already set is kept as it is: only a change is written, and a lease that is out takes none.
-      if (facts.out && (datesChanged || termChanged)) throw leaseLocked(LEASE_OUT)
-      if (facts.rent_locked && termChanged) throw leaseLocked(RENT_SET)
+      // A value already set is kept as it is: only a change is written. The write itself refuses a lease that is out.
+      if (facts.rent_locked && !facts.out && termChanged) throw leaseLocked(RENT_SET)
       if (datesChanged) Object.assign(patch, { check_in_date: start, check_out_date: end })
       setup.term = answer.term
       if (!facts.rent_locked && facts.rent_schedule?.first_period && (datesChanged || termChanged)) schedule = leaseSchedule(start, end, answer.term, facts.rent_schedule.first_period)
@@ -148,7 +146,7 @@ export async function saveLeaseSetup(db: DbClient, env: Parameters<typeof update
       const { monthly_rate_minor, rent_due_day, first_period } = leaseInput(rent, body, 'Enter a monthly rent amount and due day.')
       const unchanged = monthly_rate_minor === facts.monthly_rate_minor && rent_due_day === facts.rent_due_day
       if (facts.rent_locked) {
-        if (!unchanged) throw leaseLocked(facts.out ? LEASE_OUT : RENT_SET)
+        if (!unchanged) throw facts.out ? leaseTermsLocked() : leaseLocked(RENT_SET)
         return { booking_id: bookingId, version: facts.version }
       }
       if (!setup.term) throw new HTTPError({ statusCode: 422, message: 'Complete the lease term first.' })

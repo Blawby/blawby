@@ -246,14 +246,20 @@ async function documentLink(env: AgreementLinkEnv, document: { asset_id: string 
   return (await mediaLinks(env, { id: document.asset_id, kind: document.kind, provider: document.provider, cloudflare_image_id: null, public_url: document.public_url ?? null, thumbnail_url: null }, placement)).url
 }
 
+/** A signer's key as this viewer reads it: only whoever manages the booking reads the other signers' email addresses. */
+function signerKeyFor(signer: { key: string }, index: number, viewer: AgreementViewer | null): string {
+  return !viewer?.canManage && signer.key.startsWith('email:') ? `signer:${index}` : signer.key
+}
+
 async function presentAgreement(env: AgreementLinkEnv, state: AgreementState, booking: AgreementBooking, viewer: AgreementViewer | null, signersRows?: SignerRow[] | null, locale = 'en'): Promise<BookingAgreement> {
-  const signers: AgreementSigner[] = state.signers.map(signer => ({ key: signer.key, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
+  const displayedKey = new Map(state.signers.map((signer, index) => [signer.key, signerKeyFor(signer, index, viewer)]))
+  const signers: AgreementSigner[] = state.signers.map(signer => ({ key: displayedKey.get(signer.key)!, name: signer.name, role: signer.role, signed_at: signer.signature?.occurred_at ?? null,
     signed_name: signer.signature ? signedSchema.parse(payload(signer.signature)).typed_name : null }))
   const complete = signers.length > 0 && signers.every(signer => signer.signed_at !== null)
   const own = state.signers.find(signer => viewerSigns(signer, viewer, signersRows, booking.bookingUserId)) ?? null
   const guestsSigned = signers.every(signer => signer.role === 'host' || signer.signed_at !== null)
   const document = state.request ?? state.listingSignature
-  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields, viewer_signer_key: own?.key ?? null, can_manage: viewer?.canManage === true,
+  const base = { timezone: booking.timezone, label: agreementLabel(booking.productKind, booking.lease, locale), fields: state.fields.map(field => ({ ...field, signer_key: displayedKey.get(field.signer_key)! })), viewer_signer_key: own ? displayedKey.get(own.key)! : null, can_manage: viewer?.canManage === true,
     document_id: document?.id ?? state.listing!.asset_id }
   if (state.request?.event_name === 'agreement.stored') {
     const url = await documentLink(env, state.request, MESSAGE_DOCUMENT)
@@ -651,7 +657,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const state = agreementState(records, listing, booking, new Date().toISOString())
   const agreement = state ? await presentAgreement(env, state, booking, viewer, signerRows) : null
   if (!state || !agreement?.can_sign || !agreement.viewer_signer_key) throw new HTTPError({ statusCode: 409, message: 'There is nothing for you to sign on this booking', data: { code: 'NOTHING_TO_SIGN', field: 'conversation_id' } })
-  const signerKey = agreement.viewer_signer_key
+  const signerKey = state.signers.find(signer => viewerSigns(signer, viewer, signerRows, booking.bookingUserId))!.key
   const document = state.request ?? state.listing!
   const label = agreement.label.toLowerCase()
   // A document sent or replaced after the signer opened theirs is not the one they read.

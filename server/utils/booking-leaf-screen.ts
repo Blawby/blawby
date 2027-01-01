@@ -76,7 +76,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   // What a later check-out added is read beside the stay: its home and the nights the address names, [from, to).
   const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
-  const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
+  const rent = ['payment', 'dates', 'agreement', 'agreement-start'].includes(leaf) ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
     ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
   return bookingPane(event, slug, bookingId, async ({ read, guidesLease, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
     added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined, guidesLease),
@@ -327,8 +327,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         { key: 'rent_due_day', label: t('rent_due_day'), kind: 'number', value: settings.rent_due_day ? String(settings.rent_due_day) : '', min: 1, max: 31 },
         { key: 'rent_full_installments', label: t('rent_full_installments'), kind: 'toggle', value: String(Boolean(schedule)) },
         { key: 'rent_ongoing', label: t('rent_month_to_month'), kind: 'toggle', value: String(schedule?.last_due_on === null), visible_when: [contractual] },
-        { key: 'rent_first_due_on', label: t('rent_first_full_due_date'), kind: 'date', value: schedule?.first_due_on ?? '', visible_when: [contractual] },
-        { key: 'rent_last_due_on', label: t('rent_last_full_due_date'), kind: 'date', value: schedule?.last_due_on ?? '', visible_when: [contractual, fixed] },
+        { key: 'rent_first_due_on', label: t('rent_first_full_due_date'), kind: 'date', value: schedule?.first_due_on ?? '', today: localDateAt(new Date(), timezone), visible_when: [contractual] },
+        { key: 'rent_last_due_on', label: t('rent_last_full_due_date'), kind: 'date', value: schedule?.last_due_on ?? '', today: localDateAt(new Date(), timezone), visible_when: [contractual, fixed] },
         { key: 'rent_second_due_day', label: t('rent_second_due_day'), kind: 'number', value: schedule?.second_due_day ? String(schedule.second_due_day) : '',
           min: 2, max: 31, optional: true, omit_empty: true, visible_when: [contractual] },
         { key: 'rent_second_amount_minor', label: t('rent_second_amount'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency),
@@ -446,7 +446,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
   if (leaf === 'agreement' || leaf === 'agreement-start') {
     const agreement = 'agreement' in record ? record.agreement : undefined
     const conversation = 'conversation_id' in record ? record.conversation_id : null
-    if (guidesLease && (!agreement || leaf === 'agreement-start')) return leaseEntryDocument(links, t, leaf === 'agreement-start')
+    if (guidesLease && (!agreement || leaf === 'agreement-start')) return leaseEntryDocument(links, t, leaf === 'agreement-start', rentSettings(rentData).lease_setup?.document?.intent)
     if (leaf === 'agreement-start') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     if (!agreement || typeof conversation !== 'string') throw notFound(t('this_booking_has_no_agreement_you_can_manage'))
     const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`

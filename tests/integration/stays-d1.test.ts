@@ -28,7 +28,7 @@ import { leaseMoveIn, leaseSetupCompletion, readLeaseSetup, saveLeaseSetup } fro
 import { PDFDocument } from 'pdf-lib'
 import { stayItinerary } from '../../server/utils/booking-detail-screen.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { applyChannelBooking, setStayUnit, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, stayAccessFor, importStayNights, moveStay, stayMoveOptionsFrom, stayMoveOptionsQuery, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, type StayQuote, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { deleteSeasonalRule, saveSeasonalRule } from '../../server/domain/seasonal-rules.ts'
 import { closeTask, createTask, listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
@@ -858,7 +858,9 @@ test('lease setup keeps packet page order, calendar days, signers and move-in co
     assert.equal(agreement?.status, 'signing')
     assert.equal(agreement.viewer_signer_key, `email:${coOwnerEmail}`)
     const signerOnly = await readBookingAgreement(env, conversation, { userId: OUTSIDER, verifiedEmail: coOwnerEmail, canManage: false, guest: false }, coOwner)
-    assert.equal(signerOnly.agreement?.viewer_signer_key, `email:${coOwnerEmail}`)
+    // Without managing the booking, a signer reads the others by name and not by email address.
+    assert.ok(signerOnly.agreement?.viewer_signer_key)
+    assert.equal(JSON.stringify(signerOnly.agreement).includes(guest.guest_email), false)
     const invites = await db.prepare('SELECT email FROM conversation_guest_invites WHERE conversation_id = ? ORDER BY email').bind(conversation.id).all<{ email: string }>()
     assert.deepEqual(invites.results.map(row => row.email), selected.slice(0, 2).sort())
   } finally {
@@ -3747,12 +3749,39 @@ test('a long stay with rent in use keeps it: direct lease actions, locked wizard
     await sendAgreement(env, conversation, { userId: OWNER, name: 'Host' }, { file, signers,
       fields: signers.map((signer, index) => ({ signer_key: signer.key, kind: 'signature' as const, page: 1, x: 0.1, y: 0.1 + index * 0.15, width: 0.2, height: 0.05 })) })
 
-    await assert.rejects(save('term', { ...term, check_out_date: addLocalDays(before.check_out_date, 5) }), { status: 409 })
-    await assert.rejects(setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 9000, version), { status: 409 })
+    // Every write to what the lease states is refused by the write itself: the stay edit, the move, the deposit and the setup's own steps.
+    const locked = code('LEASE_LOCKED')
+    const other = await home(db, env, { name: 'Annex', location: 'cabin-site' })
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version, monthly_rate_minor: 250_000 }, 'en'), locked)
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version, check_out_date: addLocalDays(before.check_out_date, 5) }, 'en'), locked)
+    await assert.rejects(moveStay(db, env, manager, stay.id, { version, product_id: other.id }, 'en'), locked)
+    await assert.rejects(setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 9000), locked)
+    await assert.rejects(setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 9000, version), locked)
+    await assert.rejects(save('term', { ...term, check_out_date: addLocalDays(before.check_out_date, 5) }), locked)
+    await assert.rejects(save('move-in', { move_in_fees: [{ note: 'Late fee', amount_minor: 100 }] }), locked)
     await save('term', term)
+    // A note on the stay is not a term of the lease, and neither is the same deposit saved again.
+    version = (await updateStay(db, env, manager, stay.id, { version, private_notes: 'Keys at the desk' }, 'en')).version
+    await setBookingDeposit(db, env, { organizationId: ORG, actorId: OWNER }, stay.id, 4000)
     const out = await getStay(db, manager, stay.id)
-    assert.deepEqual([out.check_out_date, (await readBookingDeposit(db, ORG, stay.id))?.required_minor], [before.check_out_date, 4000])
+    assert.deepEqual([out.check_out_date, out.monthly_rate_minor, out.product_id, (await readBookingDeposit(db, ORG, stay.id))?.required_minor],
+      [before.check_out_date, before.monthly_rate_minor, loft.id, 4000])
     version = out.version
+
+    // Who runs the setup follows the member's role as Better Auth holds it.
+    const accessAs = async (role: string) => {
+      await db.prepare('UPDATE member SET role = ? WHERE organizationId = ? AND userId = ?').bind(role, ORG, OUTSIDER).run()
+      const joined = await resolveOrganizationMembership(env, { userId: OUTSIDER, organizationId: ORG })
+      assert.ok(joined)
+      return stayAccessFor(memberAccessPrincipal(joined, { env }))
+    }
+    const rerun = { step: 'term', ...term }
+    await saveLeaseSetup(db, env, await accessAs('admin'), stay.id, { ...rerun, version })
+    version = (await getStay(db, manager, stay.id)).version
+    for (const role of ['property_manager', 'host']) {
+      await assert.rejects(saveLeaseSetup(db, env, await accessAs(role), stay.id, { ...rerun, version }), code('STAY_ROLE_REQUIRED'))
+    }
+    await db.prepare("UPDATE member SET role = 'member' WHERE organizationId = ? AND userId = ?").bind(ORG, OUTSIDER).run()
 
     // The co-owner is emailed no seat in the tenant's conversation, and still reads and signs the lease.
     const invited = await db.prepare('SELECT email FROM conversation_guest_invites WHERE conversation_id = ?').bind(conversation.id).all<{ email: string }>()

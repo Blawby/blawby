@@ -2,6 +2,7 @@ import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { rentScheduleSchema } from '~/shared/stay-installments'
 import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
 
@@ -51,6 +52,27 @@ export const leaseOutSql = (conversation: string) => `EXISTS (SELECT 1 FROM mess
   AND ((sent.event_name IN ('agreement.sent', 'agreement.stored') AND NOT EXISTS (SELECT 1 FROM messages withdrawn WHERE withdrawn.conversation_id = sent.conversation_id
     AND withdrawn.event_name = 'agreement.cancelled' AND json_extract(withdrawn.payload_json, '$.request_id') = sent.id))
     OR (sent.event_name = 'agreement.signed' AND json_extract(sent.payload_json, '$.request_id') IS NULL)))`
+
+/**
+ * The statement a write to a lease's stated terms puts first in its batch: on a stay of lease length whose lease is out or signed, it fails the
+ * whole batch, so no send or signature can land between the check and the write. `changes` narrows it to a write that would change something.
+ */
+export function leaseTermsGuard(organizationId: string, bookingId: string, changes: { sql: string; params: unknown[] } = { sql: '1', params: [] }): BatchQuery {
+  return {
+    query: `SELECT json_extract('{}', CASE WHEN EXISTS (SELECT 1 FROM bookings JOIN conversations c ON c.organization_id = bookings.organization_id AND c.booking_id = bookings.id AND c.kind = 'booking'
+      WHERE bookings.organization_id = ? AND bookings.id = ? AND julianday(date(bookings.ends_at)) - julianday(date(bookings.starts_at)) >= ${LONG_TERM_STAY_NIGHTS}
+        AND (${changes.sql}) AND ${leaseOutSql('c.id')}) THEN 'LEASE_TERMS_LOCKED' ELSE '$' END)`,
+    params: [organizationId, bookingId, ...changes.params],
+  }
+}
+
+export const LEASE_TERMS_LOCKED_MESSAGE = 'This lease is out for signature or signed, so its term, rent, deposit and fees can’t be changed.'
+export const leaseTermsLocked = () => new HTTPError({ statusCode: 409, message: LEASE_TERMS_LOCKED_MESSAGE, data: { code: 'LEASE_LOCKED' } })
+/** For a guarded batch's `.catch`: the guard's failure as what the host reads; anything else as it was. */
+export function refuseLockedLease(error: unknown): never {
+  if (error instanceof Error && error.message.includes('LEASE_TERMS_LOCKED')) throw leaseTermsLocked()
+  throw error
+}
 
 export function rentSettings(value: string | null): RentSettings {
   return value === null ? {} : rentSettingsSchema.parse(JSON.parse(value))

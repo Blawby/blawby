@@ -24,11 +24,13 @@ export function leaseChoiceRows(t: Text, destination: (intent: 'send' | 'store')
   ]
 }
 
-export function leaseEntryDocument({ back, bookingChild }: ReturnType<typeof bookingLeafLinks>, t: Text, choose: boolean): CatalogScreenDocument {
+/** `draft` is the intent of the packet already uploaded or chosen: that choice goes back to its setup, with its file and answers. */
+export function leaseEntryDocument({ back, bookingChild }: ReturnType<typeof bookingLeafLinks>, t: Text, choose: boolean, draft?: 'send' | 'store'): CatalogScreenDocument {
+  const resume = bookingChild('agreement/setup/summary')
   return { title: t('add_a_lease'), presentation: dashboardPresentation, fields: [], back_to: choose ? bookingChild('agreement') : back,
-    ...(choose ? { rows: leaseChoiceRows(t, intent => bookingChild('agreement/prepare', { phase: 'document', intent })) }
+    ...(choose ? { rows: leaseChoiceRows(t, intent => intent === draft ? resume : bookingChild('agreement/prepare', { phase: 'document', intent })) }
       // Sending or storing a lease stays one step from the stay; the guided setup is for writing one up.
-      : { lead: t('no_lease_yet'), rows: leaseChoiceRows(t, intent => bookingChild('agreement/prepare', intent === 'store' ? { intent } : {})),
+      : { lead: t('no_lease_yet'), rows: leaseChoiceRows(t, intent => intent === draft ? resume : bookingChild('agreement/prepare', intent === 'store' ? { intent } : {})),
           pinned_action: { id: 'add', label: t('add_a_lease'), to: bookingChild('agreement/start') } }) }
 }
 
@@ -99,24 +101,28 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
     key, label: t(label), kind: 'records', value: JSON.stringify(value), optional: true,
     records: { columns, item_label: t('lease_item_number', { value_1: '{value_1}' }), remove_label: t('remove'), add_label: t(addLabel) },
   })
+  // The document the stay carries now says why its terms stand: out for signature, signed by everyone, or a stored signed copy.
+  const status = 'agreement' in read.booking ? read.booking.agreement?.status : undefined
+  const outReason = status === 'signed' ? 'lease_locked_signed' : status === 'stored' ? 'lease_locked_stored' : 'lease_locked_signing'
   // A term that is out in a lease, or rent that is already in use, is shown and passed; its change path is elsewhere.
-  if ((facts.out && (id === 'term' || id === 'rent' || id === 'deposit')) || (facts.rent_locked && id === 'rent')) {
+  if ((facts.out && (id === 'term' || id === 'rent' || id === 'deposit' || id === 'move-in')) || (facts.rent_locked && id === 'rent')) {
     const shown: Record<string, CatalogRow[]> = {
       term: [{ id: 'start', label: t('lease_start_date'), value: date(facts.check_in_date) },
         { id: 'end', label: t('lease_end_date'), value: facts.month_to_month ? t('lease_month_to_month') : date(facts.check_out_date) }],
       rent: [...(facts.monthly_rate_minor === null ? [] : [{ id: 'rate', label: t('lease_monthly_rent'), value: money(facts.monthly_rate_minor) }]),
         ...(facts.rent_due_day ? [{ id: 'due', label: t('lease_rent_due_day'), value: String(facts.rent_due_day) }] : [])],
       deposit: [{ id: 'deposit', label: t('lease_security_deposit'), value: money(moveIn.deposit_minor) }],
+      'move-in': moveIn.fees.map((fee, position) => ({ id: `fee-${position}`, label: fee.note, value: money(fee.amount_minor) })),
     }
     const change: CatalogRow = facts.out ? { id: 'change', label: agreementLabel('stay', true, locale), icon: 'i-lucide-file-text', to: bookingChild('agreement') }
       : { id: 'change', label: t('lease_change_rent'), icon: 'i-lucide-pencil', to: bookingChild('payment', { rent_action: 'terms' }) }
-    return { ...common, title, back_to: back, lead: t(facts.out ? 'lease_locked_signing' : 'lease_locked_rent'), rows: [...shown[id]!, change],
+    return { ...common, title, back_to: back, lead: t(facts.out ? outReason : 'lease_locked_rent'), rows: [...shown[id]!, change],
       pinned_action: { id: 'continue', label: next, to: onward } }
   }
   const fields: CatalogField[] = []
   const preview: CatalogRow[] = []
   // Correcting who signs a lease that is already out does not change the document already sent.
-  let lead: string | undefined = facts.out && (id === 'tenants' || id === 'host') ? t('lease_change_signers') : undefined
+  let lead: string | undefined = facts.out && (id === 'tenants' || id === 'host') && status === 'signing' ? t('lease_change_signers') : undefined
   switch (id) {
     case 'term':
       fields.push({ key: 'term', label: title, hide_label: true, kind: 'radio', value: setup.term ?? (facts.rent_schedule?.last_due_on === null ? 'monthly' : 'fixed'), choices: [

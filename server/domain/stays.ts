@@ -1,5 +1,5 @@
 import { homeListingChannelsSql, listingStatus, PUBLIC_STAY_SQL, type ListingStatus } from '~/server/integrations/channex/listing-status'
-import { rentSettings } from '~/server/domain/rent-settings'
+import { rentSettings, leaseTermsGuard, refuseLockedLease } from '~/server/domain/rent-settings'
 import { isLodgingConfirmationMode, stayConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { searchFieldsMatchSql } from '~/server/domain/search'
 import { stayTurnoverSql } from '~/server/domain/turnover-checklists'
@@ -3658,7 +3658,14 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   // Another name is another tenant. A new email is the same one: what they were already sent stays payable.
   const rentChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
     || before.guest_name !== fields.guest_name
+  // What a lease states: its dates, its rent, and the setup's term answer and move-in fees.
+  const leaseTermsChanged = dueChanged || scheduleChanged || nightsChanged || before.total_minor !== fields.total_minor || before.monthly_rate_minor !== fields.monthly_rate_minor
+    || (setupChanged && ((settings.lease_setup?.term !== undefined && lease!.setup!.term !== settings.lease_setup.term)
+      || JSON.stringify(lease!.setup!.move_in_fees) !== JSON.stringify(settings.lease_setup?.move_in_fees)))
+  const guard = leaseTermsChanged ? [leaseTermsGuard(access.organizationId, stayId)] : []
   if (rentChanged) {
+    // The batch's guard refuses the write itself; this only keeps a refused edit from first withdrawing what the guest was asked to pay.
+    if (guard.length && (settings.autopay || currentRow!.open_rent_invoice)) await executeBatch(db, guard, { operation: 'Check the lease before closing rent requests' }).catch(refuseLockedLease)
     if (settings.autopay?.activated_at || settings.autopay?.stopping_at) {
       fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
     }
@@ -3686,6 +3693,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeTurnoverBatch(db, [
+      ...guard,
       ...(rentChanged ? [rentInvoicesClosed(access.organizationId, stayId, null)] : []),
       {
         query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?,
@@ -3714,12 +3722,14 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   } catch (error) {
     if (receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))) fail(409, 'PAYMENT_CHANGED', 'A payment on this stay changed while it was being edited. Reload the stay and try again.', 'version')
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, current.product_id, fields.check_in_date, fields.check_out_date, stayId)
-    throw error
+    refuseLockedLease(error)
   }
-  if (!versionChanged(rentChanged ? results.slice(1) : results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
+  // Where the booking's own update is in the batch, after the guard and the closing of rent invoices.
+  const written = guard.length + (rentChanged ? 1 : 0)
+  if (!versionChanged(results.slice(written))) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
   const stay = stayDetailFrom(access, results.at(-1)?.results[0])
   // The removals are the second statement of `revoke`, which follows the update, its event and the contact.
-  const removed = revoke.length ? results[(rentChanged ? 1 : 0) + 4]!.results as { user_id: string; conversation_id: string }[] : []
+  const removed = revoke.length ? results[written + 4]!.results as { user_id: string; conversation_id: string }[] : []
   try {
     for (const seat of removed) await publishDashboardInvalidation(env, { type: 'CONVERSATION_LEAVE', conversation_id: seat.conversation_id,
       organization_id: access.organizationId, user_id: seat.user_id, event_id: crypto.randomUUID(), occurred_at: now })
@@ -3886,6 +3896,8 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
     const movable = `organization_id = ? AND id = ? AND product_id = ? AND version = ? AND status <> 'cancelled' AND product_session_id IS NULL`
     const movableParams = [access.organizationId, stayId, from.product_id, current.version]
     results = await executeTurnoverBatch(db, [
+      // A lease names the home, so a stay whose lease is out stays where the lease says.
+      leaseTermsGuard(access.organizationId, stayId),
       {
         query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, location_id = ?, timezone = ?, starts_at = ?, ends_at = ?, booked_product_id = ?, version = ?, updated_at = ? WHERE ${movable} RETURNING id`,
         params: [to.product_id, to.variant_id, to.location_id, to.timezone, window.starts_at, window.ends_at, booked, next, now, ...movableParams],
@@ -3922,9 +3934,9 @@ export async function moveStay(db: DbClient, env: StayMutationEnv, inputAccess: 
       const [latest] = stayMoveOptionsFrom(await queryAll(db, options.query, options.params))
       fail(409, 'STAY_MOVE_NIGHTS_TAKEN', (latest && stayMoveRefusal(latest, locale)) ?? platformText(locale, 'cms.value_1_is_not_free_for_every_night_of_this_stay', { value_1: to.internal_name }), 'product_id')
     }
-    throw error
+    refuseLockedLease(error)
   }
-  if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', platformText(locale, 'cms.this_stay_changed_since_you_opened_it'), 'version')
+  if (!versionChanged(results.slice(1))) fail(409, 'STAY_VERSION_CONFLICT', platformText(locale, 'cms.this_stay_changed_since_you_opened_it'), 'version')
   const stay = stayDetailFrom(targetAccess, results.at(-1)?.results[0])
   try {
     await publishStayChange(env, access.organizationId, stay, dates.length ? [[dates[0]!, occupiedCheckout]] : [], true, changedTaskIds(results), false, undefined,

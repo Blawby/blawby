@@ -439,6 +439,13 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
+  function onScroll(event: Parameters<NonNullable<React.ComponentProps<typeof FieldScroll>['onScroll']>>[0]) {
+    // The web ScrollView can report its reset after React has detached the departing viewport.
+    const view = scroll.current
+    if (!view || Platform.OS === 'web' && !(view.getScrollableNode() as unknown as HTMLElement | null)?.isConnected) return
+    offset.current = event.nativeEvent.contentOffset.y
+    scrolled.set(path, offset.current)
+  }
   const pull = usePull(refresh, ink?.secondary)
   const formEndpoint = dialog?.document?.endpoint
   const [formOpened, setFormOpened] = useState(false)
@@ -464,7 +471,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   const column = <>
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; scrolled.set(path, offset.current) }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onLayout={restoreScroll} onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={onScroll} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onLayout={restoreScroll} onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
         {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
         <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

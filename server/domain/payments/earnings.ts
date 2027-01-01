@@ -404,7 +404,7 @@ export function paymentDestinationQuery(organization: string | { sql: string }, 
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')} AS id`, driveFromIds: true } })
   return { query: `SELECT b.id AS booking_id, b.product_id, b.party_size + COALESCE(b.infants, 0) AS party_size, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
       (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount, ${refundableSql('p')} AS refundable_minor, json_extract(p.price_snapshot_json, '$.request.covers') AS covers_json,
-      (SELECT json_group_array(refund_id) FROM offline_payments WHERE payment_id = p.id AND refund_id IS NOT NULL) AS deposit_refunds_json,
+      (SELECT json_group_object(refund_id, -amount_minor) FROM offline_payments WHERE payment_id = p.id AND refund_id IS NOT NULL) AS deposit_refunds_json,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...pictures.params ?? [], ...(typeof organization === 'string' ? [organization] : []), paymentId] }
@@ -418,7 +418,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
 export type PaymentDestinationRow = PaidFor & { party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number
   /** What a refund can still take of it, the deposit in it left out. */
   refundable_minor: number
-  /** The lines of the request it paid, and the refunds that returned its deposit. */
+  /** The lines of the request it paid, and what each refund returned of its deposit. */
   covers_json: string | null; deposit_refunds_json: string }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */

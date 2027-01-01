@@ -597,8 +597,10 @@ export function moneyRequested(row: UnpaidRow, now = new Date()): MoneyRequested
   const amount = row.money_request_open_minor ?? (waits ? autopay.requested_minor! : null)
   if (amount === null) return null
   const lines = open?.covers ?? autopay?.requested_covers ?? []
+  // What is left of move-in costs once their deposit was received another way is still charged when the stay starts.
+  const movesIn = [...lines, ...(open?.authorized && autopay?.requested_covers || [])].some(line => line.kind === 'deposit')
   const sentOn = localDateAt(new Date(sent), row.timezone)
-  return { amount_minor: amount, sent_at: sent, lines, due_on: lines.some(line => line.kind === 'deposit') ? moveInDueOn(bookingDay(row.starts_at, row.timezone), sentOn) : sentOn,
+  return { amount_minor: amount, sent_at: sent, lines, due_on: movesIn ? moveInDueOn(bookingDay(row.starts_at, row.timezone), sentOn) : sentOn,
     state: open?.failed_at ? 'failed' : open?.authorized ? 'scheduled' : 'sent' }
 }
 

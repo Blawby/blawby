@@ -49,6 +49,8 @@ type RentSnapshot = { invoice_id: string; installment: { period_start: string | 
 type RentInvoiceInput = { organizationId: string; bookingId: string; allowFuture?: boolean }
   & ({ periodStart: string } | { periodStart: null; request: {
     amountMinor: number; covers: Covered; key?: string
+    /** What is left of move-in costs once their deposit was received another way: due the day the stay starts all the same. */
+    movesIn?: boolean
     /** The stay as the amount was checked against it: any change to it since stops the write. */
     read?: { booking: RentBooking; stay: StayMoneyFacts }
     /** Writes the request with the message that carries its page. */
@@ -62,11 +64,12 @@ const longDate = (day: string) => formatCalendarDate(day, 'en', { month: 'long',
 const coveredMonths = (covers: Covered) => JSON.stringify(covers.flatMap(due => due.kind === 'fee' ? [] : [due.kind === 'deposit' ? 'deposit' : due.period_start ?? MONEY_REQUEST]))
 /** What the business keeps of a deposit from the day it is paid, which the tenant reads before paying. */
 const nonrefundableNote = (terms: number | null, received: number, currency: CurrencyCode) => (terms ?? 0) > received ? `${formatMinorAmount(terms! - received, currency, 'en')} is nonrefundable` : null
-/** A request's lines with its deposit as it stands now: what is still owed of it, under its present terms. */
-async function withDepositNow(db: DbClient, organizationId: string, bookingId: string, currency: CurrencyCode, covers: Covered): Promise<Covered> {
-  if (!coversDeposit(covers)) return covers
-  const now = (await queryFirst<{ owed: number; terms: number | null; received: number }>(db, `SELECT MAX(0, coalesce(b.deposit_minor,0) - ${depositReceivedSql('b.organization_id', 'b.id')}) AS owed, b.deposit_nonrefundable_minor AS terms,
-    ${depositReceivedSql('b.organization_id', 'b.id')} AS received FROM bookings b WHERE b.organization_id=? AND b.id=?`, [organizationId, bookingId]))!
+type DepositNow = { organization_id: string; owed: number; terms: number | null; received: number }
+/** What is still owed of a booking's deposit, and its present terms. */
+const depositNowQuery = (bookingId: string): BatchQuery => ({ query: `SELECT b.organization_id, MAX(0, coalesce(b.deposit_minor,0) - ${depositReceivedSql('b.organization_id', 'b.id')}) AS owed, b.deposit_nonrefundable_minor AS terms,
+  ${depositReceivedSql('b.organization_id', 'b.id')} AS received FROM bookings b WHERE b.id=?`, params: [bookingId] })
+/** A request's lines with its deposit as it stands now. */
+function withDepositNow(covers: Covered, now: DepositNow, currency: CurrencyCode): Covered {
   return covers.flatMap(line => line.kind !== 'deposit' ? [line] : now.owed ? [{ ...line, amount_minor: Math.min(line.amount_minor!, now.owed), note: nonrefundableNote(now.terms, now.received, currency) }] : [])
 }
 const coversDeposit = (covers: Covered) => covers.some(due => due.kind === 'deposit')
@@ -90,12 +93,12 @@ export async function openStayRentInvoice(db: DbClient, env: CloudflareEnv, inpu
 export const MONEY_REQUEST = ''
 
 /** The stay as a request for `amountMinor` collects it: one amount for no one month, payable today, or with the deposit in it from the day the stay starts. */
-async function requestState(db: DbClient, organizationId: string, bookingId: string, now: Date, { amountMinor, covers, read }: { amountMinor: number; covers: Covered; read?: { booking: RentBooking; stay: StayMoneyFacts } }) {
+async function requestState(db: DbClient, organizationId: string, bookingId: string, now: Date, { amountMinor, covers, movesIn, read }: { amountMinor: number; covers: Covered; movesIn?: boolean; read?: { booking: RentBooking; stay: StayMoneyFacts } }) {
   const [booking, stay] = read ? [read.booking, read.stay] : await Promise.all([rentBooking(db, organizationId, bookingId), readStayMoney(db, organizationId, bookingId)])
   if (!booking || !stay || stay.status !== 'confirmed' || isChannelManagedStay(stay) || stay.installments_json !== null) return null
   const today = localDateAt(now, stay.timezone)
   return { booking, stay, money: stayMoney(stay, stay, now), settings: rentSettings(booking.rent_settings_json),
-    periods: [{ period_start: null, period_end: null, amount_minor: amountMinor, paid_minor: 0, due_on: coversDeposit(covers) ? moveInDueOn(stay.check_in_date, today) : today }] }
+    periods: [{ period_start: null, period_end: null, amount_minor: amountMinor, paid_minor: 0, due_on: movesIn || coversDeposit(covers) ? moveInDueOn(stay.check_in_date, today) : today }] }
 }
 
 /**
@@ -1040,19 +1043,21 @@ export interface RentRequestPage {
 
 /** What the tenant reads at the page they were sent: what is asked for, line by line, and where it stands. A request another took the place of says only that. */
 export async function readRentRequestPage(db: DbClient, env: CloudflareEnv, bookingId: string, sessionId: string): Promise<RentRequestPage | { status: 'replaced' }> {
-  const found = await queryFirst<{ organization_id: string }>(db, 'SELECT organization_id FROM bookings WHERE id=?', [bookingId])
-  const state = found && await rentState(db, found.organization_id, bookingId)
+  const [deposits, payments] = await executeBatch(db, [depositNowQuery(bookingId), { query: `SELECT * FROM payments WHERE organization_id=(SELECT organization_id FROM bookings WHERE id=?) AND subject_type='booking' AND subject_id=?
+    AND json_extract(price_snapshot_json,'$.autopay_session_id')=? AND json_type(price_snapshot_json,'$.request') IS NOT NULL ORDER BY created_at DESC LIMIT 1`, params: [bookingId, bookingId, sessionId] }], { operation: 'Read a payment request' })
+  const deposit = deposits!.results[0] as DepositNow | undefined, payment = payments!.results[0] as Payment | undefined
+  const state = deposit && await rentState(db, deposit.organization_id, bookingId)
   const autopay = state?.settings.autopay
   if (!state || !autopay || autopay.session_id !== sessionId) return { status: 'replaced' }
-  const { booking, stay, periods } = state
-  const payment = await queryFirst<Payment>(db, `SELECT * FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND json_extract(price_snapshot_json,'$.autopay_session_id')=?
-    AND json_type(price_snapshot_json,'$.request') IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [found.organization_id, bookingId, sessionId])
+  const { booking, stay } = state
   const snapshot = payment && JSON.parse(payment.price_snapshot_json) as RentSnapshot & { request_failed_at?: string }
-  const covers = snapshot?.request?.covers ?? await withDepositNow(db, found.organization_id, bookingId, stay.currency, autopay.requested_covers ?? [])
-  const today = localDateAt(new Date(), stay.timezone)
-  const dueOn = coversDeposit(covers) ? moveInDueOn(stay.check_in_date, today) : today
-  const asked = new Set(covers.map(line => line.period_start))
-  const next = periods.find(period => period.period_start >= autopay.period_start && !asked.has(period.period_start) && period.amount_minor > period.paid_minor)
+  const covers = snapshot?.request?.covers ?? withDepositNow(autopay.requested_covers ?? [], deposit, stay.currency)
+  const now = new Date(), today = localDateAt(now, stay.timezone)
+  const dueOn = coversDeposit(autopay.requested_covers ?? []) ? moveInDueOn(stay.check_in_date, today) : today
+  const total = payment?.amount ?? (covers.every(line => line.amount_minor) ? covers.reduce((sum, line) => sum + line.amount_minor!, 0) : autopay.requested_minor ?? 0)
+  // What the rent asked for here leaves of each month, which is what is charged next.
+  const rentMinor = payment?.captured_amount ? 0 : total - covers.reduce((sum, line) => sum + (line.kind === 'rent' ? 0 : line.amount_minor ?? 0), 0)
+  const next = moneyWithRequest(stay, stay, rentMinor, now).installments?.find(period => period.period_start >= autopay.period_start && period.amount_minor > period.paid_minor && rentChargedAt(period.due_on, stay.timezone) > now.getTime())
   const stripe = paymentsStripe(env, autopay.livemode), account = { stripeAccount: autopay.stripe_account_id }
   const where = async (): Promise<Pick<RentRequestPage, 'status' | 'pay_url'>> => {
     if (payment?.captured_amount) return { status: 'paid', pay_url: null }
@@ -1063,9 +1068,9 @@ export async function readRentRequestPage(db: DbClient, env: CloudflareEnv, book
     return session.status === 'open' ? { status: 'open', pay_url: session.url } : { status: session.status === 'expired' ? 'expired' : covers.length ? dueOn > today ? 'scheduled' : 'processing' : 'saved', pay_url: null }
   }
   return { ...await where(), organization_name: booking.organization_name, home_name: booking.home_name, currency: stay.currency, due_on: dueOn,
-    total_minor: payment?.amount ?? (covers.every(line => line.amount_minor) ? covers.reduce((sum, line) => sum + line.amount_minor!, 0) : autopay.requested_minor ?? 0),
+    total_minor: total,
     lines: covers.map(({ label, amount_minor, note }) => ({ label, amount_minor: amount_minor ?? null, note })),
-    rent: next ? { amount_minor: next.amount_minor, starts_on: next.due_on } : null }
+    rent: next ? { amount_minor: next.amount_minor - next.paid_minor, starts_on: next.due_on } : null }
 }
 
 /** Only Stripe's signed completion can authorize future charges. The hosted return page is informational. */
@@ -1088,19 +1093,21 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
   if (intent.status !== 'succeeded' || !customer || customer !== sessionCustomer || !paymentMethod) throw new Error('Stripe has not authorized this tenant payment method')
   // The first activation also collects the money requested with it, less what was received toward the same things since; later months it pays toward are scheduled once it is paid.
   // Move-in costs wait for the day the stay starts, so until it has come a change to what is owed is charged as it then stands.
+  // After it, one that is still unpaid and was closed by such a change is made again, unless the business has asked for money another way since.
   const now = new Date()
   const asked = enrollment.requested_covers ?? []
-  const waiting = coversDeposit(asked) && rentChargedAt(state.stay.check_in_date, state.stay.timezone) > now.getTime()
-  const collected = await queryFirst(db, `SELECT 1 FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>0
-    AND json_extract(price_snapshot_json,'$.autopay_session_id')=? AND json_type(price_snapshot_json,'$.request') IS NOT NULL`, [organizationId, bookingId, session.id])
-  const collects = !collected && (!enrollment.activated_at || waiting)
+  const movesIn = coversDeposit(asked), startsAt = rentChargedAt(state.stay.check_in_date, state.stay.timezone)
+  const askedSince = movesIn && enrollment.activated_at && startsAt <= now.getTime() ? new Date(Math.max(startsAt, Date.parse(enrollment.activated_at))).toISOString() : null
+  const made = await queryFirst(db, `SELECT 1 FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND json_type(price_snapshot_json,'$.request') IS NOT NULL
+    AND (json_extract(price_snapshot_json,'$.autopay_session_id')=? AND (captured_amount>0 OR ? IS NOT NULL) OR created_at>=?)`, [organizationId, bookingId, session.id, askedSince, askedSince])
+  const collects = !made && (!enrollment.activated_at || movesIn)
   const covered = new Set(asked.flatMap(entry => entry.kind === 'rent' ? [entry.period_start] : []))
   const stillOwed = stayDues(state.stay, state.money).reduce((sum, entry) => sum + (covered.has(entry.period_start) ? entry.owed_minor : 0), 0)
   const rest = asked.filter(entry => entry.kind !== 'rent')
   const askedRent = (enrollment.requested_minor ?? 0) - rest.reduce((sum, entry) => sum + (entry.amount_minor ?? 0), 0)
   // A rest too small for Stripe to charge stays owed.
   const rentMinor = collects ? chargeableMinor(askedRent - Math.max(0, (enrollment.requested_owed_minor ?? 0) - stillOwed), state.stay.currency) : 0
-  const collecting: Covered = !collects ? [] : [...rentLines({ ...state.stay }, rentMinor, now).covers, ...await withDepositNow(db, organizationId, bookingId, state.stay.currency, rest)]
+  const collecting: Covered = !collects ? [] : [...rentLines({ ...state.stay }, rentMinor, now).covers, ...movesIn ? withDepositNow(rest, (await queryFirst<DepositNow>(db, depositNowQuery(bookingId).query, [bookingId]))!, state.stay.currency) : rest]
   const requestMinor = collecting.reduce((sum, entry) => sum + entry.amount_minor!, 0)
   const requested = new Map(moneyWithRequest(state.stay, state.stay, rentMinor).installments?.map(period => [period.period_start, period.paid_minor]))
   const due = state.periods.filter(period => period.period_start >= enrollment.period_start && rentChargedAt(period.due_on, state.stay.timezone) > Date.now()
@@ -1117,7 +1124,7 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
     throw new Error('The future rent differs from the amount or schedule the tenant authorized')
   }
   const authorization = { sessionId: session.id, customer, paymentMethod, stripeAccount }
-  if (requestMinor) await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { amountMinor: requestMinor, covers: collecting } },
+  if (requestMinor) await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { amountMinor: requestMinor, covers: collecting, movesIn } },
     { ...authorization, maxMinor: requestMinor, expectedMinor: requestMinor, expectedDate: '' })
   // The months being paid already wait for it: those the money requested with the authorization covers, and any the guest is paying through a link they had.
   const awaited = new Set<string | null>()

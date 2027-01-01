@@ -3,11 +3,12 @@ import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/serv
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
-import { depositRefundedSql, depositReturnSql, paidLinesSql } from '~/server/domain/payments/fee-treatment'
+import { depositRefundedSql, depositReturnSql, disputedSql, paidLinesSql } from '~/server/domain/payments/fee-treatment'
 import { closeDepositRequests, refreshRentAutopay } from '~/server/domain/payments/installments'
 import { requestRefundAuthorization, type FinancialPrincipal } from '~/server/domain/payments'
 import { rentBooking } from '~/server/domain/rent-settings'
-import { sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
+import { findMessageByDedupeKey } from '~/server/domain/conversations'
+import { operationDedupeKey, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { BLAWBY_PAYMENT, DEPOSIT_ENTRY_KINDS, DEPOSIT_METHODS, refundWindow, type BookingDeposit, type DepositEntry, type DepositEntryKind, type DepositMethod } from '~/shared/deposits'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -59,7 +60,8 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const left = before ? before.returned_minor + before.withheld_minor + before.returning_minor : 0
   const received = before ? before.held_minor + before.nonrefundable_minor + before.returned_minor + before.withheld_minor : 0
   if (received - Math.min(nonrefundable ?? 0, received) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
-  const closed = ((before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable) && await closeDepositRequests(db, env, actor.organizationId, bookingId)
+  const changes = (before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable
+  const closed = changes && await closeDepositRequests(db, env, actor.organizationId, bookingId)
   await executeBatch(db, [
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
         AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
@@ -70,7 +72,8 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   ], { operation: 'Set booking deposit' })
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor || (saved?.deposit_nonrefundable_minor ?? null) !== nonrefundable) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
-  if (closed) await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
+  // The same terms saved again finish a save whose closed request could not be made again.
+  if (closed || !changes) await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
   // Open dashboards read again what the booking owes.
   await publishBusinessInvalidation(env, actor.organizationId)
   return saved
@@ -197,7 +200,7 @@ export function depositPaymentsQuery(target: DepositTarget): BatchQuery {
     query: `SELECT p.id AS payment_id, json_extract(p.price_snapshot_json, '$.payment_method_type') AS method, p.created_at,
         ${paidLinesSql('p', 'deposit')} - ${depositRefundedSql('p')}
           - (SELECT COALESCE(SUM(r.amount), 0) FROM payment_refunds r WHERE r.payment_id = p.id AND ${depositReturnSql('r')} AND r.status IN ('queued', 'creating', 'pending', 'requires_action')) AS unreturned_minor,
-        EXISTS (SELECT 1 FROM payment_disputes d WHERE d.payment_id = p.id AND d.status NOT IN ('won', 'warning_closed')) AS disputed
+        ${disputedSql('p')} AS disputed
       FROM payments p
      WHERE p.subject_type = 'booking' AND p.subject_id = ${target.booking.sql} AND p.organization_id = ${target.organization.sql}
        AND p.id IN (SELECT payment_id FROM offline_payments WHERE organization_id = p.organization_id AND booking_id = p.subject_id AND purpose = 'deposit')
@@ -244,8 +247,11 @@ export async function sendDepositStatement(db: DbClient, env: CloudflareEnv, act
   if (deposit.held_minor > deposit.returning_minor || !deposit.entries.some(entry => entry.kind !== 'received') && !deposit.returning_minor && !deposit.nonrefundable_minor) refuse('DEPOSIT_STILL_HELD', 'Return the deposit or record what you kept first.')
   const state = `${deposit.returning_minor}:${deposit.entries.map(entry => entry.id).join(',')}`
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))), byte => byte.toString(16).padStart(2, '0')).join('')
-  const { outcome } = await sendScheduledGuestReply(db, { env, organizationId: actor.organizationId, threadId: booking.conversation_id, actorUserId: actor.actorId,
-    idempotencyKey: `deposit-statement:${bookingId}:${digest}`, body: [`Your deposit for ${booking.home_name}`, ...depositStatementLines(deposit)].join('\n') })
+  const idempotencyKey = `deposit-statement:${bookingId}:${digest}`
+  // Sent again by a colleague, it is the message already recorded, from who wrote it.
+  const recorded = await findMessageByDedupeKey(db, operationDedupeKey({ threadId: booking.conversation_id, idempotencyKey }))
+  const { outcome } = await sendScheduledGuestReply(db, { env, organizationId: actor.organizationId, threadId: booking.conversation_id, actorUserId: recorded?.author_user_id ?? actor.actorId,
+    idempotencyKey, body: [`Your deposit for ${booking.home_name}`, ...depositStatementLines(deposit)].join('\n') })
   if (!outcome.ok) throw new HTTPError({ statusCode: 502, message: 'The statement could not be sent to the guest.', data: outcome })
   return { statement_sent: true }
 }

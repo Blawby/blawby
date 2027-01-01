@@ -108,7 +108,7 @@ export async function recordPaymentPaid(db: DbClient, payment: Payment, intentId
   })
 }
 
-/** A refund that reached the buyer. Approval time is from the business's request to its approval. */
+/** A refund that reached the buyer, less what of it was their deposit. Approval time is from the business's request to its approval. */
 export async function recordPaymentRefunded(db: DbClient, payment: Payment, refund: { id: string; amount: number }, refundRowId: string) {
   const subject = await paymentSubject(db, payment)
   const origin = await queryFirst<{ idempotency_key: string; created_by: string | null; approval_seconds: number | null }>(db, `
@@ -125,7 +125,7 @@ export async function recordPaymentRefunded(db: DbClient, payment: Payment, refu
     actor: origin?.created_by ? { type: 'staff', id: origin.created_by } : null,
     properties: {
       member_id: subject.memberId,
-      full: refund.amount === payment.captured_amount,
+      full: refund.amount === payment.captured_amount - depositPart(JSON.parse(payment.price_snapshot_json)),
       with_cancellation: Boolean(origin && /^(rejected|cancelled):/.test(origin.idempotency_key)),
       approval_seconds: origin?.approval_seconds ?? null,
     },

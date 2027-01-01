@@ -84,18 +84,21 @@ export async function readBookingDeposit(db: DbClient, organizationId: string, b
 }
 
 /**
- * The nonrefundable part of what was received, kept as one ledger row of the
- * booking: it is written again by every write that changes the terms or what
- * was received, so it is always the terms' part, up to what came in.
+ * The nonrefundable part of what was received, kept as ledger rows of the
+ * booking: each receipt carries what it brought of the part, on its own day,
+ * the first received first. They are written again by every write that changes
+ * the terms or what was received, so together they are always the terms' part,
+ * up to what came in.
  */
 export function nonrefundablePartQueries(organizationId: string, bookingId: string): BatchQuery[] {
-  const id = `deposit-nonrefundable:${bookingId}`
   return [
-    { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND id = ?', params: [organizationId, id] },
+    { query: "DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND purpose = 'deposit_nonrefundable'", params: [organizationId, bookingId] },
     { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, idempotency_key, created_at, created_by)
-        SELECT ?, b.organization_id, b.id, MIN(b.deposit_nonrefundable_minor, SUM(r.amount_minor)), MIN(r.currency), 'other', MIN(r.paid_on), 'deposit_nonrefundable', ?, MIN(r.created_at), MIN(r.created_by)
-          FROM bookings b JOIN offline_payments r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.purpose = 'deposit' AND r.amount_minor > 0
-         WHERE b.organization_id = ? AND b.id = ? AND b.deposit_nonrefundable_minor > 0 GROUP BY b.id`, params: [id, id, organizationId, bookingId] },
+        SELECT 'deposit-nonrefundable:' || id, organization_id, booking_id, MIN(terms, through) - MIN(terms, through - amount_minor), currency, 'other', paid_on, 'deposit_nonrefundable', 'deposit-nonrefundable:' || id, created_at, created_by
+          FROM (SELECT r.*, b.deposit_nonrefundable_minor AS terms, SUM(r.amount_minor) OVER (ORDER BY r.paid_on, r.created_at, r.id) AS through
+            FROM bookings b JOIN offline_payments r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.purpose = 'deposit' AND r.amount_minor > 0
+           WHERE b.organization_id = ? AND b.id = ? AND b.deposit_nonrefundable_minor > 0)
+         WHERE through - amount_minor < terms`, params: [organizationId, bookingId] },
   ]
 }
 
@@ -109,14 +112,14 @@ export function depositPaidQueries(input: { organizationId: string; bookingId: s
   ]
 }
 
-/** What a refund returned of the deposit its payment carried, as Stripe now states the refund: nothing until it succeeds, and again nothing if it then fails. */
-export function depositReturnedQueries(input: { organizationId: string; bookingId: string; paymentId: string; refundId: string; amountMinor: number; currency: string; paidOn: string; actorId: string; note: string | null }): BatchQuery[] {
+/** What a refund returned of the deposit its payment carried, as Stripe now states the refund: nothing until it succeeds, and again nothing if it then fails. `share` is worked out as it is written; the last statement answers with it. */
+export function depositReturnedQueries(input: { organizationId: string; bookingId: string; paymentId: string; refundId: string; share: BatchQuery; currency: string; paidOn: string; actorId: string; note: string | null }): BatchQuery[] {
   const key = `deposit-returned:${input.refundId}`
   return [
     { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?', params: [input.organizationId, key] },
-    ...(input.amountMinor ? [{ query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_by)
-        VALUES (?, ?, ?, ?, ?, '${BLAWBY_PAYMENT}', ?, ?, 'deposit', ?, ?, ?, ?)`,
-    params: [`deposit-returned:${input.refundId}`, input.organizationId, input.bookingId, -input.amountMinor, input.currency, input.paidOn, input.note, input.paymentId, input.refundId, key, input.actorId] }] : []),
+    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_by)
+        SELECT ?, ?, ?, -share, ?, '${BLAWBY_PAYMENT}', ?, ?, 'deposit', ?, ?, ?, ? FROM (SELECT ${input.share.query} AS share) WHERE share > 0 RETURNING -amount_minor AS returned`,
+    params: [key, input.organizationId, input.bookingId, input.currency, input.paidOn, input.note, input.paymentId, input.refundId, key, input.actorId, ...input.share.params ?? []] },
   ]
 }
 

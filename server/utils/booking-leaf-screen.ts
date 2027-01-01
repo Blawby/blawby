@@ -587,9 +587,11 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         ...(returned ? [row('returned', t('returned'), `-${money(returned)}`)] : []),
         row('total', t('to_return'), money(amount)),
         { id: 'keep', group: 'statement', label: kinds.withheld.action, icon: kinds.withheld.icon, ...link('deposit/withheld') },
-        { id: 'path', group: 'path', label: refund ? refund.until ? t('deposit_return_refund_until', { amount: money(refund.amount_minor), date: formatTimestamp(refund.until, locale, timezone, { dateStyle: 'medium' }) }) : t('deposit_return_refund', { amount: money(refund.amount_minor) }) : t(barriers[barrier!]) },
+        { id: 'path', group: 'path', label: deposit.returning_minor ? t('deposit_return_on_its_way', { amount: money(deposit.returning_minor) }) : refund ? refund.until ? t('deposit_return_refund_until', { amount: money(refund.amount_minor), date: formatTimestamp(refund.until, locale, timezone, { dateStyle: 'medium' }) }) : t('deposit_return_refund', { amount: money(refund.amount_minor) }) : t(barriers[barrier!]) },
         ...(refund ? [{ id: 'other-way', group: 'path', label: t('record_money_returned_another_way'), ...link('deposit/returned') }] : [])]
       const extra = { rows, groups: [{ id: 'statement', label: '' }, { id: 'path', label: '' }], back_to: index }
+      // One refund at a time: the next is offered once Stripe has finished the one on its way.
+      if (refund && deposit.returning_minor) return { title: t('return_deposit'), presentation: dashboardPresentation, fields: [], ...extra }
       if (refund) return form(t('return_deposit'), [note], { kind: 'submit_request', path: `${path}/deposit/return?org=${org}`, method: 'POST', id_key: 'authorization_id', return_to: `/dashboard/${org}/earnings/refunds/approve?id={id}` }, { ...extra, save_label: t('next') })
       return form(t('return_deposit'), [
         { key: 'method', label: t('how'), kind: 'select', value: 'bank_transfer', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: methods[value] })) },

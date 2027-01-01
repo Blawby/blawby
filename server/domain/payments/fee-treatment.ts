@@ -63,3 +63,5 @@ export const refundableSql = (p: string) => `(${earnedSql(p)} - ${earnedRefunded
 /** The refund of a deposit is named by its key, as every refund is by what asked for it. */
 export const DEPOSIT_RETURN_KEY = 'deposit-return:'
 export const depositReturnSql = (refund: string) => `${refund}.idempotency_key LIKE '${DEPOSIT_RETURN_KEY}%'`
+/** A payment `p` (SQL) whose money the bank holds for a dispute, or took back with it, so Stripe refuses to refund it. */
+export const disputedSql = (p: string) => `EXISTS (SELECT 1 FROM payment_disputes d WHERE d.payment_id = ${p}.id AND d.status NOT IN ('won', 'warning_closed'))`

@@ -189,7 +189,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const [amountPaid, ...rest] = paymentRows(entry, locale, purchase.timezone)
     const covers = (booked.covers_json ? JSON.parse(booked.covers_json) as RequestedCover[] : []).filter(cover => cover.amount_minor)
     const depositMinor = covers.reduce((sum, cover) => sum + (cover.kind === 'deposit' ? cover.amount_minor! : 0), 0)
-    const depositRefunds = new Set(JSON.parse(booked.deposit_refunds_json) as string[])
+    const depositRefunds = JSON.parse(booked.deposit_refunds_json) as Record<string, number>
     const nights = (booked.nightly_json ? JSON.parse(booked.nightly_json) as Array<{ date: string; price_minor: number }> : [])
       .filter(night => !booked.period_start || night.date >= booked.period_start && night.date < booked.period_end!)
     const priced = nights.length ? stayNightlyGroups(nights.map(night => night.price_minor)).map((group, at) => line(`nights-${at}`,
@@ -201,8 +201,12 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     const made = payment.captured_amount && priced.length ? [...priced, ...(tax > 0 ? [line('tax', tx('payment.tax'), tax)] : []), ...(payment.surcharge_amount ? [line('surcharge', tx('payment.surcharge'), payment.surcharge_amount)] : [])] : []
     // Only a refund Stripe has confirmed is taken from the total; one on its way, failed or cancelled is named with its amount alone.
     // A deposit leaves the total once, and returning it takes nothing more: what the business keeps of it is its own line in Transactions.
-    const returns = depositMinor ? rest.filter(row => row.value && entry.refunds.some(refund => depositRefunds.has(refund.id) && row.id === `${payment.id}-${refund.id}`)) : []
-    const refunds = rest.filter(row => row.value && !returns.includes(row)).map(row => entry.refunds.some(refund => row.id === `${payment.id}-${refund.id}` && refund.status !== 'succeeded') ? row : { ...row, value: `-${row.value}` })
+    const returns = entry.refunds.flatMap(refund => depositRefunds[refund.id] ? [line(`deposit-${refund.id}`, t('deposit_returned'), depositRefunds[refund.id]!)] : [])
+    const refunds = rest.filter(row => row.value).flatMap((row): CatalogRow[] => {
+      const refund = entry.refunds.find(made => row.id === `${payment.id}-${made.id}`), back = refund ? depositRefunds[refund.id] : 0
+      if (back) return refund!.amount! > back ? [{ ...row, value: `-${money(refund!.amount! - back)}` }] : []
+      return [refund && refund.status !== 'succeeded' ? row : { ...row, value: `-${row.value}` }]
+    })
     const balance = booked.capture_balance_json ? JSON.parse(booked.capture_balance_json) as CaptureBalance : null
     const fees = [...balance ? [{ id: 'deducted', label: t('service_fee'), amount: -balance.deducted_fee_amount, currency: balance.currency }] : [],
       ...(readFeeReturns(booked.fee_returns_json) ?? []).map(credit => ({ id: `returned-${credit.currency}`, label: t('blawby_payment_fee_returned'), amount: credit.amount, currency: credit.currency }))]
@@ -214,14 +218,14 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     // The amount alone is already said: by the title of a booking's payment, or by its own line on any other purchase.
     const lines = [...(made.length ? made : booking && !changes.length ? [] : [amountPaid!]), ...changes]
     rows.push(...[...lines, ...(payment.captured_amount && (booking || lines.length > 1) ? [line('total', `${t('total')} (${payment.currency})`,
-      booked.net_amount)] : []), ...returns.map(row => ({ ...row, label: t('deposit_returned') })), ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
+      booked.net_amount)] : []), ...returns, ...other, ...billed].map(row => booking ? { ...row, ledger: row.id === `${payment.id}-total` ? 'total' as const : 'line' as const } : row), ...booking ? [] : rest.filter(row => !row.value))
     const recipient = stayGuestFirstName(entry.payer_name)
     for (const refunded of entry.refunds) {
       if (recipient && refunded.status === 'succeeded' && refunded.amount !== null) add({ id: `sent-${refunded.id}`, group: booking ? 'refund' : 'payments',
         label: t('you_sent_value_1_to_value_2', { value_1: paymentHistoryMoney(refunded.amount, payment.currency, locale), value_2: recipient }),
         avatar: true, avatar_name: entry.payer_name!, image: purchase.guest_image_url })
     }
-    if (payment.captured_amount > payment.refunded_amount) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
+    if (booked.refundable_minor > 0) add({ id: `${payment.id}-refund`, label: t('send_a_refund'), ...(booking ? { group: 'refund', button: 'quiet' as const } : { group: 'payments', icon: 'i-lucide-undo-2' }), ...link('refund', { payment: payment.id }) })
   }
 
   for (const dispute of disputes) add({ id: `dispute-${dispute.id}`, group: 'disputes', label: formatMinorAmount(dispute.amount, dispute.currency.toUpperCase() as never, locale),

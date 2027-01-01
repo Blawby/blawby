@@ -175,10 +175,11 @@ export async function reconcilePaymentFeeCredits(db: DbClient, stripe: Stripe, e
     return
   }
   if (Boolean(payment.livemode) !== platformLivemode(env)) return
-  const eligible = await queryAll<{ stripe_refund_id: string }>(db,
-    'SELECT stripe_refund_id FROM payment_refunds WHERE payment_id=? AND voluntary_refund=1', [payment.id])
+  const eligible = await queryAll<{ stripe_refund_id: string; status: string }>(db,
+    'SELECT stripe_refund_id, status FROM payment_refunds WHERE payment_id=? AND voluntary_refund=1', [payment.id])
   if (!eligible.length) return
   const ids = new Set(eligible.map(row => row.stripe_refund_id))
+  const settled = new Set(eligible.flatMap(row => row.status === 'succeeded' ? [row.stripe_refund_id] : []))
   let earliest = Infinity
   let refunded = 0
   const succeeded: string[] = []
@@ -187,7 +188,8 @@ export async function reconcilePaymentFeeCredits(db: DbClient, stripe: Stripe, e
     if (refund.charge !== payment.stripe_charge_id || refund.currency.toUpperCase() !== payment.currency ||
         !Number.isSafeInteger(refund.amount) || refund.amount <= 0) throw new Error('Stripe refund does not belong to this fee basis')
     earliest = Math.min(earliest, refund.created)
-    if (refund.status === 'succeeded') {
+    // How much of a refund was deposit is saved with its success, whose own notice then counts it here.
+    if (refund.status === 'succeeded' && settled.has(refund.id)) {
       refunded += refund.amount
       succeeded.push(refund.id)
     }

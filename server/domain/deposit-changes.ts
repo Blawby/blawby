@@ -30,8 +30,8 @@ export interface DepositActor { organizationId: string; actorId: string }
 
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; currency: string | null; location_id: string | null; rent_settings_json: string | null; disputed: number }>(db,
-    `SELECT b.owner, b.status, COALESCE(b.currency, o.default_currency) AS currency, b.location_id, b.rent_settings_json,
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; deposit_minor: number | null; deposit_nonrefundable_minor: number | null; currency: string | null; location_id: string | null; rent_settings_json: string | null; disputed: number }>(db,
+    `SELECT b.owner, b.status, b.deposit_minor, b.deposit_nonrefundable_minor, COALESCE(b.currency, o.default_currency) AS currency, b.location_id, b.rent_settings_json,
       ${depositDisputedSql('b.organization_id', 'b.id')} AS disputed FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?`, [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
@@ -57,12 +57,12 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const { deposit_minor: depositMinor } = input
   const whole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
   if (depositMinor !== null && !whole(depositMinor)) fail(422, 'INVALID_AMOUNT', 'deposit_minor must be a positive whole amount in the smallest currency unit, or null', 'deposit_minor')
+  const booking = await depositBooking(db, actor, bookingId)
   const before = await readBookingDeposit(db, actor.organizationId, bookingId)
   // A caller that names only the deposit leaves its nonrefundable part as it is.
-  const nonrefundable = depositMinor === null ? null : input.deposit_nonrefundable_minor === undefined ? before?.deposit_nonrefundable_minor ?? null : input.deposit_nonrefundable_minor
+  const nonrefundable = depositMinor === null ? null : input.deposit_nonrefundable_minor === undefined ? booking.deposit_nonrefundable_minor : input.deposit_nonrefundable_minor
   if (nonrefundable !== null && !whole(nonrefundable)) fail(422, 'INVALID_AMOUNT', 'deposit_nonrefundable_minor must be a positive whole amount in the smallest currency unit, or null', 'deposit_nonrefundable_minor')
   if (nonrefundable !== null && nonrefundable > (depositMinor as number)) fail(422, 'INVALID_AMOUNT', 'The nonrefundable part can be at most the deposit', 'deposit_nonrefundable_minor')
-  const booking = await depositBooking(db, actor, bookingId)
   if (depositMinor !== null && booking.status === 'cancelled') fail(409, 'BOOKING_CANCELLED', 'This booking is cancelled, so it asks for no deposit', 'booking_id')
   const now = new Date().toISOString()
   // An open request names the deposit and its nonrefundable part, so a change to either replaces it.
@@ -70,7 +70,7 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   const received = before ? before.held_minor + before.nonrefundable_minor + before.returned_minor + before.withheld_minor : 0
   const reversed = before ? Math.min(before.deposit_nonrefundable_minor ?? 0, received) - before.nonrefundable_minor : 0
   if (received - Math.max(0, Math.min(nonrefundable ?? 0, received) - reversed) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
-  const changes = (before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable
+  const changes = booking.deposit_minor !== depositMinor || booking.deposit_nonrefundable_minor !== nonrefundable
   const enrollment = rentSettings(booking.rent_settings_json).autopay
   const authorizedDeposit = enrollment?.requested_covers?.find(line => line.kind === 'deposit')?.amount_minor
   if (authorizedDeposit && depositMinor !== null && depositMinor > (before?.required_minor ?? 0) && depositMinor - received > authorizedDeposit) {
@@ -78,9 +78,12 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   }
   const at = [actor.organizationId, bookingId]
   const queries: BatchQuery[] = [
+    // The terms and rent settings all of this was worked out from are still the stored ones, or nothing is written.
+    { query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND deposit_minor IS ? AND deposit_nonrefundable_minor IS ? AND rent_settings_json IS ?)
+        THEN 1 ELSE json_extract('{}', 'DEPOSIT_TERMS_CHANGED') END`, params: [...at, booking.deposit_minor, booking.deposit_nonrefundable_minor, booking.rent_settings_json] },
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
-        AND rent_settings_json IS ? AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
-    params: [depositMinor, nonrefundable, now, ...at, booking.rent_settings_json, depositMinor, nonrefundable, depositMinor, nonrefundable, ...at, ...at, ...at] },
+        AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
+    params: [depositMinor, nonrefundable, now, ...at, depositMinor, nonrefundable, depositMinor, nonrefundable, ...at, ...at, ...at] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor, deposit_nonrefundable_minor: nonrefundable }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
     ...changes ? [depositStillCoversReturns(actor.organizationId, bookingId)] : [],
@@ -295,10 +298,10 @@ export async function sendDepositStatement(db: DbClient, env: CloudflareEnv, act
   const state = `${deposit.returning_minor}:${deposit.entries.map(entry => entry.id).join(',')}`
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))), byte => byte.toString(16).padStart(2, '0')).join('')
   const idempotencyKey = `deposit-statement:${bookingId}:${digest}`
-  // Sent again by a colleague, it is the message already recorded, from who wrote it.
+  // Sent again by a colleague, it is the message already recorded, as it was written and from who wrote it.
   const recorded = await findMessageByDedupeKey(db, operationDedupeKey({ threadId: booking.conversation_id, idempotencyKey }))
   const { outcome } = await sendScheduledGuestReply(db, { env, organizationId: actor.organizationId, threadId: booking.conversation_id, actorUserId: recorded?.author_user_id ?? actor.actorId,
-    idempotencyKey, body: [`Your deposit for ${booking.home_name}`, ...depositStatementLines(deposit)].join('\n') })
+    idempotencyKey, body: recorded?.body ?? [`Your deposit for ${booking.home_name}`, ...depositStatementLines(deposit)].join('\n') })
   if (!outcome.ok) throw new HTTPError({ statusCode: 502, message: 'The statement could not be sent to the guest.', data: outcome })
   return { statement_sent: true }
 }

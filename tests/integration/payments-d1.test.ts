@@ -28,7 +28,7 @@ import { earningsParts } from '../../shared/earnings-display.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
 import { readBookingDeposit } from '../../server/domain/deposits.ts'
-import { deleteDepositEntry, recordDepositEntry, requestDepositReturn, setBookingDeposit } from '../../server/domain/deposit-changes.ts'
+import { deleteDepositEntry, recordDepositEntry, sendDepositStatement, requestDepositReturn, setBookingDeposit } from '../../server/domain/deposit-changes.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
 import { cancelBookingRequest, getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '../../server/domain/requests.ts'
 import { appendMessage, markConversationRead, readGuestConversation, resolveConversationAccess } from '../../server/domain/conversations.ts'
@@ -64,7 +64,7 @@ import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/
 import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
-import { inviteRentAutopay, openStayRentInvoice, readRentRequestPage, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
+import { inviteRentAutopay, openStayRentInvoice, readRentRequestPage, scheduleStayInstallments, refreshRentAutopay, stopRentAutopay } from '../../server/domain/payments/installments.ts'
 import { moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
@@ -285,6 +285,14 @@ test('Standard asks Stripe to return its fee and Separate credits the rounded bi
   await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, 'move-in'))
   assert.deepEqual(billingCredits.map(row => row.amount), [-5])
   assert.deepEqual(JSON.parse((await requirePayment(db, ORG, 'move-in')).fee_returns_json!), { amounts: [{ currency: 'USD', amount: 5 }] })
+  // Stripe already says the rest of the deposit went back, and its success is not saved yet: it earns no credit before or after.
+  await update('move-in', 're_deposit', 40, 'pending')
+  refunds.get('re_deposit')!.status = 'succeeded'
+  await reconcilePaymentFeeCredits(db, stripe, env, await requirePayment(db, ORG, 'move-in'))
+  assert.deepEqual(billingCredits.map(row => row.amount), [-5])
+  await update('move-in', 're_deposit', 40, 'succeeded')
+  assert.equal((await readBookingDeposit(db, ORG, 'fee-stay'))!.returned_minor, 140)
+  assert.deepEqual(billingCredits.map(row => row.amount), [-5])
  } finally {
   await runtime.dispose()
  }
@@ -2023,6 +2031,13 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   assert.deepEqual(await earnings(), [152500, 0], 'only what was kept is earned at the end')
   assert.deepEqual(await summary(), [102500, 0, 150000, 100000])
   await assert.rejects(requestDepositReturn(db, principal, bookingId, undefined), /Nothing is held/)
+  // The statement is one message, as it was written, however the home is named when it is sent again.
+  await sendDepositStatement(db, env, actor, bookingId)
+  await db.batch([db.prepare("UPDATE products SET name='Renamed flat' WHERE id='ask-home'"), db.prepare("UPDATE product_stay_configs SET internal_name='Renamed flat' WHERE product_id='ask-home'")])
+  await sendDepositStatement(db, env, actor, bookingId)
+  const statements = (await db.prepare("SELECT body FROM messages WHERE dedupe_key LIKE '%deposit-statement:%'").all<{ body: string }>()).results
+  assert.equal(statements.length, 1)
+  assert.match(statements[0]!.body, /^Your deposit for Garden flat\n/)
   assert.deepEqual(feeReturns, [])
   // Rent given back takes its own share of the fee with it, once however often it is approved.
   const paymentId = (await db.prepare("SELECT id FROM payments WHERE subject_id=? AND captured_amount>0").bind(bookingId).first<{ id: string }>())!.id
@@ -2136,6 +2151,41 @@ test('a one-time charge paid through another request before the move-in charge i
  } finally { await runtime.dispose() }
 })
 
+test('a payment captured while the move-in charge is worked out stops that charge', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, pay, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 150000 })
+  const charges = [{ label: 'Gate remote', amount_minor: 2500 }]
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges })
+  await authorize('cs_1')
+  // The day came and the charge failed, so the host asks for all of it another way.
+  t.mock.timers.setTime(Date.parse(`${day(1)}T10:00:00.000Z`))
+  const failed = [...invoices.values()].find(invoice => invoice.amount === 252500)!
+  failed.status = 'open'
+  const changed = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'changed', amount_minor: 100000, deposit: true, charges })
+  assert.deepEqual([changed.amount_minor, failed.status], [252500, 'void'])
+  const hosted = [...invoices.values()].at(-1)!
+  // The tenant pays just after the ledger the charge is worked out from was read.
+  let paid = false
+  const reading = new Proxy(db, { get(target, property) {
+   if (property === 'batch') return async (statements: D1PreparedStatement[]) => {
+    const results = await target.batch(statements)
+    if (!paid) { paid = true; await pay(hosted.id) }
+    return results
+   }
+   const value = Reflect.get(target, property)
+   return typeof value === 'function' ? value.bind(target) : value
+  } })
+  await assert.rejects(refreshRentAutopay(reading, env, ORG, bookingId, null), { status: 409 })
+  await refreshRentAutopay(db, env, ORG, bookingId, null)
+  assert.deepEqual([...invoices.values()].filter(invoice => !invoice.metadata.blawby_period_start && ['open', 'draft'].includes(invoice.status)), [])
+  assert.equal(await db.prepare('SELECT sum(captured_amount) AS paid FROM payments WHERE subject_id=?').bind(bookingId).first('paid'), 252500)
+  assert.equal((await rentState(db, ORG, bookingId))!.money.paid_minor, 100000)
+ } finally { await runtime.dispose() }
+})
+
 test('a deposit save that is refused or that Stripe cannot follow leaves the scheduled move-in charge in place', { timeout: 120_000 }, async t => {
  const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, access } = await handEnteredLease(t)
  try {
@@ -2156,8 +2206,8 @@ test('a deposit save that is refused or that Stripe cannot follow leaves the sch
   // The batch itself fails.
   await assert.rejects(setBookingDeposit(racing(db, async () => { throw new Error('D1_ERROR: unavailable') }), env, access, bookingId, { deposit_minor: 120000 }), /unavailable/)
   assert.deepEqual(await scheduled(), [[250000, 'draft', true]])
-  // Two managers save different terms at once: the charge is for the terms that were saved last.
-  await setBookingDeposit(racing(db, () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 130000 })), env, access, bookingId, { deposit_minor: 120000 })
+  // Two managers save different terms at once: one is refused, and the charge is for the terms that were saved.
+  await assert.rejects(setBookingDeposit(racing(db, () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 130000 })), env, access, bookingId, { deposit_minor: 120000 }), { status: 409 })
   const saved = (await readBookingDeposit(db, ORG, bookingId))!.required_minor!
   assert.deepEqual(await scheduled(), [[100000 + saved, 'draft', true]])
   // While the tenant's bank debit is under way nothing changes.
@@ -2280,6 +2330,11 @@ test('a deposit request sent under the old terms while they are being saved stop
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
   const request = (key: string) => requestStayMoney(db, env, access, bookingId, { idempotency_key: key, amount_minor: 0, deposit: true })
   const open = async () => [(await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!.money_requested?.amount_minor, [...invoices.values()].filter(invoice => invoice.status === 'open').map(invoice => invoice.amount)]
+  // A colleague sets the nonrefundable part while a save that does not name it is under way: theirs stays.
+  await assert.rejects(setBookingDeposit(racing(db, () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000, deposit_nonrefundable_minor: 5000 })), env, access, bookingId, { deposit_minor: 25000 }), { status: 409 })
+  const kept = (await readBookingDeposit(db, ORG, bookingId))!
+  assert.deepEqual([kept.required_minor, kept.deposit_nonrefundable_minor], [30000, 5000])
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000, deposit_nonrefundable_minor: null })
   // Nothing was requested when the save began.
   await assert.rejects(setBookingDeposit(racing(db, () => request('first')), env, access, bookingId, { deposit_minor: 20000 }), { status: 409 })
   assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 30000)

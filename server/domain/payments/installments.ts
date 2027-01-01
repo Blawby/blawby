@@ -282,7 +282,7 @@ const depositStillOwed = (organizationId: string, bookingId: string, minor: numb
   `SELECT 1 FROM bookings b WHERE b.organization_id=? AND b.id=? AND b.deposit_minor - ${depositReceivedSql('b.organization_id', 'b.id')} >= ?`, [organizationId, bookingId, minor])
 
 const rentChanged = (error: unknown, message = 'Rent changed while the payment link was being opened. Reload the reservation.') => receiptsChanged(error)
-  || (error instanceof Error && /RENT_PAYMENT_CHANGED|DEPOSIT_IN_USE/u.test(error.message)) ? new HTTPError({ statusCode: 409, message, cause: error }) : error
+  || (error instanceof Error && /RENT_PAYMENT_CHANGED|DEPOSIT_IN_USE|DEPOSIT_TERMS_CHANGED/u.test(error.message)) ? new HTTPError({ statusCode: 409, message, cause: error }) : error
 /** Another write changed the deposit or opened a request for it first, so this one wrote nothing. */
 export const depositChanged = (error: unknown): never => { throw rentChanged(error, 'The deposit or its payment request changed at the same time. Reload the reservation and try again.') }
 
@@ -381,7 +381,7 @@ const forgetRent = (db: DbClient, organizationId: string, payment: OpenRentRow) 
 
 type OpenRent = { row: OpenRentRow; invoice: Stripe.Invoice }
 
-async function rentAtStripe(env: CloudflareEnv, row: OpenRentRow): Promise<OpenRent & { settling: boolean }> {
+async function rentAtStripe(env: Parameters<typeof paymentsStripe>[0], row: OpenRentRow): Promise<OpenRent & { settling: boolean }> {
   const { invoice_id: invoiceId } = JSON.parse(row.price_snapshot_json) as RentSnapshot
   const invoice = await paymentsStripe(env, Boolean(row.livemode)).invoices.retrieve(invoiceId, { expand: ['payments.data.payment.payment_intent'] }, { stripeAccount: row.stripe_account_id })
   return { row, invoice, settling: invoice.status === 'paid' || Boolean(rentInvoiceProcessing(invoice)) }
@@ -444,12 +444,12 @@ export async function settleDepositRequests(db: DbClient, env: CloudflareEnv, or
   if (coversDeposit(autopay?.requested_covers ?? [])) await refreshRentAutopay(db, env, organizationId, bookingId, null)
 }
 
-async function closeReplacedRent(db: DbClient, env: CloudflareEnv, organizationId: string, { row, invoice }: OpenRent) {
+async function closeReplacedRent(db: DbClient, env: Parameters<typeof paymentsStripe>[0], organizationId: string, { row, invoice }: OpenRent) {
   await retireReplacedRent(env, { row, invoice })
   await forgetRent(db, organizationId, row)
 }
 
-async function retireReplacedRent(env: CloudflareEnv, { row, invoice }: OpenRent) {
+async function retireReplacedRent(env: Parameters<typeof paymentsStripe>[0], { row, invoice }: OpenRent) {
   const { invoices } = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
   try {
@@ -1275,7 +1275,7 @@ export async function activateRentAutopay(db: DbClient, stripe: Stripe, env: Clo
     || due.some(period => period.amount_minor > max) || (!ongoing && due.reduce((sum, period) => sum + period.amount_minor, 0) > total)) {
     throw new Error('The future rent differs from the amount or schedule the tenant authorized')
   }
-  if (charge) await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { amountMinor: charge, covers: collecting, movesIn } },
+  if (charge) await rentInvoice(db, env, { organizationId, bookingId, periodStart: null, request: { amountMinor: charge, covers: collecting, movesIn, read: { booking: state.booking, stay: state.stay } } },
     { ...authorization, maxMinor: enrollment.requested_minor!, expectedMinor: requestMinor, expectedDate: '' })
   // Nothing of the move-in costs is left for this charge to collect.
   else if (movesIn) await closeSuperseded(db, env, organizationId, await supersededRent(env, await authorizedRequestRows(db, organizationId, bookingId, session.id)))

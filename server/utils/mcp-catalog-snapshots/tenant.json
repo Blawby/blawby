@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6096ecc6bd47963211390d7cbc4ff450524022386baba70cbf893743e479fafe",
-  "documentationFingerprint": "sha256:89fd1fdde99757bfcddb89ff9153d170f4446ba4591f1d046f032e43ea3dc5a1",
+  "fingerprint": "sha256:fa36f8db0b708a298b47a0cfdf6b43a06d0d4cc9bff7b94d2c615358a8772faf",
+  "documentationFingerprint": "sha256:fbfa385d4dfb27e4ec1e8b61c55cc900ba31adf9d9f3d044647432a607cf40cd",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -30711,7 +30711,7 @@
     {
       "name": "delete_booking_deposit_entry",
       "title": "Delete booking deposit entry",
-      "description": "Remove a deposit entry recorded by mistake. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun.",
+      "description": "Remove a deposit entry recorded by mistake. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -85697,7 +85697,7 @@
     {
       "name": "record_booking_deposit",
       "title": "Record booking deposit",
-      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Does not itself move the amount recorded; withheld becomes revenue. Money received changes what is still asked for. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun. A deposit paid through Blawby is refunded from its dashboard page.",
+      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Does not itself move the amount recorded; withheld becomes revenue. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed. A deposit paid through Blawby is refunded from its dashboard page.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -89343,7 +89343,7 @@
     {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
-      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. An unpaid request for the deposit is replaced: the guest is messaged a new link, or their saved payment method is charged the new amount, at once if the stay has begun.",
+      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

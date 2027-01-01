@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { devices, expect, test, type Route } from '@playwright/test'
 import Stripe from 'stripe'
-import { bookingEditorPath, type ConversationPage } from '../../shared/messages-contract'
+import { bookingEditorPath } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
 import { captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -333,25 +333,27 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       },
     })
     expect(moveInRequest.status(), await moveInRequest.text()).toBe(200)
-    expect(await moveInRequest.json()).toMatchObject({ autopay_requested: true })
+    const moveInAsked = await moveInRequest.json() as { amount_minor: number; autopay_requested: boolean }
+    expect(moveInAsked.autopay_requested).toBe(true)
     await page.goto(`${dashboard}/messages/${conversationId}`)
     const moveInMessage = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'Move-in payment for your stay.' })
     await expect(moveInMessage.getByRole('link', { name: /^Pay THB/ })).toBeVisible()
-    const messageRead = await page.request.get(`/api/messages/${conversationId}`)
-    expect(messageRead.status(), await messageRead.text()).toBe(200)
-    const transcript = await messageRead.json() as ConversationPage
-    const entry = transcript.entries.find(item => item.type === 'message' && item.body?.includes('Move-in payment for your stay.'))
-    if (entry?.type !== 'message' || entry.links.length !== 1) throw new Error('The move-in message does not have one payment link')
-    const moveInUrl = new URL(entry.links[0]!.url)
-    expect(moveInUrl.pathname).toBe('/rent-autopay')
-    const tenantPreview = await context.newPage()
+    const opened = context.waitForEvent('page')
+    await moveInMessage.getByRole('link', { name: /^Pay THB/ }).click()
+    const tenantPreview = await opened
+    await expect(tenantPreview).toHaveURL(url => url.origin === new URL(baseURL!).origin && url.pathname === '/rent-autopay')
     try {
       for (const size of sizes) {
         await tenantPreview.setViewportSize(size)
-        await tenantPreview.goto(new URL(`${moveInUrl.pathname}${moveInUrl.search}`, baseURL).href)
+        await tenantPreview.reload()
         await expect(tenantPreview.getByRole('heading', { name: 'Move-in costs', exact: true })).toBeVisible()
-        await expect(tenantPreview.locator('dl').first().locator('dt').first()).toContainText('Security deposit')
-        await expect(tenantPreview.locator('dt', { hasText: 'Spare key' })).toBeVisible()
+        const lines = tenantPreview.locator('dl').first().locator('> div')
+        await expect(lines.first()).toContainText('Security deposit')
+        await expect(lines.first()).toContainText('THB 50.00 is nonrefundable')
+        await expect(lines.first().locator('dd')).toHaveText('THB 300.00')
+        await expect(lines.filter({ hasText: 'Spare key' }).locator('dd')).toHaveText('THB 25.00')
+        await expect(lines.last()).toContainText('Total')
+        await expect(lines.last().locator('dd')).toHaveText(`THB ${(moveInAsked.amount_minor / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`)
         await captureWholePage(tenantPreview, `${directory}/lease-deposit-tenant-costs-${size.width}.png`)
       }
     } finally { await tenantPreview.close() }
@@ -436,7 +438,15 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       await expect(page.getByTestId(`today-item:unpaid:${moveInId}`)).toContainText('Money requested · ')
       await captureWholePage(page, `${directory}/lease-deposit-today-request-${size.width}.png`)
     }
-    const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.metadata?.blawby_booking_id === moveInId)!
+    await page.goto(`${dashboard}/messages/${moveInBooking.conversation_id}`)
+    const replacementOpened = context.waitForEvent('page')
+    await page.getByRole('link', { name: 'Pay THB 700.00', exact: true }).click()
+    const replacementPage = await replacementOpened
+    await expect(replacementPage.getByText(/(?:THB|฿)\s*700\.00/u).first()).toBeVisible({ timeout: 30_000 })
+    const replacementPath = new URL(replacementPage.url()).pathname
+    await replacementPage.close()
+    const replacement = (await stripe.invoices.list({ status: 'open', limit: 30 }, account)).data.find(entry => entry.hosted_invoice_url && new URL(entry.hosted_invoice_url).pathname === replacementPath)!
+    expect(replacement.metadata?.blawby_booking_id).toBe(moveInId)
     expect(replacement.amount_due).toBe(70000)
     await payAndDeliverInvoice(replacement)
     const depositPath = `${bookingEditorPath(tenant.slug, moveInId)}/deposit`

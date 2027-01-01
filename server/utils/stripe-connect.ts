@@ -4,6 +4,7 @@ import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } fro
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readCheckoutSeller } from '~/server/utils/billing-access'
+import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION, planMeters, type PaymentsFeeMode } from '~/shared/billing-model'
@@ -518,25 +519,30 @@ async function checkoutReadiness(db: DbClient, env: CloudflareEnv, organizationI
 }
 
 /** The configured native Stripe account and methods must accept a paid booking before it is offered. */
-export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>) {
+export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>, buyer?: ConnectedBuyer | string | null) {
   const readiness = await checkoutReadiness(db, env, organizationId, seller)
   if (!readiness.ready) throw new HTTPError({ statusCode: readiness.statusCode, statusMessage: readiness.statusMessage, data: readiness.handoff })
   const { stripe, connected, handoff } = readiness
   const stripeAccount = connected.stripe_account_id
-  // Which methods the business offers is its Stripe payment method configuration's to decide.
-  const methods = await connectedMethodConfiguration(stripe, stripeAccount, readiness.parent)
-  if ('problem' in methods) throw new HTTPError({ statusCode: 409, statusMessage: methods.problem, data: handoff })
   // Stripe Tax rejects sellers outside its business locations. For supported
   // sellers, only an active registration enables it; provider failures surface.
-  let automaticTax = false
-  if (connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)) {
-    const [taxSettings, registrations] = await Promise.all([
-      stripe.tax.settings.retrieve({}, { stripeAccount }),
-      stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
-    ])
-    automaticTax = taxSettings.status === 'active' && registrations.data.length > 0
-  }
-  return { connected, stripe, methodConfigurationId: methods.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points) }
+  const [methods, tax, customer] = await Promise.allSettled([
+    connectedMethodConfiguration(stripe, stripeAccount, readiness.parent),
+    connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)
+      ? Promise.all([
+        stripe.tax.settings.retrieve({}, { stripeAccount }),
+        stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
+      ])
+      : null,
+    buyer ? connectedBuyerCustomer(db, stripe, buyer, stripeAccount, connected.livemode) : null,
+  ])
+  // A seller with an inactive payment configuration needs the setup action even if Stripe Tax also fails.
+  if (methods.status === 'rejected') throw methods.reason
+  if ('problem' in methods.value) throw new HTTPError({ statusCode: 409, statusMessage: methods.value.problem, data: handoff })
+  if (tax.status === 'rejected') throw tax.reason
+  if (customer.status === 'rejected') throw customer.reason
+  const automaticTax = tax.value !== null && tax.value[0].status === 'active' && tax.value[1].data.length > 0
+  return { connected, stripe, methodConfigurationId: methods.value.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points), customer: customer.value }
 }
 
 export async function refreshStripeConnectedAccount(

@@ -2,7 +2,7 @@
   <NuxtLoadingIndicator :color="loadingColor" :height="2" :throttle="0" />
   <NuxtLayout>
     <NuxtPage />
-    <PublicAnnouncement format="modal" v-if="isPublicSurface" />
+    <PublicAnnouncement format="modal" v-if="showSiteChrome" />
     <ZarazConsentNotice />
   </NuxtLayout>
 </template>
@@ -19,7 +19,7 @@ const { organization, previewAuthorized } = useTenantOrganization()
 const { site } = organization
 const isPlatform = site.slug === 'platform'
 const route = useRoute()
-const isPublicSurface = computed(() => !route.path.startsWith('/dashboard') && !route.path.startsWith('/api'))
+const showSiteChrome = computed(() => route.meta.public_site_chrome !== false && !route.path.startsWith('/dashboard') && !route.path.startsWith('/api'))
 
 if (import.meta.server) {
   const path = route.path.replace(/\/$/, '')
@@ -49,7 +49,7 @@ if (import.meta.server) {
 }
 
 // A business's site chrome is for its public pages; the dashboard draws from the documents its HTML carries.
-const organizationShell = isPlatform || route.path.startsWith('/dashboard') ? null : useOrganizationShellState()
+const organizationShell = isPlatform || !showSiteChrome.value ? null : useOrganizationShellState()
 if (import.meta.server && organizationShell) {
   const page = String(route.name).replace(/^localized-/, '')
   const content = page === 'menu'

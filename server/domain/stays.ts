@@ -3992,10 +3992,11 @@ async function stayCancellationQueries(db: DbClient, organizationId: string, sta
  */
 export async function cancelStay(db: DbClient, env: StayMutationEnv & CloudflareEnv, inputAccess: StayAccess, stayId: string, input: { version: unknown; reason?: unknown; authorization_id?: string; financial_writes_allowed?: boolean; actorRole: string }): Promise<StayDetail> {
   const access = await stayOperationAccess(db, inputAccess, { bookingId: stayId })
-  const [currentResult, paymentResult, homeResult] = await executeBatch(db, [
+  const [currentResult, paymentResult, homeResult, checkoutResult] = await executeBatch(db, [
     stayDetailQuery(access, stayId),
     visitRefundPaymentQuery(access.organizationId, stayId),
     stayTurnoverHomesQuery({ query: '?', params: [access.organizationId] }, stayId),
+    stayCheckoutPaymentQuery(access.organizationId, stayId),
   ], { operation: 'Read stay for cancellation' })
   const current = stayDetailFrom(access, currentResult?.results[0])
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -4018,7 +4019,8 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   })
   await stopRentAutopay(db, env, access.organizationId, stayId)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
-  await cancelMonthlyPayments(db, env, access.organizationId, stayId)
+  const checkout = checkoutResult!.results[0] as Payment | undefined
+  if (checkout) await cancelStayInstallments(env, checkout, stayId)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
     reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
     guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,
@@ -4036,13 +4038,19 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   return cancelled
 }
 
+const stayCheckoutPaymentQuery = (organizationId: string, stayId: string) => ({
+  query: "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? ORDER BY created_at, id LIMIT 1",
+  params: [organizationId, stayId],
+})
+
 /**
  * A cancelled stay paid monthly charges no more months; its checkout payment holds the plan. A cancellation stops
  * them before it is saved, so a stay Stripe could still charge stays booked and can be cancelled again, and once
  * more after, for a month scheduled while it was being saved. Repeating it finds nothing left to remove.
  */
 async function cancelMonthlyPayments(db: DbClient, env: CloudflareEnv, organizationId: string, stayId: string) {
-  const checkout = await queryFirst<Payment>(db, "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? ORDER BY created_at, id LIMIT 1", [organizationId, stayId])
+  const { query, params } = stayCheckoutPaymentQuery(organizationId, stayId)
+  const checkout = await queryFirst<Payment>(db, query, params)
   if (checkout) await cancelStayInstallments(env, checkout, stayId)
 }
 

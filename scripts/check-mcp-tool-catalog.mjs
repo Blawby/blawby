@@ -17,7 +17,7 @@ const [
   { mcpServerIdentity },
   { MCP_PUBLIC_TOOLS, MCP_TOOLS },
   { MCP_PROMPTS, renderMcpPrompt, referencedMcpTools },
-  { mcpDocumentationToolContract, mcpDocumentationFingerprint },
+  { mcpDisclosure, mcpDocumentationToolContract, mcpDocumentationFingerprint },
 ] = await Promise.all([
   import('../server/utils/mcp-listing.ts'),
   import('../server/utils/mcp-discovery.ts'),
@@ -90,7 +90,14 @@ async function listResponseBytes(result) {
   })
   try {
     await client.connect(transport)
-    await client.listTools()
+    const { tools } = await client.listTools()
+    if (tools.length !== result.tools.length) throw new Error('The client did not receive the complete tool list')
+    for (const tool of tools) {
+      if (!tool.title?.trim() || tool.annotations?.title !== tool.title) throw new Error(`${tool.name} needs matching titles in tools/list`)
+      for (const key of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
+        if (typeof tool.annotations[key] !== 'boolean') throw new Error(`${tool.name} is missing ${key} in tools/list`)
+      }
+    }
   } finally {
     await client.close()
   }
@@ -122,17 +129,31 @@ async function main() {
   const fingerprint = result._meta['blawby/catalogFingerprint']
   if (fingerprint !== reversed._meta['blawby/catalogFingerprint']) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
 
+  let largestTool = 0
+  for (const tool of result.tools) {
+    const bytes = Buffer.byteLength(JSON.stringify(tool))
+    largestTool = Math.max(largestTool, bytes)
+    if (bytes > 100_000) failures.push(`${tool.name} is ${bytes} bytes, over Claude’s 100 KB per-tool budget`)
+  }
   const responseBytes = await listResponseBytes(result)
   if (responseBytes > LIST_RESPONSE_BYTES_LIMIT) failures.push(`tenant: tools/list response is ${responseBytes} bytes, over the ${LIST_RESPONSE_BYTES_LIMIT} byte budget for Claude's directory`)
   // Codex drops every note on oversized input schemas. Tool descriptions carry those notes instead.
   const unnoted = result.tools.filter(tool => Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
   if (unnoted.length) failures.push(`tenant: MCP tool inputs over ${CODEX_NOTES_LIMIT} bytes lose every note in Codex: ${unnoted.join(', ')}`)
 
+  const readmeFile = path.join(root, 'README.md')
+  const readme = readFileSync(readmeFile, 'utf8')
+  const section = /<!-- mcp-disclosure -->[\s\S]*?<!-- \/mcp-disclosure -->/
+  if (!section.test(readme)) failures.push('README.md needs the MCP disclosure markers')
+  const updated = readme.replace(section, () => `<!-- mcp-disclosure -->\n${mcpDisclosure(MCP_PUBLIC_TOOLS)}\n<!-- /mcp-disclosure -->`)
+  if (mode === '--check' && updated !== readme) failures.push('README.md disclosure drifted (run yarn mcp:catalog:write)')
+
   const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, fingerprint, previous)
 
   if (mode === '--write') {
     if (!failures.length) {
       mkdirSync(path.dirname(snapshotFile), { recursive: true })
+      if (updated !== readme) writeFileSync(readmeFile, updated)
       writeFileSync(snapshotFile, json(generated))
       console.log('Wrote MCP catalog snapshot.')
     }
@@ -143,7 +164,7 @@ async function main() {
   }
 
   if (failures.length) throw new Error(`MCP tool catalog check failed:\n${failures.map(failure => `- ${failure}`).join('\n')}`)
-  console.log(`MCP tool catalog check passed. ${result.tools.length} tools, ${responseBytes} bytes in tools/list.`)
+  console.log(`MCP tool catalog check passed. ${result.tools.length} tools, ${responseBytes} bytes in tools/list, largest tool ${largestTool} bytes.`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

@@ -4017,6 +4017,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   })
   await stopRentAutopay(db, env, access.organizationId, stayId)
   await voidStayRentInvoices(db, env, access.organizationId, stayId, null)
+  await cancelMonthlyPayments(db, env, access.organizationId, stayId)
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
     reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
     guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,
@@ -4034,7 +4035,11 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
   return cancelled
 }
 
-/** A cancelled stay paid monthly charges no more months; its checkout payment holds the plan. */
+/**
+ * A cancelled stay paid monthly charges no more months; its checkout payment holds the plan. A cancellation stops
+ * them before it is saved, so a stay Stripe could still charge stays booked and can be cancelled again, and once
+ * more after, for a month scheduled while it was being saved. Repeating it finds nothing left to remove.
+ */
 async function cancelMonthlyPayments(db: DbClient, env: CloudflareEnv, organizationId: string, stayId: string) {
   const checkout = await queryFirst<Payment>(db, "SELECT * FROM payments WHERE organization_id = ? AND subject_type = 'booking' AND subject_id = ? ORDER BY created_at, id LIMIT 1", [organizationId, stayId])
   if (checkout) await cancelStayInstallments(env, checkout, stayId)
@@ -4387,6 +4392,11 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     const quote = guestStayCancellationQuote(stay, payments, home, confirmed_at, now)
     const next = stay.version + 1
     const shares = guestStayRefundShares(payments, quote.refund_minor)
+    // What the saving below would refuse anyway is refused before Stripe is changed.
+    if (await queryFirst(db, "SELECT 1 FROM payment_refunds WHERE payment_id IN (SELECT value FROM json_each(?)) AND status IN ('queued','creating','pending','requires_action')", [paymentIds])) {
+      fail(409, 'STAY_NOT_CANCELLABLE', 'This stay changed or a refund is already on its way. Reload it and try again.', 'booking_id')
+    }
+    await cancelMonthlyPayments(db, env, organizationId, stayId)
     const cancellation = await stayCancellationQueries(db, organizationId, stay, now, {
       reason: 'guest_cancelled', actorId: buyerUserId, metadata: { by: 'guest', refund_minor: quote.refund_minor },
       guard: { query: `version = ? AND user_id = ? AND owner = 'app' AND channel = 'direct' AND status <> 'cancelled' AND product_session_id IS NULL
@@ -4416,9 +4426,15 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     fail(409, 'STAY_ALREADY_CANCELLED', 'This stay was already cancelled', 'booking_id')
   }
   const saved = stay.status === 'cancelled' ? stay : await storedStay(db, organizationId, stayId)
-  await cancelMonthlyPayments(db, env, organizationId, stayId)
   const refunds = await queryAll<{ payment_id: string; idempotency_key: string; amount: number | null }>(db,
     `SELECT f.payment_id, f.idempotency_key, f.amount FROM payment_refunds f WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
+  // The stay is cancelled from here: the host, the guest and the channels learn it even if a Stripe call below fails.
+  const owed = refunds.reduce((sum, refund) => {
+    if (refund.amount === null) throw new Error('A guest stay refund has no amount')
+    return sum + refund.amount
+  }, 0)
+  await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, owed)
+  await cancelMonthlyPayments(db, env, organizationId, stayId)
   let refundMinor = 0
   for (const refund of refunds) {
     const refunded = await requirePayment(db, organizationId, refund.payment_id)
@@ -4427,7 +4443,6 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     if (!receipt || !Number.isSafeInteger(receipt.amount) || receipt.amount < 0 || receipt.status !== completed.status || receipt.stripe_refund_id !== completed.stripe_refund_id) throw new Error('The cancelled stay refund could not be verified')
     refundMinor += receipt.amount
   }
-  await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, refundMinor)
   return { stay: saved, refund_minor: refundMinor }
 }
 

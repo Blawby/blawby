@@ -182,8 +182,7 @@ async function handleCancel() {
       if (booking.value.can_retry_cancellation) cancelError.value = t(`site.${refundPrefix.value}.toast_refund_failed`)
       return
     }
-    const message = (err as { data?: { error?: string } })?.data?.error
-    cancelError.value = message || copy('toast_cancel_failed')
+    cancelError.value = copy('toast_cancel_failed')
   } finally {
     loading.value = false
   }

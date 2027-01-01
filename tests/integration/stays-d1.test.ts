@@ -38,6 +38,7 @@ import { H3 } from 'nitro/h3'
 import { createAuth } from '../../server/utils/auth.ts'
 import guestStayRoute from '../../server/api/public/guest-stays/[activity_id].get.ts'
 import accountCancelRoute from '../../server/api/account/bookings/[booking_id]/cancel.post.ts'
+import linkCancelRoute from '../../server/api/public/booking-requests/[conversation_id]/cancel.post.ts'
 import accountStayRoute from '../../server/api/account/bookings/[booking_id].get.ts'
 import accountPayRoute from '../../server/api/account/bookings/[booking_id]/pay.post.ts'
 import dashboardBookingDetailsRoute from '../../server/api/dashboard/bookings/[booking_id].get.ts'
@@ -1500,6 +1501,50 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.equal(refunds, 2, 'the strict cancellation does not send the surcharge to Stripe as a refund')
     assert.equal((await requirePayment(db, ORG, 'site-strict-stay-payment')).refunded_amount, 0)
 
+    // A monthly stay's cancellation that cannot stop its future charges is not saved: the same Cancel completes it.
+    const linkedMonthStay = await buyStay(db, env, { id: 'site-linked-month-stay', organizationId: ORG, productId: cabin.id, locationId: 'cabin-site', timezone: 'America/Denver', checkIn: '2027-02-15', checkOut: '2027-05-16', adults: 2,
+      nightlyMinor: 1_000, capturedBaseMinor: 30_000, cancellationPolicy: 'long_term_firm', currency: 'USD', buyerUserId: booker.id, guest: { name: 'Ana', email: 'ana@example.com', phone: null, notes: null } })
+    // Their checkouts froze monthly terms; Stripe holds each stay's later months as advancing invoices.
+    const invoices = new Map<string, { id: string; status: 'draft' | 'open'; auto_advance: boolean; metadata: Record<string, string> }>()
+    for (const [index, monthly] of [firstMonthStay, linkedMonthStay].entries()) {
+      const payment = `${index ? 'site-linked-month-stay' : 'site-first-month-stay'}-payment`
+      await db.prepare(`UPDATE payments SET price_snapshot_json = json_set(price_snapshot_json, '$.installments', json(?), '$.stay.timezone', 'America/Denver', '$.price.tax_behavior', 'unspecified', '$.automatic_tax', json('false')) WHERE id = ?`)
+        .bind(JSON.stringify([{ period_start: '2026-11-15', period_end: '2026-12-15', amount_minor: 30_000 }, { period_start: '2026-12-15', period_end: '2027-01-14', amount_minor: 30_000 }]), payment).run()
+      for (const status of ['draft', 'open'] as const) invoices.set(`in_${status}_${index}`, { id: `in_${status}_${index}`, status, auto_advance: true, metadata: { blawby_booking_id: monthly.id } })
+    }
+    await db.prepare("INSERT INTO stripe_connected_customers(user_id,stripe_account_id,livemode,stripe_customer_id,created_at) VALUES(?,'acct_seller',0,'cus_other',?),(?,'acct_seller',0,'cus_booker',?)").bind(otherGuest.id, NOW, booker.id, NOW).run()
+    const stripeFetch = globalThis.fetch
+    let stripeRefuses = true
+    context.mock.method(globalThis, 'fetch', async (request: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(request instanceof Request ? request.url : String(request))
+      if (url.origin !== 'https://api.stripe.com' || !url.pathname.startsWith('/v1/invoices')) return stripeFetch(request, init)
+      if (stripeRefuses) return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refused' } }, { status: 400 })
+      const [, , , id, action] = url.pathname.split('/')
+      if (!id) return Response.json({ object: 'list', has_more: false, url: '/v1/invoices',
+        data: [...invoices.values()].filter(invoice => invoice.status === url.searchParams.get('status') && invoice.id.endsWith(url.searchParams.get('customer') === 'cus_other' ? '_0' : '_1')) })
+      assert(init?.method === 'DELETE' || action === 'void')
+      invoices.delete(id)
+      return Response.json({ id })
+    })
+    const linkedActivity = linkedMonthStay.conversation_id
+    const linkedToken = (await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, linkedActivity)).token
+    const linkCancel = () => {
+      const app = new H3()
+      app.use((event) => { event.context.organizationId = ORG })
+      app.post('/api/public/booking-requests/:conversation_id/cancel', linkCancelRoute)
+      const request = new Request(`https://org.proof.example/api/public/booking-requests/${linkedActivity}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${linkedToken}` } })
+      return app.request(Object.assign(request, { runtime: { name: 'cloudflare', cloudflare: { env: { ...env, STRIPE_TEST_SECRET_KEY: 'sk_test_local_boundary', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' } } } }))
+    }
+    const monthly = await (await accountRead(otherGuest.cookie, firstMonthStay.id)).json() as GuestStayAccount
+    const status = (id: string) => db.prepare('SELECT status FROM bookings WHERE id = ?').bind(id).first<string>('status')
+    assert.equal((await accountCancel(otherGuest.cookie, monthly.booking.version, otherGuestHeaders, firstMonthStay.id)).status, 500)
+    assert.equal((await linkCancel()).status, 500)
+    assert.deepEqual([await status(firstMonthStay.id), await status(linkedMonthStay.id), invoices.size], ['confirmed', 'confirmed', 4])
+    stripeRefuses = false
+    const linked = await linkCancel()
+    assert.equal(linked.status, 200, await linked.clone().text())
+    assert.deepEqual([await status(linkedMonthStay.id), [...invoices.keys()].sort()], ['cancelled', ['in_draft_0', 'in_open_0']])
+
     for (const scenario of [
       { stay: fullStay, payment: 'site-full-stay-payment', policy: 'flexible', paid: 30_300, refund: 30_300 },
       { stay: firstMonthStay, payment: 'site-first-month-stay-payment', policy: 'long_term_firm', paid: 30_000, refund: 0 },
@@ -1514,6 +1559,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
       assert.equal((await requirePayment(db, ORG, scenario.payment)).refunded_amount, scenario.refund)
     }
     assert.equal(refunds, 3, 'the amount held for the first month does not exceed the policy amount kept')
+    assert.deepEqual([await status(firstMonthStay.id), invoices.size], ['cancelled', 0])
 
     context.mock.timers.setTime(Date.parse('2026-11-07T19:00:00.000Z'))
     const splitRead = await accountRead(otherGuest.cookie, splitStay.id)

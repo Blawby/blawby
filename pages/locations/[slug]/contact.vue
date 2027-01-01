@@ -159,12 +159,6 @@
         </div>
       </section>
     </template>
-
-    <div v-else class="mx-auto max-w-xl px-4 py-24 text-center">
-      <TenantIcon name="map-pin" class="mx-auto mb-4 size-12 text-muted" />
-      <h1 class="tenant-display-sm text-default">{{ t('site.location.not_found') }}</h1>
-      <TenantButton to="/locations" class="mt-8">{{ t('site.location.view_all_locations') }}</TenantButton>
-    </div>
   </div>
 </template>
 

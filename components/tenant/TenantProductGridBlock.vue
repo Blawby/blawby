@@ -7,8 +7,7 @@
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockRecords } from '~/utils/tenant-page-block-data'
-import { presentationForProduct, productCtaKey, resolveProductPresentation } from '~/utils/product-presentation'
-import { assertProductKind } from '~/shared/product-details'
+import { catalogNavigation, productCtaKey } from '~/utils/product-presentation'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { publicApiRequest, isRecord } from '~/utils/api-clients'
@@ -21,6 +20,7 @@ const data = computed(() => props.block?.data ?? {})
 const recentlyViewed = computed(() => props.recentlyViewed || data.value.source === 'recently_viewed')
 const { locale, t } = useI18n()
 const { organization } = useTenantOrganization()
+const shell = organization.site.slug === 'tenant' ? useOrganizationShellState() : null
 
 const homeCopy = computed(() => getVerticalCopy(organization.vertical, locale.value))
 const brandName = organization.name
@@ -77,20 +77,21 @@ const items = computed(() => (recentlyViewed.value ? personalized.value : blockR
   }
 }).filter(item => item.name))
 
-const presentation = computed(() => {
-  const first = items.value[0]
-  return first && items.value.every(item => item.kind === first.kind)
-    ? presentationForProduct({ kind: assertProductKind(first.kind) }, organization.theme_id)
-    : resolveProductPresentation(organization.vertical)
+const listingPath = computed(() => {
+  if (recentlyViewed.value || !shell) return null
+  const entry = catalogNavigation(organization.vertical, shell.sections.value, shell.page_links.value.map(page => page.path))
+    .find(item => item.surface === data.value.listing_surface)
+  return entry?.path === props.page?.path ? null : entry?.path ?? null
 })
+const allDishes = computed(() => items.value.length > 0 && items.value.every(item => item.kind === 'dish'))
 const allExperiences = computed(() => items.value.length > 0 && items.value.every(item => item.kind === 'experience'))
 const allFeatured = computed(() => items.value.length > 0 && items.value.every(item => item.featured))
 const featured = computed(() => ({
   items: items.value,
   kicker: blockText(data.value.description)
-    || (recentlyViewed.value ? t('shop.continue_shopping') : allExperiences.value ? homeCopy.value.experiencesPageTitle : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : homeCopy.value.productCollectionLabel),
+    || (recentlyViewed.value ? t('shop.continue_shopping') : allExperiences.value ? homeCopy.value.experiencesPageTitle : allDishes.value ? t('site.footer.menu') : homeCopy.value.productCollectionLabel),
   heading: blockText(data.value.title)
-    || (recentlyViewed.value ? t('shop.recently_viewed') : allFeatured.value ? t('site.posts.featured') : allExperiences.value ? t('site.experiences.collection_title', { organization: brandName }) : presentation.value?.locationCollectionSegment === 'menu' ? t('site.footer.menu') : homeCopy.value.productCollectionHeading(brandName)),
-  linkTarget: recentlyViewed.value ? null : presentation.value?.collectionPath ?? null,
+    || (recentlyViewed.value ? t('shop.recently_viewed') : allFeatured.value ? t('site.posts.featured') : allExperiences.value ? t('site.experiences.collection_title', { organization: brandName }) : allDishes.value ? t('site.footer.menu') : homeCopy.value.productCollectionHeading(brandName)),
+  linkTarget: listingPath.value,
 }))
 </script>

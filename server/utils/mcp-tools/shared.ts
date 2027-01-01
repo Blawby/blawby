@@ -190,7 +190,7 @@ export function mediaPlacementSlotInputSchema(ownerType: EditableMediaPlacementO
   const slots = MEDIA_PLACEMENT_SLOTS[ownerType].filter(slot => !slot.startsWith('parallax_') && isEditableMediaPlacement({ owner_type: ownerType, slot })
     && !options.excludedFixedSlots?.includes(slot))
   const indexedSlots = INDEXED_MEDIA_PLACEMENT_SLOTS.filter(entry => entry.ownerType === ownerType)
-    .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: [entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
+    .map(entry => ({ type: 'string', pattern: entry.runtime.source, examples: ['example' in entry ? entry.example : entry.sqlGlob.replace('[0-9]*', '0').replace(/\*$/, 'item_1')] }))
   if (!slots.length && !indexedSlots.length) return null
   const fixedSlots = { type: 'string', enum: slots }
   return indexedSlots.length ? { anyOf: [...(slots.length ? [fixedSlots] : []), ...indexedSlots] } : fixedSlots

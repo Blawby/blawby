@@ -1,6 +1,5 @@
-import { bookingDay } from '~/server/domain/requests'
+import { bookingDay, hasLeaseLength } from '~/server/domain/requests'
 import { bookingEditorPath } from '~/shared/messages-contract'
-import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import type { MessageLink } from '~/shared/messages-contract'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, type DbClient } from '~/server/db'
@@ -188,11 +187,11 @@ export async function endOngoingRent(db: DbClient, env: CloudflareEnv, organizat
 }
 
 interface LeaseReminder {
-  id: string; location_id: string | null; ends_at: string; timezone: string; name: string; slug: string; home: string
+  id: string; location_id: string | null; starts_at: string; ends_at: string; monthly_rate_minor: number | null; timezone: string; name: string; slug: string; home: string
 }
 
 /** A finalized fixed lease that still needs a decision from its host. */
-const leaseReminderSelect = `SELECT b.id,b.location_id,b.ends_at,b.timezone,o.name,o.slug,p.name AS home
+const leaseReminderSelect = `SELECT b.id,b.location_id,b.starts_at,b.ends_at,b.monthly_rate_minor,b.timezone,o.name,o.slug,p.name AS home
   FROM bookings b JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
   JOIN organization o ON o.id=b.organization_id
   JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
@@ -200,7 +199,6 @@ const leaseReminderSelect = `SELECT b.id,b.location_id,b.ends_at,b.timezone,o.na
     AND request.event_name IN ('agreement.sent','agreement.stored') ORDER BY request.sequence DESC LIMIT 1)
   WHERE b.organization_id=? AND b.product_session_id IS NULL AND b.status='confirmed' AND b.owner='app' AND b.channel='direct'
     AND b.lease_end_confirmed_at IS NULL AND COALESCE(json_type(b.rent_settings_json,'$.rent_schedule.last_due_on'),'missing') <> 'null'
-    AND (b.monthly_rate_minor IS NOT NULL OR julianday(substr(b.ends_at,1,10))-julianday(substr(b.starts_at,1,10)) >= ${LONG_TERM_STAY_NIGHTS})
     AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id=c.id AND x.event_name='agreement.cancelled' AND json_extract(x.payload_json,'$.request_id')=m.id)
     AND (m.event_name='agreement.stored' OR EXISTS (SELECT 1 FROM messages x JOIN media_placements a ON a.organization_id=b.organization_id
       AND a.owner_type='message' AND a.owner_id=x.id AND a.slot='agreement' AND a.status='active' WHERE x.conversation_id=c.id
@@ -214,7 +212,7 @@ function leaseReminderDue(lease: LeaseReminder) {
 
 export async function planLeaseEndReminder(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string) {
   const [lease] = await queryAll<LeaseReminder>(db, `${leaseReminderSelect} AND b.id=?`, [organizationId, bookingId])
-  if (lease && bookingDay(lease.ends_at, lease.timezone) >= localDateAt(new Date(), lease.timezone)) {
+  if (lease && hasLeaseLength(lease) && bookingDay(lease.ends_at, lease.timezone) >= localDateAt(new Date(), lease.timezone)) {
     await scheduleBusinessWake(env, organizationId, 'rent', Math.max(Date.now(), Date.parse(leaseReminderDue(lease))))
   }
 }
@@ -223,6 +221,7 @@ async function maintainLeaseEndReminders(db: DbClient, env: CloudflareEnv, organ
   const leases = await queryAll<LeaseReminder>(db, `${leaseReminderSelect} AND substr(b.ends_at,1,10)>=date(?, '-2 days')`, [organizationId, now])
   let next: string | null = null
   for (const lease of leases) {
+    if (!hasLeaseLength(lease)) continue
     const end = bookingDay(lease.ends_at, lease.timezone)
     if (end < localDateAt(new Date(now), lease.timezone)) continue
     const due = leaseReminderDue(lease)

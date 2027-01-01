@@ -22,9 +22,7 @@ import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
-import { bookingDay } from '~/server/domain/requests'
-import { calendarDayOffset } from '~/shared/calendar-date'
-import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
+import { hasLeaseLength } from '~/server/domain/requests'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -182,7 +180,7 @@ export function agreementFromResults(results: { results: unknown[] }[], locale =
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
     productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
     moveInReport: row.kind === 'stay' && row.status === 'confirmed' && row.owner === 'app' && row.channel === 'direct'
-      && (row.monthly_rate_minor !== null || calendarDayOffset(bookingDay(row.starts_at, row.timezone), bookingDay(row.ends_at, row.timezone)) >= LONG_TERM_STAY_NIGHTS),
+      && hasLeaseLength(row),
   }
   return {
     booking,

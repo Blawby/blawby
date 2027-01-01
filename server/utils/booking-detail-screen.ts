@@ -101,7 +101,14 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
 export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
   const today = `/dashboard/${encodeURIComponent(slug)}`
-  return requested === today || typeof requested === 'string' && requested.startsWith(today + '/') && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
+  if (typeof requested === 'string' && (workspaceTodayBack(slug, requested) || requested.startsWith(today + '/') && !requested.includes('..'))) return requested
+  return bookingEditorPath(slug, bookingId)
+}
+
+export function bookingScreenChild(slug: string, bookingId: string, back: string, leaf: string) {
+  return workspaceTodayBack(slug, back)
+    ? childAddress(bookingEditorPath(slug, bookingId), leaf, { back })
+    : childAddress(back, leaf)
 }
 
 /** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
@@ -416,10 +423,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }
   if (managed?.owner === 'app' && managed.channel === 'direct' && managed.status === 'confirmed'
-    && (managed.monthly_rate_minor != null || (Date.parse(managed.check_out_date) - Date.parse(managed.check_in_date)) / 86_400_000 >= LONG_TERM_STAY_NIGHTS)
+    && (managed.monthly_rate_minor != null || calendarDayOffset(managed.check_in_date, managed.check_out_date) >= LONG_TERM_STAY_NIGHTS)
     && (agreement?.status === 'signed' || agreement?.status === 'stored')) {
-    add({ id: 'condition-move-in', group: 'details', label: t('condition_move_in'), icon: 'i-lucide-clipboard-list', to: childAddress(base, 'condition-reports/move_in') })
-    add({ id: 'lease-end', group: 'details', label: t('lease_end'), icon: 'i-lucide-calendar-days', to: childAddress(base, 'lease-end') })
+    add({ id: 'condition-move-in', group: 'details', label: t('condition_move_in'), icon: 'i-lucide-clipboard-list', to: bookingScreenChild(slug, bookingId, base, 'condition-reports/move_in') })
+    add({ id: 'lease-end', group: 'details', label: t('lease_end'), icon: 'i-lucide-calendar-days', to: bookingScreenChild(slug, bookingId, base, 'lease-end') })
   }
   const deposit = 'deposit' in record ? record.deposit : null
   if (deposit && isCurrencyCode(deposit.currency)) {

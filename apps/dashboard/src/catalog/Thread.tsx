@@ -472,6 +472,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const filters = new URLSearchParams([...query].filter(([key]) => INBOX_FILTER_KEYS.some(filter => filter === key)))
     void host.openRoute({ to: to === reservationTo ? screenAddress(to, filters) : to, presentation: 'page' })
   }
+  const eventLink = (link: ThreadEventLink) => Platform.OS === 'web'
+    ? { href: `${link.endpoint}?open=browser`, accessibilityRole: 'link' as const }
+    : { onPress: () => void openEventLink(link), accessibilityRole: 'link' as const }
   const openEventLink = async (link: ThreadEventLink) => {
     setFailure('')
     try {
@@ -626,7 +629,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
       </View> : null}
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
-        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}{row.link ? <Text accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => void openEventLink(row.link!)}>{` · ${row.link.label}`}</Text> : null}</Text>
+        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}{row.link ? <Text {...eventLink(row.link)} style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }}>{` · ${row.link.label}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>

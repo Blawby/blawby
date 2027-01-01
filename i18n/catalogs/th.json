@@ -48,7 +48,7 @@
   "cms.lease_new_term": "ตั้งระยะเวลาเช่าใหม่",
   "cms.lease_renew_intro": "ตรวจสอบวันสิ้นสุดปัจจุบัน แล้วกำหนดวันและค่าเช่าของสัญญาใหม่ ผู้เช่าจะลงนามก่อนคุณ",
   "cms.lease_current_term": "ระยะเวลาเช่าปัจจุบัน",
-  "cms.lease_start_after_current_term": "ระยะเวลาเช่าถัดไปเริ่มได้ตั้งแต่วันนี้เป็นต้นไป",
+  "cms.lease_start_after_current_term": "ระยะเวลาเช่าถัดไปเริ่มได้ในวันที่ระบุหรือหลังจากนั้น",
   "cms.lease_new_dates": "วันที่ของระยะเวลาเช่าใหม่",
   "cms.lease_start_date": "วันเริ่มต้น",
   "cms.lease_end_date": "วันสิ้นสุด",

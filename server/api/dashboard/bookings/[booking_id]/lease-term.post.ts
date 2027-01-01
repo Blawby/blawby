@@ -1,4 +1,4 @@
-import { bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { bookingScreenBase, bookingScreenChild } from '~/server/utils/booking-detail-screen'
 import { defineHandler } from 'nitro'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardBookingContext } from '~/server/utils/dashboard-bookings'
@@ -14,10 +14,10 @@ export default defineHandler(async event => {
   if (body.operation === 'review_end' || body.operation === 'review_dates') {
     const term = await readFinalizedLease(db, organization.id, bookingId)
     const endDate = checkLeaseEndDate(term, body.check_out_date)
-    const renewal = childAddress(root, 'lease-end/renew')
+    const renewal = bookingScreenChild(organization.slug, bookingId, root, 'lease-end/renew')
     if (body.operation === 'review_end') return jsonResponse({ to: childAddress(renewal, 'term', { lease_end_date: endDate }) })
     return jsonResponse({ to: childAddress(renewal, 'rent', { lease_end_date: endDate, ...checkRenewalDates(endDate, body) }) })
   }
   const stay = await finishLease(env, access, bookingId, body, applicationLocale(event))
-  return jsonResponse({ to: body.operation === 'renew' ? childAddress(bookingEditorPath(organization.slug, stay.id), 'agreement/prepare', { phase: 'document', intent: 'send' }) : childAddress(root, 'condition-reports/move_out') })
+  return jsonResponse({ to: body.operation === 'renew' ? childAddress(bookingEditorPath(organization.slug, stay.id), 'agreement/prepare', { phase: 'document', intent: 'send' }) : bookingScreenChild(organization.slug, bookingId, root, 'condition-reports/move_out') })
 })

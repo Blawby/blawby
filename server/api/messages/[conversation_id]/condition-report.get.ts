@@ -15,5 +15,7 @@ export default defineHandler(async event => {
   if (!tenant) throw missingReport()
   const token = await conditionReportToken(env, read, 'move_in', tenant.key)
   const url = new URL(`/condition-report/${encodeURIComponent(token)}`, platformOrigin(env)).href
-  return jsonResponse({ url }, { headers: { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' } })
+  const headers = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
+  if (new URL(event.req.url).searchParams.get('open') === 'browser') return new Response(null, { status: 303, headers: { ...headers, location: url } })
+  return jsonResponse({ url }, { headers })
 })

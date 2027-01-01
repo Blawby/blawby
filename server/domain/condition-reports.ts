@@ -7,7 +7,7 @@ import { sanitizeFilename } from '~/server/utils/media-upload'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { conditionItemsForRoom, conditionReportCommand, type ConditionKind, type ConditionRating } from '~/shared/condition-report'
-import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
+import { hasLeaseLength } from '~/server/domain/requests'
 import type { StayPhotoRoomType } from '~/shared/stay-photos'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
@@ -16,7 +16,7 @@ type Tenant = { key: string; name: string }
 type ReportRow = { id: string; booking_id: string; kind: ConditionKind; status: 'draft' | 'submitted'; version: number; submitted_at: string | null; submitted_by: string | null; tenant_keys: string; acknowledgements: string; rooms: string }
 type ItemRow = { id: string; report_id: string; room: string; item: string; name: string | null; rating: ConditionRating | null; note: string | null; cost_minor: number | null; photo_ids: string }
 type PhotoRow = Parameters<typeof mediaLinks>[1] & { slot: string }
-type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null; bedrooms: number | null; bathrooms: number | null }
+type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null; bedrooms: number | null; bathrooms: number | null; starts_at: string; ends_at: string; timezone: string; monthly_rate_minor: number | null; lease_end_confirmed_at: string | null }
 
 export const missingReport = () => new HTTPError({ statusCode: 404, message: 'Condition report not found' })
 const refuse = (message: string, field: string, statusCode = 422): never => {
@@ -29,12 +29,11 @@ export function conditionReportQueries(target: AgreementTarget, withAgreement = 
   return [{
     query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.currency, c.id AS conversation_id,
         json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.guest.email') AS guest_email,
-        h.bedrooms, h.bathrooms
-      FROM (SELECT organization_id, id AS booking_id, id, product_id, currency, status, product_session_id, owner, channel, starts_at, ends_at, monthly_rate_minor, lease_end_confirmed_at FROM bookings WHERE ${scope}) b
+        h.bedrooms, h.bathrooms, b.starts_at, b.ends_at, b.timezone, b.monthly_rate_minor, b.lease_end_confirmed_at
+      FROM (SELECT organization_id, id AS booking_id, id, product_id, currency, status, product_session_id, owner, channel, starts_at, ends_at, timezone, monthly_rate_minor, lease_end_confirmed_at FROM bookings WHERE ${scope}) b
       JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
       JOIN product_stay_configs h ON h.organization_id=b.organization_id AND h.product_id=b.product_id
-      WHERE b.owner = 'app' AND b.channel = 'direct' AND b.status = 'confirmed' AND b.product_session_id IS NULL
-        AND (b.lease_end_confirmed_at IS NOT NULL OR b.monthly_rate_minor IS NOT NULL OR julianday(substr(b.ends_at,1,10))-julianday(substr(b.starts_at,1,10)) >= ${LONG_TERM_STAY_NIGHTS})`, params,
+      WHERE b.owner = 'app' AND b.channel = 'direct' AND b.status = 'confirmed' AND b.product_session_id IS NULL`, params,
   }, {
     query: `SELECT r.id, r.type, ROW_NUMBER() OVER (PARTITION BY r.type ORDER BY r.sort_order) AS number,
         COUNT(*) OVER (PARTITION BY r.type) AS count FROM product_stay_photo_rooms r
@@ -57,7 +56,7 @@ export function conditionReportQueries(target: AgreementTarget, withAgreement = 
 export function conditionReportFromRows(rows: D1Result[]) {
   const [bookings, rooms, reports, items, photos, ...agreement] = rows
   const booking = bookings?.results[0] as ReportBooking | undefined
-  if (!booking) throw missingReport()
+  if (!booking || (!booking.lease_end_confirmed_at && !hasLeaseLength(booking))) throw missingReport()
   const readAgreement = agreementFromResults(agreement)
   const leaseTenants = finalizedLeaseTenants(readAgreement)
   const tenants = leaseTenants?.length === 0 && booking.guest_name && booking.guest_email
@@ -108,6 +107,7 @@ export async function changeConditionReport(db: DbClient, organizationId: string
   const read = await readConditionReports(db, organizationId, bookingId)
   const current = read.reports.find(report => report.kind === kind)
   if (!read.tenants && !current) return refuse('Finalize the lease before starting a condition report.', 'booking_id', 409)
+  if (current?.status === 'submitted' && command.action === 'submit' && current.submitted_by === actorId && current.version === command.version + 1) return read
   if (current?.status === 'submitted') return refuse('This report was already submitted.', 'report', 409)
   if ((current?.version ?? 0) !== command.version) return refuse('This report changed. Reopen it and try again.', 'version', 409)
   const allRooms = conditionRooms(read, kind)

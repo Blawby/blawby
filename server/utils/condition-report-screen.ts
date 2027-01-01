@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro'
 import { conditionPhotoLinks, conditionReportFromRows, conditionReportQueries, conditionRooms, missingReport, proposedDeductions, type ConditionRoom } from '~/server/domain/condition-reports'
-import { bookingPane, bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenBase, bookingScreenChild } from '~/server/utils/booking-detail-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { photoUpload } from '~/server/utils/media-mime'
@@ -33,7 +33,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const title = t(`condition_${kind}`)
     const base = bookingScreenBase(event, slug, bookingId, query.get('back'))
-    const root = childAddress(base, `condition-reports/${kind}`)
+    const root = bookingScreenChild(slug, bookingId, base, `condition-reports/${kind}`)
     const address = (path: string, scope: Record<string, string> = {}) => childAddress(root, path, scope)
     const api = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}/condition-reports/${kind}`
     const labels: Record<typeof STEPS[number], string> = { tenants: t('condition_select_tenants'), spaces: t('condition_confirm_spaces'), items: t('condition_review_items'), finish: t('condition_finish') }
@@ -64,7 +64,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
         ...(!saved || draft) && (read.tenants?.length || saved) ? { pinned_action: { id: 'resume', label: t(saved ? 'continue' : 'condition_start'), button: 'primary', to: address(current) } } : {} }
     }
     if (step === 'tenants' && (!saved || draft)) {
-      if (!read.tenants?.length && !draft) return { ...page, title: labels.tenants, lead: t('condition_no_tenants'), rows: [{ id: 'guest', label: t('add_guest_email'), to: childAddress(base, 'guest') }] }
+      if (!read.tenants?.length && !draft) return { ...page, title: labels.tenants, lead: t('condition_no_tenants'), rows: [{ id: 'guest', label: t('add_guest_email'), to: bookingScreenChild(slug, bookingId, base, 'guest') }] }
       const tenants = read.tenants ?? draft?.tenant_keys ?? []
       return { ...form(labels.tenants, [{ key: 'tenant_keys', kind: 'tags', choice_style: 'chips', label: labels.tenants, hide_label: true, value: '',
         values: (draft?.tenant_keys ?? tenants).map(person => person.key), choices: tenants.map(person => ({ value: person.key, label: person.name })), min_items: 1 }], 'select_tenants', address('spaces'), root), lead: progress(1) }
@@ -128,6 +128,6 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     const groups = [{ id: 'tenants' }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
     if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, groups, lead: progress(4) }
     return { ...page, title: t('condition_summary'), lead: t(status), rows, groups, back_to: address('items'),
-      ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: childAddress(base, 'deposit/return') } } : {}) }
+      ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: bookingScreenChild(slug, bookingId, base, 'deposit/return') } } : {}) }
   }, statements)
 }

@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementFromResults, agreementQueries, finalizedLeaseTenants, type AgreementTarget } from '~/server/domain/agreements'
 import { createStay, getStay, requireManager, updateStay, type StayAccess } from '~/server/domain/stays'
-import { bookingDay } from '~/server/domain/requests'
+import { bookingDay, hasLeaseLength } from '~/server/domain/requests'
 import { rentSettings } from '~/server/domain/rent-settings'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
@@ -25,7 +25,7 @@ export function leaseTermFrom(row: unknown) {
   if (!term) throw new HTTPError({ statusCode: 404, message: 'Lease not found' })
   const starts = bookingDay(term.starts_at, term.timezone)
   const ends = bookingDay(term.ends_at, term.timezone)
-  if (!term.lease_end_confirmed_at && term.monthly_rate_minor === null && Date.parse(ends) - Date.parse(starts) < LONG_TERM_STAY_NIGHTS * 86_400_000) throw new HTTPError({ statusCode: 404, message: 'Lease not found' })
+  if (!term.lease_end_confirmed_at && !hasLeaseLength(term)) throw new HTTPError({ statusCode: 404, message: 'Lease not found' })
   const settings = rentSettings(term.rent_settings_json)
   return { ...term, starts, ends, dueDay: settings.rent_due_day ?? 1, ongoing: settings.rent_schedule?.last_due_on === null && !settings.rent_schedule.stopped_on, automaticRent: Boolean(settings.autopay?.activated_at || settings.autopay?.stopping_at) }
 }

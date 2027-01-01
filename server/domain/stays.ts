@@ -2119,7 +2119,7 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 /** `stay` is the stay's ID, or a SQL term for it a batch resolves (the guest's owned stay). */
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean | 'edit', scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
-  const editColumns = manage === 'edit' ? `, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
+  const editColumns = manage === 'edit' ? `, s.lease_end_confirmed_at, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
   return {
     query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}${editColumns}
       FROM ${STAY_FROM}
@@ -2130,7 +2130,7 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, lease_end_confirmed_at: _leaseEnd, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
     & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
@@ -3517,6 +3517,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
       stayDetailQuery(access, id),
     ], { operation: 'Create stay' })
   } catch (error) {
+    if (error instanceof Error && error.message.includes('LEASE_VERSION_CONFLICT')) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again.', 'version')
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, home.product_id, fields.check_in_date, fields.check_out_date, null)
     if (/UNIQUE constraint failed: bookings\.organization_id, bookings\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {
       const concurrent = await replay()
@@ -3524,8 +3525,16 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     }
     throw error
   }
-  if (previous) await previous.complete(writes.slice(0, previous.statements.length))
-  return publish(stayDetailFrom(access, writes.at(-1)?.results[0]), changedTaskIds(writes.slice(preceding.length)))
+  const stay = stayDetailFrom(access, writes.at(-1)?.results[0])
+  const tasks = changedTaskIds(writes.slice(preceding.length))
+  if (!previous) return publish(stay, tasks)
+  const [ended, created] = await Promise.allSettled([previous.complete(writes.slice(0, previous.statements.length)), publish(stay, tasks)])
+  if (ended.status === 'rejected' && created.status === 'rejected') {
+    throw new AggregateError([ended.reason, created.reason], 'The renewal was saved, but the stay updates could not be published.')
+  }
+  if (ended.status === 'rejected') throw ended.reason
+  if (created.status === 'rejected') throw created.reason
+  return created.value
 }
 
 export function assertStayRequestEditable(stay: Pick<Stay, 'status' | 'respond_by'>): void {
@@ -3585,7 +3594,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
   const [currentResult, homeResult, ...nightResults] = prepared ? [] : await executeBatch(db,
     stayEditQueries(organization, stayId, input, visibleHomes(access), nightsRange), { operation: 'Read stay for edit' })
   const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow
-    & { rent_settings_json: string | null; open_rent_invoice: number }) | undefined
+    & { rent_settings_json: string | null; open_rent_invoice: number; lease_end_confirmed_at: string | null }) | undefined
   const current = stayDetailFrom(access, currentRow)
   if (current.id !== stayId || (access.listingId && current.product_id !== access.listingId)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -3622,7 +3631,7 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
   if (rentSchedule && currentRow!.installments_json !== null) fail(409, 'INVALID_STAY_FIELD', 'This stay already has a payment plan from checkout.', 'rent_first_due_on')
   const contract = rentSchedule && dueDay !== undefined ? { day: dueDay, schedule: rentSchedule } : undefined
   const fields = stayFields({ ...before, ...input, ...(input.monthly_rate_minor === undefined && input.total_minor !== undefined ? { monthly_rate_minor: null } : {}),
-    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home, before.adults + before.children, contract, endLease)
+    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home, before.adults + before.children, contract, endLease || Boolean(currentRow!.lease_end_confirmed_at))
   const overbook = overbookChosen(access, input)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
@@ -3717,7 +3726,11 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
     if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access, current.product_id, fields.check_in_date, fields.check_out_date, stayId)
     throw error
   }
-  const assertCommitted = assertBookingBatchWrite({ query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] })
+  const assertCommitted = {
+    query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)
+      THEN 1 ELSE json_extract('{}', 'LEASE_VERSION_CONFLICT') END`,
+    params: [access.organizationId, stayId, next, now],
+  }
   const complete = async (results: Awaited<ReturnType<typeof executeBatch>>) => {
     if (!versionChanged(rentChanged ? results.slice(1) : results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
     const stay = stayDetailFrom(access, results.at(-1)?.results[0])

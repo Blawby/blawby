@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:fcbf34525796cd0d23ceb08005a7012d6688185d3d6863ffb63721623ab4489a",
-  "documentationFingerprint": "sha256:0da2f2718d5b921f6756b3115c1c95f0e82e65bd480e19742be37e69ec33bbe2",
+  "fingerprint": "sha256:ac98b044f52073931bca02bc4dcbb8afdc287ff9428c1d47599e4b0897ed1c0e",
+  "documentationFingerprint": "sha256:60fb054630a2322a3d18e3501bf8eaece687683e872fc33c2643d6d57731e7c2",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -40057,7 +40057,7 @@
     {
       "name": "get_lease_condition_report",
       "title": "Get lease condition report",
-      "description": "Read a lease inspection, the available rooms and tenants, and suggested deductions for a submitted move-out report. Compare by room and item with the move_in report.",
+      "description": "Read a lease inspection, the available rooms and tenants, and suggested deductions for a move-out report. Compare by room and item with the move_in report.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -87357,7 +87357,7 @@
                       },
                       {
                         "examples": [
-                          "condition_report.item_1"
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
                         ],
                         "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                         "type": "string"
@@ -87665,7 +87665,7 @@
                           },
                           {
                             "examples": [
-                              "condition_report.item_1"
+                              "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
                             ],
                             "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                             "type": "string"
@@ -90316,7 +90316,7 @@
                       },
                       {
                         "examples": [
-                          "condition_report.item_1"
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
                         ],
                         "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                         "type": "string"
@@ -90784,7 +90784,7 @@
                       },
                       {
                         "examples": [
-                          "condition_report.item_1"
+                          "condition_report.00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002"
                         ],
                         "pattern": "^condition_report\\.[a-f0-9-]{36}\\.[a-f0-9-]{36}$",
                         "type": "string"
@@ -127315,8 +127315,8 @@
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "save_media_attachment": "sha256:5c2f767baa18adec84dd70d1ad0bc409d50f74bce354b8e6dccb0e7fc26dbf48",
-        "set_media": "sha256:f73fccead4f667bbaae1bf3967417d1ec11f1d160ed2cb3fbe2356c9cf4a9395"
+        "save_media_attachment": "sha256:265b1311f4e496d64253e2c0ac03e54c661878078217da568c25c07010c4a137",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a"
       }
     },
     {
@@ -127358,7 +127358,7 @@
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:f73fccead4f667bbaae1bf3967417d1ec11f1d160ed2cb3fbe2356c9cf4a9395",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a",
         "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
@@ -127376,8 +127376,8 @@
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "save_media_attachment": "sha256:5c2f767baa18adec84dd70d1ad0bc409d50f74bce354b8e6dccb0e7fc26dbf48",
-        "set_media": "sha256:f73fccead4f667bbaae1bf3967417d1ec11f1d160ed2cb3fbe2356c9cf4a9395"
+        "save_media_attachment": "sha256:265b1311f4e496d64253e2c0ac03e54c661878078217da568c25c07010c4a137",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a"
       }
     },
     {
@@ -127437,7 +127437,7 @@
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:f73fccead4f667bbaae1bf3967417d1ec11f1d160ed2cb3fbe2356c9cf4a9395",
+        "set_media": "sha256:d324340bf8e968e9a2605e9de9c9966ec315c9f2dd0f61785c928bfd398fe41a",
         "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca",
         "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }

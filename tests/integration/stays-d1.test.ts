@@ -3706,10 +3706,13 @@ test('ending a fixed lease records the decision while keeping the current term a
   try {
     const product = await home(db, env, { name: 'Ending lease test', location: 'cabin-site' })
     const { stay } = await signedLease(db, env, product.id)
-    await finishLease(env, manager, stay.id, { version: stay.version, operation: 'end', check_out_date: stay.check_out_date }, 'en')
+    await finishLease(env, manager, stay.id, { version: stay.version, operation: 'end', check_out_date: '2026-11-20' }, 'en')
     const end = await db.prepare('SELECT lease_end_confirmed_at, status FROM bookings WHERE organization_id=? AND id=?').bind(ORG, stay.id).first()
     assert.deepEqual(end, { lease_end_confirmed_at: NOW, status: 'confirmed' })
-    assert.equal((await getStay(db, manager, stay.id)).check_out_date, '2027-02-01')
+    const ended = await getStay(db, manager, stay.id)
+    assert.equal(ended.check_out_date, '2026-11-20')
+    await updateStay(db, env, manager, stay.id, { version: ended.version, private_notes: 'The tenant confirmed the checkout date.' }, 'en')
+    assert.equal((await getStay(db, manager, stay.id)).private_notes, 'The tenant confirmed the checkout date.')
     assert.equal((await readConditionReports(db, ORG, stay.id)).reports.length, 0)
   } finally {
     await runtime.dispose()

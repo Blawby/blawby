@@ -1,7 +1,7 @@
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { leaseTermFrom, leaseTermQuery } from '~/server/domain/lease-terms'
-import { bookingPane, bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenBase, bookingScreenChild } from '~/server/utils/booking-detail-screen'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -24,7 +24,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const back = bookingScreenBase(event, slug, bookingId, query.get('back'))
-    const root = childAddress(back, 'lease-end')
+    const root = bookingScreenChild(slug, bookingId, back, 'lease-end')
     const renew = childAddress(root, 'renew')
     const today = localDateAt(new Date(), term.timezone)
     const day = (value: string) => formatCalendarDate(value, locale, { dateStyle: 'long' })
@@ -37,14 +37,14 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
       commit: { kind: 'submit_request', path: endpoint, method: 'POST', base: { operation, version: term.version, back, ...extras }, return_key: 'to' },
     })
     const expired = term.ends <= today && !term.ongoing
-    const automaticRent: CatalogRow[] = term.automaticRent ? [{ id: 'automatic-rent', label: t('payments'), to: childAddress(back, 'payment'),
+    const automaticRent: CatalogRow[] = term.automaticRent ? [{ id: 'automatic-rent', label: t('payments'), to: bookingScreenChild(slug, bookingId, back, 'payment'),
       summary: t('lease_stop_autopay_to_change_dates') }] : []
     if (leaf === 'lease-end') {
       const rows: CatalogRow[] = [{ id: 'pdf', label: t('lease_signed_copy'), external_url: booking.agreement.signed_url, icon: 'i-lucide-file-text' }]
       if (term.renewal_id) rows.push({ id: 'renewal', label: t('lease_view_renewal'), to: bookingEditorPath(slug, term.renewal_id), icon: 'i-lucide-file-plus' })
       else rows.push({ id: 'renew', label: t('lease_renew'), to: childAddress(root, 'renew'), icon: 'i-lucide-repeat' })
       if (!term.lease_end_confirmed_at && !term.renewal_id) rows.push({ id: 'end', label: t('lease_confirm_end'), to: childAddress(root, 'end'), icon: 'i-lucide-calendar-check' })
-      if (term.lease_end_confirmed_at && !term.renewal_id || expired) rows.push({ id: 'move-out', label: t('condition_move_out'), to: childAddress(back, 'condition-reports/move_out'), icon: 'i-lucide-clipboard-list' })
+      if (term.lease_end_confirmed_at && !term.renewal_id || expired) rows.push({ id: 'move-out', label: t('condition_move_out'), to: bookingScreenChild(slug, bookingId, back, 'condition-reports/move_out'), icon: 'i-lucide-clipboard-list' })
       return { ...page, rows, lead: t(expired ? 'lease_expired_on' : term.ongoing ? 'lease_month_to_month' : 'lease_ends_on', { value_1: day(term.ends) }) }
     }
     if (leaf === 'lease-end-end' && !term.renewal_id) return { ...form(t('lease_confirm_end'), [date('check_out_date', t('lease_current_end_date'), term.ongoing ? today : term.ends)], root, 'end', {}, t('lease_confirm_end')), lead: t('lease_end_opens_report'), rows: automaticRent }

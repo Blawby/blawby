@@ -291,7 +291,7 @@ const conditionResult = { type: 'object', properties: { report: { type: ['object
   tenants: { type: ['array', 'null'], items: { type: 'object' } }, photo_urls: { type: 'object' }, proposed_deductions: { type: 'array', items: { type: 'object' } } }, required: ['report', 'rooms', 'tenants', 'photo_urls', 'proposed_deductions'] }
 
 export const STAYS_TOOLS: McpToolDefinition[] = [
-  organizationTool({ name: 'get_lease_condition_report', domain: 'stays', minimumRole: 'member', description: 'Read a lease inspection, the available rooms and tenants, and suggested deductions for a submitted move-out report. Compare by room and item with the move_in report.',
+  organizationTool({ name: 'get_lease_condition_report', domain: 'stays', minimumRole: 'member', description: 'Read a lease inspection, the available rooms and tenants, and suggested deductions for a move-out report. Compare by room and item with the move_in report.',
     inputSchema: conditionScope, required: ['booking_id', 'kind'], outputSchema: conditionResult }),
   organizationTool({ name: 'save_lease_condition_report', domain: 'stays', minimumRole: 'member', description: 'Change a lease inspection. Start with select_tenants (version 0 for a new report), confirm_spaces, save_item for each item, then submit to lock the report and email the chosen tenants. Use the version returned by the last read. Use remove_item for an item the room does not have. Removing a room deletes its saved item conditions. Photos must be uploaded in the report screen.',
     inputSchema: { ...conditionScope, action: { type: 'string', enum: ['select_tenants', 'confirm_spaces', 'save_item', 'remove_item', 'submit'] }, version: { type: 'integer', minimum: 0 },

@@ -379,7 +379,7 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
         if (url.protocol === 'tel:') await Linking.openURL(url.href)
-        else if (url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === new URL(apiBaseUrl).origin)) await platform.openExternal(url.href)
+        else if (url.protocol === 'https:') await platform.openExternal(url.href)
         else throw new Error('Invalid destination')
         return
       }

@@ -17,7 +17,7 @@ import { bookedPolicyTerms, stayRefundSentence } from '~/shared/stay-cancellatio
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
-import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
+import { bookingPaidRows, paymentRows, purchaseStateLabel, refundedBookingLabel } from '~/shared/payment-display'
 import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
@@ -257,8 +257,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${methods[receipt.method as StayPaymentMethod]}`, summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}` })
   }
   for (const entry of record.payments ?? []) {
-    add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text' })
-    rows.push(...paymentRows(entry, locale, record.timezone))
+    add({ id: entry.payment.id, group: 'payments', label: purchaseStateLabel(entry.payment, { refunded: 0 }, locale), icon: 'i-lucide-receipt-text' })
+    if (entry.payment.amount > 0) rows.push(...paymentRows(entry, locale, record.timezone))
   }
   return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()), party, record.contact_phone)
 }

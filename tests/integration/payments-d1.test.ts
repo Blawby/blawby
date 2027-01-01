@@ -3963,6 +3963,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    const paidTea = await orderOf(tea.payment_id)
    assert.deepEqual([paidTea.status, paidTea.payment?.amount, paidTea.gift_voucher], ['paid', 0, { paid: 550, refunded: 0, tax: 50 }])
    assert.equal(await balance(whole.id), 650)
+   const activityState = async () => (await buyerActivities(db, 'guest')).activities.find(item => item.payment_id === tea.payment_id)?.status
+   assert.equal(await activityState(), 'captured')
    const before = taxTransactions.size
    await events.drain(env, 'voucher.tax')
    assert.deepEqual([...taxTransactions.values()].slice(before).map(entry => entry.amount), [550])
@@ -3974,6 +3976,7 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.deepEqual(pressed.map(response => response.status).sort(), [200, 409], await pressed[0]!.clone().text())
    assert.equal(await balance(whole.id), 1200)
    assert.deepEqual([(await orderOf(tea.payment_id)).status, (await orderOf(tea.payment_id)).gift_voucher], ['cancelled', { paid: 550, refunded: 550, tax: 50 }])
+   assert.equal(await activityState(), 'refunded')
    await events.drain(env, 'voucher.tax')
    assert.equal([...taxTransactions.values()].at(-1)!.amount, -550)
 

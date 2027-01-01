@@ -22,7 +22,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, purchaseStateLabel } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { purchaseScreenEndpoint } from '~/shared/catalog-routes'
@@ -110,7 +110,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
     formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  const state = paid?.payment.amount ? paymentStateLabel(paid.payment, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
+  const state = paid ? purchaseStateLabel(paid.payment, booked.booking_id ? { refunded: 0 } : order?.gift_voucher ?? null, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
   // A booking's payment reads as Airbnb's payout: what the business receives of it, then a card of its state and receipt, and one of the guest, when and where they stay, the confirmation code that opens the booking, and what the amount is made of.
   const booking = booked.booking_id
   const received = paid && paymentMoney(paid.payment.captured_amount ? booked.net_amount : paid.payment.amount, paid.payment.currency, locale)

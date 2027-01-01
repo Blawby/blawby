@@ -4,7 +4,7 @@
  * becomes paid in the same batch that writes its conversation, takes its
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
-import { GIFT_CARD_TAX_CODE, quoteVoucherSpend, redeemVoucherQueries, returnVoucherQuery, settleVoucherQueries, spendOnTax, voucherCardAmount, voucherCodeHash, voucherPaidSql, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { GIFT_CARD_TAX_CODE, quoteVoucherSpend, redeemVoucherQueries, returnVoucherQuery, settleVoucherQueries, spendOnTax, voucherCardAmount, voucherCodeHash, orderVoucherSql, voucherPaidSql, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { calculatePurchaseTax, orderTaxLines, orderTaxLocation, voucherTaxFrom } from '~/server/domain/payments/tax'
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -12,7 +12,7 @@ import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-reso
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
 import { selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
-import { addBusinessDays, countryCodeSchema, madeToOrderQuantity, postalAddressText, rateApplies, shippingAddressLines, shippingDetailsSchema, variantTitle, type DeliveryMethod, type InventoryPolicy, type ShippingDetails } from '~/shared/goods'
+import { addBusinessDays, countryCodeSchema, madeToOrderQuantity, postalAddressText, rateApplies, shippingAddressLines, shippingDetailsSchema, variantTitle, type DeliveryMethod, type InventoryPolicy, type OrderVoucher, type ShippingDetails } from '~/shared/goods'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { requireStripeCheckoutAcceptance, paymentsStripe, validatedSurchargeBasisPoints } from '~/server/utils/stripe-connect'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
@@ -804,8 +804,7 @@ export interface OrderRecord {
   currency: string; subtotal_amount: number; ship_by: string | null; carrier: string | null; tracking_number: string | null; tracking_url: string | null
   ready_at: string | null; fulfilled_at: string | null; paid_at: string | null; cancelled_at: string | null; created_at: string
   payment: { id: string; amount: number; captured_amount: number; refunded_amount: number; tax_amount: number; surcharge_amount: number; receipt_url: string | null } | null
-  /** What a gift voucher paid toward the goods, the tax in that, and what it got back. */
-  gift_voucher: { paid: number; refunded: number; tax: number } | null
+  gift_voucher: OrderVoucher | null
   guest: { name: string | null; email: string | null; phone: string | null } | null
   lines: OrderLineRow[]
 }
@@ -829,8 +828,7 @@ export function orderRecordQuery(organizationId: string | { sql: string }, where
   return { query: `SELECT o.*, l.title AS location_title, l.timezone, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
       (SELECT json_object('id', p.id, 'amount', p.amount, 'captured_amount', p.captured_amount, 'refunded_amount', p.refunded_amount, 'tax_amount', p.tax_amount,
         'surcharge_amount', p.surcharge_amount, 'receipt_url', p.receipt_url) FROM payments p WHERE p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id) AS payment,
-      (SELECT json_object('paid', -SUM(e.amount) FILTER (WHERE e.kind = 'redeemed'), 'refunded', COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'returned'), 0),
-        'tax', COALESCE(SUM(json_extract(e.tax_json, '$.tax')) FILTER (WHERE e.kind = 'redeemed'), 0)) FROM gift_voucher_entries e WHERE e.organization_id = o.organization_id AND e.order_id = o.id HAVING COUNT(*) > 0) AS gift_voucher,
+      ${orderVoucherSql('o')} AS gift_voucher,
       (SELECT json_extract(c.payload_json, '$.guest') FROM conversations c WHERE c.organization_id = o.organization_id AND c.id = o.conversation_id) AS guest,
       (SELECT json_group_array(json_object('id', x.id, 'product_id', x.product_id, 'product_variant_id', x.product_variant_id, 'title', x.title, 'variant_title', x.variant_title,
         'sku', x.sku, 'quantity', x.quantity, 'unit_amount', x.unit_amount, 'made_to_order_quantity', x.made_to_order_quantity, 'stock_taken', x.stock_taken))

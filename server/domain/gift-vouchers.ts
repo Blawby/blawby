@@ -65,6 +65,11 @@ const subjectColumn = (subject: VoucherSubject) => 'booking_id' in subject ? { c
 export const voucherPaidSql = (payment: string) => `(${payment}.amount=0 AND EXISTS (SELECT 1 FROM gift_voucher_entries paid
   WHERE paid.organization_id=${payment}.organization_id AND paid.payment_id=${payment}.id AND paid.kind='redeemed' AND COALESCE(paid.booking_id,paid.order_id) IS NOT NULL))`
 
+/** An order's `OrderVoucher`, or null when no voucher paid toward it. */
+export const orderVoucherSql = (order: string) => `(SELECT json_object('paid', -SUM(e.amount) FILTER (WHERE e.kind = 'redeemed'), 'refunded', COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'returned'), 0),
+    'tax', COALESCE(SUM(json_extract(e.tax_json, '$.tax')) FILTER (WHERE e.kind = 'redeemed'), 0))
+  FROM gift_voucher_entries e WHERE e.organization_id = ${order}.organization_id AND e.order_id = ${order}.id HAVING COUNT(*) > 0)`
+
 export function voucherUnavailable(): never {
   throw new HTTPError({ statusCode: 409, message: 'This gift voucher has no available value for this purchase.', data: { code: 'GIFT_VOUCHER_UNAVAILABLE', field: 'voucher_code' } })
 }

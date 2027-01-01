@@ -25,6 +25,9 @@ export type DeliveryMethod = typeof DELIVERY_METHODS[number]
 export const ORDER_STATUSES = ['pending', 'paid', 'released', 'cancelled'] as const
 export type OrderStatus = typeof ORDER_STATUSES[number]
 
+/** What a gift voucher paid toward an order, the tax in that, and what it got back. */
+export interface OrderVoucher { paid: number; refunded: number; tax: number }
+
 export interface OrderFulfillment {
   delivery_method: DeliveryMethod
   status: string

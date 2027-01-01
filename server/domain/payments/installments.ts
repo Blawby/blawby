@@ -41,8 +41,8 @@ const openRentForMonths = `${openRentLink} AND EXISTS (SELECT 1 FROM json_each(?
   WHERE month.value = json_extract(price_snapshot_json,'$.installment.period_start')
      OR month.value IN (SELECT coalesce(json_extract(covered.value,'$.period_start'),'') FROM json_each(price_snapshot_json,'$.request.covers') AS covered))`
 
-export const openStayRentInvoiceSql = (booking: string) => `EXISTS (SELECT 1 FROM payments WHERE
-  organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${openRentLink})`
+export const openStayInvoiceSql = (booking: string, includeExpenses = false) => `EXISTS (SELECT 1 FROM payments WHERE
+  organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${includeExpenses ? openInvoice : openRentLink})`
 
 type AuthorizedRent = { sessionId: string; customer: string; paymentMethod: string; stripeAccount: string; maxMinor: number; expectedMinor: number; expectedDate: string }
 type Covered = NonNullable<NonNullable<RentSettings['autopay']>['requested_covers']>

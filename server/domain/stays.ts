@@ -38,7 +38,7 @@ import { liveHomeSql } from '~/server/utils/billing'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
-import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, dispatchTaxedStandardInstallments, openStayInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, rentPaymentsUnchanged, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -2120,7 +2120,7 @@ export function stayDetailQuery(access: StayAccess, stayId: string): BatchQuery 
 /** `stay` is the stay's ID, or a SQL term for it a batch resolves (the guest's owned stay). */
 export function stayDetailSelection(organization: BatchQuery, stay: string | BatchQuery, manage: boolean | 'edit', scope: ReturnType<typeof visibleHomes> = { sql: '1 = 1', params: [] }): BatchQuery {
   const paymentColumns = manage ? `, ${stayMoneyColumns('s')}` : ''
-  const editColumns = manage === 'edit' ? `, s.rent_settings_json, ${openStayRentInvoiceSql('s')} AS open_rent_invoice` : ''
+  const editColumns = manage === 'edit' ? `, s.rent_settings_json, ${openStayInvoiceSql('s')} AS open_rent_invoice, ${openStayInvoiceSql('s', true)} AS open_invoice` : ''
   return {
     query: `SELECT ${STAY_COLUMNS}, (SELECT u.image FROM user u WHERE u.id = s.user_id) AS guest_image_url, ${stayTurnoverSql('s', 'before')} AS turnover_before ${paymentColumns}${editColumns}
       FROM ${STAY_FROM}
@@ -2131,7 +2131,7 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_preserved_amounts_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_preserved_amounts_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, open_invoice: _openInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
     & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; rent_preserved_amounts_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
@@ -3570,7 +3570,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const [currentResult, homeResult, ...nightResults] = prepared ? [] : await executeBatch(db,
     stayEditQueries(organization, stayId, input, visibleHomes(access), nightsRange), { operation: 'Read stay for edit' })
   const currentRow = (prepared ? prepared.current : currentResult?.results[0]) as (Record<string, unknown> & StayMoneyRow
-    & { rent_settings_json: string | null; open_rent_invoice: number }) | undefined
+    & { rent_settings_json: string | null; open_rent_invoice: number; open_invoice: number }) | undefined
   const current = stayDetailFrom(access, currentRow)
   if (current.id !== stayId || (access.listingId && current.product_id !== access.listingId)) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
   if (isChannelManagedStay(current)) channelOwned(current, 'belongs to')
@@ -3671,7 +3671,9 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
       fail(409, 'RENT_AUTOPAY_ACTIVE', 'Stop automatic rent payments before changing the dates, rent, or tenant.', 'booking_id')
     }
     if (settings.autopay) await withdrawRentInvitation(db, env, access.organizationId, stayId, settings.autopay)
-    if (currentRow!.open_rent_invoice || tenantChanged) await voidStayRentInvoices(db, env, access.organizationId, stayId, null, null, tenantChanged)
+    if (tenantChanged ? currentRow!.open_invoice : currentRow!.open_rent_invoice) {
+      await voidStayRentInvoices(db, env, access.organizationId, stayId, null, null, tenantChanged)
+    }
   }
   const ranges = nightsChanged ? [[before.check_in_date, before.check_out_date], [fields.check_in_date, fields.check_out_date]] as const : []
   const dates = [...new Set(nightDates(ranges).filter(day => day >= today))]

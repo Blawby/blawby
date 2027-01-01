@@ -2001,6 +2001,14 @@ test('a lease expense stays separate from rent through the message, payment, and
   await deleteStayPayment(db, env, access, bookingId, payment.id)
   assert.equal(remainder.status, 'void')
   assert.deepEqual(await months(), [0, 0, 100000, 0, 0])
+
+  const current = await getStay(db, access, bookingId)
+  await updateStay(db, env, access, bookingId, { version: current.version, monthly_rate_minor: 105000, tenant_notified: true }, 'en')
+  assert.deepEqual(await waiting(), ['in_3', payable[0]!.id])
+  const repriced = await getStay(db, access, bookingId)
+  await updateStay(db, env, access, bookingId, { version: repriced.version, guest_name: 'Replacement tenant' }, 'en')
+  assert.deepEqual(await waiting(), [])
+  assert.equal(payable[0]!.status, 'void')
  } finally { await runtime.dispose() }
 })
 

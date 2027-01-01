@@ -558,7 +558,7 @@ export function guestGiftVoucherMessage(input: {
   return {
     locale: input.locale, subject: title, title, preheader: from, intro: from, hero: null,
     organizationName: input.organizationName, organizationLogoUrl: input.organizationLogoUrl,
-    quote: input.giftMessage ? { author: input.buyerName, body: input.giftMessage, photos: [] } : undefined,
+    sections: input.giftMessage ? [{ title: t('gift_message'), body: input.giftMessage }] : undefined,
     facts: [
       { key: 'voucher', label: input.voucherTitle, value: input.voucherValue },
       { key: 'code', label: t('code'), value: input.code },

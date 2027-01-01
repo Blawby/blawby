@@ -64,6 +64,10 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - *checks_checkout
+      - name: Fetch the released iOS dashboard revision
+        run: |
+          revision=$(cat tests/ios-contract/dashboard-revision)
+          git fetch --no-tags --depth=1 origin "$revision"
       - *checks_setup_node
       - *corepack_enable
       - *checks_yarn_cache

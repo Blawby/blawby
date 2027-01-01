@@ -8,7 +8,7 @@ import { platformText } from '~/shared/platform-locales'
 export const LEASE_REQUEST_LABELS = [
   'lease_field_instructions', 'lease_name_field', 'lease_initials', 'lease_add_coowner', 'lease_tenant', 'lease_landlord',
   'lease_email_preview', 'lease_personal_note', 'lease_email_signed_copy', 'lease_agree_to_terms', 'lease_send_request',
-  'lease_sending', 'lease_electronic_signing', 'lease_signing_order', 'lease_email_recipients',
+  'lease_sending', 'lease_electronic_signing', 'lease_signing_order', 'lease_email_recipients', 'lease_invitation_delivery_failed',
 ] as const
 
 export function leaseRequestDocument(locale: string, name: string, afterSend: string): NonNullable<NonNullable<AgreementScreen['prepare']>['request']> {

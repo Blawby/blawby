@@ -116,7 +116,10 @@ function Prepare({ host, screen, ink }: Parts) {
     try {
       await host.pdf.post(screen.endpoints.send, file, { details: JSON.stringify({ signers: chosen, fields: fields.map(({ id: _id, ...field }) => field), lease_request: leaseRequest }) })
       await leave(host, prepare.request?.after_send_to ?? screen.back_to)
-    } catch (cause) { fail(cause) } finally { setBusy(undefined) }
+    } catch (cause) {
+      const deliveryFailed = prepare.request && (cause as { code?: unknown } | null)?.code === 'DELIVERY_INCOMPLETE'
+      setError(say(cause, 'write', t(deliveryFailed ? 'lease_invitation_delivery_failed' : 'the_document_could_not_be_sent')))
+    } finally { setBusy(undefined) }
   }
 
   return <>

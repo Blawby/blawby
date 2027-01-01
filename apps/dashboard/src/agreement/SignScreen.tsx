@@ -54,7 +54,10 @@ function Sign({ host, screen, agreement, defaultName, statusLine, ink }: { host:
     try {
       await host.request(screen.endpoints.sign, 'POST', { typed_name: adopted.name, consent: true, document_id: agreement.document_id, ...(needsInitials && { initials: adopted.initials }) })
       await leave(host, screen.on_signed_to ?? screen.back_to)
-    } catch (cause) { setError(`${t('signature_save_failed')} ${say(cause)}`) } finally { setSaving(false) }
+    } catch (cause) {
+      const deliveryFailed = (cause as { code?: unknown } | null)?.code === 'DELIVERY_INCOMPLETE'
+      setError(say(cause, 'write', t(deliveryFailed ? 'lease_signature_delivery_failed' : 'signature_save_failed')))
+    } finally { setSaving(false) }
   }
   const stamp = (field: Agreement['fields'][number]) => {
     const box = { position: 'absolute' as const, left: `${field.x * 100}%` as const, top: `${field.y * 100}%` as const, width: `${field.width * 100}%` as const, height: `${field.height * 100}%` as const, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 2, borderRadius: 4 }

@@ -2,6 +2,7 @@ import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib
 import type { AgreementField } from '../../shared/agreements.ts'
 import { agreementScreenSchema } from '../../shared/booking-agreement-screen.ts'
 import joinLeaseRoute from '../../server/api/messages/invites/lease.post.ts'
+import readInboxRoute from '../../server/api/messages/index.get.ts'
 import readConversationScreen from '../../server/api/messages/[conversation_id]/screen.get.ts'
 import readAccountScreen from '../../server/api/account/screen.get.ts'
 import signAgreementRoute from '../../server/api/messages/[conversation_id]/agreement/sign.post.ts'
@@ -229,6 +230,7 @@ test('Lease invitations seat only their recipient session and the signed packet 
     app.post('/api/messages/invites/lease', joinLeaseRoute)
     app.post('/api/messages/:conversation_id/agreement/sign', signAgreementRoute)
     app.get('/api/account/screen', readAccountScreen)
+    app.get('/api/messages', readInboxRoute)
     app.get('/api/messages/:conversation_id/screen', readConversationScreen)
     app.get('/api/media/:asset_id', readPrivateMedia)
     const origin = 'https://proof.example'
@@ -299,6 +301,11 @@ test('Lease invitations seat only their recipient session and the signed packet 
     }
 
     const first = await claim('tenant-one@lease.fixture')
+    const inboxPath = '/api/messages?view=screen&path=%2Fdashboard%2Faccount%2Fmessages'
+    assert.equal((await request(inboxPath)).status, 401)
+    const inbox = await request(inboxPath, undefined, first.cookie)
+    assert.equal(inbox.status, 200)
+    assert((await inbox.text()).includes(path.replace(/\/agreement$/, '')))
     const second = await claim('tenant-two@lease.fixture')
     const coOwner = await claim('co-owner@lease.fixture')
     assert.equal(first.document.sign?.agreement.viewer_signer_key, signers[2].key)

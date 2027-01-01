@@ -2131,15 +2131,15 @@ export function stayDetailSelection(organization: BatchQuery, stay: string | Bat
 
 export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown, now = new Date(), locale = 'en'): StayDetailView<A> {
   if (!row) fail(404, 'STAY_NOT_FOUND', 'That stay is not in this organization')
-  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
-    & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; turnover_before: string | null }
+  const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, voucher_money_json, rent_due_day, rent_schedule_json, rent_settings_json: _rentSettings, open_rent_invoice: _openRentInvoice, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
+    & Pick<StayDetail, 'guest_image_url'> & Partial<StayMoneyRow> & { turnover_before: string | null }
   const stay = mapStay(record)
   const today = localDateAt(now, stay.timezone)
   const turnover = stay.status === 'confirmed' && today <= stay.check_in_date && today < (stay.actual_check_out_date ?? stay.check_out_date) ? before : null
   const readiness = turnover == null ? null : turnoverReadiness(JSON.parse(turnover) as StoredTurnover, stay.starts_at, now, locale)
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
-  const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, rent_due_day, rent_schedule_json })
+  const { billed_nights: _billedNights, ...money } = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, voucher_money_json, rent_due_day, rent_schedule_json })
   return { ...stay, guest_image_url, ...money, online_payment: money.online_payments[0] ?? null, readiness } as StayDetailView<A>
 }
 
@@ -2379,6 +2379,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       offline_payments_json: Pick<StayPayment, 'amount_minor' | 'period_start'>[]
       online_payments_json: Pick<StayOnlinePayment, 'captured_minor' | 'refunded_minor' | 'period_start' | 'requested'>[]
       installments_json: unknown[] | null
+      voucher_money_json: VoucherBookingMoney | null
       rent_due_day: number | null
       rent_schedule_json: RentSchedule | null
       deposit_received_minor: number
@@ -2387,6 +2388,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
       offline_payments_json: JSON.stringify(aggregate.offline_payments_json),
       online_payments_json: JSON.stringify(aggregate.online_payments_json),
       installments_json: aggregate.installments_json === null ? null : JSON.stringify(aggregate.installments_json),
+      voucher_money_json: JSON.stringify(aggregate.voucher_money_json),
       rent_due_day: aggregate.rent_due_day,
       rent_schedule_json: aggregate.rent_schedule_json === null ? null : JSON.stringify(aggregate.rent_schedule_json),
     }
@@ -2394,7 +2396,7 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): CalendarM
   } else {
     const { offline_payments_json: offline, online_payments_json: online, installments_json: plan } = record
     if (offline === undefined || offline === null || online === undefined || online === null) return {}
-    money = { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null,
+    money = { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null, voucher_money_json: record.voucher_money_json,
       rent_due_day: record.rent_due_day, rent_schedule_json: record.rent_schedule_json }
     deposit_received_minor = record.deposit_received_minor ?? 0
   }

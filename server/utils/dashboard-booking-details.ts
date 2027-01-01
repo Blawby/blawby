@@ -47,6 +47,7 @@ interface BookingRow {
   owner: 'app' | 'channel'
   channel: StayChannel
   offline_payments_json: string | null
+  voucher_money_json: string | null
   online_payments_json: string | null
   installments_json: string | null
   assigned_member_id: string | null
@@ -422,7 +423,7 @@ async function composeBookingDetails(
   agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, voucher_money_json: _voucherMoney, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })

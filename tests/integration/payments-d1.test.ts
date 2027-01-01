@@ -73,7 +73,7 @@ import orderReadyRoute from '../../server/api/dashboard/orders/[order_id]/ready.
 import publicOrderReceiptRoute from '../../server/api/public/orders/[activity_id].get.ts'
 import accountScreenRoute from '../../server/api/account/screen.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
-import { purchaseScreenEndpoint } from '../../shared/catalog-routes.ts'
+import { earningsScreenEndpoint, purchaseScreenEndpoint } from '../../shared/catalog-routes.ts'
 import buyerPurchaseRoute from '../../server/api/account/bookings/[booking_type]/[record_id].get.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
@@ -3654,6 +3654,15 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_id=?").bind(bookedId).first('count'),0)
    assert.equal((await listGiftVouchers(db, ORG, fixed.id))[0]?.balance,0)
    assert.equal((await redeemFixed('fixed-seat-reuse')).status,409)
+   await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
+   try {
+    const response = await request(earningsScreenEndpoint('payments', 'index'), hostCookie)
+    assert.equal(response.status, 200, await response.clone().text())
+    const earnings = await response.json() as { rows: Array<{ id: string; to?: string }> }
+    assert.equal(earnings.rows.find(row => row.id === 'gift-vouchers')?.to, '/dashboard/payments/earnings/gift-vouchers')
+   } finally {
+    await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+   }
   })
   await t.test('readiness that commits during collection keeps order, task and message times in sequence', async race => {
    race.mock.timers.enable({ apis: ['Date'], now: Date.now() })

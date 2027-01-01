@@ -68,7 +68,7 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
-  'voucher_money_json', ${voucherBookingMoneySql(`${booking}.organization_id`, `${booking}.id`)},
+  'voucher_money_json', json(${voucherBookingMoneySql(`${booking}.organization_id`, `${booking}.id`)}),
   'rent_due_day', ${booking}.rent_due_day,
   'rent_schedule_json', json(${booking}.rent_schedule_json),
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
@@ -99,7 +99,8 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
   const voucher = row.voucher_money_json ? JSON.parse(row.voucher_money_json) as VoucherBookingMoney : null
-  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const fundedAtCheckout = paidAtCheckout(online) || (voucher?.paid ?? 0) > 0
+  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today, fundedAtCheckout)
   const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null
   // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
@@ -129,7 +130,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string, fundedAtCheckout: boolean): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
   const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
     ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
@@ -142,7 +143,7 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
       return prepaid > 0 ? [{ ...period, amount_minor: Math.min(prepaid, period.amount_minor) }] : []
     }) : null
   if (schedule && !scheduled) throw new Error('The signed rent schedule does not match its reservation')
-  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, paidAtCheckout(online)))
+  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, fundedAtCheckout))
   if (!periods) return null
   // A payment naming no month is the checkout's, which paid the first. A month is paid by what the guest paid toward it:
   // a refund first returns what it was paid above its rent, and the rest the host gives back never makes it owed again.

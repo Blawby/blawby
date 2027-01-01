@@ -869,6 +869,7 @@ export interface BookedRecordInRange {
   deposit_minor?: number | null
   deposit_received_minor?: number
   offline_payments_json?: string | null
+  voucher_money_json?: string | null
   online_payments_json?: string | null
   installments_json?: string | null
   rent_due_day?: number | null

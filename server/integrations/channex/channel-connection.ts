@@ -128,7 +128,6 @@ interface ImportProperty {
   title: string
   currency: string
   timezone: string
-  property_type?: string
   email?: string
   phone?: string
   country?: string
@@ -145,7 +144,7 @@ const IMPORT_PROPERTY_SETTINGS = { state_length: STAY_CALENDAR_DAYS, min_stay_ty
 
 function propertyAttributes(property: ImportProperty) {
   return {
-    currency: property.currency, timezone: property.timezone, property_type: property.property_type, email: property.email, phone: property.phone,
+    currency: property.currency, timezone: property.timezone, email: property.email, phone: property.phone,
     country: property.country, state: property.state, city: property.city, address: property.address, zip_code: property.zip_code,
   }
 }
@@ -682,7 +681,7 @@ export class ChannexConnection {
     const calendar = await listingCalendar(this.env, channelId, listingId, values.timezone)
     const contact = this.organizationContactUpdate(details, values)
     const property: ImportProperty = {
-      title: details.title, currency: details.currency, timezone: values.timezone, ...(details.fields.propertyType ? { property_type: details.fields.propertyType } : {}), email: values.email, phone: values.phone,
+      title: details.title, currency: details.currency, timezone: values.timezone, email: values.email, phone: values.phone,
       country: values.country, state: values.state, city: values.city, address: values.address, zip_code: values.zipCode, max_guests: details.max_guests,
       default_occupancy: details.default_occupancy, nightly_rate: details.nightly_rate,
     }
@@ -699,8 +698,8 @@ export class ChannexConnection {
       if (inUse) fail(409, 'CHANNEL_PROPERTY_IN_USE', 'The prepared Channex property already belongs to another home or sign-in.')
       const matches = provided(() => {
         const settings = object(resource.attributes.settings, 'property.settings')
-        return resource.id === propertyId && propertyInGroup(resource, groupId) && resource.attributes.title === property.title
-          && Object.entries(propertyAttributes(property)).every(([key, value]) => value === undefined || resource.attributes[key] === value)
+        return resource.id === propertyId && resource.attributes.property_category === 'vacation_rental' && propertyInGroup(resource, groupId) && resource.attributes.title === property.title
+          && Object.entries(propertyAttributes(property)).every(([key, value]) => resource.attributes[key] === value)
           && Object.entries(IMPORT_PROPERTY_SETTINGS).every(([key, value]) => settings[key] === value)
       })
       if (!matches) fail(409, 'CHANNEL_PROPERTY_MISMATCH', 'The prepared Channex property does not match the listing details and production group.')
@@ -1347,8 +1346,12 @@ export class ChannexConnection {
         const groupId = string(this.primaryGroup(row.group_id), 'group_id')
         const sent = propertyAttributes(property)
         const earlier = await this.createdProperty(property.title, groupId, sent)
+        if (earlier) {
+          const prior = await channexGet(this.env, `/properties/${encodeURIComponent(earlier)}`, 'property')
+          if (prior.attributes.property_category !== 'vacation_rental') fail(409, 'CHANNEL_PROPERTY_MISMATCH', 'The Channex property already created for this import must be billed as a vacation rental.')
+        }
         const created = earlier ? { id: earlier } : await channexCreate(this.env, '/properties', { property: {
-          title: property.title, group_id: groupId, ...sent, settings: IMPORT_PROPERTY_SETTINGS,
+          title: property.title, group_id: groupId, ...sent, property_type: 'holiday_home', settings: IMPORT_PROPERTY_SETTINGS,
         } }, 'property')
         await this.saveMapping(mapping, { property_id: created.id, import_stage: 'room' },
           earlier ? undefined : { column: 'property_id', collection: 'properties', id: created.id })
@@ -1426,7 +1429,7 @@ export class ChannexConnection {
       const address = home.address
       const digits = currencyFractionDigits(home.currency)
       const property: ImportProperty = {
-        title: `${home.name} (${productId})`, currency: home.currency, timezone: home.timezone, property_type: 'holiday_home',
+        title: `${home.name} (${productId})`, currency: home.currency, timezone: home.timezone,
         ...(contact.email ? { email: contact.email } : {}), ...(contact.phone ? { phone: contact.phone } : {}),
         ...(address ? { address: address.address, country: address.country, city: address.city ?? undefined, state: address.state ?? undefined, zip_code: address.zip_code ?? undefined } : {}),
         max_guests: home.max_guests, default_occupancy: home.max_guests,

@@ -23,6 +23,54 @@ Nuxt 5 nightly + Nitro 3 + Cloudflare Workers + D1. Nuxt serves public tenant we
 
 ---
 
+<!-- mcp-disclosure -->
+## What an assistant can change
+
+Connected assistants such as Claude can read and change data within your permissions. Check the workspace, recipients and amounts before approving a change. Your assistant’s settings determine when it asks for confirmation.
+
+**Send messages** — Send or schedule guest replies, booking notices, agreements, newsletters, invitations and team or order updates. Automatic replies can reach people later. Delivered messages cannot be recalled.
+
+**Publish and change public information** — Publish now or schedule content on your website and connected channels. Changes to listings, prices, stock, availability and checkout options can reach customers immediately.
+
+**Delete or replace data** — Remove pages, posts, products, files, translations and records, or cancel scheduled messages and publications. Replacing a list can remove items you leave out. Some deletions are permanent.
+
+**Payments and refunds** — Send a Stripe payment link, end a membership or record payments, deposits and refunds made elsewhere. On a monthly plan with automatic payments, recording or deleting an offline payment can change what Stripe collects and trigger a charge on the saved card for a balance due now. To issue a refund, use the dashboard.
+
+**Change access** — Invite or remove teammates, change roles, assign homes and jobs, change calendar connections or share conversation history with new group members. Ending a membership can end customer access.
+
+**Change spending** — Manage Google and Meta ads. Enabling campaigns or changing budgets can increase ad spend. Changing the number of live homes can affect your subscription bill.
+
+<details><summary>Tools by action</summary>
+
+**Send messages**
+
+`cancel_product_booking`, `complete_task`, `confirm_product_booking`, `create_inquiry`, `create_message_template`, `create_product_booking`, `create_task`, `fulfill_order`, `invite_organization_member`, `mark_order_ready`, `move_stay`, `publish_post`, `publish_website`, `reject_product_booking`, `request_money`, `request_product_booking_change`, `resend_scheduled_guest_message`, `schedule_guest_reply`, `send_article_broadcast`, `send_booking_agreement`, `send_discord_message`, `send_message`, `skip_task`, `submit_guest_review`, `update_home_team`, `update_message_template`, `update_product`, `update_product_booking`, `update_task`
+
+**Publish and change public information**
+
+`block_dates`, `cancel_product_booking`, `confirm_product_booking`, `create_blog_author`, `create_blog_post`, `create_collection`, `create_location`, `create_product`, `create_product_booking`, `create_product_session`, `create_qa`, `create_redirects`, `create_site_page`, `delete_blog_post`, `delete_channel_post`, `delete_collection`, `delete_media_asset`, `delete_post`, `delete_product`, `delete_qa`, `delete_redirect`, `delete_resource_localization`, `delete_seasonal_rule`, `delete_shipping_zone`, `delete_site_page`, `move_stay`, `open_dates`, `publish_airbnb_listing`, `publish_post`, `publish_website`, `put_resource_localization`, `reject_product_booking`, `request_product_booking_change`, `save_media_attachment`, `save_seasonal_rule`, `save_shipping_zone`, `set_consultation_mode`, `set_inventory`, `set_media`, `set_member_busy_calendars`, `set_member_scheduling`, `set_pickup`, `set_product_publication`, `set_stay_nights`, `submit_guest_review`, `sync_airbnb_listings`, `update_article_category`, `update_blog_post`, `update_career_job`, `update_collection`, `update_home_accessibility`, `update_home_rooms`, `update_location`, `update_media_asset`, `update_member_public_profile`, `update_menu`, `update_organization_language`, `update_organization_settings`, `update_post`, `update_product`, `update_product_booking`, `update_product_session`, `update_qa`, `update_site_page`
+
+**Delete or replace data**
+
+`block_dates`, `cancel_scheduled_guest_message`, `cancel_scheduled_publication`, `delete_article_category`, `delete_blog_post`, `delete_booking_deposit_entry`, `delete_channel_post`, `delete_collection`, `delete_media_asset`, `delete_message_template`, `delete_organization_language`, `delete_post`, `delete_product`, `delete_qa`, `delete_redirect`, `delete_resource_localization`, `delete_seasonal_rule`, `delete_shipping_zone`, `delete_site_page`, `delete_stay_payment`, `open_dates`, `remove_organization_member`, `save_media_attachment`, `save_shipping_zone`, `send_booking_agreement`, `set_home_turnover_checklist`, `set_media`, `set_product_agreement_template`, `set_stay_nights`, `update_blog_post`, `update_collection`, `update_google_ads_keywords`, `update_home_rooms`, `update_location`, `update_organization_settings`, `update_product`, `update_site_page`, `upsert_google_ads_sitelinks`
+
+**Payments and refunds**
+
+`cancel_membership`, `cancel_product_booking`, `delete_booking_deposit_entry`, `delete_stay_payment`, `record_booking_deposit`, `record_stay_payment`, `reject_product_booking`, `request_money`, `set_booking_deposit`, `update_product_booking`
+
+**Change access**
+
+`cancel_membership`, `cancel_organization_invitation`, `create_task`, `invite_organization_member`, `remove_organization_member`, `set_member_busy_calendars`, `start_conversation`, `update_conversation_group`, `update_home_team`, `update_organization_member_role`, `update_product_booking`, `update_task`
+
+**Change spending**
+
+`add_google_ads_keywords`, `assign_google_ads_campaign_budget`, `create_google_ads_ad_group`, `create_google_ads_responsive_search_ad`, `create_google_ads_search_campaign`, `create_meta_ads_campaign`, `create_product`, `delete_product`, `duplicate_google_ads_search_campaign`, `set_product_publication`, `sync_airbnb_listings`, `update_google_ads_ad_group`, `update_google_ads_campaign`, `update_google_ads_conversion_action`, `update_google_ads_keywords`, `update_google_ads_responsive_search_ad`, `update_location`, `update_meta_ads_campaign`, `update_product`, `upsert_google_ads_sitelinks`
+
+</details>
+<!-- /mcp-disclosure -->
+
+[See which tools can perform each action](https://blawby.com/docs/mcp-tool-reference).
+
 ## Scripts
 
 | Command | What it does |

@@ -163,7 +163,7 @@ class FakeChannex {
     if (method === 'POST' && path === '/properties') {
       if (body!.property.title.startsWith('Blawby connection setup')) return json({ data: { id: 'setup-1', type: 'property', attributes: {} } })
       const id = `prop-${++this.ids}`
-      const property: Record<string, unknown> = { ...body!.property, id }
+      const property: Record<string, unknown> = { ...body!.property, id, property_category: body!.property.property_type === 'holiday_home' ? 'vacation_rental' : 'hotel' }
       this.properties.push(property)
       return json({ data: { id, type: 'property', attributes: property } })
     }
@@ -383,7 +383,7 @@ async function advanceTo(connection: ChannexConnection, db: D1Database, channex:
   throw new Error(`The import did not reach ${until}`)
 }
 
-test('a listing imports through every stage into a home Channex and Blawby agree on', { timeout: 120_000 }, async (t) => {
+test('a boutique hotel Airbnb listing imports as a Channex vacation rental', { timeout: 120_000 }, async (t) => {
   // This journey expects the full inventory to be readable after the Denver rollover.
   t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env, syncs } = await boot()
@@ -397,13 +397,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     // Children and infants are not asked: Airbnb counts neither.
     assert.deepEqual(details.missing_fields, ['email', 'phone', 'assigned_member_id'])
     assert.deepEqual({ timezone: details.fields.timezone, checkIn: details.check_in_time, checkInEnd: details.check_in_end_time, checkOut: details.check_out_time }, { timezone: TZ, checkIn: '16:00', checkInEnd: '21:00', checkOut: '10:00' })
-    // Translate provider aliases without rejecting categories Channex can validate itself.
-    assert.equal(details.fields.propertyType, 'holiday_home')
-    channex.category = 'house'
-    assert.equal((await connection.details(LISTING)).fields.propertyType, 'holiday_home')
-    channex.category = 'treehouse'
-    assert.equal((await connection.details(LISTING)).fields.propertyType, 'treehouse')
-    channex.category = 'townhouse'
+    channex.category = 'boutique_hotel'
 
     const started = await connection.prepare(LISTING, form)
     assert.equal(started.stage, 'property')
@@ -489,7 +483,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     const importRequest = await db.prepare("SELECT actor_user_id, payload_json FROM activity_entries WHERE event_name = 'stay.reservations_import_requested' AND json_extract(payload_json, '$.entityId') = ?").bind(productId).first<{ actor_user_id: string; payload_json: string }>()
     assert.equal(importRequest!.actor_user_id, OWNER)
     assert.deepEqual(JSON.parse(importRequest!.payload_json).metadata, { provider: 'channex', channel: 'airbnb', listing_id: LISTING, channel_id: 'chan-1', property_id: 'prop-1', receipt: { meta: { message: 'Success' } } })
-    // The Channex property carries the mapped type, never Airbnb's category.
+    // A boutique-hotel Airbnb category still creates a vacation rental in Channex.
     assert.deepEqual(channex.properties.filter(property => property.title === 'Cliff Cabin').map(property => property.property_type), ['holiday_home'])
     // Activating a home past its draft answers where it is, unchanged.
     assert.deepEqual(await connection.activate(LISTING), { product_id: productId, stage: 'complete', waiting: false })
@@ -1064,7 +1058,7 @@ test('a sync request is checked against the plan once, then Blawby imports, acti
   }
 })
 
-test('the import asks only for required contact details and preserves provider booking settings', { timeout: 120_000 }, async (t) => {
+test('an aparthotel imports as a vacation rental with its existing booking settings', { timeout: 120_000 }, async (t) => {
   // This journey expects the full inventory to be readable after the Denver rollover.
   t.mock.timers.enable({ apis: ['Date'], now: new Date().setUTCHours(19, 0, 0, 0) })
   const { runtime, db, env } = await boot()
@@ -1110,6 +1104,7 @@ test('the import asks only for required contact details and preserves provider b
     channex.booking = { ...channex.booking, check_in_time_end: '25' }
     assert.equal((await connection.details(LISTING)).check_in_end_time, '01:00')
     // The home has Airbnb's window; Channex's child-only beds and infant cots are 0, as Airbnb counts neither.
+    channex.category = 'aparthotel'
     const started = await connection.prepare(LISTING, form)
     // It books under the listing's own policies: Firm, and Strict Long Term.
     assert.deepEqual(await db.prepare('SELECT check_in_time, check_in_end_time, check_out_time, cancellation_policy, long_term_cancellation_policy FROM product_booking_configs WHERE product_id = ?').bind(started.product_id).first(),
@@ -1119,6 +1114,7 @@ test('the import asks only for required contact details and preserves provider b
     assert.deepEqual(['child_beds', 'infant_cots'].filter(key => key in property), [])
     await advanceTo(connection, db, channex, started.product_id, 'draft')
     assert.equal(await db.prepare('SELECT non_refundable_option FROM product_booking_configs WHERE product_id = ?').bind(started.product_id).first('non_refundable_option'), 1)
+    assert.deepEqual(channex.properties.map(property => property.property_type), ['holiday_home'])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

@@ -55,7 +55,7 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'list_orders', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsReadPermission, description: 'List up to 200 orders, newest first. open means not yet shipped or collected. Write to the buyer in the order’s conversation_id.',
     inputSchema: { open: { type: 'boolean' }, conversation_id: { ...text, minLength: 1, description: 'Read the one order a conversation is about.' } },
     outputSchema: { type: 'object', properties: { orders: { type: 'array', items: order } }, required: ['orders'] } }),
-  organizationTool({ name: 'mark_order_ready', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsUpdatePermission,
+  organizationTool({ name: 'mark_order_ready', title: 'Mark pickup ready and notify the buyer', domain: 'goods', minimumRole: 'member', requiredPermissions: workspaceOperationsUpdatePermission,
     description: 'Mark a paid pickup order ready and tell the buyer. When it is collected, use fulfill_order.',
     inputSchema: { order_id: { ...text, minLength: 1 } }, required: ['order_id'],
     outputSchema: { type: 'object', properties: { order }, required: ['order'] } }),

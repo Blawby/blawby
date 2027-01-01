@@ -8,10 +8,8 @@ import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-eve
 const EDITOR_ORGANIZATIONS_PREFIX = '/api/editor/organizations/'
 
 export default onResponse(async (response, event) => {
-  const request = event.req
-  const path = new URL(request.url).pathname
-  if (request.method === 'GET' || request.method === 'HEAD') return response
-  if (!path.startsWith(EDITOR_ORGANIZATIONS_PREFIX)) return response
+  if (event.method === 'GET' || event.method === 'HEAD') return response
+  if (!event.url.pathname.startsWith(EDITOR_ORGANIZATIONS_PREFIX)) return response
   if (response.status < 200 || response.status >= 300) return response
 
   const params = event.context.params

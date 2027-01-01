@@ -17,7 +17,14 @@ test.describe('stateless MCP server', () => {
     const { result } = await discovery.json()
     expect(result.tools).toContainEqual(expect.objectContaining({ name: 'list_organizations' }))
     expect(result.nextCursor).toBeUndefined()
-    expect((await discovery.body()).byteLength).toBeLessThanOrEqual(250_000)
+    const bytes = (await discovery.body()).byteLength
+    console.info('[e2e-mcp] tools/list', { tools: result.tools.length, bytes })
+    expect(bytes).toBeLessThanOrEqual(240_000)
+    for (const name of ['record_stay_payment', 'delete_stay_payment', 'mark_order_ready']) {
+      expect(result.tools).toContainEqual(expect.objectContaining({
+        name, annotations: expect.objectContaining({ readOnlyHint: false, destructiveHint: true, openWorldHint: true }),
+      }))
+    }
 
     const wrongOrgTools = await mcpRequest(request, baseURL!, { method: 'tools/list', organizationId: missingOrganizationId })
     expect(wrongOrgTools.status()).toBe(200)

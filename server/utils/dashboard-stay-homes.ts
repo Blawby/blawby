@@ -23,7 +23,7 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), calendar)
   const result = await plan.read(rows, organization, { env, userId })
   // Installed clients use manage here for adding stays. Catalog uses it for adding homes.
   return { ...result, manage: access.manage, homes: result.homes.map(home => dashboardStayHome(home)) }

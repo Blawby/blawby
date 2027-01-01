@@ -1,9 +1,9 @@
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { execute, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { isChannelManagedStay, type StayChannel } from '~/shared/bookings'
 import { rentScheduleSchema } from '~/shared/stay-installments'
-import { readStayMoney, stayMoney } from '~/server/domain/unpaid'
+import { stayMoney, stayMoneyFactsFrom, stayMoneyQuery } from '~/server/domain/unpaid'
 
 /** One line of a request for money (#2839): rent or a balance, the deposit, or a one-time charge with the host's note. A line stored before there were kinds is rent, and names no amount. */
 const requestedCoverSchema = z.object({
@@ -55,17 +55,29 @@ export interface RentBooking {
   organization_name: string
 }
 
-export function rentBooking(db: DbClient, organizationId: string, bookingId: string) {
-  return queryFirst<RentBooking>(db, `SELECT b.version, b.location_id, b.user_id, b.status, b.owner, b.channel, b.rent_settings_json,
+export function rentBookingQuery(organization: BatchQuery, bookingId: string): BatchQuery {
+  return { query: `SELECT b.version, b.location_id, b.user_id, b.status, b.owner, b.channel, b.rent_settings_json,
     c.id AS conversation_id, json_extract(c.payload_json,'$.guest.email') AS guest_email, json_extract(c.payload_json,'$.guest.name') AS guest_name,
     p.name AS home_name, o.name AS organization_name
     FROM bookings b JOIN conversations c ON c.organization_id=b.organization_id AND c.booking_id=b.id AND c.kind='booking'
     JOIN organization o ON o.id=b.organization_id JOIN products p ON p.id=b.product_id AND p.organization_id=b.organization_id
-    WHERE b.organization_id=? AND b.id=? AND b.product_session_id IS NULL`, [organizationId, bookingId])
+    WHERE b.organization_id=${organization.query} AND b.id=? AND b.product_session_id IS NULL`, params: [...organization.params ?? [], bookingId] }
+}
+
+export function rentBooking(db: DbClient, organizationId: string, bookingId: string) {
+  const { query, params } = rentBookingQuery({ query: '?', params: [organizationId] }, bookingId)
+  return queryFirst<RentBooking>(db, query, params)
 }
 
 export async function rentState(db: DbClient, organizationId: string, bookingId: string, now = new Date()) {
-  const [booking, stay] = await Promise.all([rentBooking(db, organizationId, bookingId), readStayMoney(db, organizationId, bookingId)])
+  const organization = { query: '?', params: [organizationId] }
+  const [bookings, stays] = await executeBatch(db, [rentBookingQuery(organization, bookingId), stayMoneyQuery(organization, bookingId)], { operation: 'Read rent and stay money' })
+  return rentStateFrom(bookings!.results[0], stays!.results[0], now)
+}
+
+export function rentStateFrom(bookingRow: unknown, stayRow: unknown, now = new Date()) {
+  const booking = bookingRow as RentBooking | undefined
+  const stay = stayMoneyFactsFrom(stayRow)
   if (!booking || !stay || stay.status !== 'confirmed' || isChannelManagedStay(stay) || stay.installments_json !== null) return null
   const money = stayMoney(stay, stay, now)
   if (!money.installments) return null

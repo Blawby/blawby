@@ -115,11 +115,11 @@ export function nonrefundablePartQueries(organizationId: string, bookingId: stri
 }
 
 /** The deposit a payment carried, received in the batch that records the payment; `applied` finds a row only the first time. */
-export function depositPaidQueries(input: { organizationId: string; bookingId: string; paymentId: string; amountMinor: number; currency: string; paidOn: string }, applied: BatchQuery): BatchQuery[] {
+export function depositPaidQueries(input: { organizationId: string; bookingId: string; paymentId: string; amountMinor: number; currency: string; paidAt: string; timezone: string }, applied: BatchQuery): BatchQuery[] {
   return [
-    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, payment_id, idempotency_key, created_by)
-        SELECT ?, ?, ?, ?, ?, '${BLAWBY_PAYMENT}', ?, 'deposit', ?, ?, 'stripe' WHERE EXISTS (${applied.query})`,
-    params: [crypto.randomUUID(), input.organizationId, input.bookingId, input.amountMinor, input.currency, input.paidOn, input.paymentId, `deposit-payment:${input.paymentId}`, ...applied.params ?? []] },
+    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, purpose, payment_id, idempotency_key, created_at, created_by)
+        SELECT ?, ?, ?, ?, ?, '${BLAWBY_PAYMENT}', ?, 'deposit', ?, ?, ?, 'stripe' WHERE EXISTS (${applied.query})`,
+    params: [crypto.randomUUID(), input.organizationId, input.bookingId, input.amountMinor, input.currency, localDateAt(new Date(input.paidAt), input.timezone), input.paymentId, `deposit-payment:${input.paymentId}`, input.paidAt, ...applied.params ?? []] },
     ...nonrefundablePartQueries(input.organizationId, input.bookingId),
   ]
 }
@@ -153,23 +153,29 @@ export async function settleDeposit(db: DbClient, input: {
   if (settled) active.push(debit)
   active.sort((left, right) => Number(right.deposit_only) - Number(left.deposit_only) || left.occurred_at.localeCompare(right.occurred_at) || left.id.localeCompare(right.id))
   // Ignore this payment’s previous projection. Other receipts, returns and amounts kept still affect what the booking holds.
-  const basisSql = `SELECT json_array(COALESCE(SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END), 0),
-      COALESCE(SUM(CASE WHEN payment_id = ? AND purpose = 'deposit_nonrefundable' THEN amount_minor ELSE 0 END), 0)) AS basis
+  const basisSql = `SELECT json_group_array(json_array(created_at, held, nonrefundable) ORDER BY created_at) AS basis FROM (
+    SELECT created_at, SUM(CASE WHEN purpose = 'deposit' THEN amount_minor ELSE -amount_minor END) AS held,
+      SUM(CASE WHEN payment_id = ? AND purpose = 'deposit_nonrefundable' THEN amount_minor ELSE 0 END) AS nonrefundable
     FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND purpose IN ${LEDGER_PURPOSES}
-      AND NOT (payment_id IS ? AND purpose IN ('deposit', 'deposit_nonrefundable') AND amount_minor < 0)`
+      AND NOT (payment_id IS ? AND purpose IN ('deposit', 'deposit_nonrefundable') AND amount_minor < 0) GROUP BY created_at)`
   const basisParams = [paymentId, organizationId, stay?.id, paymentId]
   const basis = stay ? (await queryFirst<{ basis: string }>(db, basisSql, basisParams))!.basis : null
-  let [held, nonrefundable] = (basis ? JSON.parse(basis) : [depositMinor, 0]) as [number, number]
+  const balances: [string, number, number][] = basis ? JSON.parse(basis) : []
+  let nonrefundable = balances.reduce((sum, [, , part]) => sum + part, 0)
   let depositLeft = depositMinor, earnedLeft = capturedMinor - depositMinor
+  const applied: { at: string; amount: number }[] = []
   const allocations = active.flatMap(entry => {
     const earned = entry.deposit_only ? 0 : Math.min(earnedLeft, entry.amount)
     earnedLeft -= earned
     const refundable = Math.max(0, depositLeft - nonrefundable)
+    const day = localDateAt(new Date(entry.occurred_at), stay?.timezone ?? 'UTC')
+    const held = balances.reduce((sum, [at, funds]) => at <= entry.occurred_at ? sum + funds : sum, stay ? 0 : depositMinor)
+      - applied.reduce((sum, earlier) => earlier.at <= entry.occurred_at ? sum + earlier.amount : sum, 0)
     const amount = Math.min(entry.refund_id ? depositLeft : Math.max(0, Math.min(refundable, held)), entry.amount - earned)
-    held -= Math.min(refundable, amount)
+    if (amount > 0) applied.push({ at: entry.occurred_at, amount: Math.min(refundable, amount) })
     nonrefundable -= Math.max(0, amount - refundable)
     depositLeft -= amount
-    return amount > 0 ? [{ ...entry, amount }] : []
+    return amount > 0 ? [{ ...entry, amount, paid_on: day }] : []
   })
   // Refuse a projection whose source changed before this batch. A Stripe
   // redelivery reads the committed state before trying the event again.
@@ -180,7 +186,7 @@ export async function settleDeposit(db: DbClient, input: {
     { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_at, created_by)
         SELECT value->>'$.id', ?, ?, -(value->>'$.amount'), ?, '${BLAWBY_PAYMENT}', value->>'$.paid_on', value->>'$.note',
                'deposit', ?, value->>'$.refund_id', value->>'$.id', value->>'$.occurred_at', value->>'$.actor'
-          FROM json_each(?)`, params: [organizationId, stay.id, currency, paymentId, JSON.stringify(allocations.map(entry => ({ ...entry, paid_on: localDateAt(new Date(entry.occurred_at), stay.timezone) })))] },
+          FROM json_each(?)`, params: [organizationId, stay.id, currency, paymentId, JSON.stringify(allocations)] },
     ...nonrefundablePartQueries(organizationId, stay.id),
   ] : []
   return {

@@ -341,16 +341,24 @@ export const receiptsChanged = (error: unknown) => error instanceof Error && err
 export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_id: string; status: DueBooking['status']; currency: string }
 
 /** One booking's money by its id: a stay, or a session paid by a deposit; null for a booking with no total. */
-export async function readStayMoney(db: DbClient, organizationId: string, bookingId: string): Promise<StayMoneyFacts | null> {
-  const [rows] = await executeBatch(db, [{
+export function stayMoneyQuery(organization: BatchQuery, bookingId: string): BatchQuery {
+  return {
     query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.monthly_rate_minor, b.currency, ${stayMoneyColumns('b')}
-      FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.total_minor IS NOT NULL`,
-    params: [organizationId, bookingId],
-  }], { operation: 'Read stay money' })
-  const row = rows!.results[0] as (Omit<StayMoneyFacts, 'check_in_date' | 'check_out_date'> & { starts_at: string; ends_at: string }) | undefined
+      FROM bookings b WHERE b.organization_id = ${organization.query} AND b.id = ? AND b.total_minor IS NOT NULL`,
+    params: [...organization.params ?? [], bookingId],
+  }
+}
+
+export function stayMoneyFactsFrom(result: unknown): StayMoneyFacts | null {
+  const row = result as (Omit<StayMoneyFacts, 'check_in_date' | 'check_out_date'> & { starts_at: string; ends_at: string }) | undefined
   if (!row) return null
   const { starts_at: startsAt, ends_at: endsAt, ...facts } = row
   return { ...facts, check_in_date: bookingDay(startsAt, row.timezone), check_out_date: bookingDay(endsAt, row.timezone) }
+}
+
+export async function readStayMoney(db: DbClient, organizationId: string, bookingId: string): Promise<StayMoneyFacts | null> {
+  const [rows] = await executeBatch(db, [stayMoneyQuery({ query: '?', params: [organizationId] }, bookingId)], { operation: 'Read stay money' })
+  return stayMoneyFactsFrom(rows!.results[0])
 }
 
 /**

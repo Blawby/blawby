@@ -443,7 +443,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     for (const size of sizes) {
       await page.setViewportSize(size)
       await page.goto(`${depositPath}/return`)
-      await expect(page.locator('#dashboard-panel-booking-deposit-return').getByText('To return', { exact: true })).toBeVisible()
+      await expect(page.locator('#dashboard-panel-booking-deposit-return').getByTestId('catalog-total')).toHaveText(/To return\s*THB 150\.00/)
       await captureWholePage(page, `${directory}/lease-deposit-return-review-${size.width}.png`)
     }
     for (const size of sizes) {

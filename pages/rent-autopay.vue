@@ -22,6 +22,7 @@
         </dl>
         <p class="mt-4">{{ stands }}</p>
         <p v-if="details.rent && details.status !== 'expired'" class="mt-2 text-sm text-muted">{{ t('cms.rent_page_then_next', { amount: money(details.rent.amount_minor), date: day(details.rent.starts_on) }) }}</p>
+        <UButton v-if="details.status === 'processing'" class="mt-5" variant="outline" :loading="status === 'pending'" @click="refresh()">{{ t('cms.refresh_status') }}</UButton>
         <UButton v-if="details.pay_url" class="mt-5" size="lg" block :to="details.pay_url" external>{{ details.status === 'failed' ? t('cms.rent_page_pay', { amount: money(details.total_minor) }) : t('cms.save_your_payment_method') }}</UButton>
       </template>
     </template>
@@ -38,7 +39,7 @@ definePageMeta({ layout: 'access', auth: false })
 const { t, locale } = useI18n()
 const route = useRoute()
 // The link is the tenant's private credential, so it is read in their browser, as a review link is.
-const { data: request, error } = await useFetch<RentRequestPage | { status: 'replaced' }, Error, string>(() => `/api/public/rent-requests/${encodeURIComponent(String(route.query.booking_id ?? ''))}`, { query: computed(() => ({ session_id: route.query.session_id })), server: false })
+const { data: request, error, refresh, status } = await useFetch<RentRequestPage | { status: 'replaced' }, Error, string>(() => `/api/public/rent-requests/${encodeURIComponent(String(route.query.booking_id ?? ''))}`, { query: computed(() => ({ session_id: route.query.session_id })), server: false })
 const details = computed(() => request.value && request.value.status !== 'replaced' ? request.value : null)
 const day = (date: string) => formatCalendarDate(date, locale.value, { month: 'long', day: 'numeric', year: 'numeric' })
 const money = (minor: number) => {

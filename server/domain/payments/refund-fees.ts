@@ -5,7 +5,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { platformLivemode } from '~/server/utils/stripe-connect'
 import { isCurrencyCode } from '~/shared/currencies'
 import { publishEvent } from '~/server/events'
-import { depositPart, depositRefundedSql, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
+import { depositPart, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { readPaymentsBillingBasis } from './fx'
 import type { Payment } from './index'
 
@@ -181,16 +181,22 @@ export async function reconcilePaymentFeeCredits(db: DbClient, stripe: Stripe, e
   const ids = new Set(eligible.map(row => row.stripe_refund_id))
   let earliest = Infinity
   let refunded = 0
+  const succeeded: string[] = []
   for await (const refund of stripe.refunds.list({ charge: payment.stripe_charge_id, limit: 100 }, { stripeAccount: payment.stripe_account_id })) {
     if (!ids.delete(refund.id)) continue
     if (refund.charge !== payment.stripe_charge_id || refund.currency.toUpperCase() !== payment.currency ||
         !Number.isSafeInteger(refund.amount) || refund.amount <= 0) throw new Error('Stripe refund does not belong to this fee basis')
     earliest = Math.min(earliest, refund.created)
-    if (refund.status === 'succeeded') refunded += refund.amount
+    if (refund.status === 'succeeded') {
+      refunded += refund.amount
+      succeeded.push(refund.id)
+    }
   }
   const earned = payment.captured_amount - depositPart(snapshot)
   // A deposit is returned without a fee, as it was paid without one.
-  if (earned < payment.captured_amount) refunded -= (await queryFirst<{ deposit: number }>(db, `SELECT ${depositRefundedSql('payments')} AS deposit FROM payments WHERE id=?`, [payment.id]))!.deposit
+  if (earned < payment.captured_amount) refunded -= (await queryFirst<{ deposit: number }>(db, `SELECT COALESCE(-SUM(back.amount_minor),0) AS deposit
+    FROM offline_payments back JOIN payment_refunds refund ON refund.id=back.refund_id AND refund.payment_id=back.payment_id
+    WHERE back.payment_id=? AND back.purpose='deposit' AND refund.stripe_refund_id IN (SELECT value FROM json_each(?))`, [payment.id, JSON.stringify(succeeded)]))!.deposit
   if (ids.size || refunded > earned) throw new Error('Stripe refunds do not match the captured payment')
   if (refunded) await separateFeeCredit(db, env, payment, earned, refunded, earliest)
 }

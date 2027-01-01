@@ -41,8 +41,16 @@ async function depositBooking(db: DbClient, actor: DepositActor, bookingId: stri
 }
 
 /** What stays held once `received` (SQL) was received under the nonrefundable terms `terms`: never less than was already returned and kept, or is on its way back. */
-const coversWhatLeft = (received: string, terms: string) => `${received} - MIN(COALESCE(${terms}, 0), ${received}) >= (SELECT COALESCE(SUM(ABS(amount_minor)), 0) FROM offline_payments
-  WHERE organization_id = ? AND booking_id = ? AND (purpose = 'deposit_withheld' OR purpose = 'deposit' AND amount_minor < 0)) + ${returningSql('?', '?')}`
+const nonrefundableReversedSql = (organization: string, booking: string) => `(SELECT COALESCE(-SUM(amount_minor),0) FROM offline_payments
+  WHERE organization_id=${organization} AND booking_id=${booking} AND purpose='deposit_nonrefundable' AND amount_minor < 0)`
+const coversWhatLeft = (received: string, terms: string) => `${received} - MAX(0, MIN(COALESCE(${terms}, 0), ${received}) - ${nonrefundableReversedSql('?', '?')}) >=
+  (SELECT COALESCE(SUM(ABS(amount_minor)), 0) FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND
+    (purpose = 'deposit_withheld' OR purpose = 'deposit' AND amount_minor < 0)) + ${returningSql('?', '?')}`
+
+const depositStillCoversReturns = (organizationId: string, bookingId: string): BatchQuery => ({
+  query: `SELECT CASE WHEN ${depositHeldSql('?', '?')} >= ${returningSql('?', '?')} THEN 1 ELSE json_extract('{}', 'DEPOSIT_IN_USE') END`,
+  params: [organizationId, bookingId, organizationId, bookingId],
+})
 
 /** Set the deposit the business asks for and its nonrefundable part, or null for none. What was already recorded stays. */
 export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor: DepositActor, bookingId: string, input: { deposit_minor?: unknown; deposit_nonrefundable_minor?: unknown }): Promise<BookingDeposit | null> {
@@ -60,22 +68,28 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   // An open request names the deposit and its nonrefundable part, so a change to either replaces it.
   const left = before ? before.returned_minor + before.withheld_minor + before.returning_minor : 0
   const received = before ? before.held_minor + before.nonrefundable_minor + before.returned_minor + before.withheld_minor : 0
-  if (received - Math.min(nonrefundable ?? 0, received) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
+  const reversed = before ? Math.min(before.deposit_nonrefundable_minor ?? 0, received) - before.nonrefundable_minor : 0
+  if (received - Math.max(0, Math.min(nonrefundable ?? 0, received) - reversed) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
   const changes = (before?.required_minor ?? null) !== depositMinor || (before?.deposit_nonrefundable_minor ?? null) !== nonrefundable
   const enrollment = rentSettings(booking.rent_settings_json).autopay
   const authorizedDeposit = enrollment?.requested_covers?.find(line => line.kind === 'deposit')?.amount_minor
   if (authorizedDeposit && depositMinor !== null && depositMinor > (before?.required_minor ?? 0) && depositMinor - received > authorizedDeposit) {
     fail(409, 'DEPOSIT_REAUTHORIZATION_REQUIRED', 'Stop autopay on the payment page before raising this deposit. Then request the revised move-in costs so the tenant can approve the new amount.', 'deposit_minor')
   }
-  const closed = changes && await closeDepositRequests(db, env, actor.organizationId, bookingId)
-  await executeBatch(db, [
+  const at = [actor.organizationId, bookingId]
+  const queries: BatchQuery[] = [
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
         AND rent_settings_json IS ? AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
-    params: [depositMinor, nonrefundable, now, actor.organizationId, bookingId, booking.rent_settings_json, depositMinor, nonrefundable, depositMinor, nonrefundable, actor.organizationId, bookingId, actor.organizationId, bookingId] },
+    params: [depositMinor, nonrefundable, now, ...at, booking.rent_settings_json, depositMinor, nonrefundable, depositMinor, nonrefundable, ...at, ...at, ...at] },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_set', entityType: 'booking', entityId: bookingId, metadata: { deposit_minor: depositMinor, deposit_nonrefundable_minor: nonrefundable }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
+    ...changes ? [depositStillCoversReturns(actor.organizationId, bookingId)] : [],
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
-  ], { operation: 'Set booking deposit' })
+  ]
+  const replaced = changes && await replaceDepositRequest(db, env, { organizationId: actor.organizationId, bookingId, actorId: actor.actorId,
+    receivedMinor: 0, receipt: queries, terms: { amount: depositMinor, nonrefundable } })
+  const closed = changes && !replaced && await closeDepositRequests(db, env, actor.organizationId, bookingId, true)
+  if (!replaced) await executeBatch(db, [...queries, ...changes ? [depositRequestsClosed(actor.organizationId, bookingId)] : []], { operation: 'Set booking deposit' })
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor || (saved?.deposit_nonrefundable_minor ?? null) !== nonrefundable) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
   // The same terms saved again finish a save whose closed request could not be made again.
@@ -182,7 +196,7 @@ export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor
   const eventKey = `booking.deposit_deleted:${actor.organizationId}:${entryId}`
   // What is still held must cover what was returned, kept or is on its way back without this entry.
   const removable = `method <> '${BLAWBY_PAYMENT}' AND (purpose <> 'deposit' OR amount_minor < 0 OR ${coversWhatLeft(`(${depositReceivedSql('?', '?')} - amount_minor)`, '(SELECT deposit_nonrefundable_minor FROM bookings WHERE organization_id = ? AND id = ?)')})`
-  const covered = [...at, ...at, ...at, ...at, ...at]
+  const covered = [...at, ...at, ...at, ...at, ...at, ...at]
   const receipt = await queryFirst<{ amount_minor: number }>(db, `SELECT amount_minor FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND ${removable}`, [...at, entryId, ...covered])
   const queries: BatchQuery[] = [
     {
@@ -192,6 +206,7 @@ export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_deleted', entityType: 'booking', entityId: bookingId,
       dedupeKey: eventKey, metadata: { entry_id: entryId }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
+    ...receipt ? [depositStillCoversReturns(actor.organizationId, bookingId)] : [],
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, new Date().toISOString()),
   ]
   const replaced = receipt && await replaceDepositRequest(db, env, {

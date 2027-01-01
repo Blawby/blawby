@@ -316,10 +316,11 @@ async function assignedMemberName(db: DbClient, organizationId: string, memberId
  * guest's guest_locale, and the proposal's after_session_id, after_location_id, before_location_id, before_member_id and after_member_id. The
  * guest's language falls back to the business's source language, and only a language other than the source has translations to read.
  */
-export function changeFactsQuery(input: BatchQuery): BatchQuery {
+function changeFactsQuery(input: BatchQuery, pending = false): BatchQuery {
   const source = 'SELECT locale FROM organization_locales WHERE organization_id = change_input.organization_id AND is_source = 1'
   const locale = `coalesce(change_input.guest_locale, (${source}))`
-  return withCte('change_input', input, { query: `SELECT o.name AS organization_name, o.vertical AS organization_vertical,
+  return withCte('change_input', input, { query: `SELECT ${pending ? 'change_input.id, change_input.payload_json, change_input.organization_id, change_input.guest_locale, ' : ''}
+    o.name AS organization_name, o.vertical AS organization_vertical,
     (SELECT json_group_array(json_object('id', l.id, 'organization_id', l.organization_id, 'locale', l.locale, 'label', l.label, 'is_source', l.is_source, 'status', l.status,
       'created_at', l.created_at, 'updated_at', l.updated_at)) FROM organization_locales l WHERE l.organization_id = change_input.organization_id AND l.is_source = 1) AS source_json,
     (SELECT json_object('starts_at', s.starts_at, 'timezone', s.timezone, 'location_id', s.location_id) FROM product_sessions s
@@ -334,7 +335,7 @@ export function changeFactsQuery(input: BatchQuery): BatchQuery {
     (SELECT json_group_object(m.id, ${memberNameSql}) FROM member m JOIN user u ON u.id = m.userId
       LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
       WHERE m.organizationId = change_input.organization_id AND m.id IN (change_input.before_member_id, change_input.after_member_id)) AS members_json
-    FROM change_input JOIN organization o ON o.id = change_input.organization_id`, params: [] })
+    FROM change_input LEFT JOIN organization o ON o.id = change_input.organization_id${pending ? " WHERE change_input.change_status = 'pending'" : ''}`, params: [] }, pending)
 }
 
 /** The input row of `changeFactsQuery` for a proposal already parsed. */
@@ -742,21 +743,20 @@ async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.in
  * The booking record's pending change, read in its caller's batch: the conversation's latest proposal with its state, then what its
  * presentation reads. `conversation` is SQL for the conversation's id.
  */
-export function pendingBookingChangeQueries(conversation: string, now: string): BatchQuery[] {
-  const input = latestBookingChangeQuery(conversation, `owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
+export function pendingBookingChangeQuery(conversation: string, now: string): BatchQuery {
+  const input = latestBookingChangeQuery(conversation, `proposal.id, proposal.payload_json,
+    owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
     json_extract(proposal.payload_json, '$.after.product_session_id') AS after_session_id, json_extract(proposal.payload_json, '$.afterLocationId') AS after_location_id,
     json_extract(proposal.payload_json, '$.before.locationId') AS before_location_id, json_extract(proposal.payload_json, '$.before.assignedMemberId') AS before_member_id,
-    json_extract(proposal.payload_json, '$.afterAssignedMemberId') AS after_member_id`)
-  return [latestBookingChangeQuery(conversation, `proposal.id, proposal.payload_json, owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale`, now), changeFactsQuery(input)]
+    json_extract(proposal.payload_json, '$.afterAssignedMemberId') AS after_member_id`, now)
+  return changeFactsQuery(input, true)
 }
 
-/** The terms of the pending change from `pendingBookingChangeQueries`' rows, or null when the latest proposal is not pending. */
-export function pendingBookingChangeFrom([proposal, facts]: Array<{ results: unknown[] }>, locale = 'en') {
-  const row = proposal!.results[0] as { id: string; payload_json: string; organization_id: string; guest_locale: string | null; change_status: BookingChangeStatus } | undefined
-  if (!row || row.change_status !== 'pending') return null
-  const fact = facts!.results[0] as ChangeFacts | undefined
-  if (!fact) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
-  return { message_id: row.id, ...changePresentationFrom(row.organization_id, row.guest_locale ?? undefined, proposalSchema.parse(JSON.parse(row.payload_json || '{}')), fact, locale) }
+/** The terms of the pending change, when the latest proposal still waits for an answer. */
+export function pendingBookingChangeFrom({ results }: { results: unknown[] }, locale = 'en') {
+  const row = results[0] as (ChangeFacts & { id: string; payload_json: string; organization_id: string; guest_locale: string | null }) | undefined
+  if (!row) return null
+  return { message_id: row.id, ...changePresentationFrom(row.organization_id, row.guest_locale ?? undefined, proposalSchema.parse(JSON.parse(row.payload_json)), row, locale) }
 }
 
 /** GET only reads the immutable proposal. POST records one idempotent guest decision. */

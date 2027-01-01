@@ -197,14 +197,18 @@ export async function createConversationGuestInvite(db: DbClient, principal: Pic
   return { token, expires_at: expiresAt, conversation_id: input.conversationId, organization_id: principal.organizationId }
 }
 
+/** A new invitation link: the token the person holds, and what the invitation stores of it. */
+export async function conversationInviteToken() {
+  const token = crypto.randomUUID() + crypto.randomUUID()
+  return { token, tokenHash: await hashIdentifier(token), expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }
+}
+
 /** The same conversation invitation, for operations that issue it with another write. */
 export async function planConversationGuestInvite(principal: Pick<MemberAccessPrincipal, 'organizationId' | 'userId'>, input: { conversationId: string; email: string }) {
   const email = input.email.trim().toLowerCase()
   if (email.length > 254 || !isEmailAddress(email)) throw new HTTPError({ statusCode: 422, message: 'A valid invite email is required' })
   const id = crypto.randomUUID()
-  const token = crypto.randomUUID() + crypto.randomUUID()
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-  const tokenHash = await hashIdentifier(token)
+  const { token, tokenHash, expiresAt } = await conversationInviteToken()
   const query: BatchQuery = {
     query: `INSERT INTO conversation_guest_invites (id, organization_id, conversation_id, email, token_hash, inviter_id, expires_at)
       SELECT ?, c.organization_id, c.id, ?, ?, ?, ? FROM conversations c

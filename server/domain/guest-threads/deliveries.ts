@@ -49,18 +49,6 @@ interface EmailSnapshot {
   message: Omit<EmailInput, 'idempotencyKey'>
 }
 
-export function emailSnapshot(env: ReplyEmailEnv, provider: GuestThreadDeliveryProvider, message: EmailSnapshot['message']): EmailSnapshot {
-  return { preparedAt: new Date().toISOString(), sender: provider === 'resend' || env.EMAIL_FROM?.trim() ? emailSender(env, message.fromName) : null, message }
-}
-
-export async function resumeReceiptEmail(db: DbClient, env: ReplyEmailEnv, delivery: GuestThreadDeliveryRow, threadId: string) {
-  if (isDeliverySent(delivery)) return delivery
-  if (!delivery.email_json) throw new Error('The delivery has no recorded email to resend')
-  const email = readEmailSnapshot(delivery.email_json).message
-  const attempt = await emailReplyAttempt(db, delivery, email.to, true)
-  return deliverReceiptEmail(db, { env, delivery: attempt, threadId, email })
-}
-
 function readEmailSnapshot(json: string): EmailSnapshot {
   const snapshot: unknown = JSON.parse(json)
   if (!isRecord(snapshot) || typeof snapshot.preparedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.preparedAt))
@@ -198,7 +186,11 @@ export async function deliverReceiptEmail(db: DbClient, input: {
         const recipient = input.email.to.trim().toLowerCase()
         const ancestry = delivery.purpose === 'owner_alert' ? await alertEmailParent(db, delivery, recipient)
           : threaded ? await conversationEmailParent(db, delivery, input.threadId!, message!.sequence, recipient) : {}
-        const snapshot = emailSnapshot(env, delivery.provider, { ...input.email, ...ancestry })
+        const snapshot: EmailSnapshot = {
+          preparedAt: new Date().toISOString(),
+          sender: delivery.provider === 'resend' || input.env.EMAIL_FROM?.trim() ? emailSender(input.env, input.email.fromName) : null,
+          message: { ...input.email, ...ancestry },
+        }
         // The first contender freezes the complete request. A retry never
         // changes ancestry, subject, recipient, sender, body or attachments.
         // A former participant cannot freeze a destination for the next sender.
@@ -521,15 +513,34 @@ async function emailReplyAttempt(db: DbClient, original: GuestThreadDeliveryRow,
   if (!resend || current.status !== 'failed') return current
   const sameAddress = current.email_json === null || readEmailSnapshot(current.email_json).message.to.trim().toLowerCase() === to.trim().toLowerCase()
   if (current.provider_message_id === null && sameAddress) return current
+  return newEmailAttempt(db, original, current)
+}
+
+/** One more attempt at a recipient's email, written with what its content needs; a second request for the same attempt writes nothing. */
+async function newEmailAttempt(db: DbClient, original: GuestThreadDeliveryRow, current: GuestThreadDeliveryRow, writes: (attempt: string) => BatchQuery[] = () => []) {
   const now = new Date().toISOString()
   const id = `${original.id}:again:${crypto.randomUUID()}`
   const latest = latestAttemptQuery(original)
-  const created = await execute(db, `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, error, created_at, updated_at)
-    SELECT ?, message_id, channel, provider, purpose, 'pending', error, ?, ? FROM (${latest.query}) WHERE id = ? AND status = 'failed'`, [id, now, now, ...latest.params ?? [], current.id])
-  if (created.meta.changes !== 1) throw new DeliveryAlreadyResentError()
+  const [created] = await executeBatch(db, [{
+    query: `INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, error, created_at, updated_at)
+      SELECT ?, message_id, channel, provider, purpose, 'pending', error, ?, ? FROM (${latest.query}) WHERE id = ? AND status = ?`,
+    params: [id, now, now, ...latest.params ?? [], current.id, current.status],
+  }, ...writes(id)], { operation: 'Send an email again' })
+  if (created!.meta.changes !== 1) throw new DeliveryAlreadyResentError()
   const delivery = await getDeliveryById(db, id)
   if (!delivery) throw new Error('The new email attempt could not be read')
   return delivery
+}
+
+/**
+ * The attempt that sends an unsent email again with newly written content, such as a link that has since expired, or the attempt that
+ * already went out. Resend accepts one body per idempotency key, so new content is always a new attempt.
+ */
+export async function rewrittenEmailAttempt(db: DbClient, original: GuestThreadDeliveryRow, writes?: (attempt: string) => BatchQuery[]) {
+  const current = await latestEmailAttempt(db, original)
+  if (isDeliverySent(current)) return current
+  if (current.status === 'pending' && current.error) throw new DeliveryAlreadyResentError()
+  return newEmailAttempt(db, original, current, writes)
 }
 
 /**

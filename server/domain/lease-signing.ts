@@ -1,6 +1,7 @@
 import { HTTPError } from 'nitro'
+import type { BatchQuery } from '~/server/db'
 import type { AgreementBooking } from './agreements'
-import { createDeliveryReceipt, deliverReceiptEmail, emailSnapshot, getDeliveryById, isDeliverySent, resumeReceiptEmail } from './guest-threads/deliveries'
+import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, rewrittenEmailAttempt } from './guest-threads/deliveries'
 import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { platformText } from '~/shared/platform-locales'
@@ -27,21 +28,15 @@ async function agreementMailInput(env: CloudflareEnv, booking: AgreementBooking,
   return { ...email, to, fromName: booking.organizationName, emailPurpose: 'transactional', replyTo, attachments: mail.attachments }
 }
 
-/** Freeze the invitation in its existing receipt in the same batch as the request. */
-export async function agreementInvitationSnapshot(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail) {
-  return JSON.stringify(emailSnapshot(env, mail.delivery.provider, await agreementMailInput(env, booking, mail)))
-}
-
-/** Lease mail stays with the conversation event that caused it. */
-export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail, resend = false) {
+/** Lease mail stays with the conversation event that caused it. Sent again, it is a new attempt, with what its new links need written beside it. */
+export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooking, mail: LeaseMail, resend?: (attempt: string) => BatchQuery[]) {
   const { delivery: prepared, messageId, heading } = mail
-  const delivery = await getDeliveryById(env.DB, prepared.id) ?? await createDeliveryReceipt(env.DB, {
+  const recorded = await getDeliveryById(env.DB, prepared.id)
+  const delivery = recorded ? resend ? await rewrittenEmailAttempt(env.DB, recorded, resend) : recorded : await createDeliveryReceipt(env.DB, {
     subject: { messageId }, channel: prepared.channel, provider: prepared.provider, purpose: prepared.purpose, idempotencyKey: prepared.id,
   })
   if (isDeliverySent(delivery)) return
-  const result = resend && delivery.email_json
-    ? await resumeReceiptEmail(env.DB, env, delivery, booking.conversationId)
-    : await deliverReceiptEmail(env.DB, { delivery, env, threadId: booking.conversationId, email: await agreementMailInput(env, booking, mail) })
+  const result = await deliverReceiptEmail(env.DB, { delivery, env, threadId: booking.conversationId, email: await agreementMailInput(env, booking, mail) })
   if (!isDeliverySent(result)) throw new HTTPError({
     statusCode: 502, message: result.error ?? heading, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', delivery_id: result.id },
   })
@@ -64,7 +59,7 @@ export async function notifyLeaseSigned(env: CloudflareEnv, booking: AgreementBo
       url: link, label: link ? t('view_lease') : undefined, attachments,
       delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: memberUserId ? 'owner_alert' : 'status_update',
         provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only' },
-    }, resend)
+    }, resend ? () => [] : undefined)
   }
   const host = input.signers.find(signer => signer.role === 'host' && !signer.invite_id)
   if (!host) throw new Error('A lease has no signing host')

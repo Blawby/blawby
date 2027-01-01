@@ -1,0 +1,26 @@
+diff --git a/dist/fontkit.es.js b/dist/fontkit.es.js
+index 2711b07413d1eb095487d4fddc7273f4afc1d82b..553b0707930bc4340773982386e2543c986accce 100644
+--- a/dist/fontkit.es.js
++++ b/dist/fontkit.es.js
+@@ -18796,7 +18796,7 @@ loca.process = function () {
+ loca.preEncode = function () {
+   if (this.version != null) return; // assume this.offsets is a sorted array
+ 
+-  this.version = this.offsets[this.offsets.length - 1] > 0xffff ? 1 : 0;
++  this.version = this.offsets[this.offsets.length - 1] > 0xffff || this.offsets.some(function (offset) { return offset % 2 === 1; }) ? 1 : 0;
+ 
+   if (this.version === 0) {
+     for (var i = 0; i < this.offsets.length; i++) {
+diff --git a/dist/fontkit.umd.js b/dist/fontkit.umd.js
+index c18af0e3cfce5893cc0012cc3a4e2b69c78d4c95..b7f61b2a15ffc2192241d6a049b5df7b3833ee61 100644
+--- a/dist/fontkit.umd.js
++++ b/dist/fontkit.umd.js
+@@ -18799,7 +18799,7 @@
+ 	loca.preEncode = function () {
+ 	  if (this.version != null) return; // assume this.offsets is a sorted array
+ 
+-	  this.version = this.offsets[this.offsets.length - 1] > 0xffff ? 1 : 0;
++	  this.version = this.offsets[this.offsets.length - 1] > 0xffff || this.offsets.some(function (offset) { return offset % 2 === 1; }) ? 1 : 0;
+ 
+ 	  if (this.version === 0) {
+ 	    for (var i = 0; i < this.offsets.length; i++) {

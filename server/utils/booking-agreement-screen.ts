@@ -40,9 +40,10 @@ export const SIGN_LABELS = [
 /** A label's own `{name}` slots stay in it for the screen to fill: the values are the slots themselves. */
 const SLOTS = { name: '{name}', agreement: '{agreement}', status: '{status}', value_1: '{value_1}', value_2: '{value_2}' }
 
-const agreementEndpoints = (conversation: string) => {
+/** A signing screen signs as the signer it was drawn for, whoever's link the same browser opens next. */
+const agreementEndpoints = (conversation: string, signer?: string | null) => {
   const base = `/api/messages/${encodeURIComponent(conversation)}/agreement`
-  return { generate: `${base}/generate`, send: `${base}/send`, sign: `${base}/sign`, store: `${base}/store` }
+  return { generate: `${base}/generate`, send: `${base}/send`, sign: `${base}/sign${signer ? `?signer=${encodeURIComponent(signer)}` : ''}`, store: `${base}/store` }
 }
 
 /**
@@ -52,7 +53,7 @@ const agreementEndpoints = (conversation: string) => {
  */
 export function agreementSignScreen(locale: string, input: { agreement: BookingAgreement | null | undefined; current: boolean; conversation: string; back: string; view?: boolean; onSignedTo?: string }): AgreementScreen {
   const { agreement, conversation, back } = input
-  const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...(input.onSignedTo && { on_signed_to: input.onSignedTo }), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation) }
+  const screen = { mode: 'sign' as const, intent: 'send' as const, title: agreement?.label ?? platformText(locale, 'cms.agreement'), locale, back_to: back, ...(input.onSignedTo && { on_signed_to: input.onSignedTo }), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation, agreement?.viewer_signer_key) }
   if (!agreement || (!input.view && !agreement.can_sign)) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))

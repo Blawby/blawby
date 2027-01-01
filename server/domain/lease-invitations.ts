@@ -27,16 +27,19 @@ export async function readLeaseInvitation(db: DbClient, token: string, locale: s
   return { hash, accepted_user_id: invite.accepted_user_id }
 }
 
-/** A lease invitation proves access to this conversation through the email link. Better Auth owns the recipient's session. */
+/**
+ * A lease invitation proves access to this conversation through the email link. Better Auth owns the recipient's session, and its anonymous
+ * session is the browser's: each invitation keeps its own acceptance, and opening one again makes its signer the one this browser acts for.
+ */
 export async function joinLeaseConversation(db: DbClient, hash: string, userId: string, locale: string) {
   const now = new Date().toISOString()
   const results = await executeBatch(db, [{
     query: `UPDATE conversation_guest_invites AS i SET accepted_at = ?, accepted_user_id = ?
-      WHERE ${activeInvite} AND i.accepted_at IS NULL
-        AND EXISTS (SELECT 1 FROM user u WHERE u.id = ? AND (u.isAnonymous = 1 OR (u.emailVerified = 1 AND lower(u.email) = i.email)))
+      WHERE ${activeInvite} AND (i.accepted_at IS NULL OR i.accepted_user_id = ?)
+        AND EXISTS (SELECT 1 FROM user u WHERE u.id = ? AND (u.isAnonymous = 1 OR u.id = i.accepted_user_id OR (u.emailVerified = 1 AND lower(u.email) = i.email)))
         AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = i.conversation_id AND ${conversationMemberSql('c', '?')})
         AND NOT EXISTS (SELECT 1 FROM conversation_participants p WHERE p.conversation_id = i.conversation_id AND p.user_id = ? AND p.role = 'member')`,
-    params: [now, userId, hash, now, userId, userId, userId],
+    params: [now, userId, hash, now, userId, userId, userId, userId],
   }, {
     query: `INSERT INTO conversation_participants (conversation_id, organization_id, user_id, role, created_at)
       SELECT i.conversation_id, i.organization_id, ?, 'guest', ? FROM conversation_guest_invites i

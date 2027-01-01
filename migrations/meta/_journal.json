@@ -292,8 +292,15 @@
     {
       "idx": 43,
       "version": "6",
-      "when": 1798768916796,
-      "tag": "0043_lease_deposit",
+      "when": 1798772922544,
+      "tag": "0043_public_revision_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1798776232261,
+      "tag": "0044_lease_deposit",
       "breakpoints": true
     }
   ]

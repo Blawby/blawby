@@ -1,0 +1,2 @@
+DROP INDEX `public_resource_cache_invalidations_org_idx`;--> statement-breakpoint
+CREATE INDEX `public_resource_cache_invalidations_org_idx` ON `public_resource_cache_invalidations` (`organization_id`);

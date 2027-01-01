@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7eaa8f7e-61fe-4728-98ac-abfca68ec552",
+  "id": "f8e07b15-fed8-4b16-b565-2a3b28191b7a",
   "prevId": "c8d76df5-424f-49b5-9ecc-84806ca0674a",
   "tables": {
     "account": {
@@ -1312,13 +1312,6 @@
         },
         "deposit_minor": {
           "name": "deposit_minor",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "deposit_nonrefundable_minor": {
-          "name": "deposit_nonrefundable_minor",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -8189,20 +8182,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "refund_id": {
-          "name": "refund_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "idempotency_key": {
           "name": "idempotency_key",
           "type": "text",
@@ -8258,32 +8237,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "offline_payments_payment_id_payments_id_fk": {
-          "name": "offline_payments_payment_id_payments_id_fk",
-          "tableFrom": "offline_payments",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "offline_payments_refund_id_payment_refunds_id_fk": {
-          "name": "offline_payments_refund_id_payment_refunds_id_fk",
-          "tableFrom": "offline_payments",
-          "tableTo": "payment_refunds",
-          "columnsFrom": [
-            "refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
         "offline_payments_booking_scope_fk": {
           "name": "offline_payments_booking_scope_fk",
           "tableFrom": "offline_payments",
@@ -8309,7 +8262,7 @@
         },
         "offline_payments_method_check": {
           "name": "offline_payments_method_check",
-          "value": "method IN ('cash', 'bank_transfer', 'card_external', 'other', 'blawby_payment')"
+          "value": "method IN ('cash', 'bank_transfer', 'card_external', 'other')"
         },
         "offline_payments_paid_on_check": {
           "name": "offline_payments_paid_on_check",
@@ -14843,8 +14796,7 @@
         "public_resource_cache_invalidations_org_idx": {
           "name": "public_resource_cache_invalidations_org_idx",
           "columns": [
-            "organization_id",
-            "status"
+            "organization_id"
           ],
           "isUnique": false
         }

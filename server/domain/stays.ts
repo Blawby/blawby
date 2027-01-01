@@ -4212,8 +4212,9 @@ export interface StayReservationHome {
 export function prepareStayReservationHome(input: {
   organizationId: string | { sql: string }
   productId: string | { sql: string }
+  includeArrival?: boolean
 }) {
-  const { organizationId, productId } = input
+  const { organizationId, productId, includeArrival = true } = input
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const product = typeof productId === 'string' ? '?' : productId.sql
   const productParams = typeof productId === 'string' ? [productId] : []
@@ -4221,16 +4222,17 @@ export function prepareStayReservationHome(input: {
       & { product_id: string; organization_name: string; listing_slug: string | null; subdomain: string | null; canonical_domain: string | null; contact_phone: string | null; checkout_instructions: string; check_in_photos_json: string; amenities: string; details_json: string; address: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; host_json: string | null; co_hosts_json: string }
   const queries = [
     { query: `SELECT p.id AS product_id, p.name, c.internal_name, o.name AS organization_name, b.check_in_time, b.check_in_end_time, b.check_out_time,
-      c.check_in_method, c.check_in_instructions, c.wifi_network, c.wifi_password, c.directions, c.house_manual, c.checkout_instructions, c.amenities, p.details_json,
+      c.check_in_method, c.check_in_instructions, c.amenities, p.details_json,
       CASE WHEN ${PUBLIC_STAY_SQL} THEN p.slug END AS listing_slug, o.subdomain,
       (SELECT domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active' AND type = 'custom') AS canonical_domain,
       CASE WHEN l.status = 'active' THEN l.phone END AS contact_phone,
       l.address, l.latitude, l.longitude, l.maps_url,
+      ${includeArrival ? `c.wifi_network, c.wifi_password, c.directions, c.house_manual, c.checkout_instructions,
       (SELECT json_group_array(json(photo)) FROM (SELECT json_object('id', ma.id, 'kind', ma.kind, 'provider', ma.provider, 'cloudflare_image_id', ma.cloudflare_image_id,
           'public_url', ma.public_url, 'thumbnail_url', ma.thumbnail_url) AS photo
         FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
         WHERE mp.organization_id = c.organization_id AND mp.owner_type = 'product' AND mp.owner_id = c.product_id AND mp.slot = 'check_in' AND mp.status = 'active'
-        ORDER BY mp.sort_order)) AS check_in_photos_json,
+        ORDER BY mp.sort_order)) AS check_in_photos_json,` : ''}
       ${RESERVATION_HOST_SQL} AS host_json,
       (SELECT json_group_array(json(profile)) FROM (
         SELECT ${PUBLIC_PROVIDER_JSON_SQL} AS profile
@@ -4271,7 +4273,7 @@ export function prepareStayReservationHome(input: {
       contact_phone: showLocation ? house.contact_phone : null,
       location: showLocation ? { address, latitude: house.latitude, longitude: house.longitude,
         maps_url: calculateMapUrl({ title: '', address, latitude: house.latitude, longitude: house.longitude, maps_url: house.maps_url }) } : null,
-      arrival_guide: showArrival ? { product_id: productId, check_in_method: house.check_in_method, check_in_instructions: house.check_in_instructions,
+      arrival_guide: includeArrival && showArrival ? { product_id: productId, check_in_method: house.check_in_method, check_in_instructions: house.check_in_instructions,
         wifi_network: house.wifi_network, wifi_password: house.wifi_password, directions: house.directions, house_manual: house.house_manual,
         checkout_instructions: JSON.parse(house.checkout_instructions) as StayCheckoutInstruction[],
         check_in_photo_urls: await Promise.all((JSON.parse(house.check_in_photos_json) as LinkedMediaAsset[])

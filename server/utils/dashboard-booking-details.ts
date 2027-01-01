@@ -17,7 +17,7 @@ import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant,
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
-import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
+import { pendingBookingChangeFrom, pendingBookingChangeQuery } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery, paymentTimezoneSql } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
@@ -245,7 +245,7 @@ function localTimeOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
 }
 
 /** The latest proposal on the thread while nothing has answered, withdrawn or outdated it: what it would change, from the detail's batch. */
-function pendingBookingChange(rows: D1Result[], locale: string): DashboardBookingDetails['pending_change'] {
+function pendingBookingChange(rows: D1Result, locale: string): DashboardBookingDetails['pending_change'] {
   const proposal = pendingBookingChangeFrom(rows, locale)
   if (!proposal) return null
   const terms = ({ when_label, party_size, assigned_member_name }: Omit<BookingChangeTerms, 'location_title'>, location_title: string): BookingChangeTerms => ({
@@ -382,7 +382,7 @@ function bookingPlacesQueries() {
 
 function bookingDetailFacts(staff: boolean, { buyerUserId, now = new Date().toISOString(), withPlaces }: { buyerUserId?: string | BatchQuery; now?: string; withPlaces: boolean }): BatchQuery[] {
   return [
-    ...pendingBookingChangeQueries('booked.conversation_id', now),
+    pendingBookingChangeQuery('booked.conversation_id', now),
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE organization_id = booked.organization_id AND booking_id = booked.booking_id AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: 'booked.organization_id' }, { bookingId: { sql: 'booked.booking_id' } }, buyerUserId),
@@ -433,7 +433,7 @@ async function composeBookingDetails(
     params: [row.booking_id, row.organization_id, row.conversation_id, row.product_kind, row.product_id, row.location_id] },
   [bookedResourcePhotosQuery(), ...bookingDetailFacts(false, { buyerUserId: reader.buyerUserId, withPlaces: true }), ...agreement])
   const read = facts ?? own!.read((await executeBatch(db, [own!.query], { operation: 'Read reservation locations, media and display facts' }))[0]!)
-  const [photos, proposal, changeFacts, review, receipt, places, placeMedia] = read
+  const [photos, proposal, review, receipt, places, placeMedia] = read
   const agreementRows = agreementFacts ?? (agreement.length ? read.slice(-agreement.length) : null)
   const policy = parseBookingPolicy(row.policy_json)
   const policyLocale = reader.locale ?? 'en'
@@ -441,7 +441,7 @@ async function composeBookingDetails(
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
   const payments = reader.buyerUserId || reader.canReadPayments ? await paymentReceiptsFromRows(receipt!.results) : null
-  const pendingChange = pendingBookingChange([proposal!, changeFacts!], policyLocale)
+  const pendingChange = pendingBookingChange(proposal!, policyLocale)
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
   const guestCanCancel = ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now)))

@@ -209,26 +209,19 @@ export interface MessagePhotoRow {
 }
 
 export function messagePhotoRowsSql(scope: string, from = '', columns = '', order = 'mp.owner_id, mp.sort_order') {
+  return messageAttachmentRowsSql(`(${scope}) AND ma.kind <> 'file'`, from, columns, order)
+}
+
+/** Photos and documents use the same placements, in message order. */
+export function messageAttachmentRowsSql(scope: string, from = '', columns = ', ma.mime_type, ma.file_name, ma.file_size', order = 'mp.owner_id, mp.sort_order') {
   return `
     SELECT mp.owner_id, ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url, ma.alt_text, ma.width, ma.height${columns}
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
       ${from}
      WHERE ${scope} AND mp.slot = 'attachments' AND mp.status = 'active'
-       AND ma.status = 'active' AND ma.kind <> 'file'
+       AND ma.status = 'active'
      ORDER BY ${order}
-  `
-}
-
-/** The documents a message carries beside its photos: a job applicant's résumé and cover letter. */
-export function messageFileRowsSql(scope: string) {
-  return `
-    SELECT mp.owner_id, ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url, ma.file_name, ma.file_size
-      FROM media_placements mp
-      JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
-     WHERE ${scope} AND mp.slot = 'attachments' AND mp.status = 'active'
-       AND ma.status = 'active' AND ma.kind = 'file'
-     ORDER BY mp.owner_id, mp.sort_order
   `
 }
 

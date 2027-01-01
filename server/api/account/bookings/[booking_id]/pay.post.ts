@@ -2,7 +2,7 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { quoteVoucherSpend } from '~/server/domain/gift-vouchers'
+import { voucherSpendFor } from '~/server/domain/gift-vouchers'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
 import { confirmGiftCoveredStay, readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
@@ -35,9 +35,14 @@ export default defineHandler(async event => {
     return jsonResponse({ pay_url: receipt.href }, { headers: { 'cache-control': 'private, no-store' } })
   }
   if (approved.status === 'confirmed') return giftReceipt()
-  const key = `approved-stay:${bookingId}:${approved.version}`
-  const previous = await readCheckoutAttempt(env.DB, organizationId, key)
-  const voucher = !previous && approved.voucherCodeHash ? await quoteVoucherSpend(env.DB, {
+  let key = `approved-stay:${bookingId}:${approved.version}`
+  let previous = await readCheckoutAttempt(env.DB, organizationId, key)
+  // A checkout whose voucher was refunded before it settled is over; the guest pays through a new one.
+  while (previous?.hold_status === 'released' && JSON.parse(previous.price_snapshot_json).voucher) {
+    key = `approved-stay:${bookingId}:${approved.version}:${previous.id}`
+    previous = await readCheckoutAttempt(env.DB, organizationId, key)
+  }
+  const voucher = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
     organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
     location_id: approved.quote.location_id, currency: approved.quote.currency, due_now: approved.quote.total_minor,
     amount_per_unit: approved.quote.total_minor,
@@ -48,7 +53,7 @@ export default defineHandler(async event => {
   }
   const checkout = await createPaymentCheckout(env.DB, env, {
     unit: 'nights', organizationId, buyerUserId, buyer: session.user, requestId: approved.conversationId,
-    requestFingerprint: key, idempotencyKey: key, previous, voucher, quantity: 1, following: () => [],
+    requestFingerprint: key, idempotencyKey: key, previous, voucher, voucherUnavailable: !voucher && Boolean(approved.voucherCodeHash), quantity: 1, following: () => [],
     origin: { request: event.req, pageEventId: null },
     stay: approved.quote, guest: approved.guest, terms: { quote: approved.quote, policy: approved.policy, taxCode: approved.taxCode },
     approval: { bookingId, buyerUserId, version: approved.version, conversationId: approved.conversationId, expiresAt: approved.expiresAt },

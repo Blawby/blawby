@@ -30,7 +30,12 @@ export default {
     "amount_only": "Voucher for an amount",
     "unavailable": "This gift voucher has no available value for this booking.",
     "choose_location": "Choose a location",
-    "email_delivery": "Delivered by email"
+    "email_delivery": "Delivered by email",
+    "disputed": "Disputed",
+    "dispute_open": "This voucher can't be used while the buyer's dispute is open.",
+    "refund_after_redemption": "Bookings already used this amount. The refund doesn't cancel them or take it back.",
+    "tax_not_added": "Tax wasn't added to this booking. It is calculated on card payments, and no card was charged.",
+    "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card."
   },
   "error_page": {
     "status": "Error {status}",

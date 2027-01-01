@@ -43,7 +43,8 @@ export const GOODS_TOOLS: McpToolDefinition[] = [
     inputSchema: { voucher_id: text },
     outputSchema: { type: 'object', properties: { vouchers: { type: 'array', items: { type: 'object', properties: {
       id: text, order_id: text, title: text, location_id: text, eligible_product_id: nullableText, currency: text,
-      amount: { type: 'integer' }, balance: { type: 'integer' }, redeemed: { type: 'integer' }, refunded: { enum: [0, 1] },
+      amount: { type: 'integer' }, balance: { type: 'integer' }, redeemed: { type: 'integer' }, refunded: { type: 'integer', description: 'Value a refund of the sale took back.' },
+      disputed: { enum: [0, 1], description: '1 while the sale is disputed; the voucher cannot be spent.' },
     } } } }, required: ['vouchers'] } }),
   organizationTool({ name: 'start_gift_voucher_checkout', domain: 'goods', minimumRole: 'admin', requiredPermissions: { payments: ['read'] },
     description: 'Prepare a voucher order at the selected location and return its checkout link. The buyer reviews and pays on that page.',

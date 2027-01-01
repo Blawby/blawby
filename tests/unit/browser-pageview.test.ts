@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { browserPageviewTransport, type BrowserPageview } from '../../utils/browser-pageview.ts'
+import { isTrackablePath } from '../../utils/pageview-path.ts'
 import { initZarazGoogleConsentMode } from '../../shared/zaraz-consent-mode.ts'
 
 test('browserPageviewTransport dispatches landing pageviews and engagement immediately under Consent Mode v2', async (t) => {
@@ -53,6 +54,17 @@ test('browserPageviewTransport dispatches landing pageviews and engagement immed
   duration(page)
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(zarazCalls.some(c => c.event === 'user_engagement' && Number(c.params.engagement_time_msec) >= 5000), true)
+
+  // A gift voucher's link carries its code in the fragment: neither the pageview nor its duration may repeat it.
+  const code = 'a'.repeat(40)
+  const credential: BrowserPageview = { ...page, fullPath: `/gift-vouchers?ref=email#${code}`, ga4Dispatched: false, durationSent: false }
+  zarazCalls.length = fetchBodies.length = 0
+  assert.equal(await deliver(Promise.resolve(true), credential), true)
+  duration(credential)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(zarazCalls.map(call => call.params.page_location), Array(2).fill('https://www.northcarolinalegalservices.org/gift-vouchers?ref=email'))
+  assert.equal(JSON.stringify([zarazCalls, fetchBodies]).includes(code), false)
+  assert.equal(isTrackablePath('/gift-vouchers'), false)
 })
 
 test('initZarazGoogleConsentMode defaults all signals to granted and updates from kc_analytics_consent cookie', () => {

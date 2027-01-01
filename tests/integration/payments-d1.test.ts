@@ -55,11 +55,11 @@ import { createReplayableReservationCancelToken, hashReservationCancelToken } fr
 import { getStripe } from '../../server/utils/billing.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
-import { approveRefundAuthorization, executeRefund, readPaymentDetails, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
+import { approveRefundAuthorization, requestRefundAuthorization, executeRefund, readPaymentDetails, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
 import { canRetryGuestVisitRefund } from '../../server/domain/payments/visit-refund.ts'
 import { paymentDisplay, paymentDisplayLines, paymentRefundsDisplay } from '../../shared/payment-display.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
-import { reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
+import { reconcileDisputeState, reconcilePaymentIntent, processPaymentEvent } from '../../server/domain/payments/events.ts'
 import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/rent-settings.ts'
 import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -1154,7 +1154,7 @@ test('a stay purchase claim cancels Stripe before releasing only its checkout re
       stay: { product_id: 'cabin', check_in_date: '2099-10-01', check_out_date: '2099-10-03', nights: 2, nightly: [10000, 10000], adults: 1, children: 0, infants: 0, cancellation_policy: 'flexible', installments: null, later_payments_add_tax: false },
       approved_stay_path: null,
       billing_details: { name: 'Guest', email: 'guest@example.com' },
-      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, voucher_amount: 0, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
+      kind: 'stay', image_url: null, starts_at: null, ends_at: null, timezone: null, party_size: null, voucher_amount: 0, voucher_unavailable: false, order: null, product_slug: 'cabin', location_slug: 'cabin-site', deposit_minor: 30000, free_cancellation_until: null,
       subtotal: 20000, currency: 'USD', expires_at: '2099-09-30T00:00:00.000Z', stripe_account_id: 'acct_seller', publishable_key: 'pk_test_local_boundary',
       payment_method_configuration: 'pmc_cabin', customer_session_client_secret: null, bank_verification_url: null, surcharge_basis_points: null,
     })
@@ -1355,7 +1355,8 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
   try {
     const env = { ...bootEnv, STRIPE_SECRET_KEY: 'sk_test_local_boundary' }
     await payable(db, 'taxed')
-    await db.prepare("UPDATE payments SET price_snapshot_json=? WHERE id='taxed'").bind(JSON.stringify({ title: 'Consultation', tax_code: 'txcd_20030000', price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: true, method_configuration_id: 'pmc_seller' })).run()
+    await db.prepare("UPDATE payments SET price_snapshot_json=? WHERE id='taxed'").bind(JSON.stringify({ title: 'Consultation', tax_code: 'txcd_20030000', price: { unit_amount: 10000, currency: 'USD', tax_behavior: 'exclusive' }, quantity: 1, automatic_tax: true, method_configuration_id: 'pmc_seller',
+      voucher: { voucher_id: 'gift', amount: 2000, covered_amount: 2000, fixed: false } })).run()
     await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,surcharge_basis_points,created_at,updated_at) VALUES('connected',?,'acct_replacement',0,'US','ready',300,?,?)").bind(ORG, NOW, NOW).run()
     // The checkout opened before the business changed accounts: it is paid on the earlier one, with the business's surcharge.
     await db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,fee_mode,retained_at) VALUES(?,'acct_seller',0,'separate',?)").bind(ORG, NOW).run()
@@ -1375,7 +1376,7 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
       if (url.pathname === '/v1/tax/calculations' && init?.method === 'POST') {
         calculations += 1
         sent.calculation = body
-        return Response.json({ id: 'taxcalc_taxed', object: 'tax.calculation', amount_total: 11025, tax_amount_exclusive: 1025, tax_amount_inclusive: 0 })
+        return Response.json({ id: 'taxcalc_taxed', object: 'tax.calculation', amount_total: 13025, tax_amount_exclusive: 1025, tax_amount_inclusive: 0 })
       }
       if (url.pathname === '/v1/payment_intents/pi_taxed' && init?.method === 'POST') {
         sent.update = body
@@ -1391,10 +1392,11 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
       throw new Error(`Unexpected Stripe request: ${init?.method} ${url.pathname}`)
     })
     const review = await reviewPayment(db, env, ORG, 'taxed', claim, 'pm_cardUS', '203.0.113.9')
-    // Stripe Tax located the buyer by the card's billing address, for the purchase's own amount, tax code and behavior.
+    // Stripe Tax located the buyer by the card's billing address, for the purchase's own amount, tax code and behavior:
+    // the gift voucher that paid 2000 of it is a payment, so it is taxed with the 10000 on the card.
     assert.equal(calculations, 1)
     assert.equal(sent.calculation!.get('currency'), 'usd')
-    assert.equal(sent.calculation!.get('line_items[0][amount]'), '10000')
+    assert.equal(sent.calculation!.get('line_items[0][amount]'), '12000')
     assert.equal(sent.calculation!.get('line_items[0][reference]'), 'taxed')
     assert.equal(sent.calculation!.get('line_items[0][tax_behavior]'), 'exclusive')
     assert.equal(sent.calculation!.get('line_items[0][tax_code]'), 'txcd_20030000')
@@ -1402,7 +1404,7 @@ test('a business registered for Stripe Tax has tax calculated by Stripe from the
     assert.equal(sent.calculation!.get('customer_details[address][postal_code]'), '98104')
     assert.equal(sent.calculation!.get('customer_details[address_source]'), 'billing')
     assert.equal(sent.calculation!.get('customer_details[ip_address]'), null)
-    // The intent charges Stripe's taxed total and carries the calculation, so Stripe records the tax transaction.
+    // The intent charges Stripe's taxed total less the voucher and carries the calculation, so Stripe records the tax transaction.
     assert.equal(sent.update!.get('amount'), '11025')
     assert.equal(sent.update!.get('hooks[inputs][tax][calculation]'), 'taxcalc_taxed')
     assert.equal(sent.update!.get('payment_method'), 'pm_cardUS')
@@ -3591,15 +3593,16 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('experience','gift-class',?,'Studio class','studio-class','host','host')").bind(ORG),
     db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,duration_minutes,default_capacity,confirmation_mode,scheduling_mode,assigned_member_id,online_payment_required,created_by,updated_by) VALUES('gift-class',?,'slot',60,2,'instant','business','host-member',1,'host','host')").bind(ORG),
     ...['gift-item','gift-class'].map(id => db.prepare("INSERT INTO product_publications(organization_id,product_id,published,created_by,updated_by) VALUES(?,?,1,'host','host')").bind(ORG,id)),
-    ...[['gift-item','studio',1],['gift-item','gift-branch',0],['gift-class','studio',1]].map(([id,location,active]) =>
+    ...[['gift-item','studio',1],['gift-item','gift-branch',0],['gift-class','studio',1],['gift-class','gift-branch',1]].map(([id,location,active]) =>
      db.prepare("INSERT INTO product_locations(organization_id,product_id,location_id,active,published,created_by,updated_by) VALUES(?,?,?,?,1,'host','host')").bind(ORG,id,location,active)),
-    ...[['gift-value','gift-item',10000],['gift-class-short','gift-class',4000],['gift-class-long','gift-class',6000]].flatMap(([id, product, amount]) => [
+    ...[['gift-value','gift-item',10000],['gift-class-short','gift-class',4000],['gift-class-long','gift-class',6000],['gift-class-private','gift-class',15000]].flatMap(([id, product, amount]) => [
      db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,inventory_tracked,inventory_policy,created_by,updated_by) VALUES(?,?,?,?,?,'deny','host','host')").bind(id,ORG,product,id,Number(product==='gift-item')),
      db.prepare("INSERT INTO prices(id,organization_id,product_variant_id,currency,unit_amount,created_by,updated_by) VALUES(?,?,?,'USD',?,'host','host')").bind(`${id}-price`,ORG,id,amount),
     ]),
     db.prepare("INSERT INTO inventory_levels(organization_id,product_variant_id,location_id,available,updated_at,updated_by) VALUES(?,'gift-value','studio',2,?,'host')").bind(ORG,NOW),
     ...days.map(([starts, ends], index) => db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES(?,?,'gift-class','studio','Asia/Bangkok',?,?,2,'scheduled','host','host')").bind(`gift-slot-${index}`,ORG,starts,ends)),
    ])
+   await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,location_id,timezone,starts_at,ends_at,capacity,status,created_by,updated_by) VALUES('gift-slot-branch',?,'gift-class','gift-branch','Asia/Bangkok',?,?,2,'scheduled','host','host')").bind(ORG,...days[3]!).run()
    const cart = [{ product_variant_id: 'gift-value', quantity: 2 }]
    const delivery = { method: 'email', location_id: 'studio' } as const
    await assert.rejects(() => quoteOrder(db, ORG, { lines: cart, delivery: { ...delivery, location_id: 'gift-branch' } }), orderError(409, 'ITEM_UNAVAILABLE'))
@@ -3621,8 +3624,8 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM tasks WHERE subject_id=?").bind(sold[0]!.order_id).first('count'), 0)
    assert.equal((await readOrder(db, ORG, { orderId: sold[0]!.order_id }))?.delivery_method, 'email')
    const code = await giftVoucherCode(env, sold[0]!.id)
-   const lookup = async () => {
-    const response = await request('/api/public/gift-vouchers/lookup', accountCookie, { voucher_code: code })
+   const lookup = async (voucherCode = code) => {
+    const response = await request('/api/public/gift-vouchers/lookup', accountCookie, { voucher_code: voucherCode })
     assert.equal(response.status, 200)
     return (await response.json() as { balance: number }).balance
    }
@@ -3665,12 +3668,56 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
     amount:2000, status:'succeeded', reason:'requested_by_customer', metadata:{},
    } as Stripe.Refund, env, true)
    assert.equal((await requirePayment(db, ORG, paymentId)).refunded_amount,2000)
+   // Refunding the card seat leaves the booking confirmed, so its voucher stays spent until the booking is cancelled.
+   assert.equal(await lookup(),0)
+   const splitThread = await db.prepare("SELECT id FROM conversations WHERE booking_id=?").bind(payment.subject_id).first<string>('id')
+   const cancelSplit = { ...cancellation, id: splitThread!, now: new Date().toISOString() }
+   assert.equal((await cancelBookingRequest(db, cancelSplit))?.record.status,'cancelled')
    assert.equal(await lookup(),4000)
+   await reconcileRefundState(db, getStripe(env), payment, {
+    id:'re_gift_split', payment_intent:payment.stripe_payment_intent_id, created:Math.floor(Date.now()/1000), currency:'usd',
+    amount:2000, status:'succeeded', reason:'requested_by_customer', metadata:{},
+   } as Stripe.Refund, env, true)
+   assert.equal(await lookup(),4000)
+
+   // One voucher has 4000 left of its 10000 and the other all of it: money given back on the sale comes off what both can spend.
+   const otherCode = await giftVoucherCode(env, sold[1]!.id)
+   const spendable = async () => await lookup() + await lookup(otherCode)
+   assert.equal(await spendable(),14000)
+   const sale = await requirePayment(db, ORG, checkout.payment_id)
+   const saleRefund = (id: string, status: string) => reconcileRefundState(db, getStripe(env), sale, {
+    id, payment_intent:sale.stripe_payment_intent_id, created:Math.floor(Date.now()/1000), currency:'usd', amount:10000, status, reason:null, metadata:{},
+   } as Stripe.Refund, env, true)
+   await saleRefund('re_sale', 'pending')
+   assert.equal(await spendable(),4000)
+   await saleRefund('re_sale', 'failed')
+   assert.equal(await spendable(),14000)
+   await saleRefund('re_sale_again', 'succeeded')
+   assert.equal(await spendable(),4000)
+   const disputed = (status: string) => reconcileDisputeState(db, getStripe(env), sale, {
+    id:'dp_sale', payment_intent:sale.stripe_payment_intent_id, livemode:false, currency:'usd', amount:10000, reason:'fraudulent', status, evidence_details:{ due_by:null },
+   } as unknown as Stripe.Dispute, env)
+   await disputed('under_review')
+   assert.equal(await spendable(),0)
+   assert.equal((await book(3, 'gift-class-short')).status, 409)
+   await disputed('won')
+   assert.equal(await spendable(),4000)
+   // Refunding the rest gives back money bookings already used, and the approval says how much.
+   await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
+   try {
+    const { authorization_id } = await requestRefundAuthorization(db, { organizationId: ORG, role: 'owner', userId: 'host' }, sale.id, null)
+    const response = await request(earningsScreenEndpoint('payments', 'refund-approval', { id: authorization_id }), hostCookie)
+    assert.equal(response.status, 200, await response.clone().text())
+    const approval = await response.json() as { rows: Array<{ id: string; value?: string }> }
+    assert.equal(approval.rows.find(row => row.id === 'redeemed')?.value, '$60.00')
+   } finally {
+    await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+   }
    await db.batch([
     db.prepare("UPDATE products SET details_json=? WHERE id='gift-item'").bind(JSON.stringify({ gift_voucher: true, eligible_product_id: 'gift-class' })),
-    db.prepare("UPDATE inventory_levels SET available=1 WHERE product_variant_id='gift-value' AND location_id='studio'"),
+    db.prepare("UPDATE inventory_levels SET available=2 WHERE product_variant_id='gift-value' AND location_id='studio'"),
    ])
-   const fixedCart = [{ product_variant_id: 'gift-value', quantity: 1 }]
+   const fixedCart = [{ product_variant_id: 'gift-value', quantity: 2 }]
    const fixedQuote = await quoteOrder(db, ORG, { lines: fixedCart, delivery })
    const fixedCheckout = await createOrderCheckout(db, env, {
     organizationId: ORG, buyerUserId: null, lines: fixedCart, delivery, shipping_details: null, quote_revision: fixedQuote.quote_revision,
@@ -3682,8 +3729,17 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal((await requirePayment(db, ORG, fixedCheckout.payment_id)).buyer_user_id, null)
    assert.equal((await returnOrderPayment(fixedCheckout)).kind, 'order')
    assert.equal((await requirePayment(db, ORG, fixedCheckout.payment_id)).buyer_user_id, 'guest')
-   const fixed = (await listGiftVouchers(db, ORG)).find(voucher => voucher.eligible_product_id === 'gift-class')
-   assert.ok(fixed)
+   const [fixed, dearer] = (await listGiftVouchers(db, ORG)).filter(voucher => voucher.eligible_product_id === 'gift-class')
+   assert.ok(fixed && dearer)
+   // A class voucher bought for $100 pays $100 of a $150 option and the card pays the rest.
+   const dearerCode = await giftVoucherCode(env, dearer.id)
+   const upgraded = await request('/api/public/products/studio-class/book', buyerCookie, {
+    idempotency_key: 'dearer-option', product_session_id: 'gift-slot-3', product_variant_id: 'gift-class-private',
+    party_size: 1, guest_name: 'Recipient', guest_email: 'verified@example.com', voucher_code: dearerCode,
+   })
+   assert.equal(upgraded.status, 201, await upgraded.clone().text())
+   assert.equal((await requirePayment(db, ORG, (await upgraded.json() as { payment_id: string }).payment_id)).amount, 5000)
+   assert.equal(await lookup(dearerCode), 0)
    const fixedCode = await giftVoucherCode(env, fixed.id)
    const redeemFixed = (key: string) => request('/api/public/products/studio-class/book', accountCookie, {
     idempotency_key: key, product_session_id: 'gift-slot-0', product_variant_id: 'gift-class-short',
@@ -3695,6 +3751,16 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    assert.equal(fixedStatus,'confirmed')
    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_id=?").bind(bookedId).first('count'),0)
    assert.equal((await listGiftVouchers(db, ORG, fixed.id))[0]?.balance,0)
+   // No card was charged, and the booking keeps the location its voucher paid for.
+   const funded = { ...await db.prepare("SELECT c.id, b.version FROM bookings b JOIN conversations c ON c.booking_id=b.id WHERE b.id=?").bind(bookedId).first<{ id: string; version: number }>()! }
+   await db.prepare("UPDATE member SET role='owner' WHERE id='host-member'").run()
+   try {
+    await assert.rejects(moveBooking(db, env, (await getGuestRequest(db, funded.id!))!, { userId: 'host' }, { kind: 'booking', product_session_id: 'gift-slot-branch', party_size: 1, version: funded.version }, 'voucher-move'),
+     (error: HTTPError) => error.statusCode === 409 && /Refund the paid booking/u.test(error.message))
+   } finally {
+    await db.prepare("UPDATE member SET role='restaurant_manager' WHERE id='host-member'").run()
+   }
+   assert.equal(await db.prepare("SELECT location_id FROM bookings WHERE id=?").bind(bookedId).first('location_id'), 'studio')
    const reused = await redeemFixed('fixed-seat-reuse')
    assert.equal(reused.status,409)
    assert.equal((await reused.json() as { data: { code: string } }).data.code, 'GIFT_VOUCHER_UNAVAILABLE')

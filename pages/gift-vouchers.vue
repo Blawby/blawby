@@ -32,6 +32,7 @@ import type { PublicGiftVoucher } from '~/composables/useGiftVoucher'
 definePageMeta({ layout: false })
 const { site } = useTenantOrganization().organization
 const route = useRoute()
+const router = useRouter()
 const { t, locale, localePath } = useI18n()
 const { code, lookup } = useGiftVoucher()
 const voucher = ref<PublicGiftVoucher>()
@@ -52,7 +53,11 @@ async function readVoucher() {
   }
 }
 onMounted(() => {
-  if (route.hash) code.value = route.hash.slice(1)
+  if (route.hash) {
+    code.value = route.hash.slice(1)
+    // The code leaves the address once read, so no analytics event on this page can report it.
+    void router.replace({ path: route.path, query: route.query })
+  }
   if (code.value) void readVoucher()
 })
 useSocialMetadata(() => ({ path: localePath('/gift-vouchers'), title: t('gift_vouchers.singular'), description: '', socialImage: null, discoverability: 'private' }))

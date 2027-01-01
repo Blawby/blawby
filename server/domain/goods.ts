@@ -4,6 +4,7 @@
  * becomes paid in the same batch that writes its conversation, takes its
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
+import { GIFT_CARD_TAX_CODE } from '~/server/domain/gift-vouchers'
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -365,7 +366,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
         product_id: variant.product_id, product_variant_id: variant.id, title: variant.product_name,
         variant_title: variant.kind === 'dish' && variant.name !== variant.product_name ? variant.name : optionValues.length ? variantTitle(optionValues) : null, sku: variant.sku,
         quantity: line.quantity, price_id: price.id, unit_amount: price.unit_amount, amount: price.unit_amount * line.quantity,
-        tax_code: variant.tax_code, tax_behavior: price.tax_behavior, made_to_order_quantity: madeToOrder, image_asset_id: variant.media_asset_id, image_url: variant.image_url,
+        tax_code: variant.gift_voucher === 1 ? GIFT_CARD_TAX_CODE : variant.tax_code, tax_behavior: price.tax_behavior, made_to_order_quantity: madeToOrder, image_asset_id: variant.media_asset_id, image_url: variant.image_url,
         available: variant.inventory_tracked === 1 ? available : null,
       })
     }

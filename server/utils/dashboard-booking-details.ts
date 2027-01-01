@@ -491,7 +491,7 @@ function depositBalance(row: BookingRow & { total_minor: number }, guest: boolea
   if (row.total_currency === null || row.offline_payments_json === null || row.online_payments_json === null) throw new Error(`Booking ${row.booking_id} has a total without its currency or payments`)
   const balance = sessionBalance({ ...row, monthly_rate_minor: null, currency: row.total_currency, offline_payments_json: row.offline_payments_json, online_payments_json: row.online_payments_json,
     check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: bookingDay(row.ends_at, row.timezone) })
-  return guest ? { ...balance, payments: [] } : balance
+  return guest ? { ...balance, gift_voucher: null, payments: [] } : balance
 }
 
 /** The latest invitation minted for the visit, as the team reads it. */

@@ -1,5 +1,5 @@
 export const PAGEVIEW_SKIP_PREFIXES = [
-  '/api/', '/dashboard', '/auth/', '/preview/', '/booking-changes', '/bookings', '/pay', '/_nuxt/', '/assets/', '/_ipx/',
+  '/api/', '/dashboard', '/auth/', '/preview/', '/booking-changes', '/bookings', '/gift-vouchers', '/orders', '/pay', '/_nuxt/', '/assets/', '/_ipx/',
   '/oauth/', '/accept-invitation', '/invite/', '/messages', '/login', '/forgot-password', '/reset-password',
   '/favicon', '/apple-touch-icon',
 ]

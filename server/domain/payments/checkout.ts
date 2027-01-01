@@ -36,6 +36,8 @@ interface CheckoutInputBase {
   previous: CheckoutAttempt | null | undefined
   seller?: Awaited<ReturnType<typeof readCheckoutSeller>>
   voucher?: VoucherSpend | null
+  /** The voucher given with the booking has nothing left to spend, which the guest reads before paying by card. */
+  voucherUnavailable?: boolean
   following: (paymentId: string) => BatchQuery[]
   /**
    * The guest's own browser request and the pageview it came from, which say
@@ -279,7 +281,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
         params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
     const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: billingFx,
-      policy, ...(voucher ? { voucher } : {}), ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
+      policy, ...(voucher ? { voucher } : {}), ...(input.voucherUnavailable ? { voucher_unavailable: true } : {}), ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[
       { query: `INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,price_snapshot_json,idempotency_key,checkout_expires_at,return_token,return_token_hash,return_expires_at,created_at,updated_at)

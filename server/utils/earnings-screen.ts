@@ -33,7 +33,8 @@ type FinancialEntry = { fee_returns_json?: string | null; id: string; payment_id
 type Refund = FinancialEntry & { created_at: string; payment_timezone: string }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; buyer_image: string | null; guest_name: string | null; guest_image_url: string | null; paid_for: PaidFor
-  fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
+  /** What bookings already used of the vouchers this sale bought, when the refund exceeds what is left on them. */
+  voucher_redeemed: number; fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
 /** The refunds Stripe has confirmed, the only ones taken from a payment's total, and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
@@ -94,7 +95,8 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
           { id: 'order', label: t('order_number', { number: voucher.order_number }), summary: voucher.location_title },
           ...(voucher.eligible_product_title ? [{ id: 'offering', label: t('eligible_offering'), value: voucher.eligible_product_title }] : []),
           ...totals(vouchers),
-          ...(voucher.refunded ? [{ id: 'refund', label: t('refunded') }] : []),
+          ...(voucher.disputed ? [{ id: 'dispute', label: t('disputed'), lines: [t('dispute_open')] }] : []),
+          ...(voucher.refunded ? [{ id: 'refund', label: t('refunded'), value: money(voucher.refunded, voucher.currency) }] : []),
         ] }
       }
       return { title: t('title'), presentation: dashboardPresentation, fields: [],
@@ -102,7 +104,7 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
         rows: vouchers.length ? [...totals(vouchers), ...vouchers.map(voucher => ({
           id: voucher.id, label: voucher.title,
           summary: `${t('order_number', { number: voucher.order_number })} · ${voucher.location_title}`,
-          value: voucher.refunded ? t('refunded') : money(voucher.balance, voucher.currency),
+          value: voucher.disputed ? t('disputed') : voucher.refunded && !voucher.balance ? t('refunded') : money(voucher.balance, voucher.currency),
           to: `/dashboard/${encodeURIComponent(slug)}/earnings/gift-vouchers/${encodeURIComponent(voucher.id)}`,
           document: { kind: 'catalog_screen' as const, endpoint: earningsScreenEndpoint(slug, 'gift-voucher', { voucher_id: voucher.id }) },
         }))] : [] }
@@ -332,6 +334,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...approval.guest_name && approval.guest_name !== approval.buyer_name ? [{ id: 'guest', label: t(organization.vertical === 'service' ? 'cms_metadata.stay.client' : 'cms.guest'), value: approval.guest_name, avatar: true as const, avatar_name: approval.guest_name, image: approval.guest_image_url }] : [],
         { id: 'subject', label: t('cms.for'), value: subject(approval.title, approval.paid_for, approval.action === 'refund' ? paidDays : bookedDays) },
         ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.paid_for.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
+        ...approval.voucher_redeemed ? [{ id: 'redeemed', label: t('gift_vouchers.redeemed'), value: money(approval.voucher_redeemed, approval.currency), lines: [t('gift_vouchers.refund_after_redemption')] }] : [],
         ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t(approval.fee_returns ? 'cms.refund_returns_blawby_fee_on_eligible_payments' : 'cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }

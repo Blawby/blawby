@@ -1,3 +1,4 @@
+import { voucherFundedSql } from '~/server/domain/gift-vouchers'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
 import { assertResponsibleMember, assertRoleAllows, bookingPersonEligibleSql } from '~/server/utils/member-access'
@@ -1792,7 +1793,7 @@ export async function sessionMoveQuery(db: DbClient, input: Omit<SessionAllocati
       WHERE ${input.writeGuard ? `(${input.writeGuard.query}) AND ` : ''}id = ? AND organization_id = ? AND product_id = ? AND status IN ('pending', 'confirmed')
         AND EXISTS (SELECT 1 FROM product_sessions current_session WHERE current_session.id=bookings.product_session_id AND current_session.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
         AND ${allocation.query}
-        AND (NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id=bookings.organization_id AND p.subject_type='booking' AND p.subject_id=bookings.id AND p.captured_amount>p.refunded_amount)
+        AND (NOT (${voucherFundedSql('bookings.organization_id', 'bookings.id')} OR EXISTS (SELECT 1 FROM payments p WHERE p.organization_id=bookings.organization_id AND p.subject_type='booking' AND p.subject_id=bookings.id AND p.captured_amount>p.refunded_amount))
           OR ((party_size=? OR total_minor IS NOT NULL) AND (SELECT location_id FROM product_sessions WHERE id=bookings.product_session_id) IS (SELECT location_id FROM product_sessions WHERE id=? AND organization_id=bookings.organization_id)))`,
     params: [input.productId, input.productVariantId, input.sessionId, input.partySize, input.totalMinor ?? null, input.now, input.sessionId, input.sessionId, input.sessionId, input.sessionId, ...(input.writeGuard?.params ?? []), input.bookingId, input.organizationId, input.fromProductId, ...allocation.params!, input.partySize, input.sessionId],
     event: { type: 'calendar.changed', organization_id: input.organizationId, booking_id: input.bookingId },

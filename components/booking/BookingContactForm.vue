@@ -101,7 +101,7 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
-  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number; fixed_covers_booking?: boolean }
+  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number; fixed_covers_booking: boolean }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -149,9 +149,9 @@ async function applyVoucher() {
       throw new Error(t('gift_vouchers.unavailable'))
     }
     if (voucherTerms.value !== JSON.stringify(terms)) return
-    const available = credit.eligible_product_id ? terms.unit_amount : credit.balance
-    amountApplied.value = formatMinorAmount(credit.eligible_product_id ? available : Math.min(available, terms.due_now_minor), terms.currency, locale.value)
-    voucherCoversCheckout.value = credit.eligible_product_id ? terms.fixed_covers_booking === true : available >= terms.due_now_minor
+    const applied = Math.min(credit.eligible_product_id ? terms.unit_amount : terms.due_now_minor, credit.balance)
+    amountApplied.value = formatMinorAmount(applied, terms.currency, locale.value)
+    voucherCoversCheckout.value = applied >= terms.due_now_minor && (!credit.eligible_product_id || terms.fixed_covers_booking)
     form.value.voucher_code = requested
   } catch (error) {
     voucherError.value = getErrorMessage(error, t('gift_vouchers.unavailable'))

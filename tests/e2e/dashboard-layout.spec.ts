@@ -5923,6 +5923,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(untouched.status()).toBe(200)
       expect(catalogScreenDocumentSchema.parse(await untouched.json()).cards).toEqual([])
       await page.locator('#dashboard-panel-catalog').getByTestId('dashboard-action-add').click()
+      await page.getByTestId('catalog-service').click()
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
       await next.click()
       await kind.getByRole('textbox', { name: 'Short description', exact: true }).fill(description)

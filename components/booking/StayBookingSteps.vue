@@ -16,7 +16,7 @@
     <StayGuestFields :controller="controller" class="mb-4" />
     <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
     <p v-if="needsApproval" class="mb-4 text-sm text-muted">{{ t('stay.pay_after_approval') }}</p>
-    <BookingContactForm v-model="contactForm" :questions="formQuestions.questions.value" :answer-errors="formQuestions.answerErrors.value" :questions-notice="formQuestions.notice.value" :default-country="defaultPhoneCountry" :loading="submitting || quotePending" :voucher="quote ? { product_id: quote.product_id, location_id: quote.location_id, currency: quote.currency, due_now_minor: quote.total_minor, unit_amount: quote.total_minor } : undefined" :show-terms="needsApproval" :submit-text="needsApproval ? t('stay.request_to_book') : t('payment.continue_to_pay')" @submit="submitBooking" />
+    <BookingContactForm v-model="contactForm" :questions="formQuestions.questions.value" :answer-errors="formQuestions.answerErrors.value" :questions-notice="formQuestions.notice.value" :default-country="defaultPhoneCountry" :loading="submitting || quotePending" :voucher="quote ? { product_id: quote.product_id, location_id: quote.location_id, currency: quote.currency, due_now_minor: quote.total_minor, unit_amount: quote.total_minor, fixed_covers_booking: true } : undefined" :show-terms="needsApproval" :submit-text="needsApproval ? t('stay.request_to_book') : t('payment.continue_to_pay')" @submit="submitBooking" />
   </div>
 </template>
 

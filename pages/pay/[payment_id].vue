@@ -92,6 +92,7 @@
                 <dt class="text-default">{{ line.label }}</dt>
                 <dd class="tabular-nums text-default">{{ line.amount }}</dd>
               </div>
+              <p v-if="handoff.voucher_unavailable" role="status" class="text-default">{{ t('gift_vouchers.pay_by_card') }}</p>
               <div v-if="handoff.voucher_amount" class="flex justify-between gap-4">
                 <dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt>
                 <dd class="tabular-nums">{{ money(-handoff.voucher_amount) }}</dd>

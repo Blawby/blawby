@@ -237,6 +237,7 @@ export interface StayOnlinePayment {
  * paid_minor is both, net of refunds. Channel stays are paid through their channel.
  */
 export interface StayDetail extends Stay {
+  gift_voucher: StayMoney['gift_voucher']
   /** Whether the home is ready for this stay: Ready, Ready with a shortage, or Not cleaned yet; null with no turnover before it. */
   readiness: TurnoverReadiness | null
   /** The linked Better Auth account's current portrait; unlinked guests have none. */

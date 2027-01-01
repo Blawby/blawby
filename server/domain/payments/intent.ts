@@ -175,6 +175,7 @@ function snapshotOf(payment: Payment) {
     automatic_tax: snapshot.automatic_tax, tax_code: snapshot.tax_code as string | null, tax_behavior: snapshot.price!.tax_behavior as Price['tax_behavior'],
     order: orderSnapshotOf(snapshot),
     voucher_amount: isRecord(snapshot.voucher) && typeof snapshot.voucher.covered_amount === 'number' ? snapshot.voucher.covered_amount : 0,
+    voucher_unavailable: snapshot.voucher_unavailable === true,
   }
 }
 
@@ -212,7 +213,7 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
     // The party the booking is for: a table's deposit is one per booking, whatever the party.
     party_size: heldSlot ? payment.hold_quantity : null,
     // What an order buys and where it goes, as the buyer reviews it before paying.
-    voucher_amount: snapshot.voucher_amount,
+    voucher_amount: snapshot.voucher_amount, voucher_unavailable: snapshot.voucher_unavailable,
     order: snapshot.order ? { number: snapshot.order.number, lines: snapshot.order.lines, shipping: snapshot.order.shipping, shipping_details: snapshot.order.shipping_details, delivery_method: snapshot.order.delivery_method, ship_by: snapshot.order.ship_by, pickup_location_title: snapshot.order.pickup_location_title ?? null, pickup_location_address: postalAddressText(snapshot.order.pickup_address ?? null) } : null,
     // An order sent abroad starts the card's billing country at the shipping country, not Stripe's own guess.
     billing_details: guest ? { name: guest.name, email: guest.email, ...(guest.phone ? { phone: guest.phone } : {}),
@@ -305,7 +306,8 @@ export async function reviewPayment(db: DbClient, env: CloudflareEnv, organizati
   const rate = validatedSurchargeBasisPoints(payment.surcharge_basis_points)
   const method = await stripe.paymentMethods.retrieve(paymentMethodId, {}, { stripeAccount: payment.stripe_account_id })
   const tax = snapshot.automatic_tax ? await calculateTax(stripe, payment, snapshot, method, buyerIp) : null
-  const amount = tax?.amount_total ?? payment.amount
+  // A gift voucher is a payment, not a discount: tax is on the whole purchase, and the card pays what the voucher does not.
+  const amount = tax ? tax.amount_total - snapshot.voucher_amount : payment.amount
   const intent = await stripe.paymentIntents.update(current.id, {
     payment_method: method.id,
     amount,
@@ -357,7 +359,7 @@ async function calculateTax(stripe: Stripe, payment: Payment, snapshot: ReturnTy
       // An unspecified price takes the account's default tax behavior in Stripe Tax settings.
       line_items: order
         ? order.lines.map((line, index) => ({ amount: line.amount, quantity: line.quantity, reference: `${payment.id}:${index}`, ...(line.tax_behavior !== 'unspecified' ? { tax_behavior: line.tax_behavior } : {}), ...(line.tax_code ? { tax_code: line.tax_code } : {}) }))
-        : [{ amount: payment.amount, reference: payment.id, ...(snapshot.tax_behavior !== 'unspecified' ? { tax_behavior: snapshot.tax_behavior } : {}), ...(snapshot.tax_code ? { tax_code: snapshot.tax_code } : {}) }],
+        : [{ amount: payment.amount + snapshot.voucher_amount, reference: payment.id, ...(snapshot.tax_behavior !== 'unspecified' ? { tax_behavior: snapshot.tax_behavior } : {}), ...(snapshot.tax_code ? { tax_code: snapshot.tax_code } : {}) }],
       ...(order?.shipping ? { shipping_cost: { amount: order.shipping.amount } } : {}),
       customer_details: located,
     }, { stripeAccount: payment.stripe_account_id })

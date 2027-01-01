@@ -530,8 +530,9 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     organization_id: organizationId, code_hash: codeHash, product_id: product.id, location_id: session.location_id, currency: price.currency,
     due_now: charge.due_now_minor, amount_per_unit: policy.payment.basis === 'per_guest' ? price.unit_amount : charge.total_minor,
   }) : null
-  const dueNow = voucher?.fixed && policy.payment
-    ? voucher.covered_amount + (policy.payment.basis === 'per_guest' && partySize > 1 ? bookingCharge(policy.payment, partySize - 1).due_now_minor : 0)
+  // A class voucher pays its unit past the deposit; the other guests still pay theirs.
+  const dueNow = voucher?.fixed && charge && policy.payment
+    ? Math.max(charge.due_now_minor, voucher.covered_amount + (policy.payment.basis === 'per_guest' && partySize > 1 ? bookingCharge(policy.payment, partySize - 1).due_now_minor : 0))
     : charge?.due_now_minor
   const needsCard = requiresPayment && (!voucher || voucher.covered_amount < dueNow!)
   if (needsCard && context.financialWritesAllowed === false) {

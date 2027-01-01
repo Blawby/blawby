@@ -78,6 +78,8 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
 export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
 
 export interface StayMoney {
+  /** What a gift voucher pays of it, less what cancelling returned, and whether tax was part of the payment. */
+  gift_voucher: { amount_minor: number; tax_added: boolean } | null
   payments: StayPayment[]
   online_payments: StayOnlinePayment[]
   installments: StayLedgerPeriod[] | null
@@ -120,7 +122,10 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   const status = isChannelManagedStay(stay) ? null
     : balance_minor > 0 ? received === 0 ? 'unpaid' : 'partial'
       : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
-  return { payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
+  const covered = voucher ? voucher.paid - voucher.refunded : 0
+  // Stripe calculates tax when a card is charged, so a booking no card paid has none unless its price includes it.
+  const gift_voucher = covered > 0 ? { amount_minor: covered, tax_added: voucher!.tax_behavior === 'inclusive' || online.some(payment => payment.captured_minor > 0) } : null
+  return { gift_voucher, payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
     billed_nights: schedule && installments?.length && refunded <= returnedExcess ? { from: installments[0]!.period_start, to: installments.at(-1)!.period_end } : null }
 }
 
@@ -354,7 +359,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
   const money = stayMoney(booking, booking)
   return {
-    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
+    total_minor: booking.total_minor, currency: booking.currency, gift_voucher: money.gift_voucher, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
   }
 }

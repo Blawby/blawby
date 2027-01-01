@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:89bd6bf5e54e66f5b4887c2448396d79b0346fe3186c76a4376063a731d90c69",
-  "documentationFingerprint": "sha256:bcde8c4235d7eb819c66d1268b42c57528e5c3b0d9de5424266a13e57033767b",
+  "documentationFingerprint": "sha256:3a279e5598d17370dbad0618a95aceb955ef46add14d0f6dd80d3367acb30873",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -50850,6 +50850,26 @@
                           "null"
                         ]
                       },
+                      "gift_voucher": {
+                        "additionalProperties": false,
+                        "description": "What a gift voucher pays of the stay. tax_added is false when no card was charged, so no tax was calculated.",
+                        "properties": {
+                          "amount_minor": {
+                            "type": "integer"
+                          },
+                          "tax_added": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "amount_minor",
+                          "tax_added"
+                        ],
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
                       "guest_email": {
                         "type": [
                           "string",
@@ -66075,6 +66095,13 @@
                 "currency": {
                   "type": "string"
                 },
+                "disputed": {
+                  "description": "1 while the sale is disputed; the voucher cannot be spent.",
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
                 "eligible_product_id": {
                   "type": [
                     "string",
@@ -66094,10 +66121,8 @@
                   "type": "integer"
                 },
                 "refunded": {
-                  "enum": [
-                    0,
-                    1
-                  ]
+                  "description": "Value a refund of the sale took back.",
+                  "type": "integer"
                 },
                 "title": {
                   "type": "string"
@@ -127316,7 +127341,7 @@
         "cancel_product_booking": "sha256:92d94cf2bfee74f2310e3f8015e1b096dc548e634f707bdb847823c35bd9d354",
         "confirm_product_booking": "sha256:9218b4ebfa376ac6cbffcaacfb30b5f8620a2471e0576974ee4becde29891dfc",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
+        "get_product_booking": "sha256:d46b9d9655e72b06c3fb86e9b72045c499ac06021b49d20c84ce825dfb1b990f",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",

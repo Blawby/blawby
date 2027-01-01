@@ -1780,18 +1780,18 @@ const answerableReviewSql = (t: string, now: string) => `(${t}.kind <> 'booking_
   WHERE b.organization_id = ${t}.organization_id AND b.id = ${t}.subject_id AND b.ends_at >= substr(${now}, 1, length(b.ends_at))))`
 
 /**
- * The work a guest's conversation `c` owes its business, as `[kind, starts_at]` of the oldest open task about its booking or order that `visible` lets
- * its viewer see, as Airbnb's Priority. It reads `now` from a `clock` CTE. A request past its dates is not owed, nor a change the business
- * proposed, which waits on its guest until it expires. A class date's conversation owes none: no work is about a class date.
+ * Whether open task `t` is work a guest's conversation `c` owes its business: one about its booking or order, as Airbnb's Priority. It reads `now`
+ * from a `clock` CTE. A request past its dates is not owed, nor a change the business proposed, which waits on its guest until it expires.
+ * A class date's conversation owes none: no work is about a class date.
  */
-export const owedTaskSql = (c: string, order: string, visible: string) => `CASE WHEN ${c}.kind NOT IN ('team', 'session') THEN (SELECT json_array(t.kind, t.starts_at) FROM tasks t
-  WHERE t.subject_type = CASE WHEN ${c}.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
+export const owedTaskSql = (c: string, order: string) => `${c}.kind NOT IN ('team', 'session')
+    AND t.subject_type = CASE WHEN ${c}.booking_id IS NOT NULL THEN 'booking' ELSE 'order' END
     AND t.subject_id = COALESCE(${c}.booking_id, ${order})
-    AND t.organization_id = ${c}.organization_id AND t.status = 'open' AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
+    AND t.kind IN (${PRIORITY_TASK_KINDS.map(kind => `'${kind}'`).join(', ')})
     AND ${answerableReviewSql('t', '(SELECT now FROM clock)')}
-    AND (t.kind <> 'booking_change' OR t.starts_at IS NULL)
-    AND ${visible}
-  ORDER BY COALESCE(t.due_at, t.starts_at, t.created_at), t.id LIMIT 1) END`
+    AND (t.kind <> 'booking_change' OR t.starts_at IS NULL)`
+/** What owed work is ordered by, oldest first. */
+export const OWED_FIRST_SQL = 'COALESCE(t.due_at, t.starts_at, t.created_at)'
 
 /** The clock `owedTaskSql` reads, ahead of `statement`. */
 export const withClock = (now: Date, statement: BatchQuery): BatchQuery => withCte('clock', { query: 'SELECT ? AS now', params: [now.toISOString()] }, statement)

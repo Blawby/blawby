@@ -698,6 +698,8 @@ function buildAuth(env: CloudflareEnv) {
           throw new APIError('CONFLICT', { code: 'CURRENCY_FIXED', message: BUSINESS_CURRENCY_FIXED })
         }
       },
+      // The name, logo and address are on every page of the business's site.
+      afterUpdateOrganization: async ({ member }: { member: { organizationId: string } }) => purgePublicResourceCacheNow(env, member.organizationId),
       afterAddMember: async ({ member }: { member: { organizationId: string } }) => recordMemberChange(member.organizationId),
       afterAcceptInvitation: async ({ invitation, member, user, organization }: { invitation: { id: string; inviterId?: string | null; email: string; listing_access?: string | null }; member: { organizationId: string }; user?: { email?: string | null } | null; organization?: { id: string; name: string; slug: string } | null }) => {
         await recordMemberChange(member.organizationId, invitation.listing_access ? (await loadConversationParticipants()).reconcileGuestListingParticipants(member.organizationId, {

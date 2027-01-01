@@ -449,12 +449,10 @@ function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareE
   ]
   // A read two parts of the page make (the workspace's calendar and a calendar pane's, its features and the inbox's) is sent once.
   const queries: BatchQuery[] = []
-  const sent = new Map<string, number>()
+  // Compared as they are: a key made of each statement's whole text costs a copy of all the page's SQL.
   const slots = statements.map(statement => {
-    const key = `${statement.query}\0${JSON.stringify(statement.params ?? [])}`
-    let slot = sent.get(key)
-    if (slot === undefined) sent.set(key, slot = queries.push(statement) - 1)
-    return slot
+    const slot = queries.findIndex(sent => sent.query === statement.query && JSON.stringify(sent.params ?? []) === JSON.stringify(statement.params ?? []))
+    return slot < 0 ? queries.push(statement) - 1 : slot
   })
   return { queries, present: (results: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) => present(slots.map(slot => results[slot]!), session) }
 

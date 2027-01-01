@@ -109,13 +109,14 @@ export function leaseRentScreen(input: {
     : payment.attempt === 'processing' ? pendingStatus : payment.attempt === 'failed' || payment.attempt === 'action_required' ? { label: t('lease_rent_payment_failed'), status: 'warning' as const } :
       { label: t('lease_rent_requested'), status: 'neutral' as const }
   const titleFor = (day: string) => t('lease_rent_for_date', { date: date(day) })
+  const coveredMonths = (payment: RentPaymentActivity) => payment.period_start ? [payment.period_start]
+    : payment.covers ? [...new Set((JSON.parse(payment.covers) as Array<{ period_start: string | null }>).flatMap(line => line.period_start ?? []))] : []
   const historyLabel = (payment: RentPaymentActivity) => payment.one_time_category ? t('lease_charge_' + payment.one_time_category)
-    : payment.period_start ? titleFor(periods.find(period => period.period_start === payment.period_start)?.due_on ?? payment.period_start) : t('rent_payment')
+    : coveredMonths(payment).map(start => titleFor(periods.find(period => period.period_start === start)?.due_on ?? start)).join(' · ') || t('rent_payment')
   const invoicesByMonth = new Map<string, RentPaymentActivity[]>()
   for (const payment of activity) {
     if (payment.one_time_category) continue
-    const covered = payment.period_start ? [payment.period_start] : payment.covers ? (JSON.parse(payment.covers) as Array<{ period_start: string | null }>).flatMap(line => line.period_start ? [line.period_start] : []) : []
-    for (const start of new Set(covered)) invoicesByMonth.set(start, [...invoicesByMonth.get(start) ?? [], payment])
+    for (const start of coveredMonths(payment)) invoicesByMonth.set(start, [...invoicesByMonth.get(start) ?? [], payment])
   }
   const isProcessing = (period: StayLedgerPeriod) => invoicesByMonth.get(period.period_start)?.some(payment => !payment.captured_amount && payment.attempt === 'processing') ?? false
   const autopay = (period: StayLedgerPeriod) => Boolean(settings.autopay?.activated_at && !settings.autopay.stopping_at

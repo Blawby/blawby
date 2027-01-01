@@ -46,7 +46,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { createStay, deleteSessionPayment, deleteStayPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deleteSessionPayment, deleteStayPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -1635,7 +1635,7 @@ for (const mode of ['standard', 'separate'] as const) test(`an existing split-re
     if (manual) {
       manualInvoices++
       assert.equal(body.get('collection_method'), 'send_invoice')
-      assert.equal(new Date(Number(body.get('due_date')) * 1000).toISOString(), day(2) + 'T23:59:00.000Z')
+      assert.equal(new Date(Number(body.get('due_date')) * 1000).toISOString(), day(2) + 'T23:59:59.000Z')
       return Response.json({ id: 'in_lease_pre_due', status: 'draft' })
     }
     assert.equal(body.get('collection_method'), 'charge_automatically')
@@ -1775,7 +1775,7 @@ async function handEnteredLease(t: TestContext) {
   ])
   await writeExistingPaymentTasks(db, ORG, { write: true })
   const connectStripe = () => db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,card_payments_status,fee_mode,stripe_refreshed_at,created_at,updated_at) VALUES('ask-account',?,'acct_seller',0,'US','ready','active','standard',?,?,?)").bind(ORG, NOW, NOW, NOW).run()
-  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; metadata: Record<string, string>; processing?: boolean; paid_before_void?: boolean; void_refused?: boolean }
+  type Invoice = { id: string; status: string; amount: number; fee: number; collection_method: string; auto_advance: boolean; at: number | null; due: number; metadata: Record<string, string>; processing?: boolean; paid_before_void?: boolean; void_refused?: boolean }
   const invoices = new Map<string, Invoice>()
   const refusal = { message: '' }
   /** What another person does while Stripe makes the page for authorizing payments. */
@@ -1831,7 +1831,7 @@ async function handEnteredLease(t: TestContext) {
    }
    if (resource !== 'invoices') return null
    if (!id) {
-    const invoice = { id: `in_${invoices.size + 1}`, status: 'draft', amount: 0, fee: 0, collection_method: body.get('collection_method')!, auto_advance: false, at: null, metadata: metadataOf(body) }
+    const invoice = { id: `in_${invoices.size + 1}`, status: 'draft', amount: 0, fee: 0, collection_method: body.get('collection_method')!, auto_advance: false, at: null, due: Number(body.get('due_date')), metadata: metadataOf(body) }
     invoices.set(invoice.id, invoice)
     return Response.json(invoiceBody(invoice))
    }
@@ -2066,6 +2066,8 @@ test('a one-time request can be withdrawn or marked as paid, and neither touches
 
   const mistaken = await ask('mistaken')
   assert.equal(await ask('mistaken'), mistaken)
+  // Due through the end of the day it is sent, at the home.
+  assert.equal(new Date(invoices.get('in_1')!.due * 1000).toISOString(), '2026-12-15T23:59:59.000Z')
   invoices.get('in_1')!.processing = true
   await assert.rejects(deleteStayPayment(db, env, access, bookingId, mistaken), /payment is processing/)
   assert.deepEqual([invoices.get('in_1')!.status, await waiting()], ['open', ['in_1']])
@@ -2103,6 +2105,69 @@ test('a rent change leaves a past-due request payable at its amount and closes o
   await pay('in_1')
   assert.deepEqual((await rentState(db, ORG, bookingId))!.periods.map(({ amount_minor, paid_minor }) => [amount_minor, paid_minor]),
    [[100000, 100000], [100000, 0], [100000, 0], [125000, 0], [125000, 0]])
+ } finally { await runtime.dispose() }
+})
+
+test('after a rent change, new dates prorate each month at the rate it has', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, access } = await handEnteredLease(t)
+ try {
+  t.mock.timers.setTime(Date.parse('2027-01-02T12:00:00.000Z'))
+  await db.prepare("UPDATE bookings SET starts_at='2026-12-01',ends_at='2027-05-01',total_minor=5000000,monthly_rate_minor=1000000 WHERE id=?").bind(bookingId).run()
+  const change = async (input: Record<string, unknown>) => updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, ...input }, 'en')
+  const rent = async () => { const state = (await rentState(db, ORG, bookingId))!; return [state.stay.total_minor, state.periods.map(period => [period.period_start, period.amount_minor])] }
+  await change({ monthly_rate_minor: 1250000, tenant_notified: true })
+  assert.deepEqual(await rent(), [5750000, [['2026-12-01', 1000000], ['2027-01-01', 1000000], ['2027-02-01', 1250000], ['2027-03-01', 1250000], ['2027-04-01', 1250000]]])
+  // The tenant leaves on January 16: half of January at the rate January has.
+  await change({ check_out_date: '2027-01-16' })
+  assert.deepEqual(await rent(), [1483871, [['2026-12-01', 1000000], ['2027-01-01', 483871]]])
+  // Back to the whole lease, the months added are worth what their own rates make them.
+  assert.equal((await change({ check_out_date: '2027-05-01' })).extension?.amount_minor, 5750000 - 1483871)
+  // The tenant arrived on December 11: 21 of December's 31 days at the rate December has.
+  await change({ check_in_date: '2026-12-11' })
+  assert.deepEqual(await rent(), [5427419, [['2026-12-11', 677419], ['2027-01-01', 1000000], ['2027-02-01', 1250000], ['2027-03-01', 1250000], ['2027-04-01', 1250000]]])
+ } finally { await runtime.dispose() }
+})
+
+test('a stay is not cancelled, and nothing about it changes, while its tenant is paying', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, sessions, authorize, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'all' })
+  await authorize('cs_1')
+  const stored = () => db.prepare('SELECT status, version, rent_settings_json FROM bookings WHERE id=?').bind(bookingId).first<{ status: string; version: number; rent_settings_json: string }>()
+  const before = (await stored())!
+  const statuses = () => [...invoices.values()].map(invoice => [invoice.status, invoice.auto_advance])
+  const open = statuses()
+  invoices.get('in_1')!.processing = true
+  const cancel = () => cancelStay(db, env, access, bookingId, { version: before.version, actorRole: 'owner', financial_writes_allowed: false })
+  await assert.rejects(cancel, (error: HTTPError) => error.statusCode === 409 && /payment is processing/.test(error.message))
+  assert.deepEqual([await stored(), statuses()], [before, open])
+  assert.ok(JSON.parse(before.rent_settings_json).autopay.activated_at)
+  // The payment failed: the cancellation saves, then closes what was open.
+  invoices.get('in_1')!.processing = false
+  await cancel()
+  const after = (await stored())!
+  assert.deepEqual([after.status, JSON.parse(after.rent_settings_json).autopay], ['cancelled', undefined])
+  assert.deepEqual([...invoices.values()].map(invoice => invoice.status), ['void', 'deleted', 'deleted'])
+  assert.equal(sessions.get('cs_1')!.status, 'complete')
+ } finally { await runtime.dispose() }
+})
+
+test('a rent edit the database refuses leaves the open request and invitation as they were', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, waiting, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await rentReminderPayment(db, env, { organizationId: ORG, bookingId, periodStart: day(1), expectedMinor: 100000, currency: 'USD', collected: true })
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'all' })
+  const { version } = await getStay(db, access, bookingId)
+  const edit = () => updateStay(db, env, access, bookingId, { version, monthly_rate_minor: 125000, tenant_notified: true }, 'en')
+  await db.prepare("CREATE TRIGGER refuse_edit BEFORE UPDATE OF monthly_rate_minor ON bookings BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
+  await assert.rejects(edit, /refused/)
+  assert.deepEqual([invoices.get('in_1')!.status, await waiting(), sessions.get('cs_1')!.status], ['open', ['in_1'], 'open'])
+  await db.prepare('DROP TRIGGER refuse_edit').run()
+  await edit()
+  assert.deepEqual([invoices.get('in_1')!.status, await waiting(), sessions.get('cs_1')!.status], ['void', [], 'expired'])
+  assert.equal((await rentState(db, ORG, bookingId))!.settings.autopay, undefined)
  } finally { await runtime.dispose() }
 })
 

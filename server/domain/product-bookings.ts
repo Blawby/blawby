@@ -827,7 +827,7 @@ export interface BookedRecordInRange {
   installments_json?: string | null
   rent_due_day?: number | null
   rent_schedule_json?: string | null
-  rent_preserved_amounts_json?: string | null
+  rent_earlier_rates_json?: string | null
   /** The offering's responsible member, and how the team names them. */
   assigned_member_id: string | null
   assigned_member_name: string | null
@@ -921,7 +921,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: (
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id, b.currency, b.version,
           json_extract(b.rent_settings_json, '$.rent_due_day') AS rent_due_day,
           json_extract(b.rent_settings_json, '$.rent_schedule') AS rent_schedule_json,
-          json_extract(b.rent_settings_json, '$.rent_preserved_amounts') AS rent_preserved_amounts_json,
+          json_extract(b.rent_settings_json, '$.rent_earlier_rates') AS rent_earlier_rates_json,
           CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN
             CASE WHEN ${stayRequestPayBySql('r.id')} IS NULL THEN 'awaiting_approval' ELSE 'awaiting_payment' END
           END AS request_status,

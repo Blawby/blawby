@@ -77,11 +77,11 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   // What a later check-out added is read beside the stay: its home and the nights the address names, [from, to).
   const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
-  const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
+  const rent = leaf === 'payment' || leaf === 'dates' || leaf === 'extension' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
     ...leaf === 'payment' ? [...moneyRequestQueries(bookingId), rentActivityQuery(bookingId)] : []] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
-    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1, -1)) : undefined, leaf === 'payment' ? rows.at(-1)?.results as RentPaymentActivity[] : undefined),
-  change ? [change.query] : homes ? [homes] : nights ?? rent ?? [], change ? 'change' : 'document')
+    added && { ...added, rows }, rent ? (rows[nights?.length ?? 0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1, -1)) : undefined, leaf === 'payment' ? rows.at(-1)?.results as RentPaymentActivity[] : undefined),
+  change ? [change.query] : homes ? [homes] : [...nights ?? [], ...rent ?? []], change ? 'change' : 'document')
 }
 
 /** Who an upcoming consultation or experience is with, and the members who can hold it instead: a booking manager's choice, read in the booking's batch. */
@@ -498,7 +498,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const currency = stay.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const rate = stay.monthly_rate_minor ?? null
-    const extension = stayExtension({ ...stay, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
+    const extension = stayExtension({ ...stay, check_out_date: added.from }, { ...stay, monthly_rate_minor: rate, rent_earlier_rates: rentSettings(rentData).rent_earlier_rates }, stayExtensionNightsFrom(added.rows, added.from, added.to))!
     const money = (minor: number) => formatMinorAmount(minor, currency, locale)
     const commit = { kind: 'submit_request' as const, path: `${path}?org=${org}`, method: 'PATCH' as const, base: { version: stay.version }, return_to: back }
     const desktop_cancel = true as const

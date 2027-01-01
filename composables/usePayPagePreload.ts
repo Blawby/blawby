@@ -1,16 +1,26 @@
+import type { ReleaseTrain } from '@stripe/stripe-js'
+
+const stripeRelease: ReleaseTrain = 'dahlia'
+export const stripeCheckoutLinks = [
+  { rel: 'preconnect', href: 'https://js.stripe.com' } as const,
+  { rel: 'preconnect', href: 'https://api.stripe.com', crossorigin: 'anonymous' } as const,
+  { rel: 'preload', as: 'script', href: `https://js.stripe.com/${stripeRelease}/stripe.js` } as const,
+]
+
 /**
- * Loads the pay page's code and Stripe's form while the guest fills in the step before paying, once that step is
- * known to lead to a payment. Stripe asks for Stripe.js ahead of the checkout page: https://docs.stripe.com/js/including
+ * Starts the pay page and Stripe as soon as the guest's selection requires payment.
+ * https://docs.stripe.com/js/including
  */
 export function usePayPagePreload(paysNext: () => boolean) {
   const { organization } = useTenantOrganization()
   const router = useRouter()
-  watch(paysNext, async () => {
-    const { payments } = organization
+  const account = computed(() => paysNext() ? organization.payments : null)
+  useHead(() => ({ link: account.value ? stripeCheckoutLinks : [] }))
+  watch(account, async (payments) => {
     if (!payments) return
     await Promise.all([
       preloadRouteComponents('/pay/checkout', router),
       import('~/utils/stripe-client').then(({ stripeClient }) => stripeClient(payments)),
     ])
-  }, { once: true })
+  }, { immediate: true })
 }

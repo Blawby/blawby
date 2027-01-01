@@ -61,8 +61,8 @@ const preview = import.meta.dev && useRoute().query.previewConsent === 'true'
 
 <style scoped>
 .consent-notice[hidden] { display: none; }
-.consent-notice { position: fixed; inset: auto 0 0; z-index: 40; padding: 12px; display: flex; justify-content: center; }
-.consent-banner { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; max-width: 1024px; padding: 16px 56px 16px 20px; border: 1px solid var(--ui-border); border-radius: 16px; background: var(--ui-bg-elevated); color: var(--ui-text); box-shadow: 0 8px 32px #0003; font-size: 14px; }
+.consent-notice { --consent-bottom: min(var(--booking-bar-height, 0px), max(0px, calc(100dvh - 11rem))); position: fixed; inset: auto 0 var(--consent-bottom); z-index: 40; padding: 12px; display: flex; justify-content: center; pointer-events: none; }
+.consent-banner { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; max-width: 1024px; max-height: calc(100dvh - var(--consent-bottom) - 24px); overflow-y: auto; padding: 16px 56px 16px 20px; border: 1px solid var(--ui-border); border-radius: 16px; background: var(--ui-bg-elevated); color: var(--ui-text); box-shadow: 0 8px 32px #0003; font-size: 14px; pointer-events: auto; }
 .consent-copy { flex: 1; min-width: 0; margin: 0; line-height: 1.5; }
 .consent-notice a, .consent-dialog a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .consent-button { flex-shrink: 0; min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 600; line-height: 1.5; cursor: pointer; }

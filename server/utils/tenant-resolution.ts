@@ -30,7 +30,7 @@ import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { requestNow } from '~/server/utils/request-scope'
-import { readPersonalWorkspace } from '~/server/utils/workspace-description'
+import { readPersonalWorkspace, type WorkspaceDescription } from '~/server/utils/workspace-description'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
@@ -347,12 +347,12 @@ async function readWorkspacePage(event: H3Event, slug: string, panel: string) {
   if (refused) throw refused.error
   plan ??= prepareWorkspacePage(event, env, membershipBySlugQuery(slug, session.user.id), slug, panes(session.user.id))
   // What the page holds whatever its rows say is made while D1 answers.
-  const [results] = await Promise.all([
+  const [results, personal] = await Promise.all([
     read.results ?? executeBatch(db, plan.queries, { operation: 'Read the dashboard document' }),
     readPersonalWorkspace(event),
     import('~/server/utils/dashboard-web-page').then(({ readPage }) => readPage()),
   ])
-  await plan.present(results, session)
+  await plan.present(results, session, personal)
 }
 
 /**
@@ -391,14 +391,15 @@ async function readAccountPage(event: H3Event) {
 function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string,
   panes: DashboardPanes) {
   const user = { sql: BATCH_VIEWER.user }
-  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, false, applicationLocale(event), requestNow(event))
+  const locale = applicationLocale(event)
+  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, false, locale, requestNow(event))
   const todayPresentation = { env, event, notificationOffers: false, query: panes.today }
   const today = panes.today ? prepareToday({
-    slug, membership, now: requestNow(event), locale: applicationLocale(event), range: todayRange(panes.today),
+    slug, membership, now: requestNow(event), locale, range: todayRange(panes.today),
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const catalogQuery = panes.menu ?? panes.list
-  const catalog = catalogQuery ? prepareDashboardCatalog(catalogQuery, applicationLocale(event)) : null
+  const catalog = catalogQuery ? prepareDashboardCatalog(catalogQuery, locale) : null
   const statements = [
     membership,
     ...workspace.queries.map(query => withViewer(membership, query)),
@@ -414,9 +415,10 @@ function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareE
     const slot = queries.findIndex(sent => sent.query === statement.query && JSON.stringify(sent.params ?? []) === JSON.stringify(statement.params ?? []))
     return slot < 0 ? queries.push(statement) - 1 : slot
   })
-  return { queries, present: (results: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) => present(slots.map(slot => results[slot]!), session) }
+  return { queries, present: (results: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>, personal: WorkspaceDescription) =>
+    present(slots.map(slot => results[slot]!), session, personal) }
 
-  async function present([viewerResult, ...rest]: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) {
+  async function present([viewerResult, ...rest]: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>, personal: WorkspaceDescription) {
     const viewer = await readDashboardMembership(event, slug, async () => viewerResult!.results[0])
     // The Expo handler serves the unavailable-business state from this batch’s missing membership.
     if (!viewer) return
@@ -424,7 +426,7 @@ function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareE
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
     event.context.dashboardWorkspaceSlug = organization.slug
-    await readDashboardWorkspaceAccess(event, { db: env.DB, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
+    await readDashboardWorkspaceAccess(event, { db: env.DB, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id, personal))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy

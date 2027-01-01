@@ -110,8 +110,12 @@ function chrome(locale: string): WorkspaceDescription['chrome'] {
 const accountMenu = accountScreenReference(ACCOUNT_MENU_PATH)
 if (!accountMenu) throw new Error('The account Menu requires a screen document')
 
+export function workspaceAppearance(locale: string) {
+  return { presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale) }
+}
+
 export function personalWorkspace(locale = 'en'): WorkspaceDescription {
-  return { label: platformText(locale, 'cms.personal'), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
+  return { label: platformText(locale, 'cms.personal'), ...workspaceAppearance(locale),
   sections: [
     section('today', personalAgendaFilters(locale)[0]!, locale),
     section('calendar', accountCalendarLink(), locale),
@@ -125,10 +129,11 @@ export const readPersonalWorkspace = (event: HTTPEvent) =>
   oncePerRequest(event, 'personal-workspace', async () => personalWorkspace(applicationLocale(event)))
 
 /** The workspace's tabs are the member's own: Calendar only where their calendar has a view (`default_mode`), Catalog only where their role opens one. */
-export function describeWorkspace(organization: { name: string; slug: string; vertical: string | null; role: string }, locale: string, calendarMode: CalendarCapabilities['default_mode']): WorkspaceDescription {
+export function describeWorkspace(organization: { name: string; slug: string; vertical: string | null; role: string }, locale: string, calendarMode: CalendarCapabilities['default_mode'],
+  { presentation, navigation, chrome } = workspaceAppearance(locale)): WorkspaceDescription {
   const slug = organization.slug
   return {
-    organization_name: organization.name, label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
+    organization_name: organization.name, label: getVerticalLabel(organization.vertical, locale), presentation, navigation, chrome,
     sections: [
       section('today', workspaceAgendaFilters(slug, locale)[0]!, locale),
       ...(calendarMode ? [section('calendar', businessCalendarDefaultLink(slug, calendarMode), locale)] : []),

@@ -12,7 +12,7 @@ import { dashboardCssFont, dashboardCssNumber, dashboardNavIcons, dashboardNavMa
 import { calendarFrame, calendarYearFrame } from './dashboard-calendar-frame'
 
 const esc = escapeDashboardHtml
-const symbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
+export const dashboardNavSymbols = '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>'
   + dashboardNavIcons.map(name => {
     const icon = icons.icons[name]
     if (!icon) throw new Error(`Missing dashboard icon ${name}`)
@@ -138,14 +138,10 @@ function todayFrame(document: unknown) {
   return { css: `${[...gridStyles.values()].join('')}<style>${styles.join('')}</style>`, content }
 }
 
-export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspace, levels: readonly DashboardLevel[],
+export function dashboardStaticFrame(workspace: ShellWorkspace, levels: readonly DashboardLevel[],
   document: unknown, marks: Parameters<typeof dashboardNavMarkup>[3], account: { name: string; image: string | null }, words: DashboardPage['app_words'], url: URL, idleScripts: readonly string[], entry: string) {
   const level = levels.at(-1)
   const calendar = level?.screen === 'business_calendar' ? calendarFrame(document, url) : undefined
-  // Keep downloading the entry while the frame loads its fonts. The frame's script starts it after paint and after the other deferred chunks.
-  if (calendar) {
-    html = html.replace(`<script src="${entry}" defer fetchpriority="high"></script>`, `<link rel="preload" as="script" href="${entry}">`)
-  }
   const preview = calendar ?? (level?.screen === 'today' ? todayFrame(document) : level?.screen === 'business_calendar' ? calendarYearFrame(document) : undefined)
   const failure = `<template><div class="ds-failure" role="alert"><h1>${esc(words.failed)}</h1><p>${esc(words.detail)}</p><button type="button">${esc(words.retry)}</button></div></template>`
   const frame = `<div id="${id}"${calendar ? ' data-calendar-frame data-calendar-fonts' : ''}>${dashboardNavMarkup(workspace, dashboardTabs(workspace, levels), level?.tab, marks, account, false)}<div class="ds-content">${preview?.content ?? ''}</div>${failure}</div>`
@@ -186,12 +182,10 @@ export function writeDashboardStaticFrame(html: string, workspace: ShellWorkspac
     ${warm}
   })` : ''
   const move = `{const frame=document.getElementById('${id}');frame.parentElement.before(frame);window.dispatchEvent(new Event('${id}'));${present}}`
-  return html.replace('<head>', () => `<head><script>${boot}</script>`)
-    .replace('</head>', () => `<style>${css}</style>${preview?.css ?? ''}</head>`)
-    .replace('<div id="root"></div>', () => `${symbols}<div id="root">${frame}</div><script>${move}</script>`)
-}
-
-// The definitions survive React's replacement of the contents of #root.
-export function dashboardNavSymbols(html: string) {
-  return html.replace('<div id="root"></div>', () => `${symbols}<div id="root"></div>`)
+  return {
+    calendar: calendar !== undefined,
+    beforeHead: `<script>${boot}</script>`,
+    styles: `<style>${css}</style>${preview?.css ?? ''}`,
+    root: `<div id="root">${frame}</div><script>${move}</script>`,
+  }
 }

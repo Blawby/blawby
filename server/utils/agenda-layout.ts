@@ -16,6 +16,10 @@ import { dashboardBackTo } from '~/shared/dashboard-route'
 import { listSearch, listToolbarStyles } from './list-toolbar'
 
 type Node = DashboardLayoutNode
+
+// The Expo 2.0.0 and 2.0.1 uploads and the Swift builds' bundled dashboards require this in their pinned Today decoder; current
+// clients drop it and refresh at `stale_at`.
+const INSTALLED_TODAY_REFRESH = { refresh_interval_seconds: 60 }
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
 
 const text = (id: string, value: string, style: string): Node => ({ id, kind: 'text', text: value, style })
@@ -174,9 +178,7 @@ export function businessTodayScreen(
     read_ahead: data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []).slice(0, 1),
     layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released)
       : { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
-    stale_at: staleAt, sheet,
-    // Installed brownfield builds require this field in their pinned decoder.
-    ...(released ? { refresh_interval_seconds: 60 } : {}),
+    stale_at: staleAt, sheet, ...INSTALLED_TODAY_REFRESH,
   }
 }
 
@@ -391,7 +393,7 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */
-export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[], staleAt: string, released: boolean) {
+export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[], staleAt: string) {
   const p = dashboardPresentation
   const styles = agendaStyles()
   styles.personal_list = { fill_width: true, max_width: 640, gap: p.gap }
@@ -422,7 +424,6 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   ])
   return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
-    layout: { header, body, styles }, stale_at: staleAt,
-    ...(released ? { refresh_interval_seconds: 60 } : {}),
+    layout: { header, body, styles }, stale_at: staleAt, ...INSTALLED_TODAY_REFRESH,
   }
 }

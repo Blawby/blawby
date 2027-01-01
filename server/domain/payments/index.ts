@@ -360,7 +360,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  await publishPaymentNotification(env,payment,{kind,nativeId:refund.id,status:refund.status!,amount:refund.amount})
  // The refund that cancelled an unshipped order also tells the buyer and the business the order is off.
  // Its notices are keyed by order and recipient, so publishing again on a retry sends nothing twice.
- if(payment.subject_type==='order'&&written[5]?.results.length)await publishEvent(env,{type:'order.cancelled',organization_id:payment.organization_id,order_id:payment.subject_id!})
+ if(payment.subject_type==='order'&&written[6]?.results.length)await publishEvent(env,{type:'order.cancelled',organization_id:payment.organization_id,order_id:payment.subject_id!})
  if(refund.status==='succeeded')await recordPaymentRefunded(db,payment,refund,id)
  return {id,stripe_refund_id:refund.id,status:refund.status}
 }

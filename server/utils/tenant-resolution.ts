@@ -1,4 +1,4 @@
-import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, readCachedHtml } from '~/server/utils/edge-cache'
+import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery, readCachedHtml } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
@@ -33,7 +33,7 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, publishedTranslatedLocalesQuery, readPublicSourceLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { publicDocumentMissing, publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
 import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -78,6 +78,9 @@ interface TenantRow extends Omit<PublicBase['organization'], 'theme_id' | 'name'
   source_locale_rows: string;
   published_locales: string;
   payment_account: string | null;
+  /** What payment readiness is decided from. Stripe changes both with no site change, so they are part of the page's cache key. */
+  payment_setup: string | null;
+  subscriptions: string;
   platform_privacy_locales: string;
 }
 
@@ -97,6 +100,10 @@ const TENANT_SELECT_SQL = `SELECT ${publicBaseColumns('o')},
              ${TENANT_MEDIA_SELECT_SQL} AS media_json, o.timezone,
              (SELECT json_object('stripe_account_id', account.stripe_account_id, 'livemode', account.livemode)
                FROM stripe_connected_accounts account WHERE account.organization_id = o.id AND account.status = 'ready') AS payment_account,
+             (SELECT json_array(account.status, account.card_payments_status, account.stripe_account_id, account.fee_mode, account.stripe_refreshed_at IS NULL,
+               EXISTS (SELECT 1 FROM payment_servicing_tenants serviced WHERE serviced.organization_id = o.id))
+               FROM stripe_connected_accounts account WHERE account.organization_id = o.id) AS payment_setup,
+             (SELECT json_group_array(json_array(id, plan, status, periodEnd)) FROM (SELECT * FROM subscription WHERE referenceId = o.id ORDER BY id)) AS subscriptions,
              (SELECT json_group_array(json_object('id', src.id, 'organization_id', src.organization_id,
                'locale', src.locale, 'label', src.label, 'is_source', src.is_source, 'status', src.status,
                'created_at', src.created_at, 'updated_at', src.updated_at))
@@ -266,6 +273,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const source = JSON.parse(tenant.source_locale_rows) as { locale: string }[]
   if (source.length !== 1) return tenant
   await publicCacheRevision(event, db, tenant.id, tenant.public_cache_revision)
+  event.context.publicTenantRow = tenant
   const html = await readCachedHtml(event, tenant.id, tenant.subdomain)
   if (html) {
     event.context.publicHtmlCacheHit = html
@@ -285,13 +293,15 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const redirected = ruleRows.some(rule => rule.results.length)
   const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
   if (missing) event.context.publicDocumentMissing = true
-  await readAhead(db, [...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+  const steady = !authoredApi && !redirected && !missing && publicDocumentSteady(request)
+  await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
     operation: 'Read the public tenant document', at: now, known: [
       { ...sourceLocaleQuery(tenant.id), rows: source },
       { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
       ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
+  if (steady) await keepSteadyHtml(event, db, tenant.id, now)
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,

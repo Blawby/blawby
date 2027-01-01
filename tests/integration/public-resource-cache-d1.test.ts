@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { Miniflare } from 'miniflare'
 
 import { purgePublicResourceCacheNow } from '../../server/utils/public-resource-cache.ts'
-import { PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
+import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL } from '../../server/utils/edge-cache.ts'
 import { createContentDocumentWithBlocks } from '../../server/utils/content/documents.ts'
 import { articleCategoryMembershipQuery, createArticleCategory } from '../../server/utils/content/article-categories.ts'
 import { getBlogPost, listBlogPosts, updateBlogLifecycle, updateBlogPost } from '../../server/utils/content/publishing.ts'
@@ -227,4 +227,27 @@ test('an organization write moves only its own cache revision, with no queue sen
   assert.equal(queue.pending.length, 0)
 })
 
-
+test('a page kept for a day ends at the next price, session or local day, and never on a site with homes', async (t) => {
+  const { db } = await migratedCacheD1(t)
+  const kept = async (now: string) => {
+    const event = { context: {} as { publicHtmlSteady?: boolean; publicHtmlUntil?: number } }
+    await keepSteadyHtml(event as never, db, 'org', new Date(now))
+    return event.context.publicHtmlSteady ? new Date(event.context.publicHtmlUntil!).toISOString() : null
+  }
+  await db.prepare("INSERT INTO user (id, name, email) VALUES ('actor', 'Actor', 'actor@example.test')").run()
+  assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-11T03:00:00.000Z')
+  await db.prepare(`INSERT INTO business_locations (id, organization_id, title, slug, timezone, status, opening_hours)
+    VALUES ('place', 'org', 'Place', 'place', 'Asia/Bangkok', 'active', '{"periods":[{"open":{"day":0,"hour":0,"minute":0}}]}')`).run()
+  assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T17:00:00.000Z')
+  await db.prepare("INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('class', 'org', 'experience', 'Class', 'class', 'actor', 'actor')").run()
+  await db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, advance_notice_minutes, held_online, scheduling_mode, confirmation_mode, created_by, updated_by) VALUES ('class', 'org', 'slot', 30, 60, 1, 'business', 'instant', 'actor', 'actor')").run()
+  await db.prepare("INSERT INTO product_sessions (id, organization_id, product_id, timezone, starts_at, ends_at, capacity, created_by, updated_by) VALUES ('session', 'org', 'class', 'UTC', '2026-06-10T12:00:00.000Z', '2026-06-10T12:30:00.000Z', 8, 'actor', 'actor')").run()
+  assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T11:00:00.000Z')
+  assert.equal(await kept('2026-06-10T11:30:00.000Z'), '2026-06-10T17:00:00.000Z')
+  await db.prepare("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('seat', 'org', 'class', 'Seat', 'actor', 'actor')").run()
+  await db.prepare("INSERT INTO prices (id, organization_id, product_variant_id, currency, unit_amount, valid_from_at, valid_until_at, created_by, updated_by) VALUES ('sale', 'org', 'seat', 'USD', 900, '2026-06-10T04:00:00.000Z', '2026-06-10T05:00:00.000Z', 'actor', 'actor')").run()
+  assert.equal(await kept('2026-06-10T03:00:00.000Z'), '2026-06-10T04:00:00.000Z')
+  assert.equal(await kept('2026-06-10T04:00:00.000Z'), '2026-06-10T05:00:00.000Z')
+  await db.prepare("INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('home', 'org', 'stay', 'Home', 'home', 'actor', 'actor')").run()
+  assert.equal(await kept('2026-06-10T03:00:00.000Z'), null)
+})

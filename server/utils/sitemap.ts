@@ -327,7 +327,7 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
       return true
     })
     .map(loc => ({ loc })))
-  for (const item of catalogNavigation(organization.vertical, sections.site)) entries.push({ loc: item.path })
+  for (const item of catalogNavigation(organization.vertical, sections.site, tenantPages.flatMap(page => page.path ? [page.path] : []))) entries.push({ loc: item.path })
   if (sections.site.reservations) entries.push({ loc: '/reservations' })
   if (sections.site.careers) entries.push({ loc: '/careers' }, ...careerJobs.map(job => ({ loc: `/careers/${job.slug}`, lastmod: job.updated_at })))
 

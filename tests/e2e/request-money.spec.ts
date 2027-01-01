@@ -283,7 +283,7 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     expect(delivered.status(), await delivered.text()).toBe(200)
     await page.goto(`${bookingEditorPath(tenant.slug, bookingId)}/payment`)
     await page.getByRole('tab', { name: /^Completed/ }).click()
-    const receipt = page.getByTestId(`catalog-${paymentId}`)
+    const receipt = page.locator('#dashboard-panel-booking-payment').getByTestId(`catalog-${paymentId}`)
     await expect(receipt.getByText('Rent payment', { exact: true })).toBeVisible()
     await expect(receipt.getByText('Paid', { exact: true })).toBeVisible()
     await picture('reservation-paid')

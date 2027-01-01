@@ -86,6 +86,9 @@ test('career jobs are tenant-scoped and move through draft, published and closed
       organizationId: 'one', jobId: draft.id, updatedAt: published.updated_at, status: 'closed',
     })
     assert.ok(closed.closed_at)
+    // Publishing and closing each move the site's kept pages on; the draft's edits and refused saves did not.
+    const recorded = await db.prepare("SELECT count(*) AS n FROM public_resource_cache_invalidations WHERE organization_id = 'one'").first<number>('n')
+    assert.equal(recorded, 2)
     assert.equal(await getPublishedCareerJob(db, { organizationId: 'one', slug: jobInput.slug }), null)
     assert.deepEqual(await listCareerJobs(db, 'one', { publicOnly: true }), [])
 

@@ -12,7 +12,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { calendarDayOffset } from '~/shared/calendar-date'
-import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
+import { listingGrantJoin, listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 import { PUBLIC_PROVIDER_JSON_SQL, PUBLISHED_PROFILE_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
@@ -77,7 +77,7 @@ import { CHECK_IN_UPLOAD_SLOT, mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { isStayPhotoRoomType, isStaySleepingArrangements, MAX_STAY_BEDS_PER_TYPE, type StayPhotoRoom, type StayPhotoRoomType } from '~/shared/stay-photos'
 import { isStayHomeAccessibility, isStayRoomAccessibility, stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions, type StayHomeAccessibility, type StayRoomAccessibility } from '~/shared/stay-accessibility'
-import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { requireStays } from '~/server/utils/cms-capabilities'
 import { isEmailAddress } from '~/shared/email-address'
 
@@ -599,6 +599,16 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
 /** The homes whose calendar a member reads: the homes they look after or operate, and the homes a cleaner is assigned to. */
 export function homeCalendarMemberScope(alias: string, member: string, role: string) {
   return `(${stayHomeMemberScope(alias, member, role)} OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'cleaning_calendar', role)})`
+}
+
+/** `homeCalendarMemberScope` for a statement that can join what the member holds of each home. */
+export function homeCalendarMemberJoin(alias: string, member: string, role: string) {
+  const grant = (action: 'calendar' | 'cleaning_calendar') => listingGrantJoin(`${alias}.organization_id`, `${alias}.product_id`, member, action, role)
+  return {
+    join: `LEFT JOIN product_booking_configs looked_after ON looked_after.organization_id = ${alias}.organization_id AND looked_after.product_id = ${alias}.product_id
+      ${grant('calendar').join}`,
+    sql: `((${roleMatchesSql(role, assignedOperationsRoles)} AND looked_after.assigned_member_id = ${member}) OR ${grant('calendar').sql} OR ${grant('cleaning_calendar').sql})`,
+  }
 }
 
 /** Checkouts from two days before the request clock's UTC date: wider than any time zone, so the decoder's local check decides. */
@@ -1886,7 +1896,7 @@ export async function updateStayHomePhoto(db: DbClient, env: GuestInboxPublicati
   if (!await updateMediaAssetMetadata(db, photoId, access.organizationId, { alt_text: alt === null ? null : (alt as string).trim() }, placedOn)) {
     fail(409, 'PHOTOS_CHANGED', 'The photo was taken off the home before its description was saved; reload the photos', 'photo_id')
   }
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, productId)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: productId, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated
@@ -1920,7 +1930,7 @@ export async function removeStayHomePhotos(db: DbClient, env: CloudflareEnv & Gu
 
 
 async function changedStayPhotoRooms(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, home: StayHome): Promise<StayHome> {
-  await purgePublicResourceCacheNow(env, access.organizationId)
+  await publishBusinessInvalidation(env, access.organizationId)
   const updated = await readStayHome(db, access, home.product_id)
   await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, product_id: home.product_id, location_id: home.location_id, booking_id: null }, { updated_at: new Date().toISOString() })
   return updated

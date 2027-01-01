@@ -1,5 +1,5 @@
 import { localPartsAt } from '~/utils/timezone'
-import { PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, readCachedHtml } from '~/server/utils/edge-cache'
+import { keepSteadyHtml, PUBLIC_CACHE_REVISION_SQL, publicCacheRevision, publicHtmlEdgesQuery, readCachedHtml } from '~/server/utils/edge-cache'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getCookie, getQuery, redirect, setResponseHeader } from 'nitro/h3';
@@ -35,7 +35,7 @@ import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument, todayRange } from '~/server/utils/dashboard-today'
 import { applicationLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
-import { publicDocumentMissing, publicDocumentQueries, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
+import { publicDocumentMissing, publicDocumentQueries, publicDocumentSteady, publicDocumentTargetQuery, publicPageDocumentQueries, readPublicDocumentTarget } from '~/server/utils/public-document-reads'
 import { publicRedirectQueries } from '~/server/utils/public-redirects'
 import { prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
@@ -287,13 +287,15 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
   const redirected = ruleRows.some(rule => rule.results.length)
   const missing = !authoredApi && !redirected && ((requestedLocale && !guestPage && !published.includes(requestedLocale)) || publicDocumentMissing(request))
   if (missing) event.context.publicDocumentMissing = true
-  await readAhead(db, [...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
+  const steady = !authoredApi && !redirected && !missing && publicDocumentSteady(request)
+  await readAhead(db, [...steady ? [publicHtmlEdgesQuery(tenant.id, now)] : [], ...redirected || missing ? [] : authoredApi ? publicPageDocumentQueries(request) : publicDocumentQueries(request), ...returnPlan ? [returnPlan] : []], {
     operation: 'Read the public tenant document', at: now, known: [
       { ...sourceLocaleQuery(tenant.id), rows: source },
       { ...publishedTranslatedLocalesQuery(tenant.id), rows: published.map(locale => ({ locale })) },
       ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
+  if (steady) await keepSteadyHtml(event, db, tenant, now)
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,

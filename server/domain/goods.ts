@@ -222,7 +222,9 @@ export async function deleteShippingZone(db: DbClient, organizationId: string, z
 
 export async function setLocationPickup(db: DbClient, organizationId: string, locationId: string, enabled: boolean): Promise<void> {
   if (typeof enabled !== 'boolean') fail(400, 'VALIDATION_ERROR', 'pickup_enabled must be true or false', 'pickup_enabled')
-  const [written] = await executeBatch(db, [{ query: 'UPDATE business_locations SET pickup_enabled = ?, updated_at = ? WHERE organization_id = ? AND id = ?', params: [enabled ? 1 : 0, new Date().toISOString(), organizationId, locationId] }], { operation: 'Set pickup' })
+  const [written] = await executeBatch(db, [{ query: 'UPDATE business_locations SET pickup_enabled = ?, updated_at = ? WHERE organization_id = ? AND id = ?', params: [enabled ? 1 : 0, new Date().toISOString(), organizationId, locationId] },
+    // A dish's page offers the cart where the location takes pickup orders.
+    publicResourceCacheInvalidationQuery(organizationId, 'location-pickup', { query: 'changes() = 1', params: [] })], { operation: 'Set pickup' })
   if (written?.meta.changes !== 1) fail(404, 'LOCATION_NOT_FOUND', 'Location not found')
 }
 
@@ -669,6 +671,7 @@ export function cancelUncapturedOrderQueries(payment: Pick<Payment, 'id' | 'orga
     { query: `UPDATE orders SET status = 'cancelled', cancelled_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'paid'
         AND EXISTS (SELECT 1 FROM payments p WHERE p.id = ? AND p.captured_amount = 0)`,
       params: [now, now, payment.organization_id, payment.subject_id, payment.id] },
+    publicResourceCacheInvalidationQuery(payment.organization_id, 'order-stock-returned', { query: 'changes() = 1', params: [] }),
     { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'
         AND EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'cancelled')`,
       params: [now, now, `order_fulfillment:${payment.subject_id}`, payment.organization_id, payment.subject_id] },
@@ -692,6 +695,7 @@ export function cancelRefundedOrderQueries(payment: Pick<Payment, 'id' | 'organi
   return [
     returnOrderStockQuery(payment, now, { query: refunded, params: scope }),
     { query: `UPDATE orders SET status = 'cancelled', cancelled_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND ${refunded}`, params: [now, now, payment.organization_id, payment.subject_id, ...scope] },
+    publicResourceCacheInvalidationQuery(payment.organization_id, 'order-stock-returned', { query: 'changes() = 1', params: [] }),
     { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'
         AND EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'cancelled')`,
       params: [now, now, `order_fulfillment:${payment.subject_id}`, payment.organization_id, payment.subject_id] },

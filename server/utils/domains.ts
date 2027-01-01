@@ -3,6 +3,7 @@ import type { ZarazEnv } from '~/server/utils/zaraz-analytics'
 // Cloudflare for SaaS custom domain management.
 
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { canonicalDomainForPair, domainPair, normalizeDomain } from '~/server/utils/domain-shared'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -637,6 +638,8 @@ async function persistCloudflareState(
       }))
     }
   }
+  // The canonical address is in every page's links and metadata.
+  if (before.role === 'canonical' && before.status !== status) updates.push(publicResourceCacheInvalidationQuery(before.organization_id, 'domain'))
   const updated = (await executeBatch(db, updates, { operation: 'Persist domain reconciliation' }))[updateIndex]
   if (updated?.meta?.changes !== 1) throw new Error('Domain reconciliation was superseded')
 
@@ -890,7 +893,7 @@ export async function deleteCustomDomain(
     actorId,
     message: `${domain.domain} deleted`,
     onlyIfPreviousChangedOneRow: true,
-  })], { operation: 'Delete custom domain' })
+  }), publicResourceCacheInvalidationQuery(domain.organization_id, 'domain')], { operation: 'Delete custom domain' })
   if (deleted?.meta?.changes !== 1) throw new Error('Domain deletion was superseded')
 
   await promoteCanonicalIfReady(db, domain.organization_id)
@@ -978,6 +981,7 @@ export async function setCanonicalDomain(
       actorId,
       message: `${domain.domain} set as primary`
     }),
+    publicResourceCacheInvalidationQuery(organizationId, 'domain'),
   ], { operation: 'Set canonical domain' })
 
   const row = await queryFirst<DomainRecord>(db, `SELECT * FROM organization_domains WHERE id = ?`, [domainId])

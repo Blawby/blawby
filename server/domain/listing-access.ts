@@ -88,6 +88,15 @@ export function listingGrantSql(organization: string, product: string, member: s
       AND access.member_id = ${member} AND ${listingLevelSql('access', action, role)}))`
 }
 
+/** `listingGrantSql` for a statement that can join the member's one grant to the listing: a subquery fewer, where the rule already stands inside several. */
+export function listingGrantJoin(organization: string, product: string, member: string, action: keyof typeof roles, role: string) {
+  return {
+    join: `LEFT JOIN listing_message_members access ON access.organization_id = ${organization} AND access.listing_id = ${product} AND access.member_id = ${member}`,
+    sql: `((${roleMatchesSql(role, roles[action])} AND ${listingLevelSql('access', action)})${action === 'reply'
+      ? ` OR (${roleMatchesSql(role, cleaningCalendarRoles)} AND ${listingLevelSql('access', 'task')})` : ''})`,
+  }
+}
+
 export function canGrantListingAccess(role: string, access: StoredListingAccess): boolean {
   return role.split(',').some(value => {
     const card = organizationRoleDefinitions()[value.trim() as OrganizationRole]

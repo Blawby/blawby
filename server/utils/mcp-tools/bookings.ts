@@ -9,7 +9,7 @@ import { fileInput, paginationInputSchema, pageInfoObject, organizationTool, typ
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { HTTPError } from 'nitro'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
-import { assertResourceAccess, assertProductAccess, assertAssignedBookingAccess, assertRoleAllows, assignedMemberSql, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
+import { assertResourceAccess, assertProductAccess, assertAssignedBookingAccess, canUpdateBooking, assertRoleAllows, assignedMemberSql, roleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
 import { queryAll, queryFirst } from '~/server/db'
 import { createSession, findBookableSession, listScheduleSessions, updateSession } from '~/server/utils/availability'
 import { mcpPageInfo, mcpPageWindow, paginateMcpCollection } from '~/server/utils/mcp-pagination'
@@ -356,10 +356,7 @@ export async function handleBookingsTools(ctx: McpExecutorContext): Promise<unkn
   // A booking's agreement is the business's and its guests'; a member who only turns over the home does not read it.
   const agreementFields = async () => {
     if (access && !access.manage) return {}
-    const canManage = await assertAssignedBookingAccess(db, { ...principal, bookingId: id, action: 'update' }).then(() => true, (error: unknown) => {
-      if (error instanceof HTTPError && error.statusCode === 404) return false
-      throw error
-    })
+    const canManage = await canUpdateBooking(db, { ...principal, bookingId: id })
     const read = await readBookingAgreement(env, { id: row.conversation_id, organization_id: organizationId, booking_id: id, kind: 'booking' },
       { userId: organization.userId, verifiedEmail: null, canManage, guest: false }, await agreementActor())
     return { agreement: read.agreement, deposit: read.deposit, ...(read.available_signers ? { agreement_signers: read.available_signers } : {}) }

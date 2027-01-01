@@ -1,6 +1,6 @@
 import { bookingGuestManagerSql, leaseInviteRequestSql } from './conversation-participants'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { conversationMemberSql } from '~/server/domain/conversations'
 import { platformText } from '~/shared/platform-locales'
 import { hashIdentifier } from '~/server/utils/hourly-rate-limit'
@@ -13,6 +13,17 @@ const currentLease = `SELECT 1 FROM messages lease WHERE lease.id IN (${leaseInv
 const activeInvite = `i.token_hash = ? AND i.expires_at > ? AND EXISTS (
   SELECT 1 FROM conversations c WHERE c.id = i.conversation_id AND c.organization_id = i.organization_id
     AND c.kind = 'booking' AND c.blocked_at IS NULL AND ${bookingGuestManagerSql('i.inviter_id')} AND EXISTS (${currentLease}))`
+
+/** Whether this person opened an invitation to sign a lease here whose request was then canceled. */
+export function cancelledLeaseInvitationQuery(user: string | BatchQuery, conversationId: string): BatchQuery {
+  const reader = typeof user === 'string' ? { query: '?', params: [user] } : user
+  return {
+    query: `SELECT 1 FROM conversation_guest_invites i WHERE i.conversation_id = ? AND i.accepted_user_id = (SELECT ${reader.query}) AND i.accepted_at IS NOT NULL
+      AND EXISTS (SELECT 1 FROM messages cancelled WHERE cancelled.conversation_id = i.conversation_id AND cancelled.event_name = 'agreement.cancelled'
+        AND json_extract(cancelled.payload_json, '$.request_id') IN (${leaseInviteRequestSql})) LIMIT 1`,
+    params: [conversationId, ...reader.params ?? []],
+  }
+}
 
 export function leaseInvitationUnavailable(locale: string) {
   return new HTTPError({ statusCode: 404, message: platformText(locale, 'cms.lease_invitation_unavailable'), data: { code: 'LEASE_INVITATION_UNAVAILABLE' } })

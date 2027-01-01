@@ -47,6 +47,8 @@ export const agreementScreenSchema = z.object({
     agreement: agreementSchema,
     default_name: z.string(),
     status_line: z.optional(z.string()),
+    /** Saving the signed document. */
+    download: z.optional(z.object({ label: z.string(), url: z.string() })),
   })),
 })
 export type AgreementScreen = z.infer<typeof agreementScreenSchema>

@@ -1,9 +1,10 @@
-import { agreementStatusLine, isLongLease, type BookingAgreement } from '~/shared/agreements'
+import { agreementLabel, agreementStatusLine, isLongLease, type BookingAgreement } from '~/shared/agreements'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 import { LEASE_NOTE_LIMIT, type AgreementScreen } from '~/shared/booking-agreement-screen'
 import { platformText } from '~/shared/platform-locales'
+import { MEDIA_ROUTE_PREFIX } from '~/server/utils/private-media'
 
 export const LEASE_REQUEST_LABELS = [
   'lease_field_instructions', 'lease_name_field', 'lease_initials', 'lease_add_coowner', 'lease_tenant', 'lease_landlord',
@@ -20,15 +21,25 @@ export function leaseRequestDocument(locale: string, name: string, afterSend: st
   }
 }
 
+/** What someone invited to sign a lease reads at its addresses once the request was canceled. */
+export function cancelledLease(locale: string) {
+  return { title: agreementLabel('stay', true, locale), message: platformText(locale, 'cms.lease_request_canceled'), detail: platformText(locale, 'cms.lease_request_canceled_detail') }
+}
+
+/** Saving the document as it stands. A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file. */
+export function agreementDownload(agreement: BookingAgreement, locale: string, draft = false) {
+  const url = new URL(agreement.signed_url ?? agreement.url)
+  if (url.pathname.startsWith(MEDIA_ROUTE_PREFIX)) url.searchParams.set('download', '1')
+  return { label: platformText(locale, `cms.${agreement.signed_url ? 'download_signed_pdf' : draft ? 'lease_download_draft' : 'download'}`), url: url.href }
+}
+
 /** The existing agreement leaf carries the lease term, signers and document actions. */
 export function bookingAgreementStatus(locale: string, agreement: BookingAgreement, conversation: string, back: string, bookingChild: (leaf: string, options?: Record<string, string>) => string, term?: { start: string; end: string }): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const lease = Boolean(term && isLongLease(term.start, term.end))
   const inProgress = lease && agreement.status === 'signing' && agreement.source === 'booking'
   const agreementPath = `/api/messages/${encodeURIComponent(conversation)}/agreement`
-  // A booking's document is a private link to the media route, which saves it when asked; the listing's own agreement is a public file.
-  const download = new URL(agreement.signed_url ?? agreement.url)
-  if (download.pathname.startsWith('/api/media/')) download.searchParams.set('download', '1')
+  const download = agreementDownload(agreement, locale, inProgress)
   const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: lease ? t('view_lease') : agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.signed_url ?? agreement.url,
     summary: lease ? agreement.file_name : agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
   for (const signer of agreement.signers) {
@@ -52,7 +63,7 @@ export function bookingAgreementStatus(locale: string, agreement: BookingAgreeme
         action: { kind: 'request', label, return_to: back, requests: [{ path: `${agreementPath}/cancel`, method: 'POST', body: { document_id: agreement.document_id } }], confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } })
     }
   }
-  rows.push({ id: 'download', group: 'actions', label: agreement.signed_url ? t('download_signed_pdf') : t(inProgress ? 'lease_download_draft' : 'download'), icon: 'i-lucide-download', external_url: download.href })
+  rows.push({ id: 'download', group: 'actions', label: download.label, icon: 'i-lucide-download', external_url: download.url })
   if (lease && term) rows.unshift({ id: 'term', group: 'file', label: formatCalendarRange(term.start, term.end, locale) })
   return { title: agreement.label, lead: inProgress ? t('lease_signing_in_progress') : agreementStatusLine(agreement, locale), presentation: dashboardPresentation, fields: [], rows, back_to: back,
     groups: [{ id: 'file', label: '' }, { id: 'signers', label: t(lease ? 'lease_who_signed' : 'signers') }, { id: 'actions', label: '' }] }

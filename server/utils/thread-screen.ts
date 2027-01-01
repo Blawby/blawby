@@ -1,6 +1,8 @@
 import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareConversationPage } from '~/server/domain/conversation-history'
+import { cancelledLeaseInvitationQuery } from '~/server/domain/lease-invitations'
+import { cancelledLease } from '~/server/utils/lease-signing-screen'
 import type { BatchQuery } from '~/server/db'
 import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, bookingOperationsScope } from '~/server/utils/member-access'
@@ -23,7 +25,11 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
   const read = await messageBatch(event, 'Read conversation', viewer => {
     const locale = applicationLocale(event)
     const plan = prepareConversationPage({ conversationId, userId: { query: viewer }, locale }, THREAD_WINDOW)
-    return { queries: plan.queries, async read(db, env, rows, userId) {
+    return { queries: [...plan.queries, cancelledLeaseInvitationQuery({ query: viewer }, conversationId)], async read(db, env, rows, userId) {
+      if (!rows[0]!.results.length && rows.at(-1)!.results.length) {
+        const ended = cancelledLease(locale)
+        return { title: ended.title, presentation: dashboardPresentation, fields: [], rows: [], back_to: '/dashboard/account/messages', empty_title: ended.message, empty_detail: ended.detail }
+      }
       const page = await plan.read(db, env, rows, userId)
       if (!('conversation' in page)) throw new Error('A conversation screen reads its first page')
       return threadDocument(locale, query, page, userId)

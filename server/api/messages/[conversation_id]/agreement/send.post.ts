@@ -13,7 +13,7 @@ export default defineHandler(async event => {
   requireAgreementManager(viewer)
   if (event.req.headers.get('content-type')?.startsWith('application/json')) {
     const { document_id } = await readStrictBody<{ document_id: string }>(event, { document_id: 'string' })
-    await resendLeaseNotices(env, conversation, document_id)
+    await resendLeaseNotices(env, conversation, viewer.userId, document_id)
     return jsonResponse({ sent: true })
   }
   const form = await event.req.formData()

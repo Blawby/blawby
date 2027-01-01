@@ -12,6 +12,7 @@ import { Said } from '../catalog/ink'
 import { AGREEMENT_FIELD_KINDS } from '../../../../shared/agreements'
 import { LeaseRequestSheet, type LeaseRequest } from './LeaseRequestSheet'
 import { isEmailAddress } from '../../../../shared/email-address'
+import { isProtectedPdf } from '../../../../shared/pdf'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -78,6 +79,7 @@ function Prepare({ host, screen, ink }: Parts) {
       if (!host.pdf) throw new Said(t('the_pages_could_not_be_shown'))
       const picked = await host.pdf.pick(screen)
       if (!picked) return
+      if (isProtectedPdf(picked.bytes)) throw new Said(t('this_pdf_could_not_be_opened_encrypted_pdfs_cannot_be_signed_here'))
       filled.current = false
       setFile(picked)
       setFields([])

@@ -105,6 +105,8 @@ export interface BookingAgreement {
   can_manage: boolean
   /** For the business: an email about this request or its signatures did not go out. */
   unsent_email?: boolean
+  /** Each signer is emailed when it is their turn. */
+  emails_turns?: true
 }
 
 const FIELD_KINDS = new Set<string>(AGREEMENT_FIELD_KINDS)
@@ -135,6 +137,30 @@ export function agreementStatusLine(agreement: BookingAgreement, locale = 'en'):
   const day = (at: string) => dateTimeFormat(locale, { calendar: 'gregory', month: 'short', day: 'numeric', year: 'numeric', timeZone: agreement.timezone }).format(new Date(at))
   if (agreement.status === 'stored') return platformText(locale, 'cms.agreement_copy_added', { date: day(agreement.completed_at!) })
   if (agreement.status === 'signed') return platformText(locale, 'cms.agreement_all_signed', { date: day(agreement.completed_at!) })
-  const waiting = agreement.signers.filter(signer => !signer.signed_at).map(signer => signer.key === agreement.viewer_signer_key ? platformText(locale, 'cms.agreement_you') : signer.name.split(' ')[0]!)
-  return platformText(locale, 'cms.agreement_waiting_on', { names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(waiting) })
+  return platformText(locale, 'cms.agreement_waiting_on', { names: signerNames(agreement, agreementTurn(agreement.signers), locale) })
+}
+
+/** Whose turn it is: the guests, then any co-owners, then the business's own signer, who is the last. */
+function agreementTurn(signers: AgreementSigner[]): AgreementSigner[] {
+  const unsigned = signers.filter(signer => !signer.signed_at)
+  const guests = unsigned.filter(signer => signer.role === 'guest')
+  const coOwners = unsigned.filter(signer => signer !== signers.at(-1))
+  return guests.length ? guests : coOwners.length ? coOwners : unsigned
+}
+
+function signerNames(agreement: BookingAgreement, signers: AgreementSigner[], locale: string) {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(signers.map(signer =>
+    signer.key === agreement.viewer_signer_key ? platformText(locale, 'cms.value_1_you', { value_1: signer.name }) : signer.name))
+}
+
+/** Where signing stands for someone reading the document: who has signed, whose turn it is, and that they hear when it is theirs. */
+export function agreementProgress(agreement: BookingAgreement, locale = 'en'): string {
+  if (agreement.status !== 'signing') return agreementStatusLine(agreement, locale)
+  const signed = agreement.signers.filter(signer => signer.signed_at)
+  const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
+  return [
+    signed.length ? platformText(locale, 'cms.agreement_signed_by', { names: signerNames(agreement, signed, locale) }) : platformText(locale, 'cms.agreement_none_signed'),
+    agreementStatusLine(agreement, locale),
+    ...agreement.emails_turns && viewer && !viewer.signed_at && !agreement.can_sign ? [platformText(locale, 'cms.agreement_turn_email')] : [],
+  ].join('\n')
 }

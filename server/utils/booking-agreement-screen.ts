@@ -7,7 +7,7 @@ import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
 import { agreementFromResults, agreementQueries, MAX_AGREEMENT_BYTES, presentBookingAgreement } from '~/server/domain/agreements'
-import { agreementLabel, agreementStatusLine, isLongLease, type BookingAgreement } from '~/shared/agreements'
+import { agreementLabel, agreementProgress, isLongLease, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -17,8 +17,9 @@ import { conversationAccessDenied, conversationAccessFromRow, conversationAccess
 import { guestConversationPath } from '~/shared/messages-contract'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { cancelledLeaseInvitationQuery } from '~/server/domain/lease-invitations'
 import { rentSettings } from '~/server/domain/rent-settings'
-import { LEASE_REQUEST_LABELS, leaseRequestDocument } from './lease-signing-screen'
+import { agreementDownload, cancelledLease, LEASE_REQUEST_LABELS, leaseRequestDocument } from './lease-signing-screen'
 
 const PREPARE_LABELS = [
   'document_open_failed', 'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
@@ -61,7 +62,7 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
     labels.full_legal_name = platformText(locale, 'cms.lease_legacy_initials')
   }
   const drawn = input.current ? agreement : { ...agreement, fields: agreement.fields.filter(field => field.kind === 'signature' || field.kind === 'date') }
-  return { ...screen, labels, sign: { agreement: drawn, default_name: viewer?.name ?? '', status_line: agreementStatusLine(agreement, locale) } }
+  return { ...screen, labels, sign: { agreement: drawn, default_name: viewer?.name ?? '', status_line: agreementProgress(agreement, locale), ...(agreement.signed_url && { download: agreementDownload(agreement, locale) }) } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
@@ -95,7 +96,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
       && agreement.signers.every(signer => signer.key === own.key || signer.signed_at !== null)
     const onSignedTo = lease && isFinalSigner && night.monthly_rate_minor && (settings.rent_due_day || settings.rent_schedule)
       && !settings.autopay && !settings.rent_schedule?.stopped_on ? bookingChild('payment') : undefined
-    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back: lease ? bookingChild('agreement') : back, onSignedTo })
+    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back: lease ? bookingChild('agreement') : back, view: hasCurrentScreens(event), onSignedTo })
   }
   const label = agreement?.label ?? agreementLabel(kind, Boolean(lease), locale)
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
@@ -122,15 +123,22 @@ export function prepareConversationAgreement(event: H3Event, user: string | Batc
   const lookup = (column: string) => ({ sql: `(SELECT ${column} FROM conversations WHERE id = ? AND kind = 'booking')`, params: [conversation] })
   const queries = [
     conversationAccessQuery(user, conversation),
+    cancelledLeaseInvitationQuery(user, conversation),
     ...agreementQueries({ booking: lookup('booking_id'), organization: lookup('organization_id') }, true),
   ]
   const locale = applicationLocale(event)
   const env = cloudflareEnv(event)
   return { queries, async read(reader: { id: string; email: string; emailVerified: boolean }, rows: D1Result[]) {
+    const back = guestConversationPath('account', conversation)
+    if (!rows[0]?.results.length && rows[1]?.results.length) {
+      const ended = cancelledLease(locale)
+      return { ...agreementSignScreen(locale, { agreement: null, current: true, conversation, back }), title: ended.title,
+        labels: { agreement_nothing_to_sign: ended.message, agreement_nothing_to_sign_detail: ended.detail } }
+    }
     const access = conversationAccessFromRow(rows[0]?.results[0] as Parameters<typeof conversationAccessFromRow>[0], reader.id)
     if (access.role !== 'guest') conversationAccessDenied()
-    const agreement = await presentBookingAgreement(env, agreementFromResults(rows.slice(1), locale),
+    const agreement = await presentBookingAgreement(env, agreementFromResults(rows.slice(2), locale),
       { userId: reader.id, verifiedEmail: reader.emailVerified ? reader.email : null, canManage: false, guest: true }, locale)
-    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back: guestConversationPath('account', conversation), view: true })
+    return agreementSignScreen(locale, { agreement, current: hasCurrentScreens(event), conversation, back, view: true })
   } }
 }

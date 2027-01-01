@@ -23,11 +23,11 @@ export function AgreementSignScreen({ host, documentPath, colorScheme, initialDo
   const { screen, failure } = useAgreementScreen(host, documentPath, 'sign', { initialDocument, served })
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
   if (!screen) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
-  if (!screen.sign) return <View style={{ padding: 16 }}><EmptyPanel title={words(screen)('agreement_nothing_to_sign')} ink={ink} /></View>
-  return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} statusLine={screen.sign.status_line} ink={ink} />
+  if (!screen.sign) return <View style={{ padding: 16 }}><EmptyPanel title={words(screen)('agreement_nothing_to_sign')} detail={screen.labels.agreement_nothing_to_sign_detail} ink={ink} /></View>
+  return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} statusLine={screen.sign.status_line} download={screen.sign.download} ink={ink} />
 }
 
-function Sign({ host, screen, agreement, defaultName, statusLine, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; statusLine?: string; ink: Ink }) {
+function Sign({ host, screen, agreement, defaultName, statusLine, download, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; statusLine?: string; download?: NonNullable<AgreementScreen['sign']>['download']; ink: Ink }) {
   const say = useMessage()
   const t = useMemo(() => words(screen), [screen])
   const [name, setName] = useState(defaultName)
@@ -102,7 +102,10 @@ function Sign({ host, screen, agreement, defaultName, statusLine, ink }: { host:
         <View style={{ flex: 1 }}><Button ink={ink} label={t('cancel')} disabled={saving} onPress={() => void host.openRoute({ to: screen.back_to, presentation: 'page', replace: true })} /></View>
         <View style={{ flex: 2 }}><Button ink={ink} primary testID="agreement-submit" label={t('finish_signing')} busy={saving} disabled={!adopted || loading || Boolean(error)} onPress={() => void finish()} /></View>
       </View>
-    </View> : <View style={{ padding: 16 }}><Button ink={ink} label={t('back')} onPress={() => void host.openRoute({ to: screen.back_to, presentation: 'page', replace: true })} /></View>}
+    </View> : <View style={{ flexDirection: 'row', gap: 12, padding: 16 }}>
+      <View style={{ flex: 1 }}><Button ink={ink} label={t('back')} onPress={() => void host.openRoute({ to: screen.back_to, presentation: 'page', replace: true })} /></View>
+      {download ? <View style={{ flex: 2 }}><Button ink={ink} primary testID="agreement-download" label={download.label} to={download.url} onPress={() => void host.openRoute({ to: download.url, presentation: 'external' }).catch(cause => setError(say(cause)))} /></View> : null}
+    </View>}
     <PageSheet visible={dialog} title={t('sign_agreement', { agreement: agreement.label })} ink={ink} close={() => setDialog(false)}>
       <FieldScroll testID="signature-adoption-dialog" style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>

@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { Text, TextInput } from '../Typography'
-import { PageSheet } from '../FormControls'
+import { Checkbox, PageSheet } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
 import { EmptyPanel } from '../catalog/Chrome'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
@@ -129,11 +129,9 @@ function Sign({ host, screen, agreement, defaultName, statusLine, ink }: { host:
             <Text style={{ color: ink.text, fontSize: 26, ...SIGNATURE }}>{typed || t('your_name')}</Text>
           </View>
         </View>
-        <Pressable testID="agreement-consent" accessibilityRole="checkbox" accessibilityState={{ checked: consent }} onPress={() => setConsent(!consent)}
-          style={{ flexDirection: 'row', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
-          <View style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: ink.text, backgroundColor: consent ? ink.text : 'transparent' }} />
-          <Text style={{ flex: 1, color: ink.secondary, fontSize: 13 }}>{t('electronic_signature_consent', { agreement: agreement.label })}</Text>
-        </Pressable>
+        <View testID="agreement-consent" style={{ paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
+          <Checkbox ink={ink} checked={consent} setChecked={setConsent} disabled={saving} label={t('electronic_signature_consent', { agreement: agreement.label })} />
+        </View>
         {error ? <Failure ink={ink} message={error} /> : null}
         <Button ink={ink} primary label={t('adopt_sign')} disabled={!ready} onPress={() => { setAdopted({ name: typed, initials: initials.trim() }); setDialog(false) }} />
       </FieldScroll>

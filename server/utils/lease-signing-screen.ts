@@ -31,10 +31,12 @@ export function bookingAgreementStatus(locale: string, agreement: BookingAgreeme
   if (download.pathname.startsWith('/api/media/')) download.searchParams.set('download', '1')
   const rows: CatalogRow[] = [{ id: 'file', group: 'file', label: lease ? t('view_lease') : agreement.file_name, icon: 'i-lucide-file-text', external_url: agreement.signed_url ?? agreement.url,
     summary: lease ? agreement.file_name : agreement.source === 'listing' ? t('agreement_from_listing') : agreement.status === 'stored' ? t('agreement_signed_copy') : t('agreement_for_booking') }]
-  for (const signer of agreement.signers) rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('value_1_you', { value_1: signer.name }) : signer.name, avatar: true,
-    summary: signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, agreement.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed'),
-    ...(lease ? { value: t(signer.role === 'guest' ? 'lease_tenant' : 'lease_landlord') } : {}),
-    ...(signer.signed_at ? { status: 'success' as const } : {}) })
+  for (const signer of agreement.signers) {
+    const progress = signer.signed_at ? t('agreement_signed_at', { at: formatTimestamp(signer.signed_at, locale, agreement.timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : t('agreement_not_signed')
+    rows.push({ id: signer.key, group: 'signers', label: signer.key === agreement.viewer_signer_key ? t('value_1_you', { value_1: signer.name }) : signer.name, avatar: true,
+      ...(lease ? { summary: t(signer.role === 'guest' ? 'lease_tenant' : 'lease_landlord'), note: { label: progress, status: signer.signed_at ? 'success' : 'neutral' } }
+        : { summary: progress, ...(signer.signed_at ? { status: 'success' as const } : {}) }) })
+  }
   if (agreement.can_sign) rows.push({ id: 'sign', group: 'actions', label: t('sign'), icon: 'i-lucide-pen-line', to: bookingChild('agreement/sign') })
   if (agreement.can_manage && agreement.status !== 'signed') {
     if (!inProgress) rows.push({ id: 'replace', group: 'actions', label: agreement.source === 'listing' ? t('send_a_document_for_this_booking') : t('replace_document'), icon: 'i-lucide-send', to: bookingChild('agreement/prepare') },

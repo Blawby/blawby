@@ -117,6 +117,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ${isToday ? `UNION SELECT b.location_id FROM tasks t JOIN bookings b ON b.organization_id = t.organization_id AND b.id = t.subject_id
           WHERE t.organization_id = ${org} AND t.kind = '${PAYMENT_TASK_KIND}' AND t.status = 'open' AND b.location_id IS NOT NULL` : ''}`, params: [wideTo, wideFrom] } }),
   ]
+  const welcomes = bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now })
   const statements = [
     // Read the full Calendar's capability with the matched bookings, in the same statement.
     calendar ? {
@@ -130,7 +131,7 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         FROM (${placements.query})`).join(' UNION ALL ')} ORDER BY owner_type DESC, owner_id, slot, sort_order`,
       params: pictures.flatMap(placements => placements.params ?? []),
     },
-    bookingWelcomesQuery(managed, isToday ? { now, latestStart: wideTo } : { now }),
+    welcomes,
     ...(input.document
       ? (isToday ? [publishedFirstOfferingQuery(management), bookingGuestReviewQuery(now), guestReviewFeedbackQuery(now),
         announcementQuery(management, now)] : [])
@@ -141,7 +142,8 @@ export function prepareToday(input: TodayReadInput & ({ userId: string } | { mem
         ]),
   ]
   // The short reads a page adds to its bookings, open work and owed money are one statement. The three long ones cost D1 no less together.
-  const together = input.document ? [...statements.slice(2), ...paymentQueries.slice(1), ...(homePresence ? [homePresence] : [])] : []
+  // Welcomes repeat a home's whole manual for every booking, so they stay rows: one row holding them all could pass D1's 2,000,000-byte limit.
+  const together = input.document ? [...statements.slice(2).filter(statement => statement !== welcomes), ...paymentQueries.slice(1), ...(homePresence ? [homePresence] : [])] : []
   // Rows are read by place: the membership's come first.
   const count = 1 + statements.length
   const paymentsEnd = count + paymentQueries.length

@@ -74,8 +74,8 @@ function setupDocument(event: H3Event, slug: string, bookingId: string, step: st
     return { ...common, title: t('lease_summary'), back_to: to('move-in'),
       rows: [...([...LEASE_SETUP_STEPS, 'document'] as const).map(id => {
         const complete = completed[id === 'move-in' ? 'move_in' : id]
-        return { id, label: t(labels[id]), summary: values[id], value: t('edit'),
-          badge: { label: t(complete ? 'lease_complete' : 'lease_needs_info'), tone: complete ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) }
+        return { id, label: t(labels[id]), summary: values[id], open_label: t('edit'),
+          note: { label: t(complete ? 'lease_complete' : 'lease_needs_info'), status: complete ? 'success' as const : 'warning' as const }, to: id === 'document' ? upload(true) : to(id, true) }
       }),
       ...['lease_reminder_promise', ...(document?.intent === 'send' ? ['lease_signers_promise'] : []), 'lease_amounts_promise'].map(id => ({ id, label: t(id) }))],
       pinned_action: { id: 'continue', label, ...(canContinue ? continueAction : { disabled: true }) } }

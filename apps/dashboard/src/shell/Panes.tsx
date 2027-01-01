@@ -5,7 +5,7 @@ import { DocumentReadAddress, readRefused, refusedAt, useMessage, type RefusedRe
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { Text } from '../Typography'
 import { DialogsHidden, InModal, ModalScope, dialogOpen, useScopeModalShown } from '../Dialog'
-import { besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { ACCOUNT_CONVERSATION_LEVEL_ID, besideTarget, CONVERSATION_LEVEL_ID, dashboardAutoOpens, isLeafLevel, screenAddress, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, MenuChoice, ShellWorkspace } from '../host'
@@ -20,7 +20,7 @@ import { data, useAt, useShown, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { KeyboardUp } from '../KeyboardSpace'
 import { FailureCard, NotFound } from '../FailureCard'
-import { SurfaceBack, SurfaceFit, SurfaceInset, SurfacePath } from '../SaveBar'
+import { createHeaderContent, HeaderContent, SurfaceBack, SurfaceFit, SurfaceHeader, SurfaceInset, SurfacePath } from '../SaveBar'
 import { OutlineButton } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { BlockToolbar, EditorBar } from '../EditorBar'
@@ -307,7 +307,11 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
     if (Platform.OS === 'web' && foreground && !before) focusTitle()
   }, [foreground])
 
-  const ownsHeader = level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
+  // A conversation and an article's canvas have their own header rows, known from the address: the pane draws them before the screen is read.
+  const conversing = level.id === CONVERSATION_LEVEL_ID || level.id === ACCOUNT_CONVERSATION_LEVEL_ID
+  const writes = level.id === 'blog-article'
+  const headerContent = useMemo(createHeaderContent, [])
+  const ownsHeader = conversing || level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
   const fill = ownsHeader || level.screen === 'insights' || level.screen === 'agreement_sign' || level.screen === 'agreement_prepare'
   const column = besideEditor || head?.steps_beside ? undefined : level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
   const record = column === 'record'
@@ -394,7 +398,7 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const backControl = (to: string) => labels ? <Round ink={ink} fill={roundFill} label={labels.back_label} testID="dashboard-navbar-back" to={to}
     onPress={() => void host.dismiss(to).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
   const leaveSteps = head?.in_steps && !leaf && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={backTo} onPress={() => void host.dismiss(backTo).catch(report)}><X size={20} color={ink.text} /></Round> : null
-  const back = leaveSteps ?? (backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null)
+  const back = leaveSteps ?? (backTo ? <View style={{ display: backShown }}>{backControl(backTo)}</View> : null)
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
     : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
@@ -415,15 +419,22 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
   const compactRoot = leaf && head?.compact_sheet && !stepBack
   // A screen that is only writing has its own bar, and the chosen block's tools under it where they do not fit over the block.
   const block = formCommit?.editor?.block
-  const writing = head?.editor_bar ? <>
-    <Text {...titleProps} style={hidden}>{head.title}</Text>
-    <EditorBar ink={ink} bar={head.editor_bar} commit={formCommit} back={back} open={open} settingsOpen={mode !== 'index'} closeSettings={() => void host.dismiss(level.path).catch(report)} />
+  const writing = writes ? <>
+    <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
+    <EditorBar ink={ink} bar={head?.editor_bar} commit={formCommit} back={back} open={open} settingsOpen={mode !== 'index'} closeSettings={() => void host.dismiss(level.path).catch(report)} />
     {block ? <View style={{ zIndex: 1, display: at('lg', 'flex', 'none') }}><BlockToolbar ink={ink} controls={block} /></View> : null}
+  </> : null
+  const conversationHeader = conversing ? <>
+    <Text {...titleProps} aria-hidden style={hidden}>{head?.title ?? ''}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
+      {back}
+      <HeaderContent content={headerContent} />
+    </View>
   </> : null
   // A setup's step names itself over its fields, so its header holds only Save & exit, at its end. Its height is kept while the form is read.
   const header = head?.steps_beside ? null : head?.step_heading ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter }}>
     {formExit ? <OutlineButton pill ink={ink} testID="catalog-exit" label={formExit.label} disabled={formExit.disabled} onPress={formExit.run} /> : null}
-  </View> : writing ? writing : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
+  </View> : writing ? writing : conversationHeader ? conversationHeader : compactRoot ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: gutter, paddingTop: asSheet(4, 16), paddingBottom: 8 }}>
       {head.title_to ? <Pressable {...titleLink(head.title_to, () => void host.openRoute({ to: head.title_to!, presentation: 'page' }).catch(report))} style={pill}>{pillText}</Pressable> : <View style={pill}>{pillText}</View>}
       {headerActions(false)}
       {openerBack ?? close}
@@ -512,8 +523,8 @@ function Pane({ level, fromList, mode, leaf, sheet, dialog, aside, frame, addres
         {/* Everything here reads through the pane's request, which tags a refusal with this address. */}
         <DocumentReadAddress.Provider value={documentPath}><SurfacePath.Provider value={interactive ? level.path : undefined}>
         {drawn ? <ScreenBoundary address={documentPath} failed={cause => void host.reportError(cause, 'Dashboard screen')} fallback={screenFailure} refused={screenRefused}>
-          <SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable}
-            deferLayout={Platform.OS === 'web' && foreground && (level.id === 'today' || level.id === 'organization-messages') && !(seeded && seed.served)} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider>
+          <SurfaceHeader.Provider value={conversing ? headerContent : null}><SurfaceBack.Provider value={stepBack ?? close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><SurfaceFit.Provider value={fitted ? { column: filling, scroll: { flexGrow: asSheet(0, 1, true) } } : undefined}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={route} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && seed.served} revalidate={seeded && seed.revalidate} unreadable={unreadable}
+            deferLayout={Platform.OS === 'web' && foreground && (level.id === 'today' || level.id === 'organization-messages') && !(seeded && seed.served)} /></SurfaceFit.Provider></SurfaceInset.Provider></SurfaceBack.Provider></SurfaceHeader.Provider>
         </ScreenBoundary> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>

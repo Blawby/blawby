@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "Bezahlt. Vielen Dank.",
   "cms.rent_page_saved": "Deine Zahlungsmethode ist gespeichert. Spätere Mieten werden am Fälligkeitstag abgebucht.",
   "cms.rent_page_expired": "Dieser Link ist abgelaufen. Bitte deinen Gastgeber um einen neuen.",
-  "cms.rent_page_then_monthly": "Danach {amount} pro Monat ab {date}.",
+  "cms.rent_page_then_next": "Danach {amount} am {date} und spätere Miete bei Fälligkeit.",
   "cms.rent_page_pay": "{amount} bezahlen",
   "cms.rent_page_unavailable": "Die Zahlungsanforderung konnte nicht geladen werden. Lade die Seite neu.",
   "cms.deposit_never_owed_back": "Nicht erstattbare Kaution",

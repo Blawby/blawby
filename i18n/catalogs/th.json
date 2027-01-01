@@ -1325,7 +1325,7 @@
   "cms.rent_page_paid": "ชำระแล้ว ขอบคุณ",
   "cms.rent_page_saved": "บันทึกวิธีชำระเงินแล้ว ค่าเช่าครั้งต่อไปจะเรียกเก็บในวันครบกำหนด",
   "cms.rent_page_expired": "ลิงก์นี้หมดอายุแล้ว โปรดขอลิงก์ใหม่จากโฮสต์",
-  "cms.rent_page_then_monthly": "จากนั้นเดือนละ {amount} ตั้งแต่วันที่ {date}",
+  "cms.rent_page_then_next": "จากนั้น {amount} ในวันที่ {date} และค่าเช่างวดต่อไปเมื่อถึงกำหนด",
   "cms.rent_page_pay": "ชำระ {amount}",
   "cms.rent_page_unavailable": "โหลดคำขอชำระเงินไม่ได้ โปรดโหลดหน้าใหม่",
   "cms.deposit_never_owed_back": "เงินประกันที่ไม่คืน",

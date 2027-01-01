@@ -471,7 +471,7 @@ export function preparePaymentTransactions(organization: string | { sql: string 
   // A payment that charged nothing is not a transaction when it is an order's or never became a booking or order; a booking's is listed in any state.
   const entries: BatchQuery = { query: `SELECT 'payment' AS source, id, created_at AS sort_at, NULL AS day, currency, ${earnedSql('p')} AS paid, ${earnedRefundedSql('p')} AS refunded, NULL AS method, location_id, price_snapshot_json, capture_balance_json, fee_returns_json, ${PAYMENT_NET_SQL} AS net
       FROM payments p WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (captured_amount = 0 AND (subject_type = 'order' OR subject_id IS NULL))
-        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN ${earnedRefundedSql('p')} > 0 ELSE refunded_amount < captured_amount END))${card.sql}${input.blawby_only ? '' : `
+        AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN ${earnedRefundedSql('p')} > 0 ELSE ${refundableSql('p')} > 0 END))${card.sql}${input.blawby_only ? '' : `
     UNION ALL
     SELECT 'offline', op.id, op.paid_on || 'T12:00:00.000Z', op.paid_on, op.currency, MAX(op.amount_minor, 0), MAX(-op.amount_minor, 0), CASE op.purpose WHEN 'deposit_withheld' THEN 'withheld' WHEN 'deposit_nonrefundable' THEN 'nonrefundable' ELSE op.method END, b.location_id, NULL, NULL, NULL, op.amount_minor
       FROM offline_payments op JOIN bookings b ON b.organization_id = op.organization_id AND b.id = op.booking_id

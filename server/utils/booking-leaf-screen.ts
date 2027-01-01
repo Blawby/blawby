@@ -391,16 +391,16 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (stay && owing) {
       // Show the open request and its action before the payments that answered earlier requests.
       const day = (at: string) => formatCalendarDate(localDateAt(new Date(at), timezone), locale, { month: 'short', day: 'numeric' })
-      const requested = (id: string, amount: number, to: string, lines: string[] | null, state: Pick<CatalogRow, 'note' | 'value_detail'>): CatalogRow => ({ id, avatar: true, avatar_name: stay.guest_name ?? undefined, image_size: 48, image: stay.guest_image_url ?? null,
-        label: t('you_requested_value_1_from_value_2', { value_1: paymentHistoryMoney(amount, currency, locale), value_2: stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest') }), summary: t(lines ? 'move_in_costs' : periods ? 'rent' : 'balance'),
-        lines: [...lines ?? [], `${stay.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()} · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)}`, owing.product_name], ...state, to, open_label: t('review_details') })
-      // Move-in costs name each of their lines.
-      const costs = (covers: RequestedCover[]) => covers.some(line => line.kind === 'deposit') ? covers.map(line => [line.label, formatMinorAmount(line.amount_minor!, currency, locale), line.note].filter(Boolean).join(' · ')) : null
-      if (asked && owing.conversation_id) actions.push(requested('money-request', asked.amount_minor, `/dashboard/${org}/messages/${encodeURIComponent(owing.conversation_id)}`, costs(asked.lines),
+      const requested = (id: string, amount: number, to: string, covers: RequestedCover[], state: Pick<CatalogRow, 'note' | 'value_detail'>): CatalogRow => ({ id, avatar: true, avatar_name: stay.guest_name ?? undefined, image_size: 48, image: stay.guest_image_url ?? null,
+        label: t('you_requested_value_1_from_value_2', { value_1: paymentHistoryMoney(amount, currency, locale), value_2: stayGuestFirstName(stay.guest_name) ?? platformText(locale, 'cms_metadata.today.the_guest') }), summary: t(covers.some(line => line.kind === 'deposit') ? 'move_in_costs' : periods ? 'rent' : 'balance'),
+        lines: [...costs(covers) ?? [], `${stay.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()} · ${formatCalendarRange(stay.check_in_date, stay.check_out_date, locale)}`, owing.product_name], ...state, to, open_label: t('review_details') })
+      // A request for more than rent names each of its lines.
+      const costs = (covers: RequestedCover[]) => covers.some(line => line.kind === 'deposit' || line.kind === 'fee') ? covers.map(line => [line.label, formatMinorAmount(line.amount_minor!, currency, locale), line.note].filter(Boolean).join(' · ')) : null
+      if (asked && owing.conversation_id) actions.push(requested('money-request', asked.amount_minor, `/dashboard/${org}/messages/${encodeURIComponent(owing.conversation_id)}`, asked.lines,
         { note: asked.state === 'failed' ? { label: t('payment_failed'), status: 'warning' } : asked.state === 'scheduled' ? { label: t('charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }), status: 'neutral' }
           : { label: t('awaiting_payment_since_value_1', { value_1: day(asked.sent_at) }), status: 'warning' } }))
       if (asking?.action) actions.push(asking.action)
-      for (const paid of stay.online_payments?.filter(payment => payment.requested) ?? []) actions.push(requested(paid.payment_id, paid.captured_minor, `/dashboard/${org}/bookings/payment/${encodeURIComponent(paid.payment_id)}`, costs(paid.covers ?? []),
+      for (const paid of stay.online_payments?.filter(payment => payment.requested) ?? []) actions.push(requested(paid.payment_id, paid.captured_minor, `/dashboard/${org}/bookings/payment/${encodeURIComponent(paid.payment_id)}`, paid.covers ?? [],
         { value_detail: t('paid_on_value_1', { value_1: day(paid.created_at) }) }))
     }
     if (rentAction === 'history') {
@@ -549,7 +549,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     if (leaf === 'deposit') {
       const returnable = deposit.held_minor > deposit.returning_minor
       // Once nothing is left to decide, the guest can be sent what became of it.
-      const settled = !returnable && night && deposit.entries.some(entry => entry.kind !== 'received')
+      const settled = !returnable && night && (deposit.nonrefundable_minor > 0 || deposit.entries.some(entry => entry.kind !== 'received'))
       return { title: label, presentation: dashboardPresentation, fields: [], back_to: back,
         groups: [{ id: 'summary', label: '' }, { id: 'recorded', label: t('recorded') }, { id: 'record', label: t('record') }],
         empty_group: 'recorded', empty_title: t('nothing_recorded_yet'), empty_illustration: '/images/empty-states/payments.webp',

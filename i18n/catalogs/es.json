@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "Pagado. Gracias.",
   "cms.rent_page_saved": "Tu método de pago está guardado. Los próximos alquileres se cobran el día de su vencimiento.",
   "cms.rent_page_expired": "Este enlace ha caducado. Pide uno nuevo a tu anfitrión.",
-  "cms.rent_page_then_monthly": "Después, {amount} al mes desde el {date}.",
+  "cms.rent_page_then_next": "Después, {amount} el {date} y el resto del alquiler cuando venza.",
   "cms.rent_page_pay": "Pagar {amount}",
   "cms.rent_page_unavailable": "No pudimos cargar esta solicitud de pago. Recarga la página.",
   "cms.deposit_never_owed_back": "Depósito no reembolsable",

@@ -1325,7 +1325,7 @@
   "cms.rent_page_paid": "支払い済みです。ありがとうございます。",
   "cms.rent_page_saved": "支払い方法を保存しました。今後の家賃は期日に請求されます。",
   "cms.rent_page_expired": "このリンクは期限切れです。ホストに新しいリンクを依頼してください。",
-  "cms.rent_page_then_monthly": "その後は{date}から毎月{amount}です。",
+  "cms.rent_page_then_next": "次は{date}に{amount}、以後の家賃は支払期日にお支払いいただきます。",
   "cms.rent_page_pay": "{amount}を支払う",
   "cms.rent_page_unavailable": "支払いリクエストを読み込めませんでした。ページを再読み込みしてください。",
   "cms.deposit_never_owed_back": "返金不可デポジット",

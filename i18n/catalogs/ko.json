@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "결제되었습니다. 감사합니다.",
   "cms.rent_page_saved": "결제 수단이 저장되었습니다. 이후 임대료는 납부일에 청구됩니다.",
   "cms.rent_page_expired": "만료된 링크입니다. 호스트에게 새 링크를 요청하세요.",
-  "cms.rent_page_then_monthly": "이후 {date}부터 매월 {amount}입니다.",
+  "cms.rent_page_then_next": "이후 {date}에 {amount}, 그다음 임대료는 납부일에 청구됩니다.",
   "cms.rent_page_pay": "{amount} 결제",
   "cms.rent_page_unavailable": "결제 요청을 불러오지 못했습니다. 페이지를 새로 고치세요.",
   "cms.deposit_never_owed_back": "환불 불가 보증금",

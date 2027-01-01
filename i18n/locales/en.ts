@@ -6070,7 +6070,7 @@ export default {
     "rent_page_paid": "Paid. Thank you.",
     "rent_page_saved": "Your payment method is saved. Later rent is charged on the day it’s due.",
     "rent_page_expired": "This link has expired. Ask your host for a new one.",
-    "rent_page_then_monthly": "Then {amount} each month from {date}.",
+    "rent_page_then_next": "Then {amount} on {date}, and later rent when it’s due.",
     "rent_page_pay": "Pay {amount}",
     "rent_page_unavailable": "We couldn’t load this payment request. Reload the page.",
     "deposit_never_owed_back": "Nonrefundable deposit",

@@ -1325,7 +1325,7 @@
   "cms.rent_page_paid": "Đã thanh toán. Cảm ơn bạn.",
   "cms.rent_page_saved": "Đã lưu phương thức thanh toán. Tiền thuê sau này được thu vào ngày đến hạn.",
   "cms.rent_page_expired": "Liên kết này đã hết hạn. Hãy xin chủ nhà liên kết mới.",
-  "cms.rent_page_then_monthly": "Sau đó {amount} mỗi tháng từ {date}.",
+  "cms.rent_page_then_next": "Sau đó {amount} vào {date}, và tiền thuê tiếp theo khi đến hạn.",
   "cms.rent_page_pay": "Thanh toán {amount}",
   "cms.rent_page_unavailable": "Không thể tải yêu cầu thanh toán. Hãy tải lại trang.",
   "cms.deposit_never_owed_back": "Tiền cọc không hoàn lại",

@@ -8,8 +8,8 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { assertRoleAllows } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishPaymentNotification } from './notifications'
-import { depositPart, DEPOSIT_RETURN_KEY, depositRefundedSql, earnedRefundedSql, earnedSql, paidLinesSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
-import { depositReturnedQueries } from '~/server/domain/deposits'
+import { depositPart, DEPOSIT_RETURN_KEY, depositRefundedSql, depositReturnSql, earnedRefundedSql, earnedSql, paidLinesSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
+import { depositHeldSql, depositReturnedQueries, returningSql } from '~/server/domain/deposits'
 import { localDateAt } from '~/utils/timezone'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
@@ -296,27 +296,40 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
   if (amount !== null) assertMinorAmount(amount)
   if (!payment.stripe_payment_intent_id) throw new HTTPError({ statusCode: 409, statusMessage: 'Payment has no captured provider object' })
   const existing = await queryFirst<{id:string;stripe_refund_id:string|null;amount:number|null;status:string;attempted_at:string|null;note:string|null}>(db,'SELECT id,stripe_refund_id,amount,status,attempted_at,note FROM payment_refunds WHERE payment_id=? AND idempotency_key=?',[payment.id,key])
-  if (existing?.stripe_refund_id) return await reconcileRefundState(db,stripe,payment,existing.stripe_refund_id,env)
+  const snapshot = JSON.parse(payment.price_snapshot_json)
+  const depositMinor = depositPart(snapshot)
+  // The fee was on everything but the deposit, so a deposit goes back without any of it, and the rest of such a payment with exactly its own share:
+  // Stripe's proportional return counts the whole charge (docs.stripe.com/api/refunds/create, refund_application_fee).
+  const returnsFee = !key.startsWith('unfulfillable:') && !key.startsWith(DEPOSIT_RETURN_KEY) && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'standard'
+  const settle = async (made: string | Stripe.Refund) => {
+    const settled = await reconcileRefundState(db,stripe,payment,made,env)
+    if (returnsFee && depositMinor) await returnFeeShare(db, stripe, payment, depositMinor, settled.stripe_refund_id)
+    return settled
+  }
+  if (existing?.stripe_refund_id) return await settle(existing.stripe_refund_id)
   if (existing && existing.amount !== amount) throw new HTTPError({statusCode:409,statusMessage:'Refund retry amount differs from durable intent'})
   if (existing?.attempted_at && Date.now() - Date.parse(existing.attempted_at) > REFUND_IDEMPOTENCY_WINDOW_MS) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'An earlier refund request is unresolved. Check this payment in the Stripe Dashboard before sending money again.' })
   }
   const now = new Date().toISOString(), id = existing?.id ?? crypto.randomUUID()
-  if (!existing) await execute(db, `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'creating',?,?,?)`, [id,payment.id,key,amount,reason ?? 'business',note,actor,now,now])
+  // Stripe refuses only what the whole charge no longer holds. What the deposit and the rest of a payment that carries both can still give is checked as the refund is written.
+  const inFlight = (deposit: boolean) => `(SELECT COALESCE(SUM(f.amount),0) FROM payment_refunds f WHERE f.payment_id=payments.id AND ${deposit ? '' : 'NOT '}${depositReturnSql('f')} AND f.status IN ('queued','creating','pending','requires_action'))`
+  const [organization, booking] = ['payments.organization_id', 'payments.subject_id'] as const
+  const left = !depositMinor ? null : key.startsWith(DEPOSIT_RETURN_KEY)
+    ? `MIN(${paidLinesSql('payments','deposit')} - ${depositRefundedSql('payments')} - ${inFlight(true)}, ${depositHeldSql(organization, booking)} - ${returningSql(organization, booking)})`
+    : key.startsWith('approved:') ? `(${refundableSql('payments')} - ${inFlight(false)})` : null
+  const holds = left ? `EXISTS (SELECT 1 FROM payments WHERE id=? AND ${left} >= ?)` : '1'
+  const held = left ? [payment.id, amount] : []
+  const changed = () => new HTTPError({ statusCode: 409, message: 'What can be returned changed after this was prepared. Start the return again.', data: { code: 'REFUND_AMOUNT_TOO_HIGH', field: 'amount' } })
+  if (!existing && !(await execute(db, `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,?,?,?,'creating',?,?,? WHERE ${holds}`, [id,payment.id,key,amount,reason ?? 'business',note,actor,now,now,...held])).meta.changes) throw changed()
+  if (!(await execute(db,`UPDATE payment_refunds SET status=CASE WHEN stripe_refund_id IS NULL THEN 'creating' ELSE status END,attempted_at=COALESCE(attempted_at,?),updated_at=? WHERE id=? AND (status<>'failed' OR ${holds})`,[now,now,id,...held])).meta.changes) throw changed()
   let refund:Stripe.Refund
   try {
-    await execute(db,"UPDATE payment_refunds SET status='creating',attempted_at=COALESCE(attempted_at,?),updated_at=? WHERE id=? AND stripe_refund_id IS NULL",[now,now,id])
     const message=existing?.note??note
-    const snapshot = JSON.parse(payment.price_snapshot_json)
-    const depositMinor = depositPart(snapshot)
-    // The fee was on everything but the deposit, so a deposit goes back without any of it, and the rest of such a payment with exactly its own share:
-    // Stripe's proportional return counts the whole charge (docs.stripe.com/api/refunds/create, refund_application_fee).
-    const returnsFee = !key.startsWith('unfulfillable:') && !key.startsWith(DEPOSIT_RETURN_KEY) && refundsPaymentFee(snapshot) && paymentFeeMode(snapshot) === 'standard'
     const refundApplicationFee = returnsFee && !depositMinor
     const params: Stripe.RefundCreateParams = { payment_intent: payment.stripe_payment_intent_id, ...(amount === null ? {} : { amount }), ...(reason ? { reason } : {}), ...(refundApplicationFee ? { refund_application_fee: true } : {}) }
     const options = { stripeAccount: payment.stripe_account_id, idempotencyKey: `krabiclaw-refund:${payment.id}:${key}` }
     refund = await stripe.refunds.create({ ...params, metadata: { [STRIPE_METADATA_KEY.refund]: id, ...(message ? { note: message.slice(0, 500) } : {}) } }, options)
-    if (returnsFee && depositMinor) await returnFeeShare(db, stripe, payment, depositMinor, refund)
   }catch(error){
     // Stripe refused it, so no refund was made. An account refusal after an unanswered attempt says nothing of that attempt.
     const refused=error instanceof stripe.errors.StripeInvalidRequestError||((!existing?.attempted_at||existing.status==='failed')&&(error instanceof stripe.errors.StripeAuthenticationError||error instanceof stripe.errors.StripePermissionError))
@@ -324,19 +337,22 @@ export async function executeRefund(db: DbClient, stripe: Stripe, payment: Payme
     throw error
   }
   if (refund.currency.toUpperCase() !== payment.currency || (amount !== null && refund.amount !== amount)) throw new Error('Stripe refund financial scope mismatch')
-  return await reconcileRefundState(db,stripe,payment,refund,env)
+  return await settle(refund)
 }
 
-/** The fee on what was refunded of a payment that also carried a deposit, by the same rounding it was charged with. */
-async function returnFeeShare(db: DbClient, stripe: Stripe, payment: Payment, depositMinor: number, refund: Stripe.Refund) {
+/** The fee on what was refunded of a payment that also carried a deposit, by the same rounding it was charged with. Returned once for each refund, which its own record at Stripe names. */
+async function returnFeeShare(db: DbClient, stripe: Stripe, payment: Payment, depositMinor: number, refundId: string) {
   const earned = payment.captured_amount - depositMinor
-  const returned = (await queryFirst<{ deposit: number }>(db, `SELECT ${depositRefundedSql('payments')} AS deposit FROM payments WHERE id=?`, [payment.id]))!.deposit
-  const before = payment.refunded_amount - returned
-  const amount = paymentApplicationFee('standard', earned - before) - paymentApplicationFee('standard', earned - before - refund.amount)
+  const { amount: refunded, before } = (await queryFirst<{ amount: number; before: number }>(db, `SELECT r.amount,
+    (SELECT COALESCE(SUM(o.amount),0) FROM payment_refunds o WHERE o.payment_id=r.payment_id AND o.id<>r.id AND o.status='succeeded' AND NOT ${depositReturnSql('o')}) AS before
+    FROM payment_refunds r WHERE r.payment_id=? AND r.stripe_refund_id=?`, [payment.id, refundId]))!
+  const amount = paymentApplicationFee('standard', earned - before) - paymentApplicationFee('standard', earned - before - refunded)
   if (amount <= 0) return
   const fees = await stripe.applicationFees.list({ charge: payment.stripe_charge_id!, limit: 2 })
-  if (fees.data.length !== 1) throw new Error(`Payment ${payment.id} does not have one application fee to return`)
-  await stripe.applicationFees.createRefund(fees.data[0]!.id, { amount }, { idempotencyKey: `deposit-payment-fee:${refund.id}` })
+  const fee = fees.data[0]
+  if (!fee || fees.data.length !== 1) throw new Error(`Payment ${payment.id} does not have one application fee to return`)
+  if (fee.refunds.data.some(part => stripeMetadataId('refund', part.metadata ?? undefined) === refundId)) return
+  await stripe.applicationFees.createRefund(fee.id, { amount, metadata: { [STRIPE_METADATA_KEY.refund]: refundId } }, { idempotencyKey: `deposit-payment-fee:${refundId}` })
 }
 
 /** Native refund state is independent of booking and fulfillment state. */

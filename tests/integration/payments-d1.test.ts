@@ -54,7 +54,8 @@ import { createReplayableReservationCancelToken, hashReservationCancelToken } fr
 import { getStripe } from '../../server/utils/billing.ts'
 import { executeGuestThreadOperation } from '../../server/domain/guest-threads/operations.ts'
 import { moveBooking } from '../../server/domain/guest-threads/booking-changes.ts'
-import { approveRefundAuthorization, executeRefund, paymentSummary, readPaymentDetails, refundPayment, reconcileRefundState, requirePayment } from '../../server/domain/payments/index.ts'
+import { approveRefundAuthorization, executeRefund, paymentSummary, readPaymentDetails, refundPayment, reconcileRefundState, requestRefundAuthorization, requirePayment } from '../../server/domain/payments/index.ts'
+import { paymentApplicationFee } from '../../server/domain/payments/fee-treatment.ts'
 import { canRetryGuestVisitRefund } from '../../server/domain/payments/visit-refund.ts'
 import { paymentDisplay, paymentDisplayLines, paymentRefundsDisplay } from '../../shared/payment-display.ts'
 import { completePaymentReturn, reviewPayment, confirmPayment, paymentHandoff, preparePaymentReturn, requireClaimedPayment } from '../../server/domain/payments/intent.ts'
@@ -1743,6 +1744,7 @@ async function handEnteredLease(t: TestContext) {
   /** How the tenant's saved payment method pays. */
   const method = { type: 'us_bank_account' }
   const refunds: { amount: number; fee: boolean; payment_intent: string; metadata: Record<string, string> }[] = []
+  const feeReturns: { amount: number; metadata: Record<string, string> }[] = []
   /** What another person does while Stripe makes the page for authorizing payments. */
   const meanwhile: { run?: () => Promise<unknown> } = {}
   const sessions = new Map<string, { id: string; status: string; metadata: Record<string, string> }>()
@@ -1780,6 +1782,11 @@ async function handEnteredLease(t: TestContext) {
    if (resource === 'payment_intents' && id?.startsWith('pi_in_')) {
     const invoice = invoices.get(id.slice(3))!
     return Response.json({ id, status: 'succeeded', currency: 'usd', created: Math.floor(Date.now() / 1000), latest_charge: { id: `ch_${invoice.id}`, amount: invoice.amount, amount_captured: invoice.amount, application_fee_amount: invoice.fee, created: Math.floor(Date.now() / 1000), receipt_url: 'https://pay.stripe.com/receipts/ask', billing_details: {}, payment_method_details: { type: method.type } } })
+   }
+   if (resource === 'application_fees') {
+    if (!id) return Response.json({ object: 'list', has_more: false, data: [{ id: 'fee_ask', refunds: { data: feeReturns.map(part => ({ metadata: part.metadata })) } }] })
+    feeReturns.push({ amount: Number(body.get('amount')), metadata: metadataOf(body) })
+    return Response.json({ id: `fr_${feeReturns.length}` })
    }
    if (resource === 'refunds') {
     if (!id) refunds.push({ amount: Number(body.get('amount')), fee: body.get('refund_application_fee') === 'true', payment_intent: body.get('payment_intent')!, metadata: metadataOf(body) })
@@ -1827,7 +1834,7 @@ async function handEnteredLease(t: TestContext) {
    const { action, to } = (await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).cards.find(entry => entry.id === `unpaid:${id}`)!
    return { title: action.title, detail: action.detail, to }
   }
-  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, method, refunds, meanwhile, waiting, refusal, pay, authorize, access, owed, months, messages, card }
+  return { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, method, refunds, feeReturns, meanwhile, waiting, refusal, pay, authorize, access, owed, months, messages, card }
 }
 
 test('money requested for a hand-entered lease pays its oldest month first, and a request for everything due authorizes the later months', { timeout: 120_000 }, async t => {
@@ -1881,7 +1888,7 @@ test('money requested for a hand-entered lease pays its oldest month first, and 
 })
 
 test('move-in costs are one charge on the day the stay starts, and the deposit in it is held, never earned, until it is returned', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, refunds, pay, authorize, access } = await handEnteredLease(t)
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, refunds, feeReturns, pay, authorize, access } = await handEnteredLease(t)
  try {
   await connectStripe()
   const actor = { organizationId: ORG, actorId: 'host' }, principal = { organizationId: ORG, userId: 'host', role: 'owner' }
@@ -1924,10 +1931,14 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   assert.deepEqual(await earnings(), [132500, 0], 'rent, the charge and the nonrefundable part are earned the day they are paid')
   assert.deepEqual(await summary(), [102500, 0, 150000, 0])
 
-  // At the end: part is kept with its reason, and the rest is refunded without a fee.
+  // At the end: part is kept with its reason, and the rest is refunded without a fee. A return approved before that was kept is refused.
+  const { authorization_id: stale } = await requestDepositReturn(db, principal, bookingId, undefined)
+  await approveRefundAuthorization(db, principal, stale)
   await recordDepositEntry(db, env, actor, bookingId, { kind: 'withheld', amount_minor: 20000, paid_on: day(1), note: 'Broken blind', idempotency_key: 'blind' })
   const { authorization_id: authorization, amount } = await requestDepositReturn(db, principal, bookingId, undefined)
   assert.equal(amount, 100000)
+  await assert.rejects(refundPayment(db, getStripe(env), principal, stale, env), { statusCode: 409 })
+  assert.deepEqual(refunds, [])
   await approveRefundAuthorization(db, principal, authorization)
   for (let attempt = 0; attempt < 2; attempt++) await refundPayment(db, getStripe(env), principal, authorization, env)
   assert.deepEqual(refunds.map(refund => [refund.amount, refund.fee, refund.payment_intent]), [[100000, false, 'pi_in_1']])
@@ -1937,6 +1948,14 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   assert.deepEqual(await earnings(), [152500, 0], 'only what was kept is earned at the end')
   assert.deepEqual(await summary(), [102500, 0, 150000, 100000])
   await assert.rejects(requestDepositReturn(db, principal, bookingId, undefined), /Nothing is held/)
+  assert.deepEqual(feeReturns, [])
+  // Rent given back takes its own share of the fee with it, once however often it is approved.
+  const paymentId = (await db.prepare("SELECT id FROM payments WHERE subject_id=? AND captured_amount>0").bind(bookingId).first<{ id: string }>())!.id
+  const rent = await requestRefundAuthorization(db, principal, paymentId, 20000)
+  await approveRefundAuthorization(db, principal, rent.authorization_id)
+  for (let attempt = 0; attempt < 2; attempt++) await refundPayment(db, getStripe(env), principal, rent.authorization_id, env)
+  assert.deepEqual([refunds.length, feeReturns.map(part => part.amount)], [2, [paymentApplicationFee('standard', 102500) - paymentApplicationFee('standard', 82500)]])
+  await assert.rejects(requestRefundAuthorization(db, principal, paymentId, 82501), { statusCode: 409 })
  } finally { await runtime.dispose() }
 })
 

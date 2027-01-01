@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "Payé. Merci.",
   "cms.rent_page_saved": "Votre moyen de paiement est enregistré. Les prochains loyers sont débités à leur échéance.",
   "cms.rent_page_expired": "Ce lien a expiré. Demandez-en un nouveau à votre hôte.",
-  "cms.rent_page_then_monthly": "Puis {amount} par mois à partir du {date}.",
+  "cms.rent_page_then_next": "Puis {amount} le {date}, et les loyers suivants à leur échéance.",
   "cms.rent_page_pay": "Payer {amount}",
   "cms.rent_page_unavailable": "Impossible de charger cette demande de paiement. Actualisez la page.",
   "cms.deposit_never_owed_back": "Dépôt non remboursable",

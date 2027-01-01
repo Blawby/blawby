@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "已支付，谢谢。",
   "cms.rent_page_saved": "付款方式已保存，后续租金将在到期日扣款。",
   "cms.rent_page_expired": "此链接已过期，请向房东索取新链接。",
-  "cms.rent_page_then_monthly": "之后从{date}起每月 {amount}。",
+  "cms.rent_page_then_next": "之后于{date}收取 {amount}，后续租金到期时收取。",
   "cms.rent_page_pay": "支付 {amount}",
   "cms.rent_page_unavailable": "无法加载此付款请求，请刷新页面。",
   "cms.deposit_never_owed_back": "不可退还押金",

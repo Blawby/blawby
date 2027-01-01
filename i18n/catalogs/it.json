@@ -1290,7 +1290,7 @@
   "cms.rent_page_paid": "Pagato. Grazie.",
   "cms.rent_page_saved": "Il metodo di pagamento è salvato. I prossimi affitti vengono addebitati alla scadenza.",
   "cms.rent_page_expired": "Questo link è scaduto. Chiedine uno nuovo al tuo host.",
-  "cms.rent_page_then_monthly": "Poi {amount} al mese dal {date}.",
+  "cms.rent_page_then_next": "Poi {amount} il {date} e gli affitti successivi alla scadenza.",
   "cms.rent_page_pay": "Paga {amount}",
   "cms.rent_page_unavailable": "Impossibile caricare la richiesta di pagamento. Ricarica la pagina.",
   "cms.deposit_never_owed_back": "Deposito non rimborsabile",

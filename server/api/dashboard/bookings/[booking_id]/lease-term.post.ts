@@ -24,5 +24,5 @@ export default defineHandler(async event => {
     return jsonResponse({ to: childAddress(renewal, 'rent', { lease_end_date: endDate, next_check_in_date, next_check_out_date }) })
   }
   const stay = await finishLease(env, access, bookingId, body, applicationLocale(event))
-  return jsonResponse({ to: body.operation === 'renew' ? childAddress(bookingEditorPath(organization.slug, stay.id), 'agreement/prepare') : childAddress(root, 'condition-reports/move_out') })
+  return jsonResponse({ to: body.operation === 'renew' ? childAddress(bookingEditorPath(organization.slug, stay.id), 'agreement/prepare', { phase: 'document', intent: 'send' }) : childAddress(root, 'condition-reports/move_out') })
 })

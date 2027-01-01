@@ -22,6 +22,9 @@ import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { bookingDay } from '~/server/domain/requests'
+import { calendarDayOffset } from '~/shared/calendar-date'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -45,6 +48,7 @@ export interface AgreementBooking {
   productKind: ProductKind
   status: string
   endsAt: string
+  moveInReport: boolean
   timezone: string
   /** The account that booked; it signs under the booking's guest name. */
   bookingUserId: string | null
@@ -111,7 +115,7 @@ function listingQuery(target: AgreementTarget): BatchQuery {
 
 function bookingQuery(target: AgreementTarget): BatchQuery {
   return {
-    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.ends_at, b.timezone, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
+    query: `SELECT c.id AS conversation_id, b.id AS booking_id, b.organization_id, b.product_id, p.kind, b.status, b.starts_at, b.ends_at, b.timezone, b.owner, b.channel, b.monthly_rate_minor, b.user_id, json_extract(c.payload_json, '$.guest.name') AS guest_name,
         (SELECT name FROM organization WHERE id = b.organization_id) AS organization_name,
         EXISTS (SELECT 1 FROM media_placements tp JOIN media_assets ta ON ta.id = tp.asset_id AND ta.organization_id = tp.organization_id AND ta.status = 'active'
                  WHERE tp.organization_id = b.organization_id AND tp.owner_type = 'product' AND tp.owner_id = b.product_id AND tp.slot = 'agreement_template' AND tp.status = 'active') AS has_template
@@ -172,11 +176,13 @@ type SignerRow = { user_id: string; name: string | null; anonymous: number; emai
 /** The batch results of `agreementQueries`, in their order. */
 export function agreementFromResults(results: { results: unknown[] }[], locale = 'en') {
   const [bookingRows, records, listing, deposit, signers] = results
-  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; ends_at: string; timezone: string; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
+  const row = bookingRows?.results[0] as { conversation_id: string; booking_id: string; organization_id: string; product_id: string; kind: ProductKind; status: string; starts_at: string; ends_at: string; timezone: string; owner: string; channel: string; monthly_rate_minor: number | null; user_id: string | null; guest_name: string | null; organization_name: string; has_template: number } | undefined
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found', data: { code: 'BOOKING_NOT_FOUND', field: 'booking_id' } })
   const booking: AgreementBooking = {
     conversationId: row.conversation_id, organizationId: row.organization_id, bookingId: row.booking_id,
     productId: row.product_id, productKind: row.kind, status: row.status, endsAt: row.ends_at, timezone: row.timezone, bookingUserId: row.user_id, guestName: row.guest_name?.trim() || null, organizationName: row.organization_name,
+    moveInReport: row.kind === 'stay' && row.status === 'confirmed' && row.owner === 'app' && row.channel === 'direct'
+      && (row.monthly_rate_minor !== null || calendarDayOffset(bookingDay(row.starts_at, row.timezone), bookingDay(row.ends_at, row.timezone)) >= LONG_TERM_STAY_NIGHTS),
   }
   return {
     booking,
@@ -361,15 +367,19 @@ function joinNames(names: string[]): string {
 
 export interface AgreementActor { userId: string; name: string }
 
+function conditionReportLink(env: CloudflareEnv, booking: AgreementBooking) {
+  return booking.moveInReport ? { condition_report_url: new URL(`/api/messages/${encodeURIComponent(booking.conversationId)}/condition-report`, platformOrigin(env)).href } : {}
+}
+
 /** A signed copy the business keeps on the booking. */
 export async function storeAgreement(env: CloudflareEnv, conversation: ConversationRow, actor: AgreementActor, file: File) {
   const { booking } = await readAgreement(env.DB, conversation)
   const pdf = await readUploadedPdf(file)
   const label = agreementLabel(booking.productKind).toLowerCase()
-  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes) } })
+  const writer = messageQueries({ conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: actor.userId, eventName: 'agreement.stored', body: `Added the signed ${label}`, payload: { sha256: await sha256(pdf.bytes), ...conditionReportLink(env, booking) } })
   await storeMessageDocument(env, conversation, actor.userId, { bytes: pdf.bytes, filename: pdf.filename, source: 'uploaded' }, writer)
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  if (booking.productKind === 'stay') {
+  if (booking.moveInReport) {
     const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
     await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, writer.id)
   }
@@ -538,9 +548,10 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   const requestId = state.request?.id ?? null
   const occurredAt = new Date().toISOString()
   const signed = { request_id: requestId, signer_key: signerKey, typed_name: typedName, sha256: fingerprint, ip: input.ip, user_agent: input.userAgent, timezone: booking.timezone }
+  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   const writer = messageQueries({
     conversationId: conversation.id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: viewer.userId, eventName: 'agreement.signed', body: `Signed the ${label}`,
-    payload: signed, occurredAt,
+    payload: { ...signed, ...(completes ? conditionReportLink(env, booking) : {}) }, occurredAt,
     dedupeKey: `agreement-signed:${requestId ?? `listing:${booking.bookingId}`}:${signerKey}`,
     // The signature is written only while its request stands: not withdrawn, and nothing sent after it.
     ...(requestId ? { guard: { sql: `NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id = c.id AND (
@@ -549,7 +560,6 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   })
   // The last signature completes the document: the signed copy is drawn now and stored with it, so it is
   // the same file every time it is opened. Signing is ordered (guests, then the business), so one signer completes it.
-  const completes = state.signers.every(signer => signer.signature !== null || signer.key === signerKey)
   try {
     if (!completes) {
       await executeBatch(env.DB, writer.queries, { operation: 'Sign agreement' })
@@ -580,7 +590,7 @@ export async function signAgreement(env: CloudflareEnv, conversation: Conversati
   }
   if (!await findMessageByDedupeKey(env.DB, writer.dedupeKey)) throw new HTTPError({ statusCode: 409, message: `The ${label} changed. Open it again to read and sign the current one.`, data: { code: 'AGREEMENT_CHANGED', field: 'document_id' } })
   await publishConversationEvent(env, env.DB, { conversationId: conversation.id, type: 'MESSAGE_CREATE' })
-  if (completes && booking.productKind === 'stay') {
+  if (completes && booking.moveInReport) {
     const { inviteTenantsToConditionReport } = await import('~/server/domain/condition-report-invitations')
     await inviteTenantsToConditionReport(env, booking.organizationId, booking.bookingId, agreement.document_id)
   }

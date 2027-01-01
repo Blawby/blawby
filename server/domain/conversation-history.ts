@@ -252,6 +252,11 @@ function presentEntries(
     const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
     if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
     if (payload.links) projected.links = payload.links as MessageLink[]
+    if (guestViewer && typeof payload.condition_report_url === 'string') {
+      const link = { label: platformText(locale, 'cms.condition_move_in'), url: payload.condition_report_url }
+      projected.body = [projected.body, `${link.label}:\n${link.url}`].filter(Boolean).join('\n\n')
+      projected.links = [...projected.links ?? [], link]
+    }
     if (readers && mine) projected.receipt = teamReceipt(message.sequence, userId, readers, locale)
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null

@@ -16,7 +16,7 @@ type Tenant = { key: string; name: string }
 type ReportRow = { id: string; booking_id: string; kind: ConditionKind; status: 'draft' | 'submitted'; version: number; submitted_at: string | null; submitted_by: string | null; tenant_keys: string; acknowledgements: string; rooms: string }
 type ItemRow = { id: string; report_id: string; room: string; item: string; name: string | null; rating: ConditionRating | null; note: string | null; cost_minor: number | null; photo_ids: string }
 type PhotoRow = Parameters<typeof mediaLinks>[1] & { slot: string }
-type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null }
+type ReportBooking = { organization_id: string; booking_id: string; product_id: string; currency: string; conversation_id: string; guest_name: string | null; guest_email: string | null; bedrooms: number | null; bathrooms: number | null }
 
 export const missingReport = () => new HTTPError({ statusCode: 404, message: 'Condition report not found' })
 const refuse = (message: string, field: string, statusCode = 422): never => {
@@ -28,9 +28,11 @@ export function conditionReportQueries(target: AgreementTarget, withAgreement = 
   const params = [...target.organization.params, ...target.booking.params]
   return [{
     query: `SELECT b.organization_id, b.id AS booking_id, b.product_id, b.currency, c.id AS conversation_id,
-        json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.guest.email') AS guest_email
+        json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.guest.email') AS guest_email,
+        h.bedrooms, h.bathrooms
       FROM (SELECT organization_id, id AS booking_id, id, product_id, currency, status, product_session_id, owner, channel, starts_at, ends_at, monthly_rate_minor, lease_end_confirmed_at FROM bookings WHERE ${scope}) b
       JOIN conversations c ON c.organization_id = b.organization_id AND c.booking_id = b.id AND c.kind = 'booking'
+      JOIN product_stay_configs h ON h.organization_id=b.organization_id AND h.product_id=b.product_id
       WHERE b.owner = 'app' AND b.channel = 'direct' AND b.status = 'confirmed' AND b.product_session_id IS NULL
         AND (b.lease_end_confirmed_at IS NOT NULL OR b.monthly_rate_minor IS NOT NULL OR julianday(substr(b.ends_at,1,10))-julianday(substr(b.starts_at,1,10)) >= ${LONG_TERM_STAY_NIGHTS})`, params,
   }, {
@@ -68,7 +70,18 @@ export function conditionReportFromRows(rows: D1Result[]) {
   const assets = photos!.results as PhotoRow[]
   const assetIds = new Set(assets.map(photo => photo.id))
   if (result.some(report => report.items.some(item => item.photo_ids.some(id => !assetIds.has(id))))) throw new Error('A condition report photo is missing')
-  return { booking, tenants, rooms: rooms!.results as ConditionRoom[], reports: result, photos: assets }
+  const spaces = rooms!.results as ConditionRoom[]
+  // Setup saves the counts before a host names spaces in the photo tour. Both
+  // describe the same home, so only fill positions the tour hasn't named.
+  const baths = booking.bathrooms ?? 0
+  const counts = { bedroom: booking.bedrooms ?? 0, full_bathroom: Math.floor(baths), half_bathroom: baths % 1 ? 1 : 0 } as const
+  for (const [type, count] of Object.entries(counts) as Array<[keyof typeof counts, number]>) {
+    const authored = spaces.filter(room => room.type === type)
+    if (authored.length >= count) continue
+    for (const room of authored) room.count = count
+    for (let number = authored.length + 1; number <= count; number++) spaces.push({ id: `count:${type}:${number}`, type, number, count })
+  }
+  return { booking, tenants, rooms: spaces, reports: result, photos: assets }
 }
 
 export type ConditionRead = ReturnType<typeof conditionReportFromRows>

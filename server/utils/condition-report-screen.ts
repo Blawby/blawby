@@ -74,7 +74,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
       const available = conditionRooms(read, kind)
       if (!available.length) return { ...page, title: labels.spaces, lead: t('condition_add_home_rooms'), rows: [{ id: 'home', label: t('condition_rooms'), to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(read.booking.product_id)}` }] }
       return { ...form(labels.spaces, [{ key: 'rooms', kind: 'tags', choice_style: 'chips', label: labels.spaces, hide_label: true, value: '',
-        values: (draft.rooms.length ? draft.rooms : available).map(room => room.id), choices: available.map(room => ({ value: room.id, label: roomLabel(room) })), min_items: 1 }], 'confirm_spaces', address('items'), address('tenants')), lead: progress(2) }
+        values: (draft.rooms.length ? draft.rooms : moveIn?.rooms ?? available).map(room => room.id), choices: available.map(room => ({ value: room.id, label: roomLabel(room) })), min_items: 1 }], 'confirm_spaces', address('items'), address('tenants')), lead: progress(2) }
     }
     if (!canReview) throw missingReport()
     if (step === 'item') {

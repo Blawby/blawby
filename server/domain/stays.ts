@@ -3608,8 +3608,16 @@ async function prepareStayEdit(db: DbClient, env: StayMutationEnv, inputAccess: 
   const dueDay = leaseTerms ? rentDueDay(input.rent_due_day) : settings.rent_due_day
   const enteredSchedule = input.rent_full_installments === undefined ? settings.rent_schedule
     : input.rent_full_installments === false ? undefined : readFullRentSchedule(input)
-  const stoppedOn = endLease && enteredSchedule?.last_due_on === null && isStayDate(input.check_out_date) ? addLocalDays(input.check_out_date, -1) : settings.rent_schedule?.stopped_on
-  const rentSchedule = enteredSchedule && stoppedOn ? { ...enteredSchedule, stopped_on: stoppedOn } : enteredSchedule
+  const endDate = endLease && isStayDate(input.check_out_date) ? input.check_out_date : undefined
+  const stoppedOn = endDate && enteredSchedule?.last_due_on === null ? addLocalDays(endDate, -1) : settings.rent_schedule?.stopped_on
+  let rentSchedule = enteredSchedule && stoppedOn ? { ...enteredSchedule, stopped_on: stoppedOn } : enteredSchedule
+  if (endDate && endDate !== current.check_out_date && rentSchedule?.last_due_on && dueDay !== undefined && current.monthly_rate_minor !== null) {
+    const periods = contractualRentPeriods({ ...current, check_out_date: endDate, monthly_rate_minor: current.monthly_rate_minor }, dueDay,
+      { ...rentSchedule, last_due_on: null }, endDate)
+    const lastDue = periods?.at(-1)?.due_on
+    if (!lastDue) fail(422, 'INVALID_STAY_FIELD', 'Choose a lease end date after its first rent payment is due.', 'check_out_date')
+    rentSchedule = { ...rentSchedule, last_due_on: lastDue }
+  }
   if (rentSchedule && dueDay === undefined) fail(422, 'INVALID_STAY_FIELD', 'Enter the monthly rent due day.', 'rent_due_day')
   if (rentSchedule && currentRow!.installments_json !== null) fail(409, 'INVALID_STAY_FIELD', 'This stay already has a payment plan from checkout.', 'rent_first_due_on')
   const contract = rentSchedule && dueDay !== undefined ? { day: dueDay, schedule: rentSchedule } : undefined

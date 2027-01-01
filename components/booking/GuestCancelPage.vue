@@ -40,6 +40,7 @@
             <p v-if="!cancellable" class="mt-6 text-sm text-default">{{ t('booking_policy.cancel_closed', { window: noticeDuration(visit.advance_notice_minutes!, locale) }) }}</p>
             <p v-else-if="visit.paid && visit.deposit_kept" class="mt-4 text-sm text-default">{{ t('booking_policy.cancel_deposit_kept', { amount: formatMinorAmount(visit.paid.amount, visit.paid.currency, locale) }) }}</p>
             <p v-else-if="visit.paid && visit.paid.amount > 0" class="mt-4 text-sm text-default">{{ t(visit.refund_on_cancel ? 'booking_policy.cancel_refund' : 'booking_policy.cancel_no_refund', { amount: formatMinorAmount(visit.paid.amount, visit.paid.currency, locale), window: noticeDuration(freeCancellationNoticeMinutes(visit.advance_notice_minutes), locale) }) }}</p>
+            <p v-if="cancellable && visit.voucher && (visit.voucher.returns_on_cancel || !visit.paid)" class="mt-4 text-sm text-default">{{ visit.voucher.returns_on_cancel ? t('gift_vouchers.returns_on_cancel', { amount: formatMinorAmount(visit.voucher.amount, visit.voucher.currency as never, locale) }) : t('booking_policy.cancel_no_refund', { window: noticeDuration(freeCancellationNoticeMinutes(visit.advance_notice_minutes), locale) }) }}</p>
           </template>
           <p v-if="cancelError" class="mt-4 text-sm text-error">{{ cancelError }}</p>
           <div class="mt-6 flex flex-col gap-3">
@@ -141,7 +142,7 @@ const refundSentence = computed(() => {
   const sentence = stayRefundSentence(value.quote, value.quote.policy, locale.value, minor => formatMinorAmount(minor, currency as never, locale.value))
   return t(`cms.${sentence.key}`, sentence.values)
 })
-const moneyRows = computed(() => bookingMoneyRows(booking.value?.paid, t, locale.value))
+const moneyRows = computed(() => bookingMoneyRows(booking.value?.paid, visit.value?.voucher, t, locale.value))
 // Where a guest goes to start over: the catalogue they booked from, or the
 // reservations page for a table. A site whose vertical presents no catalogue
 // sends them home rather than to a route that does not exist.

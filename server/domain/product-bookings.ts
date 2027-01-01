@@ -15,7 +15,7 @@ import { addLocalDays, formatTimestampWithZone } from '~/utils/timezone'
 import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingPolicy, formatBookingPolicySummary, type BookingPolicy } from '~/server/utils/booking-policy-summary'
 import { collectsTax } from '~/server/domain/payments/tax'
-import { quoteVoucherSpend, redeemVoucherQueries, voucherCardAmount, voucherCodeHash, voucherSpendAmount, voucherUnavailable, voucherWriteRefused } from '~/server/domain/gift-vouchers'
+import { quoteVoucherSpend, redeemVoucherQueries, requireCardRemainder, voucherCardAmount, voucherCodeHash, voucherSpendAmount, voucherUnavailable, voucherWriteRefused } from '~/server/domain/gift-vouchers'
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
@@ -275,6 +275,7 @@ export async function quoteVoucherCheckout(env: CloudflareEnv, organizationId: s
       : quoteVoucherSpend(env.DB, { ...scope, due_now: quote.total_minor, amount_per_unit: quote.total_minor }).then(spend => ({ spend, due: quote.total_minor })),
     collectsTax(env.DB, env, organizationId),
   ])
+  requireCardRemainder(voucherCardAmount(due, spend, null), quote.currency)
   return { currency: quote.currency, due_minor: due, voucher_minor: voucherSpendAmount(spend), card_minor: voucherCardAmount(due, spend, null), tax_at_checkout: taxed }
 }
 
@@ -571,6 +572,7 @@ async function createBookingFrom(event: H3Event, env: CloudflareEnv, context: Bo
     organization_id: organizationId, code_hash: codeHash, product_id: product.id, location_id: session.location_id, currency: price.currency,
   }, policy.payment, partySize) : null
   const voucher = spend?.spend ?? null
+  if (spend) requireCardRemainder(voucherCardAmount(spend.due, spend.spend, null), price.currency)
   // A voucher that covers what is due books directly; where tax is collected, the payment page asks for the address it is calculated from first.
   const needsCheckout = requiresPayment && (!spend || voucherCardAmount(spend.due, spend.spend, null) > 0 || await collectsTax(db, env, organizationId))
   if (needsCheckout && context.financialWritesAllowed === false) {
@@ -789,6 +791,7 @@ async function createNightBooking(event: H3Event, env: CloudflareEnv, db: DbClie
     organization_id: organizationId, code_hash: codeHash, product_id: productId, location_id: quote.location_id,
     currency: quote.currency, due_now: quote.total_minor, amount_per_unit: quote.total_minor,
   }) : null
+  if (spend && quote) requireCardRemainder(voucherCardAmount(quote.total_minor, spend, null), quote.currency)
   if (policy && (body.confirmation_mode !== undefined || policy === 'review') && body.confirmation_mode !== policy) {
     stayBookingError(409, 'STAY_BOOKING_MODE_CHANGED', 'Refresh this listing to see the host’s current booking settings.', 'confirmation_mode')
   }

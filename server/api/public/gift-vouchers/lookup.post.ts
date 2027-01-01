@@ -1,5 +1,5 @@
 import { defineHandler, HTTPError } from 'nitro'
-import { readGiftVoucher, voucherCodeHash, voucherUnavailable } from '~/server/domain/gift-vouchers'
+import { readGiftVoucher, requireUnheldVoucher, voucherCodeHash, voucherUnavailable } from '~/server/domain/gift-vouchers'
 import { quoteVoucherCheckout } from '~/server/domain/product-bookings'
 import { isRecord } from '~/server/utils/type-guards'
 import { cloudflareEnv, jsonResponse, readRequiredBody } from '~/server/utils/api-response'
@@ -22,7 +22,9 @@ export default defineHandler(async event => {
     const checkout = await quoteVoucherCheckout(env, organizationId, hash, { slug, product_session_id, product_variant_id, party_size, check_in_date, check_out_date, adults, children, infants, rate })
     return jsonResponse({ checkout }, { headers: { 'cache-control': 'private, no-store' } })
   }
-  const { title, balance, currency, eligible_product_id, eligible_product_slug, eligible_product_title, eligible_product_kind, location_id, location_title, location_slug } = await readGiftVoucher(DB, organizationId, hash)
+  const voucher = await readGiftVoucher(DB, organizationId, hash)
+  requireUnheldVoucher(voucher)
+  const { title, balance, currency, eligible_product_id, eligible_product_slug, eligible_product_title, eligible_product_kind, location_id, location_title, location_slug } = voucher
   const path = eligible_product_kind === 'table' ? '/reservations'
     : eligible_product_kind && eligible_product_slug ? presentationForProduct({ kind: eligible_product_kind }).productPath(location_slug, eligible_product_slug)
       : '/'

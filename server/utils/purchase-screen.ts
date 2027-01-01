@@ -110,7 +110,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
     formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  const state = paid ? purchaseStateLabel(paid.payment, booked.booking_id ? { refunded: 0 } : order?.gift_voucher ?? null, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
+  const state = paid ? purchaseStateLabel(paid.payment, order?.gift_voucher ?? null, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
   // A booking's payment reads as Airbnb's payout: what the business receives of it, then a card of its state and receipt, and one of the guest, when and where they stay, the confirmation code that opens the booking, and what the amount is made of.
   const booking = booked.booking_id
   const received = paid && paymentMoney(paid.payment.captured_amount ? booked.net_amount : paid.payment.amount, paid.payment.currency, locale)
@@ -171,6 +171,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     if (order.payment?.refunded_amount) add({ id: 'refunded', group: 'order', label: t('refunded'), value: `−${money(order.payment.refunded_amount)}`, value_align: 'end' })
     const details = order.shipping_details
     if (details) add({ id: 'ship-to', group: 'order', label: t('ship_to'), lines: [...shippingAddressLines(details), details.phone].filter((line): line is string => Boolean(line)) })
+    else if (order.delivery_method === 'email') add({ id: 'email-delivery', group: 'order', label: tx('gift_vouchers.email_delivery'), ...(booked.voucher_recipient_email ? { lines: [booked.voucher_recipient_email] } : {}) })
     else add({ id: 'pickup', group: 'order', label: t('pickup_at'), lines: [order.location_title, order.location_address].filter((line): line is string => Boolean(line)) })
     if (order.fulfilled_at && order.delivery_method === 'shipping') add({ id: 'tracking', group: 'order', label: order.carrier ?? '', ...(order.tracking_number ? { value: order.tracking_number } : {}), ...(order.tracking_url ? { external_url: order.tracking_url } : {}) })
     else if (!order.fulfilled_at && capabilities.can_mark_order_ready) add({ id: 'ready', group: 'order_actions', label: tx('order.mark_ready'), icon: 'i-lucide-package-check',
@@ -183,6 +184,9 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     if (canRefund && capabilities.can_cancel_order) add({ id: 'cancel', group: 'order_actions', label: tx('order.cancel'), icon: 'i-lucide-ban',
       action: { kind: 'request', label: tx('order.cancel'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel?org=${org}`, method: 'POST' }],
         confirm: { title: tx('order.cancel'), detail: tx('order.cancel_voucher_detail'), confirm_label: tx('order.cancel'), cancel_label: t('keep_it') } } })
+    if (canRefund && capabilities.can_return_voucher) add({ id: 'return_voucher', group: 'order_actions', label: tx('gift_vouchers.return_value'), icon: 'i-lucide-undo-2',
+      action: { kind: 'request', label: tx('gift_vouchers.return_value'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel?org=${org}`, method: 'POST' }],
+        confirm: { title: tx('gift_vouchers.return_value'), detail: tx('gift_vouchers.return_value_detail', { amount: money(order.gift_voucher!.paid) }), confirm_label: tx('gift_vouchers.return_value'), cancel_label: t('cancel') } } })
   }
 
   // What the payment is made of, as Airbnb's Earnings: the nights at each price, or the month of rent, tax and card surcharge it carried, then what was refunded and taken in fees, and what is left.

@@ -74,7 +74,7 @@
               <p class="mt-1 text-sm text-default">{{ appointment?.date }}</p>
               <p class="whitespace-pre-line text-sm text-default">{{ appointment?.time }}</p>
             </div>
-            <UButton v-if="offeringPath" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
+            <UButton v-if="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="leave" />
           </div>
           <div v-if="guests" class="flex items-start justify-between gap-4 border-t border-default pt-5">
             <div>
@@ -82,7 +82,7 @@
               <p class="mt-1 text-sm text-default">{{ guests }}</p>
             </div>
             <UButton v-if="offeringPath && handoff.stay && !handoff.approved_stay_path && handoff.state === 'open' && !paid && !outcome" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="changeStay('guests')" />
-            <UButton v-else-if="offeringPath && !handoff.stay" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
+            <UButton v-else-if="offeringPath && !handoff.stay" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="leave" />
           </div>
 
           <div class="border-t border-default pt-5 space-y-2">
@@ -644,13 +644,38 @@ async function complete(): Promise<true | undefined> {
   if (stale) return complete()
 }
 
+/** Lets go of what an unpaid checkout holds, its gift voucher included, before the buyer picks again. */
+async function releaseCheckout() {
+  if (checkoutState.value !== 'open' || handoff.value?.approved_stay_path) return
+  try {
+    await publicApiMutation<{ status: 'canceled' }>(`/api/public/payments/${encodeURIComponent(paymentId)}/cancel`, {
+      method: 'POST', body: { claim: claim.value },
+      validate: (result): result is { status: 'canceled' } => isRecord(result) && result.status === 'canceled',
+    })
+  } catch (cause) {
+    // It ran out while the page was open: nothing is held.
+    if (normalizeApiError(cause).code !== 'payment_expired') throw cause
+  }
+}
+
+async function leaveFor(go: () => unknown) {
+  if (working.value || completing.value) return
+  working.value = true
+  actionError.value = ''
+  try {
+    await releaseCheckout()
+    await go()
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
+  } finally {
+    working.value = false
+  }
+}
+
 async function leave() {
   const path = handoff.value?.approved_stay_path
-  if (path) {
-    await navigateTo(new URL(path, useRuntimeConfig().public.platformDomain).href, { external: true })
-  } else {
-    await navigateTo(offeringPath.value || localePath('/'))
-  }
+  if (path) await navigateTo(new URL(path, useRuntimeConfig().public.platformDomain).href, { external: true })
+  else await leaveFor(() => navigateTo(offeringPath.value || localePath(handoff.value?.order ? '/cart' : '/')))
 }
 
 function chooseAgain() {
@@ -658,26 +683,12 @@ function chooseAgain() {
 }
 
 async function changeStay(edit: 'dates' | 'guests') {
-  const value = handoff.value
-  if (working.value || completing.value || !value?.stay || !offeringPath.value) return
-  working.value = true
-  actionError.value = ''
-  try {
-    if (value.state === 'open' && outcome.value !== 'taken') {
-      await publicApiMutation<{ status: 'canceled' }>(`/api/public/payments/${encodeURIComponent(paymentId)}/cancel`, {
-        method: 'POST', body: { claim: claim.value },
-        validate: (result): result is { status: 'canceled' } => isRecord(result) && result.status === 'canceled',
-      })
-    }
-    await navigateTo({ path: offeringPath.value, query: {
-      check_in_date: value.stay.check_in_date, check_out_date: value.stay.check_out_date,
-      adults: String(value.stay.adults), children: String(value.stay.children), infants: String(value.stay.infants), stay_edit: edit,
-      ...(value.stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
-    } })
-  } catch (cause) {
-    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
-  } finally {
-    working.value = false
-  }
+  const stay = handoff.value?.stay
+  if (!stay || !offeringPath.value) return
+  await leaveFor(() => navigateTo({ path: offeringPath.value, query: {
+    check_in_date: stay.check_in_date, check_out_date: stay.check_out_date,
+    adults: String(stay.adults), children: String(stay.children), infants: String(stay.infants), stay_edit: edit,
+    ...(stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
+  } }))
 }
 </script>

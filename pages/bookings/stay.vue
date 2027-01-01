@@ -120,6 +120,7 @@ const receiptRows = computed(() => {
     { label: t('stay.nights'), value: String(nights) },
     { label: t('stay.guests'), value: String(stay.adults + stay.children) },
     { label: t('payment.paid'), value: paymentMoney(stay.paid_minor + stay.refunded_minor, stay.currency, locale.value) },
+    ...(stay.gift_voucher ? [{ label: t('gift_vouchers.paid_by_voucher'), value: paymentMoney(stay.gift_voucher.amount_minor, stay.currency, locale.value) }] : []),
     ...(stay.refunded_minor > 0 ? [{ label: t('cms.refunded'), value: paymentMoney(stay.refunded_minor, stay.currency, locale.value) }] : []),
     ...(deposit ? [{ label: t(depositLabelKey('stay')), value: [deposit.status, deposit.terms].filter(Boolean).join('\n'), wide: true }] : []),
     ...(home.location?.address ? [{ label: t('site.location.address'), value: formatPostalAddress(home.location.address), wide: true }] : []),

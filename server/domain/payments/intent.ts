@@ -1,6 +1,6 @@
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import { postalAddressText } from '~/shared/goods'
-import { reholdVoucherQueries, spendOnTax, voucherCardAmount, voucherSpendAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { reholdVoucherQueries, requireCardRemainder, spendOnTax, voucherCardAmount, voucherSpendAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { calculatePurchaseTax, orderTaxLines, orderTaxLocation, taxLocation, voucherTaxFrom } from './tax'
 import { connectedBuyerCustomer } from '~/server/utils/billing-customer'
 import type { StayInstallment } from '~/shared/stay-installments'
@@ -16,7 +16,7 @@ import { paymentsStripe, paymentsStripeKeys, validatedSurchargeBasisPoints } fro
 import { claimCheckoutReturn, originalCheckoutClaim, tokenHash } from './buyer'
 import { approvedStayBooking, type Payment } from './index'
 import { isStayPurchase, openPaymentIntent, type PaymentReview } from './checkout'
-import { orderSnapshotOf, quoteOrder, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
+import { orderSnapshotOf, quoteOrder, releaseOrderQuery, type OrderLineInput, type OrderSnapshot } from '~/server/domain/goods'
 import { PRICE_TAX_BEHAVIORS, type Price } from '~/shared/prices'
 import { checkoutHoldSql, reconcilePaymentIntent, confirmationHoldUntil, releaseApprovedStayConfirmation, settleVoucherPayment, type CheckoutHold } from './events'
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
@@ -284,17 +284,16 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
   }
 }
 
-/** The buyer goes back to change a stay only after Stripe cancels the purchase. */
-export async function cancelStayPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string): Promise<{ status: 'canceled' }> {
+/** The buyer leaves a checkout they have not paid: what it held, a gift voucher's value included, is let go once Stripe cancels the payment it opened. */
+export async function cancelCheckout(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string): Promise<{ status: 'canceled' }> {
   const { payment, stripe, intent: current, state } = await requireClaimedPayment(db, env, organizationId, paymentId, claim)
-  const snapshot = snapshotOf(payment)
-  if (snapshot.stay === null) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment is not for a stay' })
-  if (snapshot.approval) throw new HTTPError({ statusCode: 409, statusMessage: 'Manage changes from your approved stay' })
+  if (snapshotOf(payment).approval) throw new HTTPError({ statusCode: 409, statusMessage: 'Manage changes from your approved stay' })
   if (state === 'processing') throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has started processing and cannot be changed here', data: { code: 'payment_in_progress' } })
-  if (state === 'paid') throw new HTTPError({ statusCode: 409, statusMessage: 'This stay is already paid; open its booking to request a change', data: { code: 'payment_paid' } })
+  if (state === 'paid') throw new HTTPError({ statusCode: 409, statusMessage: 'This is already paid; open your booking or order to ask for a change', data: { code: 'payment_paid' } })
   if (!current) {
-    const released = state === 'open' ? await execute(db, "UPDATE payment_checkout_holds SET status='released' WHERE payment_id=? AND organization_id=? AND status='active'", [payment.id, organizationId]) : null
-    if (released?.meta.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has expired; start the booking again', data: { code: 'payment_expired' } })
+    const released = state !== 'open' ? null : payment.subject_type === 'order' ? releaseOrderQuery(payment)
+      : { query: "UPDATE payment_checkout_holds SET status='released' WHERE payment_id=? AND organization_id=? AND status='active'", params: [payment.id, organizationId] }
+    if (!released || (await execute(db, released.query, released.params ?? [])).meta.changes !== 1) throw new HTTPError({ statusCode: 409, statusMessage: 'This payment has expired; start the booking again', data: { code: 'payment_expired' } })
     return { status: 'canceled' }
   }
   if (current.livemode !== Boolean(payment.livemode) || current.currency.toUpperCase() !== payment.currency || stripeMetadataId('payment', current.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
@@ -320,8 +319,7 @@ function requireOpen(state: PaymentHandoffState, confirming: boolean) {
  * The billing address of a buyer whose voucher can pay tax. Stripe Tax
  * calculates on the whole purchase from it, once, for the voucher and a card
  * alike: the voucher pays the price and the tax with what it has, and a
- * PaymentIntent is opened only when something is left for a card. A remainder
- * Stripe cannot charge is refused by Stripe, as any card payment's is.
+ * PaymentIntent is opened only when something is left for a card.
  */
 export async function calculateVoucherPayment(db: DbClient, env: CloudflareEnv, organizationId: string, paymentId: string, claim: string, address: Parameters<typeof taxLocation>[0]) {
   const { payment, stripe, intent, state, confirming } = await requireClaimedPayment(db, env, organizationId, paymentId, claim, 'review')
@@ -336,6 +334,7 @@ export async function calculateVoucherPayment(db: DbClient, env: CloudflareEnv, 
     { stripe_account_id: connected.stripe_account_id, livemode: connected.livemode })
   const voucher = spendOnTax(held, tax)
   const amount = voucherCardAmount(due, voucher, tax)
+  requireCardRemainder(amount, payment.currency)
   try {
     await executeBatch(db, [
       ...reholdVoucherQueries(payment, voucher, tax, amount),

@@ -1,4 +1,5 @@
 import { tokenHash } from '../../server/domain/payments/buyer.ts'
+import { calculateVoucherPayment, confirmPayment } from '../../server/domain/payments/intent.ts'
 import { giftVoucherCode, listGiftVouchers } from '../../server/domain/gift-vouchers.ts'
 import { readFile } from 'node:fs/promises'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
@@ -2323,6 +2324,41 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.partialDeepStrictEqual(await getStay(db, manager, vouched.id), { total_minor: 45_000, balance_minor: 15_000 })
     await cancelStay(db, env, manager, vouched.id, { version: vouched.version, reason: 'Guest changed plans' })
     assert.equal(await balance(), 30_000)
+
+    // A voucher pays an approved stay and its tax whole: no card payment is listed for it, and the guest cancels it as any paid stay.
+    const wholeCode = await giftVoucherCode(env, 'whole-voucher')
+    await db.batch([
+      db.prepare("UPDATE order_lines SET quantity=2 WHERE id='voucher-line'"),
+      db.prepare(`INSERT INTO gift_voucher_entries(id,organization_id,kind,currency,amount,order_line_id,unit,code_hash,payment_id,created_at)
+        VALUES('whole-voucher',?,'issued','USD',40000,'voucher-line',2,?,'voucher-sale',?)`).bind(ORG, await tokenHash(wholeCode), NOW),
+    ])
+    // An hour on, the buyer may book again.
+    t.mock.timers.setTime(Date.now() + 3_600_001)
+    const wholeBalance = async () => (await listGiftVouchers(db, ORG, 'whole-voucher'))[0]!.balance
+    const asked = await submitStayRequest(cookie, { ...requestBody, idempotency_key: 'whole-by-voucher', check_in_date: date(50), check_out_date: date(52), voucher_code: wholeCode })
+    const coveredId = asked.body.booking_id as string
+    const coveredStay = async () => await (await call(`/api/account/bookings/${coveredId}`)).json() as GuestStayAccount
+    const approved = await executeGuestThreadOperation(db, { threadId: asked.body.conversation_id as string, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
+      idempotencyKey: 'approve-covered-stay', stayManager: true, version: (await coveredStay()).booking.version, env })
+    assert.equal(approved.ok, true, JSON.stringify(approved))
+    const opened = await call(`/api/account/bookings/${coveredId}/pay`, {}, cookie, 'POST', true)
+    assert.equal(opened.status, 200, await opened.clone().text())
+    const coveredUrl = new URL((await opened.json() as { pay_url: string }).pay_url)
+    const coveredPayment = { id: coveredUrl.pathname.split('/').at(-1)!, claim: coveredUrl.hash.slice(1) }
+    assert.deepEqual(await calculateVoucherPayment(db, env, ORG, coveredPayment.id, coveredPayment.claim, { country: 'US', postal_code: '98104' }), { tax: 1_000, voucher_amount: expected, subtotal: 0 })
+    assert.equal((await confirmPayment(db, env, ORG, coveredPayment.id, coveredPayment.claim, { payment_method_id: null, total: 0, voucher_amount: expected }, 'https://demo.sites.example')).status, 'succeeded')
+    assert.equal(intentCount, 1)
+    assert.equal(await wholeBalance(), 9_000)
+    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_type='booking' AND subject_id=?").bind(coveredId).first('count'), 0)
+    const settled = await coveredStay()
+    assert.partialDeepStrictEqual(settled.booking, { status: 'confirmed', payment_status: 'paid', balance_minor: 0, gift_voucher: { amount_minor: expected, tax_minor: 1_000 } })
+    assert.ok(settled.booking.available_actions.includes('cancel'))
+    const left = await call(`/api/account/bookings/${coveredId}/cancel`, { version: settled.booking.version })
+    assert.equal(left.status, 200, await left.clone().text())
+    assert.equal((await getStay(db, manager, coveredId)).status, 'cancelled')
+    assert.equal(await wholeBalance(), 40_000)
+    assert.equal((await call(`/api/account/bookings/${coveredId}/cancel`, { version: settled.booking.version })).status, 200)
+    assert.equal(await wholeBalance(), 40_000)
     await db.prepare('DELETE FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?').bind(ORG, `stay:${bookingId}:request-paid`).run()
     const withoutConfirmation = await read()
     assert.equal(withoutConfirmation.booking.status, 'confirmed')

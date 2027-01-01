@@ -4,14 +4,14 @@
  * becomes paid in the same batch that writes its conversation, takes its
  * stock and opens its fulfilment task, before Stripe captures the charge.
  */
-import { GIFT_CARD_TAX_CODE, quoteVoucherSpend, redeemVoucherQueries, returnVoucherQuery, settleVoucherQueries, spendOnTax, voucherCardAmount, voucherCodeHash, orderVoucherSql, voucherPaidSql, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
+import { GIFT_CARD_TAX_CODE, quoteVoucherSpend, redeemVoucherQueries, requireCardRemainder, returnVoucherQuery, settleVoucherQueries, spendOnTax, voucherCardAmount, voucherCodeHash, orderVoucherSql, voucherPaidSql, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { calculatePurchaseTax, orderTaxLines, orderTaxLocation, voucherTaxFrom } from '~/server/domain/payments/tax'
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
-import { selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
+import { formatMinorAmount, selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
 import { addBusinessDays, countryCodeSchema, madeToOrderQuantity, postalAddressText, rateApplies, shippingAddressLines, shippingDetailsSchema, variantTitle, type DeliveryMethod, type InventoryPolicy, type OrderVoucher, type ShippingDetails } from '~/shared/goods'
 import { localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { requireStripeCheckoutAcceptance, paymentsStripe, validatedSurchargeBasisPoints } from '~/server/utils/stripe-connect'
@@ -583,6 +583,7 @@ export async function createOrderCheckout(db: DbClient, env: CloudflareEnv, inpu
     voucher = spendOnTax(spend, voucherTax)
   }
   const amount = voucherCardAmount(total, voucher, voucherTax)
+  if (voucher) requireCardRemainder(amount, quote.currency)
   const purchase = {
     title, tax_code: null, quantity: 1, price: { unit_amount: total, currency: quote.currency, tax_behavior: behaviors.length === 1 ? behaviors[0] : 'unspecified' },
     automatic_tax: acceptance.automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: fingerprint,
@@ -765,7 +766,9 @@ export function cancelRefundedOrderQueries(payment: Pick<Payment, 'id' | 'organi
     { query: `UPDATE tasks SET status = 'cancelled', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE dedupe_key = ? AND status = 'open'
         AND EXISTS (SELECT 1 FROM orders WHERE organization_id = ? AND id = ? AND status = 'cancelled')`,
       params: [now, now, `order_fulfillment:${payment.subject_id}`, payment.organization_id, payment.subject_id] },
-    returnOrderVoucherQuery(payment, now),
+    // A fulfilled order stands, but a full refund gives back everything that paid for it.
+    returnVoucherQuery(payment.organization_id, { order_id: payment.subject_id! }, now, { query: `EXISTS (SELECT 1 FROM orders o JOIN payments p ON p.id=? AND p.captured_amount>0 AND p.refunded_amount=p.captured_amount
+      WHERE o.organization_id=? AND o.id=? AND (o.status='cancelled' OR o.fulfilled_at IS NOT NULL))`, params: scope }),
     { query: `SELECT 1 AS cancelled FROM orders o JOIN payments p ON p.id = ? AND p.captured_amount > 0 AND p.refunded_amount = p.captured_amount
         WHERE o.organization_id = ? AND o.id = ? AND o.status = 'cancelled'`, params: scope },
   ]
@@ -877,12 +880,33 @@ export function orderActionCapabilities(order: OrderRecord | null, canUpdate: bo
   const actionable = canUpdate && order !== null && fulfillmentRefusal(order) === null
   const canMarkReady = actionable && order.delivery_method === 'pickup' && order.ready_at === null
   // A card payment's full refund cancels its order; an order a voucher paid whole has no refund to send, so it is cancelled itself.
-  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady, can_cancel_order: actionable && order.payment?.amount === 0 }
+  return { can_mark_order_ready: canMarkReady, can_fulfill_order: actionable && !canMarkReady, can_cancel_order: actionable && order.payment?.amount === 0,
+    // Once it has shipped or been collected the order stands, and only what the voucher paid goes back, as a card's refund would.
+    can_return_voucher: canUpdate && order !== null && voucherReturnable(order) }
 }
 
-/** Cancels an unfulfilled order its voucher paid whole: the stock comes back and the voucher gets its value back. */
-export async function cancelVoucherOrder(db: DbClient, env: CloudflareEnv, input: { organizationId: string; orderId: string }): Promise<OrderRecord> {
+const voucherReturnable = (order: OrderRecord) => order.status === 'paid' && order.fulfilled_at !== null && order.payment?.amount === 0 && order.gift_voucher !== null && order.gift_voucher.refunded === 0
+
+/** Gives an order's voucher back what it paid: an unfulfilled order is cancelled and its stock comes back, a fulfilled one stands. */
+export async function cancelVoucherOrder(db: DbClient, env: CloudflareEnv, input: { organizationId: string; orderId: string; actorId: string }): Promise<OrderRecord> {
   const order = await readOrder(db, input.organizationId, { orderId: input.orderId })
+  if (order?.status === 'cancelled') fail(409, 'ORDER_CANCELLED', 'This order is already cancelled')
+  if (order?.fulfilled_at && order.gift_voucher?.refunded) fail(409, 'GIFT_VOUCHER_RETURNED', 'The gift voucher already has its value back')
+  if (order && voucherReturnable(order)) {
+    if (!order.conversation_id) throw new Error('Paid order has no conversation')
+    const now = new Date().toISOString()
+    const message = messageQueries({
+      conversationId: order.conversation_id, authorKind: 'member', authorUserId: input.actorId, channel: 'web',
+      body: `${formatMinorAmount(order.gift_voucher!.paid, order.currency as never, 'en')} for order #${order.number} was returned to your gift voucher.`,
+      eventName: MEMBER_REPLY_EVENT, dedupeKey: `order:${order.id}:voucher-returned`, occurredAt: now, guard: { sql: 'changes() = 1', params: [] },
+    })
+    await executeBatch(db, [returnVoucherQuery(input.organizationId, { order_id: order.id }, now, {
+      query: "EXISTS (SELECT 1 FROM orders WHERE organization_id=? AND id=? AND status='paid' AND fulfilled_at IS NOT NULL)", params: [input.organizationId, order.id],
+    }), ...message.queries], { operation: 'Return fulfilled order to its voucher' })
+    const returned = await readOrder(db, input.organizationId, { orderId: order.id })
+    if (!returned?.gift_voucher?.refunded) throw new Error('The voucher return was not read back')
+    return returned
+  }
   requireFulfillableOrder(order)
   if (order.payment!.amount !== 0) fail(409, 'ORDER_PAID_BY_CARD', 'Refund this order’s payment to cancel it')
   const payment = { id: order.payment!.id, organization_id: input.organizationId, subject_id: order.id }

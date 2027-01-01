@@ -2,7 +2,7 @@ import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { voucherSpendFor } from '~/server/domain/gift-vouchers'
+import { cardRemainderTooSmall, voucherCardAmount, voucherSpendFor } from '~/server/domain/gift-vouchers'
 import { readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
@@ -33,10 +33,12 @@ export default defineHandler(async event => {
     previous = await readCheckoutAttempt(env.DB, organizationId, key)
   }
   const { currency, total_minor: due } = approved.quote
-  const voucher = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
+  const held = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
     organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
     location_id: approved.quote.location_id, currency, due_now: due, amount_per_unit: due,
   }) : null
+  // The guest still has to pay: a voucher that now leaves less than a card can be charged steps aside for the card.
+  const voucher = held && !cardRemainderTooSmall(voucherCardAmount(due, held, null), currency) ? held : null
   const checkout = await createPaymentCheckout(env.DB, env, {
     unit: 'nights', organizationId, buyerUserId, buyer: session.user, requestId: approved.conversationId,
     requestFingerprint: key, idempotencyKey: key, previous, voucher, voucherUnavailable: !voucher && Boolean(approved.voucherCodeHash), quantity: 1, following: () => [],

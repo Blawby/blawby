@@ -124,7 +124,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       calendar.value = { home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
     }).catch((error) => {
       if (calendarLoads.get(key) === loading && slug === context.value.product.slug) {
-        calendarError.value = normalizeApiError(error).message
+        calendarError.value = normalizeApiError(error, t('cms.something_went_wrong_please_try_again')).message
       }
     }).finally(() => {
       if (calendarLoads.get(key) === loading) calendarLoads.delete(key)
@@ -320,7 +320,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
   /** The guest-facing words for a refusal the server named by its code. */
   function refusal(error: unknown): string {
-    const failure = normalizeApiError(error)
+    const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
     // The refusal's detail (the rule's limit) travels beside its code.
     const data = isRecord(failure.data.data) ? failure.data.data : failure.data
     const count = typeof data.min_nights === 'number' ? data.min_nights : typeof data.max_nights === 'number' ? data.max_nights : typeof data.max_guests === 'number' ? data.max_guests : null
@@ -451,7 +451,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       // The site's own pay page; the claim rides in the fragment, which never leaves the browser.
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
-      const failure = normalizeApiError(error)
+      const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
       // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
       if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
         rate.value = 'refundable'

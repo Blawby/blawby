@@ -22,15 +22,18 @@ export function appointmentTime(input: { startsAt: string; endsAt?: string; time
   return { date, time }
 }
 
-/** What a booking's payment record says: what was paid, what was refunded and what Stripe has on its way back. */
+/** What a booking's payments say: what a gift voucher and a card paid, what was paid, what was refunded and what Stripe has on its way back. */
 export function bookingMoneyRows(paid: { captured_amount: number; refunded_amount: number; refunding_amount: number; currency: string } | null | undefined,
-  t: (key: string) => string, locale: string): Array<{ label: string; value: string }> {
-  if (!paid) return []
-  const row = (key: string, amount: number) => ({ label: t(key), value: paymentMoney(amount, paid.currency, locale) })
+  voucher: { amount: number; returned_amount: number; currency: string } | null | undefined, t: (key: string) => string, locale: string): Array<{ label: string; value: string }> {
+  const row = (key: string, amount: number, currency: string) => ({ label: t(key), value: paymentMoney(amount, currency, locale) })
   return [
-    row('payment.paid', paid.captured_amount),
-    ...(paid.refunded_amount > 0 ? [row('cms.refunded', paid.refunded_amount)] : []),
-    ...(paid.refunding_amount > 0 ? [row('cms.refund_on_its_way', paid.refunding_amount)] : []),
+    ...(voucher ? [row('gift_vouchers.paid_by_voucher', voucher.amount, voucher.currency)] : []),
+    ...(voucher?.returned_amount ? [row('gift_vouchers.returned', voucher.returned_amount, voucher.currency)] : []),
+    ...(paid ? [
+      row('payment.paid', paid.captured_amount, paid.currency),
+      ...(paid.refunded_amount > 0 ? [row('cms.refunded', paid.refunded_amount, paid.currency)] : []),
+      ...(paid.refunding_amount > 0 ? [row('cms.refund_on_its_way', paid.refunding_amount, paid.currency)] : []),
+    ] : []),
   ]
 }
 

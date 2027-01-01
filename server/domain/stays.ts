@@ -4129,7 +4129,7 @@ function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string
           ON config.organization_id = ${organization.sql} AND config.product_id = owned_stay.product_id`, params: [...owned.params, ...organization.params, ...organization.params] },
     { query: `WITH owned_stay AS (${owned.query})
         SELECT ${tableColumnsSql(paymentsTable, 'p')} FROM payments p WHERE organization_id = ${organization.sql} AND subject_type = 'booking'
-          AND subject_id IN (SELECT id FROM owned_stay) AND (captured_amount > 0 OR amount = 0) ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
+          AND subject_id IN (SELECT id FROM owned_stay) AND captured_amount > 0 ORDER BY created_at, id`, params: [...owned.params, ...organization.params] },
   ]
   return { queries, read }
 
@@ -4348,7 +4348,7 @@ export function prepareGuestStay(account: string | BatchQuery, activityId: strin
   ], [{
     query: `guest_stay AS MATERIALIZED (
       SELECT s.id, s.organization_id, s.product_id,
-           (EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND (captured_amount > 0 OR amount = 0)
+           (EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0
              AND json_extract(price_snapshot_json, '$.rent_link') IS NOT 1)
              OR json_type(s.policy_json,'$.voucher_stay')='object') AS paid_online,
            CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing

@@ -41,10 +41,12 @@ export async function loadPublicResourcePayload<T>(
   // via different validators — TS can't see across that boundary.
   if (import.meta.server && !options.validate(value)) {
     throw new ApiClientError(
-      `${options.failureMessage}: response did not match its contract`,
+      API_FAILURE,
       502,
       'INVALID_API_RESPONSE',
       null,
+      {},
+      new Error(`${options.failureMessage}: response did not match its contract`),
     )
   }
   return value as T

@@ -473,7 +473,7 @@ async function sendEmailNotification(
     /** Who a reply to this email speaks as; the address names the delivery's message. */
     replyAs?: ReplyAs
     /** Another sender's name, and the address their replies go to, when no conversation holds them. */
-    from?: { name: string; replyTo: string }
+    from?: { name: string; replyTo?: string }
     template: string
     title: string
     payload: Record<string, string>
@@ -482,6 +482,8 @@ async function sendEmailNotification(
     unsubscribeOneClickUrl?: string | null
     delivery?: ThreadDeliveryContext | null
     pendingEmailId?: string
+    /** What one email is sent under once, when no delivery receipt names it. */
+    idempotencyKey?: string
   }
 ): Promise<void> {
   // In provider mode a reserved test address is refused by sendEmail, and the
@@ -508,6 +510,7 @@ async function sendEmailNotification(
     ...(opts.from ? { fromName: opts.from.name, replyTo: opts.from.replyTo } : {}),
     html: opts.email.html, text: opts.email.text, emailPurpose: opts.email.emailPurpose,
     unsubscribeOneClickUrl: opts.unsubscribeOneClickUrl ?? null,
+    ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
   }
   let result: EmailSendResult
   if (delivery) {
@@ -2517,8 +2520,10 @@ export async function notifyGiftVoucherOrder(env: CloudflareEnv, db: DbClient, p
       code, url: url.href,
     })
     const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) })
-    const result = await sendEmail(env, { ...email, to: recipient.recipient_email, fromName: organization.name, idempotencyKey: `gift-voucher:${voucher.id}` })
-    if (result.status !== 'sent') throw new Error(`Gift voucher email delivery failed: ${result.code}`)
+    await sendEmailNotification(env, db, {
+      organizationId, organizationName: organization.name, to: recipient.recipient_email, from: { name: organization.name },
+      template: 'gift_voucher_issued', title: message.subject, payload: {}, email, idempotencyKey: `gift-voucher:${voucher.id}`,
+    })
   }
 }
 

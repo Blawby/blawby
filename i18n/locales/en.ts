@@ -37,7 +37,12 @@ export default {
     "tax_paid": "Tax paid with gift vouchers",
     "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card.",
     "tax_at_checkout": "Tax is calculated at checkout.",
-    "returned": "Returned to gift voucher"
+    "returned": "Returned to gift voucher",
+    "card_minimum": "This gift voucher leaves {remaining} to pay, which is below the smallest card payment of {minimum}. Pay by card and keep the voucher, or use another voucher.",
+    "held": "This gift voucher is held for a payment that isn't finished. Finish that payment, or use the voucher again after {time}.",
+    "return_value": "Return to gift voucher",
+    "return_value_detail": "{amount} goes back to the gift voucher. The order stays as it is.",
+    "returns_on_cancel": "{amount} goes back to your gift voucher."
   },
   "error_page": {
     "status": "Error {status}",
@@ -6238,7 +6243,6 @@ export default {
     "review_video_limit": "You can upload up to 2 videos.",
     "review_media_types": "Use JPG, PNG, WebP, MP4, or WebM files.",
     "media_upload_failed": "Could not upload media.",
-    "api_response_contract": "API response did not match its contract",
     "media_remove_failed": "Could not remove this media. Please try again.",
     "wait_media_removal": "Wait for the media removal to finish before submitting.",
     "review_submit_failed": "Could not submit your review.",

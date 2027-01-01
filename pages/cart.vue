@@ -92,7 +92,7 @@
                 <TenantButton type="button" variant="outline" :loading="checkingVoucher" :disabled="!voucherDraft.trim() || checkingVoucher" @click="applyVoucher">{{ t('gift_vouchers.apply') }}</TenantButton>
               </div>
             </UFormField>
-            <p v-if="voucherError || (voucher && !voucherPays)" role="alert" class="text-error">{{ voucherError || t('gift_vouchers.unavailable') }}</p>
+            <p v-if="voucherError || (voucher && !voucherPays)" role="alert" class="text-error">{{ voucherError || belowCardMinimum || t('gift_vouchers.unavailable') }}</p>
           </div>
         </aside>
       </div>
@@ -101,6 +101,7 @@
 </template>
 
 <script setup lang="ts">
+import { stripeMinimumCharge } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { isEmailAddress } from '~/shared/email-address'
 import { formatCalendarDate } from '~/utils/timezone'
@@ -228,10 +229,17 @@ const voucher = ref<{ code: string; details: PublicGiftVoucher } | null>(null)
 const voucherError = ref('')
 const checkingVoucher = ref(false)
 /** What the voucher pays of this order before tax: one for an amount, sold at the location the order is from. */
-const voucherPays = computed(() => {
+const voucherOffers = computed(() => {
   const details = voucher.value?.details, order = deliveryQuote.value ?? quote.value
   return details && order && details.eligible_product_id === null && details.currency === order.currency && details.location_id === order.location.id ? Math.min(details.balance, total.value) : 0
 })
+/** What it would leave for a card when that is less than a card can be charged; the voucher then pays nothing. */
+const belowCardMinimum = computed(() => {
+  const details = voucher.value?.details, left = total.value - voucherOffers.value
+  return details && voucherOffers.value && left > 0 && left < stripeMinimumCharge(details.currency)
+    ? t('gift_vouchers.card_minimum', { remaining: formatMinorAmount(left, details.currency, locale.value), minimum: formatMinorAmount(stripeMinimumCharge(details.currency), details.currency, locale.value) }) : ''
+})
+const voucherPays = computed(() => belowCardMinimum.value ? 0 : voucherOffers.value)
 async function applyVoucher() {
   const requested = voucherDraft.value.trim()
   if (!requested || checkingVoucher.value) return

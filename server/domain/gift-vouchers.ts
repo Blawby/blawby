@@ -6,6 +6,10 @@ import type { Payment } from '~/server/domain/payments'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertBookingBatchWrite } from '~/server/utils/availability'
 import { hmacHex } from '~/server/utils/reply-address'
+import { isCurrencyCode, stripeMinimumCharge } from '~/shared/currencies'
+import { platformText } from '~/shared/platform-locales'
+import { formatMinorAmount } from '~/shared/prices'
+import { formatTimestampWithZone } from '~/utils/timezone'
 
 export interface GiftVoucher {
   id: string
@@ -28,6 +32,9 @@ export interface GiftVoucher {
   /** 1 while the buyer's dispute of the sale is open: nothing can be spent until it closes. */
   disputed: number
   created_at: string
+  /** When the first open payment holding some of its value lets it go; null when none does. Read by code only. */
+  held_until?: string | null
+  location_timezone: string
 }
 
 export interface VoucherSpend {
@@ -72,6 +79,27 @@ export const orderVoucherSql = (order: string) => `(SELECT json_object('paid', -
 
 export function voucherUnavailable(): never {
   throw new HTTPError({ statusCode: 409, message: 'This gift voucher has no available value for this purchase.', data: { code: 'GIFT_VOUCHER_UNAVAILABLE', field: 'voucher_code' } })
+}
+
+/** Whether a voucher leaves a card less than Stripe charges in this currency. */
+export function cardRemainderTooSmall(card: number, currency: string): boolean {
+  if (!isCurrencyCode(currency)) throw new Error('Gift voucher has an unsupported currency')
+  return card > 0 && card < stripeMinimumCharge(currency)
+}
+
+/** Refuses, before anything is written, a voucher that leaves a card less than Stripe charges. */
+export function requireCardRemainder(card: number, currency: string): void {
+  if (!cardRemainderTooSmall(card, currency)) return
+  const money = (amount: number) => formatMinorAmount(amount, currency, 'en')
+  throw new HTTPError({ statusCode: 409, message: platformText('en', 'gift_vouchers.card_minimum', { remaining: money(card), minimum: money(stripeMinimumCharge(currency as never)) }),
+    data: { code: 'GIFT_VOUCHER_REMAINDER_TOO_SMALL', field: 'voucher_code' } })
+}
+
+/** A voucher an open payment holds all of says so, and when it can be used again. */
+export function requireUnheldVoucher(voucher: Pick<GiftVoucher, 'balance' | 'held_until' | 'location_timezone'>): void {
+  if (voucher.balance > 0 || !voucher.held_until) return
+  const time = formatTimestampWithZone(voucher.held_until, 'en', voucher.location_timezone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  throw new HTTPError({ statusCode: 409, message: platformText('en', 'gift_vouchers.held', { time }), data: { code: 'GIFT_VOUCHER_HELD', field: 'voucher_code' } })
 }
 
 export function voucherWriteRefused(error: unknown): boolean {
@@ -144,14 +172,23 @@ const source = `FROM gift_voucher_entries v
   JOIN orders o ON o.id=l.order_id AND o.organization_id=v.organization_id
   JOIN payments p ON p.id=v.payment_id AND p.organization_id=v.organization_id AND p.subject_type='order' AND p.subject_id=o.id`
 
+/** When the first open payment holding some of voucher `v` lets it go. */
+const HELD_UNTIL_SQL = `(SELECT MIN(held_until) FROM (
+  SELECT h.expires_at AS held_until FROM gift_voucher_entries e JOIN payment_checkout_holds h ON h.organization_id=e.organization_id AND h.payment_id=e.payment_id AND h.status='active'
+    WHERE e.organization_id=v.organization_id AND e.voucher_id=v.id AND COALESCE(e.booking_id,e.order_id) IS NULL
+  UNION ALL SELECT held.checkout_expires_at FROM gift_voucher_entries e JOIN payments held ON held.organization_id=e.organization_id AND held.id=e.payment_id AND held.subject_type='order'
+    JOIN orders pending ON pending.organization_id=held.organization_id AND pending.id=held.subject_id AND pending.status='pending'
+    WHERE e.organization_id=v.organization_id AND e.voucher_id=v.id AND COALESCE(e.booking_id,e.order_id) IS NULL
+) WHERE held_until>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`
+
 export function giftVouchersQuery(organization: string | BatchQuery, filter?: { id: string } | { code_hash: string } | { order_id: string }): BatchQuery {
   const scope = bound(organization)
   const where = filter ? 'id' in filter ? 'AND v.id=?' : 'code_hash' in filter ? 'AND v.code_hash=?' : 'AND o.id=?' : ''
   return {
-    query: `SELECT v.id, o.id AS order_id, o.number AS order_number, l.title, o.location_id, place.title AS location_title, place.slug AS location_slug,
+    query: `SELECT v.id, o.id AS order_id, o.number AS order_number, l.title, o.location_id, place.title AS location_title, place.slug AS location_slug, place.timezone AS location_timezone,
       v.eligible_product_id, target.slug AS eligible_product_slug, target.kind AS eligible_product_kind, target.name AS eligible_product_title,
       v.currency, v.amount, ${balanceSql(Boolean(filter && 'code_hash' in filter))} AS balance,
-      -${voucherChangesSql('v', false)} AS redeemed, ${refundedSql(false, 'NULL')} AS refunded, ${OPEN_DISPUTE_SQL} AS disputed, v.created_at
+      -${voucherChangesSql('v', false)} AS redeemed, ${refundedSql(false, 'NULL')} AS refunded, ${OPEN_DISPUTE_SQL} AS disputed, v.created_at${filter && 'code_hash' in filter ? `, ${HELD_UNTIL_SQL} AS held_until` : ''}
       ${source}
       JOIN business_locations place ON place.organization_id=o.organization_id AND place.id=o.location_id
       LEFT JOIN products target ON target.organization_id=v.organization_id AND target.id=v.eligible_product_id
@@ -181,10 +218,17 @@ interface VoucherPurchase {
   currency: string; due_now: number; amount_per_unit: number
 }
 
+function voucherForCode(db: DbClient, input: VoucherPurchase) {
+  const read = giftVouchersQuery(input.organization_id, { code_hash: input.code_hash })
+  return queryFirst<GiftVoucher>(db, read.query, read.params)
+}
+
 /** What a voucher pays toward a purchase, or null when it has nothing to spend on it. */
 export async function voucherSpendFor(db: DbClient, input: VoucherPurchase): Promise<VoucherSpend | null> {
-  const read = giftVouchersQuery(input.organization_id, { code_hash: input.code_hash })
-  const voucher = await queryFirst<GiftVoucher>(db, read.query, read.params)
+  return spendOf(await voucherForCode(db, input), input)
+}
+
+function spendOf(voucher: GiftVoucher | null | undefined, input: VoucherPurchase): VoucherSpend | null {
   if (!voucher || voucher.balance <= 0 || voucher.currency !== input.currency || voucher.location_id !== input.location_id || input.due_now <= 0) return null
   const fixed = voucher.eligible_product_id !== null
   if (fixed && voucher.eligible_product_id !== input.product_id) return null
@@ -195,7 +239,11 @@ export async function voucherSpendFor(db: DbClient, input: VoucherPurchase): Pro
 }
 
 export async function quoteVoucherSpend(db: DbClient, input: VoucherPurchase): Promise<VoucherSpend> {
-  return await voucherSpendFor(db, input) ?? voucherUnavailable()
+  const voucher = await voucherForCode(db, input)
+  const spend = spendOf(voucher, input)
+  if (spend) return spend
+  if (voucher) requireUnheldVoucher(voucher)
+  return voucherUnavailable()
 }
 
 /** Spends a voucher on a saved booking, or holds it for an open checkout. */

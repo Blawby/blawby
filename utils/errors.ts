@@ -1,18 +1,21 @@
-export function getErrorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object') {
-    const data = (error as Record<string, unknown>).data
-    if (data && typeof data === 'object') {
-      const dataError = (data as Record<string, unknown>).error
-      if (typeof dataError === 'string' && dataError) return dataError
-      const dataMessage = (data as Record<string, unknown>).message
-      if (typeof dataMessage === 'string' && dataMessage) return dataMessage
-    }
-    const errorMessage = (error as Record<string, unknown>).message
-    if (typeof errorMessage === 'string' && errorMessage) return errorMessage
-  }
-  return fallback
+/** What the server said of a refused request, in the sentence it wrote for the reader; null when it wrote none. */
+export function serverErrorMessage(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null
+  const { error, message, statusMessage } = data as Record<string, unknown>
+  const nested = error && typeof error === 'object' ? (error as Record<string, unknown>).message : null
+  return [nested, error, message, statusMessage].find((text): text is string => typeof text === 'string' && text !== '') ?? null
 }
 
+/** A failed request's own text names its method, address and status: for a log, never for the reader. */
+export const isRequestError = (error: unknown): boolean => error instanceof Error && (error.name === 'FetchError' || error.name === 'ApiClientError')
+
+export function getErrorMessage(error: unknown, fallback: string): string {
+  if (!error || typeof error !== 'object') return fallback
+  const said = serverErrorMessage((error as Record<string, unknown>).data)
+  if (said !== null) return said
+  const message = (error as Record<string, unknown>).message
+  return !isRequestError(error) && typeof message === 'string' && message ? message : fallback
+}
 
 /**
  * Whether the thing being edited is absent, as opposed to a request that

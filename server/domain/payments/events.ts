@@ -429,8 +429,10 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  if (!hold.product_id || !isRecord(snapshot.policy)) throw new Error('Booking payment has no offering or frozen policy')
  const approval = approvedStayBooking(snapshot)
  const bookingId = approval?.bookingId ?? crypto.randomUUID()
- const policy=JSON.stringify(snapshot.policy)
  const voucher = snapshot.voucher as VoucherSpend | undefined
+ // With no card payment to read them from, a stay keeps the nightly prices its cancellation is worked out on.
+ const voucherStay = payment.amount === 0 && isStayPurchase(snapshot.stay) ? { nightly: snapshot.stay.nightly, total_minor: snapshot.stay.total_minor } : null
+ const policy=JSON.stringify(voucherStay ? { ...snapshot.policy, voucher_stay: voucherStay } : snapshot.policy)
  // What the payment and the voucher paid of the price: a voucher that covered it whole left the card only tax.
  const paid = payment.amount + (voucher ? voucherSpendAmount(voucher) : 0) - ((snapshot.voucher_tax as VoucherTax | undefined)?.tax ?? 0)
  const activeCheckout = { query: "EXISTS (SELECT 1 FROM payment_checkout_holds WHERE id=? AND organization_id=? AND status='active')",
@@ -475,9 +477,9 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
   if (approval) {
    if (!hold.conversation_id || hold.buyer_user_id !== buyerUserId || !hold.location_id || !hold.booking_ends_at) throw new Error('Approved stay payment has no guest conversation')
    claim = [
-    { query: `UPDATE bookings SET status='confirmed', version=version+1, updated_at=? WHERE id=? AND organization_id=?
+    { query: `UPDATE bookings SET status='confirmed', policy_json=CASE WHEN ? IS NULL THEN policy_json ELSE json_set(policy_json,'$.voucher_stay',json(?)) END, version=version+1, updated_at=? WHERE id=? AND organization_id=?
        AND status='pending' AND version=? AND ${activeCheckout.query}`,
-      params: [now, bookingId, payment.organization_id, approval.version, ...activeCheckout.params],
+      params: [voucherStay && JSON.stringify(voucherStay), voucherStay && JSON.stringify(voucherStay), now, bookingId, payment.organization_id, approval.version, ...activeCheckout.params],
       event: checkoutStayChangedEvent({ organizationId: hold.organization_id, stayId: bookingId, productId: hold.product_id,
         locationId: hold.location_id, version: approval.version + 1, range: null, endsAt: hold.booking_ends_at }) },
     organizationEventQuery({ organizationId: payment.organization_id, locationId: hold.location_id, actorId: null, eventType: 'stay.updated',
@@ -501,9 +503,12 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
    { query: "UPDATE payment_checkout_holds SET status='converted', converted_booking_id=? WHERE id=? AND organization_id=? AND status='active'",
      params: [bookingId, hold.id, payment.organization_id] },
    assertWrite({ query: 'changes() = 1', params: [] }),
-   { query: 'UPDATE payments SET subject_id=?, updated_at=? WHERE id=? AND organization_id=? AND subject_id IS NULL',
+   // A booking's payments are its card payments. One a voucher paid whole has none: its voucher entry says what was paid,
+   // and this checkout stays on the hold that became the booking.
+   ...(payment.amount === 0 ? [] : [{ query: 'UPDATE payments SET subject_id=?, updated_at=? WHERE id=? AND organization_id=? AND subject_id IS NULL',
      params: [bookingId, now, payment.id, payment.organization_id] },
-   assertWrite({ query: `changes()=1 AND EXISTS (SELECT 1 FROM conversations WHERE organization_id=? AND booking_id=? AND kind='booking'
+   assertWrite({ query: 'changes()=1', params: [] })]),
+   assertWrite({ query: `EXISTS (SELECT 1 FROM conversations WHERE organization_id=? AND booking_id=? AND kind='booking'
      AND (? IS NULL OR id=?))`, params: [payment.organization_id, bookingId, hold.conversation_id, hold.conversation_id] }),
    ...(voucher ? settleVoucherQueries(payment, { booking_id: bookingId }, voucher) : []),
    ...owed,

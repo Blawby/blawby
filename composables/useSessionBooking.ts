@@ -428,7 +428,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
       checkoutRequestKey.value = null
       checkoutFingerprint = null
     } catch (error) {
-      const failure = normalizeApiError(error)
+      const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') {
         checkoutRequestKey.value = null
         checkoutFingerprint = null

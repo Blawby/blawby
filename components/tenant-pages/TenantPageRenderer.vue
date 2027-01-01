@@ -15,18 +15,22 @@
       a picture hero the shield cuts the picture. Any other run of blocks is not
       wrapped, and a divider outside a hero section is a plain break.
     -->
-    <HeroSection v-for="group in blockGroups" :key="group.key" :section="group.heroSection">
-    <section v-for="block in group.blocks" :key="block.id" :id="block.source_block_id ?? block.id" :data-block-type="block.type" :data-parity-section="presentationOf(block) ? undefined : sectionKey(block)"
+    <DefinePageBlock v-slot="{ block, heroSection, embedded, $slots: blockSlots }">
+    <section :id="block.source_block_id ?? block.id" :data-block-type="block.type" :data-parity-section="presentationOf(block) ? undefined : sectionKey(block)"
       class="tenant-page-block scroll-mt-20"
       :class="[!presentationOf(block) ? 'tenant-container' : undefined, bandOf(block), drawsBackground(block) ? 'relative isolate' : undefined]"
-      :aria-hidden="group.heroSection && block.type === 'divider' ? 'true' : undefined"
+      :aria-hidden="heroSection && block.type === 'divider' ? 'true' : undefined"
     >
       <TenantBlockBackground v-if="drawsBackground(block)" :block="block" />
       <!--
         A registered block component draws the block; otherwise the
         markup below is the presentation. See utils/tenant-page-presentation.ts.
       -->
-      <component :is="presentationOf(block)" v-if="presentationOf(block)" :block="block" :page="page" />
+      <component :is="presentationOf(block)" v-if="presentationOf(block)" :block="block" :page="page"
+        v-bind="embedded && (block.type === 'faq' || block.type === 'testimonial_grid') ? { embedded: true } : {}"
+      >
+        <template v-if="blockSlots.mediaAfter" #media-after><component :is="blockSlots.mediaAfter" /></template>
+      </component>
       <TenantPageRichTextBlock v-else-if="block.type === 'heading' || block.type === 'markdown'" :block="block" />
 
       <template v-else-if="block.type === 'image'">
@@ -75,7 +79,7 @@
       </template>
 
       <template v-else-if="block.type === 'divider'">
-        <hr v-if="!group.heroSection" class="my-12 border-default">
+        <hr v-if="!heroSection" class="my-12 border-default">
       </template>
 
       <template v-else-if="block.type === 'cta' || block.type === 'contact_cta' || block.type === 'booking_cta'">
@@ -136,6 +140,16 @@
       </template>
 
     </section>
+    </DefinePageBlock>
+
+    <HeroSection v-for="group in blockGroups" :key="group.key" :section="group.heroSection">
+      <PageBlock v-for="block in group.blocks" :key="block.id" :block="block" :hero-section="group.heroSection">
+        <template v-if="tabGroups.has(block.id)" #mediaAfter>
+          <TenantPageBlockTabs :blocks="tabGroups.get(block.id)!" :label="text(block.data.title) || page.title">
+            <template #default="{ block: panel }"><PageBlock :block="panel" :embedded="true" /></template>
+          </TenantPageBlockTabs>
+        </template>
+      </PageBlock>
     </HeroSection>
   </article>
 </template>
@@ -143,7 +157,7 @@
 <script setup lang="ts">
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'
 import type { TenantPageBlock, TenantPageHowToStep } from '~/utils/tenant-page-blocks'
-import { h, type Component, type FunctionalComponent } from 'vue'
+import { h, type Component, type FunctionalComponent, type PropType } from 'vue'
 import type { SiteSurface } from '~/utils/site-routing'
 import { drawsOwnBackground, tenantPageBlockPresentation } from '~/utils/tenant-page-presentation'
 
@@ -162,11 +176,19 @@ import { isInternalRoute, siteHref } from '~/shared/site-link'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
 import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
-import { usePreferredReducedMotion } from '@vueuse/core'
+import { createReusableTemplate, usePreferredReducedMotion } from '@vueuse/core'
+import TenantPageBlockTabs from './TenantPageBlockTabs.vue'
 
 const props = defineProps<{ page: PublicTenantPage }>()
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()
+const [DefinePageBlock, PageBlock] = createReusableTemplate<{
+  block: TenantPageBlock
+  heroSection?: boolean
+  embedded?: boolean
+}, { mediaAfter: undefined }>({
+  props: { block: Object as PropType<TenantPageBlock>, heroSection: Boolean, embedded: Boolean },
+})
 
 const { site: resolvedSite } = useTenantOrganization().organization
 const site = computed<SiteSurface>(() => resolvedSite.slug)
@@ -187,8 +209,24 @@ const HeroSection: FunctionalComponent<{ section: boolean }> = (sectionProps, { 
   ? h('div', { class: 'tenant-shield-edge relative bg-[var(--tenant-band)]', 'data-hero-section': '' }, slots.default?.())
   : slots.default?.()
 HeroSection.props = ['section']
+// Direct children of a Wide image share its media column as tabs. Their
+// content and order are still the page's existing blocks and positions.
+const tabGroups = computed(() => {
+  const parents = new Set(props.page.blocks
+    .filter(block => !block.parent_block_id && block.type === 'media_text' && block.data.layout === 'wide_image')
+    .map(block => block.id))
+  const groups = new Map<string, TenantPageBlock[]>()
+  for (const block of props.page.blocks) {
+    const parent = block.parent_block_id
+    if (!parent || !parents.has(parent)) continue
+    const siblings = groups.get(parent)
+    if (siblings) siblings.push(block)
+    else groups.set(parent, [block])
+  }
+  return groups
+})
 const blockGroups = computed(() => {
-  const blocks = props.page.blocks
+  const blocks = props.page.blocks.filter(block => !block.parent_block_id || !tabGroups.value.has(block.parent_block_id))
   const hero = site.value === 'platform' ? -1 : blocks.findIndex(block => block.type === 'hero')
   const divider = hero < 0 ? -1 : blocks.findIndex((block, index) => index > hero && block.type === 'divider')
   const closes = divider > hero && !blocks.slice(hero + 1, divider).some(block => block.type === 'hero')

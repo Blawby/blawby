@@ -30,6 +30,7 @@ export function publicCacheRevision(event: H3Event | HTTPEvent, db: DbClient, or
 }
 
 const HTML_CACHE_NAME = 'public-html'
+const HTML_CACHE_REVISION_HEADER = 'x-public-html-revision'
 const HTML_CACHE_TTL_SECONDS = 60
 const DAY_MS = 86_400_000
 /** What an ad or a shared link adds to an address. No page reads them, so its answer is the address's own. */
@@ -41,25 +42,27 @@ const LINK_PARAMETERS = new Set<string>([...ATTRIBUTION_KEYS, 'gad_source', 'gad
  * lapses, and a new day at a location, whose footer names today's hours and whose dated hours are read by UTC day.
  * A home's prices are by night, so a site with homes has no such instant to name.
  */
-export function publicHtmlEdgesQuery(organizationId: string, now: Date): BatchQuery {
+export function publicHtmlEdgesQuery(organizationId: string | { sql: string }, now: Date): BatchQuery {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const orgParams = typeof organizationId === 'string' ? [organizationId] : []
   const at = now.toISOString()
-  return { query: `WITH site AS (SELECT EXISTS (SELECT 1 FROM products WHERE organization_id = ? AND kind = 'stay') AS homes)
+  return { query: `WITH site AS (SELECT EXISTS (SELECT 1 FROM products WHERE organization_id = ${org} AND kind = 'stay') AS homes)
     SELECT homes, CASE WHEN homes THEN '[]' ELSE (SELECT json_group_array(at) FROM (
         SELECT MIN(CASE WHEN valid_from_at > ? THEN valid_from_at WHEN valid_until_at > ? THEN valid_until_at END) AS at
-          FROM prices WHERE organization_id = ? AND active = 1
+          FROM prices WHERE organization_id = ${org} AND active = 1
         UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MIN(s.starts_at) FROM product_sessions s WHERE s.product_id = c.product_id AND s.status = 'scheduled'
             AND s.starts_at > strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('+%d minutes', COALESCE(c.advance_notice_minutes, 0)))), printf('-%d minutes', COALESCE(c.advance_notice_minutes, 0)))
-          FROM product_booking_configs c WHERE c.organization_id = ?
+          FROM product_booking_configs c WHERE c.organization_id = ${org}
         UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', (SELECT MIN(s.starts_at) FROM product_sessions s WHERE s.product_id = c.product_id AND s.status = 'scheduled'
             AND s.starts_at > strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+${BOOKING_HORIZON_DAYS} days')), '-${BOOKING_HORIZON_DAYS} days')
-          FROM product_booking_configs c WHERE c.organization_id = ?
-        UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', periodEnd, 'unixepoch') FROM subscription WHERE referenceId = ? AND periodEnd > unixepoch(?)
+          FROM product_booking_configs c WHERE c.organization_id = ${org}
+        UNION ALL SELECT strftime('%Y-%m-%dT%H:%M:%fZ', periodEnd, 'unixepoch') FROM subscription WHERE referenceId = ${org} AND periodEnd > unixepoch(?)
       ) WHERE at IS NOT NULL) END AS instants,
       (SELECT json_group_array(zone) FROM (
-        SELECT timezone AS zone FROM business_locations WHERE organization_id = ? AND status = 'active' AND timezone IS NOT NULL AND (opening_hours IS NOT NULL OR special_hours IS NOT NULL)
-        UNION SELECT 'UTC' FROM business_locations WHERE organization_id = ? AND status = 'active' AND special_hours IS NOT NULL)) AS timezones
+        SELECT timezone AS zone FROM business_locations WHERE organization_id = ${org} AND status = 'active' AND timezone IS NOT NULL AND (opening_hours IS NOT NULL OR special_hours IS NOT NULL)
+        UNION SELECT 'UTC' FROM business_locations WHERE organization_id = ${org} AND status = 'active' AND special_hours IS NOT NULL)) AS timezones
     FROM site`,
-    params: [organizationId, at, at, organizationId, at, organizationId, at, organizationId, organizationId, at, organizationId, organizationId] }
+    params: [...orgParams, at, at, ...orgParams, at, ...orgParams, at, ...orgParams, ...orgParams, at, ...orgParams, ...orgParams] }
 }
 
 /** Keeps a page for up to a day when its every fact changes with a recorded site change or ends at a named instant. */
@@ -78,12 +81,11 @@ export function isPreviewRequest(url: URL, cookies: string): boolean {
   return url.searchParams.has(PREVIEW_TOKEN_QUERY) || cookies.includes(`${PREVIEW_COOKIE_NAME}=`)
 }
 
-function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subdomain: string | undefined) {
-  return oncePerRequest(event, `html-cache-entry:${organizationId}`, async () => {
+function htmlCacheEntry(event: H3Event | HTTPEvent) {
+  return oncePerRequest(event, 'html-cache-entry', async () => {
     const { req } = event
     if (req.method !== 'GET' || req.headers.has('authorization') || req.headers.has('range')) return null
-    const env = req.runtime?.cloudflare?.env as { DB?: DbClient } | undefined
-    if (!env) return null
+    if (!req.runtime?.cloudflare?.env) return null
     const url = new URL(req.url)
     const host = req.headers.get('host')
     const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
@@ -91,19 +93,15 @@ function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subd
     if (host !== url.host || (forwardedHost && forwardedHost !== host)
       || (forwardedProtocol && `${forwardedProtocol}:` !== url.protocol)
       || isNonProductionHost(host) || isNonIndexableHost(hostnameOf(host))
-      || isDemoOrganization({ subdomain }) || [...url.searchParams.keys()].some(name => !LINK_PARAMETERS.has(name)) || isUnsharedHtmlPath(url.pathname)) return null
+      || [...url.searchParams.keys()].some(name => !LINK_PARAMETERS.has(name)) || isUnsharedHtmlPath(url.pathname)) return null
     const cookies = req.headers.get('cookie') ?? ''
     if (getSessionCookie(req.headers) || isPreviewRequest(url, cookies)) return null
 
-    // The active Worker build owns the assets named by the document. The committed
-    // tenant revision makes old documents unreachable as soon as a site edit commits.
+    // The build owns the assets. The stored copy carries its tenant revision so
+    // the page batch can check the candidate against the edit ledger.
     const buildId = useRuntimeConfig().app?.buildId
     if (!buildId) throw new Error('The public HTML cache requires a Nuxt build ID')
-    if (!env.DB) throw new Error('DB is not bound; the public cache revision cannot be read')
-    const revision = await publicCacheRevision(event, env.DB, organizationId)
-    // Cache rules can ignore query strings, so the generation lives in the path.
-    const generation = encodeURIComponent(JSON.stringify([buildId, organizationId, revision]))
-    url.pathname = `/.blawby-cache/${generation}${url.pathname}`
+    url.pathname = `/.blawby-cache/${encodeURIComponent(buildId)}${url.pathname}`
     // A page drawn for a tagged link may carry its tags, so it is answered from the cache and never kept.
     const keep = !req.url.includes('?')
     url.search = ''
@@ -111,19 +109,26 @@ function htmlCacheEntry(event: H3Event | HTTPEvent, organizationId: string, subd
   })
 }
 
-export async function readCachedHtml(event: H3Event, organizationId: string, subdomain: string) {
-  const entry = await htmlCacheEntry(event, organizationId, subdomain)
-  if (!entry) return
+export async function findCachedHtml(event: H3Event) {
+  const entry = await htmlCacheEntry(event)
+  if (!entry) return null
   const startedAt = performance.now()
   const hit = await entry.cache.match(entry.key)
   recordRequestPhase(event, 'html_cache', startedAt)
-  return hit
+  if (!hit) return { keep: entry.keep, candidate: null }
+  const metadata = hit.headers.get(HTML_CACHE_REVISION_HEADER)
+  if (!metadata) throw new Error('Cached HTML requires a tenant revision')
+  const [organizationId, subdomain, revision] = JSON.parse(metadata) as [string, string | null, string | null]
+  const headers = new Headers(hit.headers)
+  headers.delete(HTML_CACHE_REVISION_HEADER)
+  return { keep: entry.keep, candidate: { organizationId, subdomain, revision, response: new Response(hit.body, { headers }) } }
 }
 
 export async function cachePublicHtml(event: HTTPEvent, organizationId: string, subdomain: string | undefined, response: Response) {
   // Cache only an invariant, unencoded representation. Cloudflare also refuses Set-Cookie.
   if (response.headers.has('set-cookie') || response.headers.has('vary') || response.headers.has('content-encoding')) return
-  const entry = await htmlCacheEntry(event, organizationId, subdomain)
+  if (isDemoOrganization({ subdomain })) return
+  const entry = await htmlCacheEntry(event)
   if (!entry?.keep) return
 
   const { publicHtmlSteady: steady, publicHtmlUntil: until } = getEventContext(event) as { publicHtmlSteady?: boolean; publicHtmlUntil?: number }
@@ -139,5 +144,9 @@ export async function cachePublicHtml(event: HTTPEvent, organizationId: string, 
   if (['content-security-policy', 'content-security-policy-report-only'].some(name => /'nonce-/i.test(headers.get(name) ?? ''))) return
   const body = await response.clone().arrayBuffer()
   if (/csrf|nonce=|random\/nonce/i.test(new TextDecoder().decode(body))) return
+  const env = event.req.runtime?.cloudflare?.env as { DB?: DbClient } | undefined
+  if (!env?.DB) throw new Error('DB is not bound; the public cache revision cannot be read')
+  const revision = await publicCacheRevision(event, env.DB, organizationId)
+  headers.set(HTML_CACHE_REVISION_HEADER, JSON.stringify([organizationId, subdomain ?? null, revision]))
   await entry.cache.put(entry.key, new Response(body, { headers }))
 }

@@ -10,7 +10,7 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { type MemberAccessPrincipal, memberAccessPrincipal, membershipBySlugQuery, reconcileResponsibilities, withViewer } from '../../server/utils/member-access.ts'
 import { applyChannelBooking, cancelFailedCheckoutStay, cancelStay, createStay, getStay, moveStay, updateStay, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
-import { loadConversationPage } from '../../server/domain/conversation-history.ts'
+import { loadConversationPage, prepareConversationPage } from '../../server/domain/conversation-history.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { createTeamThread } from '../../server/domain/team-messages.ts'
 import { acceptTask, closeTask, createTask, declineTask, executeTurnoverBatch, getTask, jobEndKeys, jobKey, listTasks, maintenanceOptions, parseTaskListQuery, prepareTask, reopenTask, taskViewer, turnoverTaskIdsQuery, turnoverTaskQueries, updateTask, type TaskRow, type TaskView } from '../../server/domain/tasks.ts'
@@ -34,6 +34,7 @@ import conversationRoute from '../../server/api/messages/[conversation_id].get.t
 import appVersion from '../../server/middleware/00.app-version.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import homesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
 import writeNightsRoute from '../../server/api/dashboard/stay-homes/nights.post.ts'
 import writeHomeNightsRoute from '../../server/api/dashboard/stay-homes/[product_id]/nights.put.ts'
 import { applySchema } from './support/schema.ts'
@@ -132,6 +133,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     calendarApp.use(appVersion)
     calendarApp.get('/api/dashboard/bookings/calendar', calendarRoute)
     calendarApp.get('/api/dashboard/catalog', catalogRoute)
+    calendarApp.get('/api/dashboard/stay-homes', homesRoute)
     calendarApp.post('/api/dashboard/stay-homes/nights', writeNightsRoute)
     calendarApp.put('/api/dashboard/stay-homes/:product_id/nights', writeHomeNightsRoute)
     const calendarResponse = (query: Record<string, string>, token = sweeperToken, headers: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/bookings/calendar?${new URLSearchParams(query)}`, {
@@ -155,6 +157,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
       return catalogScreenDocumentSchema.parse(await response.json()).rows
     }
     await setListingAccess(db, env, principal('owner', 'owner'), { listingId: cabin.id, memberId: 'm-sweeper', access: 'tasks' })
+    const releasedHomes = (params: Record<string, string> = {}) => calendarApp.request(Object.assign(new Request(`https://proof.example/api/dashboard/stay-homes?${new URLSearchParams({ org: ORG, ...params })}`, {
+      headers: { authorization: `Bearer ${sweeperToken}`, 'x-blawby-app-version': '1.9.8 (76)' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const calendarContext = await releasedHomes({ view: 'calendar' })
+    assert.equal(calendarContext.status, 200, await calendarContext.clone().text())
+    const { calendar, homes, manage } = await calendarContext.json() as { calendar: { default_mode: string }; homes: unknown[]; manage: boolean }
+    assert.deepEqual({ mode: calendar.default_mode, homes, manage }, { mode: 'all_homes', homes: [], manage: false })
+    assert.equal((await releasedHomes()).status, 403)
     // An assigned cleaner can see the home on the cleaning calendar, but cannot close it to guests.
     const night = db.prepare('SELECT closed FROM product_nights WHERE organization_id = ? AND product_id = ? AND date = ?').bind(ORG, cabin.id, day(5))
     assert.equal(await night.first(), null)
@@ -590,7 +600,7 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const card = fixerToday.cards.find(item => item.id === `task:${ac.id}`)
     const repairBack = `/dashboard/${ORG}`
     assert.deepEqual([card?.when, card?.headline, card?.line, card?.to, card?.done?.path],
-      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
+      ['Maintenance · Due today', 'AC not cooling', 'Cabin', `${conversationTo}?${new URLSearchParams({ back: repairBack, message_id: post.id })}`, `/api/organizations/${ORG}/tasks/${ac.id}/complete`])
     const sections = fixerToday.document?.screen.layout.body.children
     assert.equal(sections?.find(node => node.id === 'today-title')?.text, 'You have 1 task')
     const cards = sections?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
@@ -817,6 +827,14 @@ test('a cleaning job lives in the stay’s team conversation from assignment to 
     const reopened = await reopenTask(db, ownerViewer, annTurnover.id, { version: (await taskRow(`turnover:${ann.id}`))!.version })
     const closedWithoutChecklist = await closeTask(db, ownerViewer, annTurnover.id, { status: 'done', env })
     assert.equal(await db.prepare('SELECT body FROM messages WHERE dedupe_key = ?').bind(`task-closed:${annTurnover.id}:${reopened.version + 1}`).first<string>('body'), 'Done without the checklist')
+    const focusedSubmission = prepareConversationPage({ conversationId: annThread.id, userId: owner.userId, organizationId: ORG },
+      { before: null, limit: 1 }, undefined, submitted[0]!.id)
+    const focusedRows = await db.batch(focusedSubmission.queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+    const focusedPage = await focusedSubmission.read(db, env, focusedRows, owner.userId)
+    const focusedCard = focusedPage.entries.find(entry => entry.id === submitted[0]!.id)
+    assert.ok(focusedCard?.type === 'message' && focusedCard.checklist)
+    assert.ok(focusedCard.sequence < focusedPage.page.before!)
+    assert.equal(focusedCard.checklist.items.find(item => item.id === bed)!.reference_photo?.id, reference)
     const closedDetail = resolveDashboardRoute(`/dashboard/${ORG}/tasks/${annTurnover.id}`)
     assert.ok(closedDetail?.id === 'organization-task')
     assert.equal((await readTaskDetail(closedDetail.documentPath)).find(row => row.id === 'conversation')?.to,

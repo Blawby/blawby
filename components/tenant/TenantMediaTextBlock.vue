@@ -43,9 +43,9 @@
   </section>
 
   <!-- Image alongside story text -->
-  <section v-else-if="title || body || details || features.length" :class="wideImage ? 'py-16 sm:py-24' : 'py-20'" data-parity-section="brand-story">
+  <section v-else-if="title || body || details || features.length || $slots['media-after']" :class="wideImage ? 'py-16 sm:py-24' : 'py-20'" data-parity-section="brand-story">
     <div class="tenant-container">
-      <div :class="image && (wideImage ? 'grid items-start gap-14 sm:gap-16 lg:grid-cols-7 lg:gap-8 xl:gap-16' : 'grid gap-16 lg:grid-cols-2 lg:items-center')">
+      <div :class="columns(!!$slots['media-after'])">
         <div v-if="image" class="overflow-hidden bg-muted" :class="wideImage ? 'rounded-lg lg:col-span-4' : 'rounded-2xl shadow-md'">
           <MediaPreview
             v-if="asset?.kind === 'video'"
@@ -66,7 +66,7 @@
             :class="wideImage ? 'h-auto' : 'aspect-4/3 object-cover'"
           >
         </div>
-        <div :class="image && wideImage && 'lg:col-span-3'">
+        <div :class="wideImage && (image || $slots['media-after']) && ['lg:col-span-3', $slots['media-after'] && 'lg:col-start-5 lg:row-span-2 lg:row-start-1']">
           <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
           <div v-if="stars" class="mb-4" role="img" :aria-label="t('site.reviews.stars_aria', { rating: 5 })">
             <TenantHeroStars class="mb-0" />
@@ -87,6 +87,9 @@
           <TenantPageMarkdown v-if="details" :content="details" class="prose prose-sm mt-10 max-w-none border-t border-default pt-10 text-muted prose-headings:text-sm prose-headings:text-highlighted" />
           <FeatureList v-if="features.length" />
         </div>
+        <div v-if="wideImage && $slots['media-after']" class="min-w-0 lg:col-span-4 lg:col-start-1 lg:row-start-2 lg:mt-4">
+          <slot name="media-after" />
+        </div>
       </div>
     </div>
   </section>
@@ -102,6 +105,7 @@ import ContentVideoEmbed from '~/components/content/ContentVideoEmbed.vue'
 import MediaPreview from '~/components/MediaPreview.vue'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
+defineSlots<{ 'media-after'?: () => unknown }>()
 const { localePath, t } = useI18n()
 const [DefineFeatures, FeatureList] = createReusableTemplate()
 
@@ -118,11 +122,18 @@ const actions = computed(() => [[props.block.data.label, props.block.data.url], 
   .filter(action => action.label && action.url)
   .map(action => ({ ...action, url: isInternalRoute(action.url) ? localePath(action.url) : siteHref(action.url) })))
 // The page's first block carries its headline.
-const opensPage = computed(() => props.page.blocks[0]?.id === props.block.id)
+const opensPage = computed(() => props.page.blocks.find(block => !block.parent_block_id)?.id === props.block.id)
 
 const asset = computed(() => blockMedia(props.block, 'media')[0] ?? null)
 const image = computed(() => asset.value?.public_url ?? '')
 const imageAlt = computed(() => asset.value?.alt_text ?? title.value)
+function columns(hasTabs: boolean) {
+  if (wideImage.value && (image.value || hasTabs)) {
+    return ['grid items-start gap-14 sm:gap-16 lg:grid-cols-7 lg:gap-x-8 xl:gap-x-16',
+      hasTabs ? 'lg:gap-y-0' : 'lg:gap-y-8 xl:gap-y-16']
+  }
+  return image.value ? 'grid gap-16 lg:grid-cols-2 lg:items-center' : undefined
+}
 
 const features = computed(() => blockRecords(props.block.data.items)
   .map(item => ({ name: blockText(item.title), desc: blockText(item.description) }))

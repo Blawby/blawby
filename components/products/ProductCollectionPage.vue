@@ -48,7 +48,7 @@
           <p v-if="collectionLabel" class="tenant-kicker mb-4">{{ collectionLabel }}</p>
           <h1 class="tenant-display-md text-default">{{ title }}</h1>
         </div>
-        <div v-if="locationChoices.length > 1 && !locationId && !isStays" class="mt-8 flex flex-wrap gap-3">
+        <div v-if="locationChoices.length > 1 && !locationId && hasPublicLocationPages(vertical)" class="mt-8 flex flex-wrap gap-3">
           <NuxtLink
             v-for="location in locationChoices"
             :key="location.id"

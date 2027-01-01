@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6d38402e456c8b3312ecfc3811e600a3cd9403cc133a7ecccdd52153d2c39f9e",
-  "documentationFingerprint": "sha256:0a4bc6e726dbae22ac06e367e98680f71ab69863285bc945ee325de09b470a0f",
+  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
+  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -92,6 +92,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Add Google Ads keywords"
@@ -105,6 +106,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -392,6 +396,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Assign Google Ads campaign budget"
@@ -405,6 +410,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -1177,6 +1185,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Block dates"
@@ -1190,6 +1199,10 @@
         }
       ],
       "domain": "locations",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1378,6 +1391,10 @@
         }
       ],
       "domain": "payments",
+      "effects": [
+        "payment",
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1469,6 +1486,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Cancel organization invitation"
@@ -1482,6 +1500,9 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1726,6 +1747,11 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish",
+        "payment"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1783,6 +1809,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Cancel scheduled guest message"
@@ -1796,6 +1823,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1851,6 +1881,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Cancel scheduled publication"
@@ -1864,6 +1895,9 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -1872,7 +1906,7 @@
     {
       "name": "complete_task",
       "title": "Complete task",
-      "description": "Mark a task done. Report what you found, with photos, in its conversation with send_message.",
+      "description": "Mark a task done. Posts Done in its job conversation if it has one. Use send_message for notes or photos.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2431,7 +2465,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Complete task"
       },
@@ -2444,6 +2479,9 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -2641,6 +2679,10 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -2765,6 +2807,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Create article category"
@@ -2843,6 +2886,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog author"
@@ -2856,6 +2900,9 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -8987,6 +9034,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create blog post"
@@ -9000,6 +9048,9 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -9182,7 +9233,8 @@
       },
       "annotations": {
         "destructiveHint": false,
-        "openWorldHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Create career job"
       },
@@ -9554,6 +9606,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create collection"
@@ -9567,6 +9620,9 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -9691,6 +9747,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create Google Ads ad group"
@@ -9704,6 +9761,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -9807,6 +9867,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create Google Ads responsive search ad"
@@ -9820,6 +9881,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -10015,6 +10079,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create Google Ads search campaign"
@@ -10028,6 +10093,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -10249,6 +10317,9 @@
         }
       ],
       "domain": "submissions",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -10412,6 +10483,9 @@
         }
       ],
       "domain": "locations",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -11083,6 +11157,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create message template"
@@ -11096,6 +11171,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -11155,6 +11233,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create Meta Ads campaign"
@@ -11168,6 +11247,9 @@
         }
       ],
       "domain": "meta_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -11798,6 +11880,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Create post"
@@ -20587,6 +20670,10 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -20977,6 +21064,10 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -21143,6 +21234,9 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -21247,6 +21341,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create Q&A"
@@ -21260,6 +21355,9 @@
         }
       ],
       "domain": "qa",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -21379,6 +21477,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create redirects"
@@ -21392,6 +21491,9 @@
         }
       ],
       "domain": "content",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -29816,6 +29918,7 @@
       },
       "annotations": {
         "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Create site page"
@@ -29829,6 +29932,9 @@
         }
       ],
       "domain": "content",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30463,6 +30569,10 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "send",
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30510,6 +30620,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Delete article category"
@@ -30523,6 +30634,9 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30571,6 +30685,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete blog post"
@@ -30584,6 +30699,10 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30637,6 +30756,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Delete booking deposit entry"
@@ -30650,6 +30770,10 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "delete",
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30748,6 +30872,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete channel post"
@@ -30761,6 +30886,10 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30803,6 +30932,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete collection"
@@ -30816,6 +30946,10 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30858,6 +30992,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete media asset"
@@ -30871,6 +31006,10 @@
         }
       ],
       "domain": "media",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30924,6 +31063,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Delete message template"
@@ -30937,6 +31077,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -30998,6 +31141,9 @@
         }
       ],
       "domain": "locales",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31044,6 +31190,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete post"
@@ -31057,6 +31204,10 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31100,6 +31251,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete product"
@@ -31113,6 +31265,11 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish",
+        "delete",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31191,6 +31348,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete Q&A"
@@ -31204,6 +31362,10 @@
         }
       ],
       "domain": "qa",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31261,6 +31423,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete redirect"
@@ -31274,6 +31437,10 @@
         }
       ],
       "domain": "content",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31421,6 +31588,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete resource localization"
@@ -31434,6 +31602,10 @@
         }
       ],
       "domain": "locales",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31539,6 +31711,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete seasonal rule"
@@ -31552,6 +31725,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31595,7 +31772,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete shipping zone"
       },
@@ -31608,6 +31786,10 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31678,6 +31860,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Delete site page"
@@ -31691,6 +31874,10 @@
         }
       ],
       "domain": "content",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -31698,8 +31885,8 @@
     },
     {
       "name": "delete_stay_payment",
-      "title": "Delete stay payment",
-      "description": "Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.",
+      "title": "Delete an offline payment record",
+      "description": "Remove an offline payment recorded by mistake. Use the ID from get_product_booking. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -31771,9 +31958,10 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Delete stay payment"
+        "title": "Delete an offline payment record"
       },
       "securitySchemes": [
         {
@@ -31784,6 +31972,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "delete",
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -32112,6 +32304,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Duplicate Google Ads search campaign"
@@ -32125,6 +32318,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -32365,6 +32561,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Fulfill order"
@@ -32378,6 +32575,9 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "required_permissions": {
         "operations": [
@@ -32390,7 +32590,7 @@
     },
     {
       "name": "get_airbnb_listing",
-      "title": "Get airbnb listing",
+      "title": "Get Airbnb listing",
       "description": "Read an Airbnb listing and missing_fields, the details sync_airbnb_listings needs to import it.",
       "inputSchema": {
         "additionalProperties": false,
@@ -32498,7 +32698,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get airbnb listing"
+        "title": "Get Airbnb listing"
       },
       "securitySchemes": [
         {
@@ -38875,7 +39075,7 @@
     },
     {
       "name": "get_google_analytics_config",
-      "title": "Get Google analytics config",
+      "title": "Get Google Analytics settings",
       "description": "Read the connected Google Analytics 4 property: data streams, measurement IDs, key events and Google Ads links.",
       "inputSchema": {
         "additionalProperties": false,
@@ -39101,7 +39301,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get Google analytics config"
+        "title": "Get Google Analytics settings"
       },
       "securitySchemes": [
         {
@@ -63515,7 +63715,7 @@
     },
     {
       "name": "get_youtube_transcript",
-      "title": "Get youtube transcript",
+      "title": "Get YouTube transcript",
       "description": "Read a video’s transcript, from its captions or YouTube’s automatic ones.",
       "inputSchema": {
         "additionalProperties": false,
@@ -63571,7 +63771,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get youtube transcript"
+        "title": "Get YouTube transcript"
       },
       "securitySchemes": [
         {
@@ -63589,7 +63789,7 @@
     },
     {
       "name": "get_youtube_video",
-      "title": "Get youtube video",
+      "title": "Get YouTube video",
       "description": "Read a video on the connected channel: title, description, dates, duration, chapters and captions.",
       "inputSchema": {
         "additionalProperties": false,
@@ -63723,7 +63923,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Get youtube video"
+        "title": "Get YouTube video"
       },
       "securitySchemes": [
         {
@@ -63846,6 +64046,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Invite organization member"
@@ -63859,6 +64060,10 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "send",
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -63866,7 +64071,7 @@
     },
     {
       "name": "list_airbnb_listings",
-      "title": "List airbnb listings",
+      "title": "List Airbnb listings",
       "description": "List the connected Airbnb accounts’ listings, the home each syncs with, and sync progress.",
       "inputSchema": {
         "additionalProperties": false,
@@ -64088,7 +64293,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "List airbnb listings"
+        "title": "List Airbnb listings"
       },
       "securitySchemes": [
         {
@@ -65693,7 +65898,7 @@
     },
     {
       "name": "list_discord_channels",
-      "title": "List discord channels",
+      "title": "List Discord channels",
       "description": "List the connected Discord server’s channels. Needs target_id and connection_revision from get_social_connections.",
       "inputSchema": {
         "additionalProperties": false,
@@ -65765,7 +65970,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "List discord channels"
+        "title": "List Discord channels"
       },
       "securitySchemes": [
         {
@@ -65783,7 +65988,7 @@
     },
     {
       "name": "list_google_ads_ads",
-      "title": "List Google Ads Ads",
+      "title": "List responsive search ads in Google Ads",
       "description": "List responsive search ads with strength, approval, policy topics, URLs, copy and metrics.",
       "inputSchema": {
         "additionalProperties": false,
@@ -65955,7 +66160,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "List Google Ads Ads"
+        "title": "List responsive search ads in Google Ads"
       },
       "securitySchemes": [
         {
@@ -72335,7 +72540,7 @@
     },
     {
       "name": "list_youtube_videos",
-      "title": "List youtube videos",
+      "title": "List YouTube videos",
       "description": "List the connected channel’s videos, newest first, private and unlisted included.",
       "inputSchema": {
         "additionalProperties": false,
@@ -72431,7 +72636,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "List youtube videos"
+        "title": "List YouTube videos"
       },
       "securitySchemes": [
         {
@@ -72449,7 +72654,7 @@
     },
     {
       "name": "mark_order_ready",
-      "title": "Mark order ready",
+      "title": "Mark pickup ready and notify the buyer",
       "description": "Mark a paid pickup order ready and tell the buyer. When it is collected, use fulfill_order.",
       "inputSchema": {
         "additionalProperties": false,
@@ -72668,11 +72873,11 @@
         "type": "object"
       },
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Mark order ready"
+        "title": "Mark pickup ready and notify the buyer"
       },
       "securitySchemes": [
         {
@@ -72683,6 +72888,9 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "required_permissions": {
         "operations": [
@@ -72827,6 +73035,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Move stay"
@@ -72840,6 +73049,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -73605,6 +73818,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Open dates"
@@ -73618,6 +73832,10 @@
         }
       ],
       "domain": "locations",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -73625,7 +73843,7 @@
     },
     {
       "name": "publish_airbnb_listing",
-      "title": "Publish airbnb listing",
+      "title": "Publish Airbnb listing",
       "description": "List an unlisted Airbnb listing so guests can book it. Needs the Business plan.",
       "inputSchema": {
         "additionalProperties": false,
@@ -73668,7 +73886,7 @@
         "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Publish airbnb listing"
+        "title": "Publish Airbnb listing"
       },
       "securitySchemes": [
         {
@@ -73679,6 +73897,9 @@
         }
       ],
       "domain": "airbnb",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -73966,6 +74187,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Publish post"
@@ -73979,6 +74201,10 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -73987,7 +74213,7 @@
     {
       "name": "publish_website",
       "title": "Publish website",
-      "description": "Publish a website draft and select it as your workspace. Fill any missing fields it returns, then retry.",
+      "description": "Publish a website draft, email the owner a welcome message and select the site as your workspace. Fill any missing fields it returns, then retry.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -74118,6 +74344,10 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -84407,6 +84637,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Put resource localization"
@@ -84420,6 +84651,9 @@
         }
       ],
       "domain": "locales",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -84793,7 +85027,7 @@
     },
     {
       "name": "query_google_analytics",
-      "title": "Query Google analytics",
+      "title": "Query Google Analytics",
       "description": "Run a Google Analytics 4 report with GA4 dimension and metric names, over one to four date ranges.",
       "inputSchema": {
         "additionalProperties": false,
@@ -84993,7 +85227,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Query Google analytics"
+        "title": "Query Google Analytics"
       },
       "securitySchemes": [
         {
@@ -85103,7 +85337,7 @@
     },
     {
       "name": "query_search_console",
-      "title": "Query search console",
+      "title": "Query Search Console",
       "description": "Read Google Search clicks, impressions, CTR and position by query, page, country, device or date.",
       "inputSchema": {
         "additionalProperties": false,
@@ -85313,7 +85547,7 @@
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Query search console"
+        "title": "Query Search Console"
       },
       "securitySchemes": [
         {
@@ -85421,6 +85655,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Reconcile post publication"
@@ -85565,6 +85800,9 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -85572,8 +85810,8 @@
     },
     {
       "name": "record_stay_payment",
-      "title": "Record stay payment",
-      "description": "Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.",
+      "title": "Record an offline payment or refund",
+      "description": "Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -85747,9 +85985,9 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Record stay payment"
+        "title": "Record an offline payment or refund"
       },
       "securitySchemes": [
         {
@@ -85760,6 +85998,9 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -85957,6 +86198,11 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish",
+        "payment"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86029,6 +86275,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Remove organization member"
@@ -86042,6 +86289,10 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "delete",
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86049,8 +86300,8 @@
     },
     {
       "name": "request_money",
-      "title": "Request money",
-      "description": "Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.",
+      "title": "Send a Stripe payment request",
+      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -86132,7 +86383,7 @@
         "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Request money"
+        "title": "Send a Stripe payment request"
       },
       "securitySchemes": [
         {
@@ -86143,6 +86394,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "send",
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86451,6 +86706,10 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -86645,6 +86904,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Resend scheduled guest message"
@@ -86658,6 +86918,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -87338,6 +87601,10 @@
         }
       ],
       "domain": "media",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [
@@ -87585,6 +87852,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Save seasonal rule"
@@ -87598,6 +87866,9 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -87835,7 +88106,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Save shipping zone"
       },
@@ -87848,6 +88120,10 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -88365,6 +88641,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Schedule guest reply"
@@ -88378,6 +88655,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -88459,6 +88739,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Send article broadcast"
@@ -88472,6 +88753,9 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "owner",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -88649,6 +88933,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Send booking agreement"
@@ -88662,6 +88947,10 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "delete"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [
@@ -88671,7 +88960,7 @@
     },
     {
       "name": "send_discord_message",
-      "title": "Send discord message",
+      "title": "Send Discord message",
       "description": "Send a message as the Blawby bot to a Discord channel, only when the user asks. If a retry comes minutes later, check list_channel_posts first.",
       "inputSchema": {
         "additionalProperties": false,
@@ -88846,9 +89135,10 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Send discord message"
+        "title": "Send Discord message"
       },
       "securitySchemes": [
         {
@@ -88859,6 +89149,9 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -88981,6 +89274,9 @@
         }
       ],
       "domain": "conversations",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [
@@ -89053,6 +89349,9 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "payment"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -89126,6 +89425,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set consultation mode"
@@ -89139,6 +89439,9 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -89479,6 +89782,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Set home turnover checklist"
@@ -89492,6 +89796,9 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -89588,7 +89895,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set inventory"
       },
@@ -89601,6 +89909,9 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90356,6 +90667,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set media"
@@ -90369,6 +90681,10 @@
         }
       ],
       "domain": "media",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90493,7 +90809,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set member busy calendars"
       },
@@ -90506,6 +90823,10 @@
         }
       ],
       "domain": "providers",
+      "effects": [
+        "publish",
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90704,6 +91025,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set member scheduling"
@@ -90717,6 +91039,9 @@
         }
       ],
       "domain": "providers",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90764,7 +91089,8 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "openWorldHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set pickup"
       },
@@ -90777,6 +91103,9 @@
         }
       ],
       "domain": "goods",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -90830,7 +91159,7 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Set product agreement template"
@@ -90844,6 +91173,9 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "delete"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -93858,6 +94190,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Set product publication"
@@ -93871,6 +94204,10 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -95120,6 +95457,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -95309,6 +95650,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Set workspace context"
@@ -95330,7 +95672,7 @@
     {
       "name": "skip_task",
       "title": "Skip task",
-      "description": "Skip a task. Say why in its conversation with send_message.",
+      "description": "Skip a task. Posts Skipped in its job conversation if it has one. Use send_message to explain why.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -95889,6 +96231,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Skip task"
@@ -95902,6 +96245,9 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -95989,6 +96335,9 @@
         }
       ],
       "domain": "conversations",
+      "effects": [
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -96206,6 +96555,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Submit guest review"
@@ -96219,6 +96569,10 @@
         }
       ],
       "domain": "reviews",
+      "effects": [
+        "send",
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -96226,7 +96580,7 @@
     },
     {
       "name": "sync_airbnb_listings",
-      "title": "Sync airbnb listings",
+      "title": "Sync Airbnb listings",
       "description": "Start or stop syncing Airbnb listings; list_airbnb_listings shows progress. Each synced listing becomes its own home. A stopped one keeps its home and reservations. Needs the Business plan.",
       "inputSchema": {
         "additionalProperties": false,
@@ -96387,7 +96741,7 @@
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
-        "title": "Sync airbnb listings"
+        "title": "Sync Airbnb listings"
       },
       "securitySchemes": [
         {
@@ -96398,6 +96752,10 @@
         }
       ],
       "domain": "airbnb",
+      "effects": [
+        "publish",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -96554,6 +96912,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update article category"
@@ -96567,6 +96926,9 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -102807,6 +103169,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update blog post"
@@ -102820,6 +103183,10 @@
         }
       ],
       "domain": "blog",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -103031,6 +103398,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update career job"
@@ -103044,6 +103412,9 @@
         }
       ],
       "domain": "careers",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -103451,6 +103822,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update collection"
@@ -103464,6 +103836,10 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -103610,6 +103986,9 @@
         }
       ],
       "domain": "conversations",
+      "effects": [
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -103678,6 +104057,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads ad group"
@@ -103691,6 +104071,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -103952,6 +104335,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads campaign"
@@ -103965,6 +104349,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -104026,6 +104413,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads conversion action"
@@ -104039,6 +104427,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -104135,6 +104526,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads keywords"
@@ -104148,6 +104540,10 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "delete",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -104248,6 +104644,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Google Ads responsive search ad"
@@ -104261,6 +104658,9 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -104459,6 +104859,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update home accessibility"
@@ -104472,6 +104873,9 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -105265,6 +105669,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update home rooms"
@@ -105278,6 +105683,10 @@
         }
       ],
       "domain": "stays",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -105286,7 +105695,7 @@
     {
       "name": "update_home_team",
       "title": "Update home team",
-      "description": "Save a home’s team in one save: each listed member’s access (null removes one; owners only) and its cleaning. A cleaner with tasks access gets the home’s cleans, open ones included.",
+      "description": "Save a home’s team in one save: each listed member’s access (null removes one; owners only) and its cleaning. Reassigning open cleans can notify the new cleaner.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -105460,7 +105869,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update home team"
       },
@@ -105473,6 +105882,10 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "send",
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -106406,6 +106819,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update location"
@@ -106419,6 +106833,11 @@
         }
       ],
       "domain": "locations",
+      "effects": [
+        "publish",
+        "delete",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -106491,6 +106910,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update media asset"
@@ -106504,6 +106924,9 @@
         }
       ],
       "domain": "media",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -106649,6 +107072,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update member public profile"
@@ -106662,6 +107086,9 @@
         }
       ],
       "domain": "providers",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -107773,6 +108200,9 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -108454,6 +108884,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update message template"
@@ -108467,6 +108898,9 @@
         }
       ],
       "domain": "guest_messaging",
+      "effects": [
+        "send"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -108526,6 +108960,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Meta Ads campaign"
@@ -108539,6 +108974,9 @@
         }
       ],
       "domain": "meta_ads",
+      "effects": [
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -108664,6 +109102,9 @@
         }
       ],
       "domain": "locales",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -108749,6 +109190,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Update organization member role"
@@ -108762,6 +109204,9 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "access"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -110440,6 +110885,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update organization settings"
@@ -110453,6 +110899,10 @@
         }
       ],
       "domain": "organizations",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -111092,6 +111542,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update post"
@@ -111105,6 +111556,9 @@
         }
       ],
       "domain": "posts",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -116577,6 +117031,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update product"
@@ -116590,6 +117045,12 @@
         }
       ],
       "domain": "products",
+      "effects": [
+        "send",
+        "publish",
+        "delete",
+        "spend"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -116910,6 +117371,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update product booking"
@@ -116923,6 +117385,12 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "send",
+        "publish",
+        "payment",
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -117098,6 +117566,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update product session"
@@ -117111,6 +117580,9 @@
         }
       ],
       "domain": "bookings",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -117252,6 +117724,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update Q&A"
@@ -117265,6 +117738,9 @@
         }
       ],
       "domain": "qa",
+      "effects": [
+        "publish"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -125693,6 +126169,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update site page"
@@ -125706,6 +126183,10 @@
         }
       ],
       "domain": "content",
+      "effects": [
+        "publish",
+        "delete"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -126316,6 +126797,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Update task"
@@ -126329,6 +126811,10 @@
         }
       ],
       "domain": "tasks",
+      "effects": [
+        "send",
+        "access"
+      ],
       "minimumRole": "member",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -126428,6 +126914,7 @@
       },
       "annotations": {
         "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Upsert Google Ads sitelinks"
@@ -126441,6 +126928,10 @@
         }
       ],
       "domain": "google_ads",
+      "effects": [
+        "delete",
+        "spend"
+      ],
       "minimumRole": "admin",
       "requiredEntitlement": "google_ads_management",
       "fileParams": [],
@@ -126463,16 +126954,16 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use update_collection (product_ids, sort_order) only when the user requests a new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:34d2de2c189e5cf3ac5eebe909f8d8c6b43a3cf71dbe8a814a665ec6ea77c0ef",
+        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "update_collection": "sha256:765175d7661b620a58f024f0ec6504167cbb167c194ec780877276d9acefa01e",
-        "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
+        "update_collection": "sha256:d7d54338c4c90cbce4421f6d06992c5486863636162349b918041ef4e36458c6",
+        "update_menu": "sha256:b9119b2652d3307b15e6cd62464fdebe3a71ec1952b403b309bc04d783162fb8",
+        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
       }
     },
     {
@@ -126495,10 +126986,10 @@
         "text": "Call create_post with a new idempotency_key and this body: <body> If the user supplied or approved media, pass it as create_post media in the order they want it shown: the cover first, then the gallery. Publish only to: <destinations>. For Facebook, Instagram or Discord, call get_social_connections and use the exact target_id and connection_revision it returns; if the destination is not connected or has a problem, say so instead of publishing elsewhere. Show the user the draft's preview_url, then call publish_post with the post's current updated_at and one target per named destination. Report each outcome exactly as returned: published, with its public_url when the destination gives one; already_published; preparing, which means Instagram is still processing the media and the final result must be checked with get_post; failed with the provider's reason; or skipped."
       },
       "toolContracts": {
-        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
+        "create_post": "sha256:64837bba49794fde0251706530abeaf1d489926cdeaea861e0ff85423fcb11eb",
         "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
         "get_social_connections": "sha256:7c0c99cd872a7e5868d32ffa473f0360a3de1cb14b3c4929b08032d35f0edc6e",
-        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7"
+        "publish_post": "sha256:69e699e961079a33c5fb16461561e304e3814a98fb6f8e1eb7681b10822b7b0a"
       }
     },
     {
@@ -126516,14 +127007,14 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:34d2de2c189e5cf3ac5eebe909f8d8c6b43a3cf71dbe8a814a665ec6ea77c0ef",
+        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "save_media_attachment": "sha256:cc9e636a26151074c36e81f9b3b7e06c8d9141f9712e50abed3101aea1be3a2e",
-        "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a"
+        "save_media_attachment": "sha256:3f9f3f03438a24437f0ffe72b6054ca9c8f9502220d4454777b2dd9d25ad21c3",
+        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b"
       }
     },
     {
@@ -126535,8 +127026,8 @@
         "text": "Use get_workspace_context to resolve the requested business. Read all relevant list_conversations pages (guests, support, team conversations and jobs — cleans and repairs, under kind jobs and not team — with unread counts) and get_conversation for full contact messages, booking details (classes, consultations and restaurant tables), proposals and delivery receipts. Select actual teammates with list_conversation_recipients. start_conversation reuses direct and explicit stay/location team conversations; manual groups of at least three people are distinct and require a stable idempotency_key. update_conversation_group changes only manual team groups: obey can_manage/can_leave; preserve stay/location participants. New members can read group history; removal and leaving end access while retaining messages. Reading does not mark a conversation read; set_conversation_state changes it for the caller only. Summarize unanswered messages and pending bookings. Use send_message with a stable idempotency_key only for the message or photo the user requests, then read it back. Use get_product_booking before confirm_product_booking, reject_product_booking, cancel_product_booking or request_product_booking_change for table reservations, classes, consultations and stays. A proposal emails the guest and keeps the existing allocation until accepted. Consultations always require client acceptance. An allowed move with apply: true changes the allocation immediately; use the returned change_status and read back the booking before reporting the outcome. Financial actions requiring the dashboard remain incomplete; report the returned handoff. Use list_locations and list_reviews with location_id to read reviews separately; provider reviews and imported Google Q&A remain managed in Google. Report failed deliveries and actions awaiting guest acceptance accurately."
       },
       "toolContracts": {
-        "cancel_product_booking": "sha256:e2dd3f447b25ab85a9540cbe25b5b83de6d2757da4ccb7529b95cf682911a3a4",
-        "confirm_product_booking": "sha256:8f8353f930c5487d88fba0426d93dff18df63a296590df6ec73bee821c0f4b70",
+        "cancel_product_booking": "sha256:92d94cf2bfee74f2310e3f8015e1b096dc548e634f707bdb847823c35bd9d354",
+        "confirm_product_booking": "sha256:9218b4ebfa376ac6cbffcaacfb30b5f8620a2471e0576974ee4becde29891dfc",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
@@ -126544,12 +127035,12 @@
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_reviews": "sha256:2f8996b00765391d32370ff67f08f76a36917c62a367ded15b65f545936c7b85",
-        "reject_product_booking": "sha256:584d82924e0b2ac33e36a97d98234c5e7405dc8cb4ea1e206deb2d43dce1d669",
-        "request_product_booking_change": "sha256:e094a1893968aeaab4389f954757805310b88b6ce35316e6688cbbb4adeba0eb",
-        "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
+        "reject_product_booking": "sha256:2753a485d7a5b1a4bdb06bffec03031af2ac6af081b201109452753c7a80c6fc",
+        "request_product_booking_change": "sha256:29d85d3ef4706e919d8a772a4003cb1b9f0c48b7e08740d9478114b1d5cc20ec",
+        "send_message": "sha256:d538df93eaaee278dea6878a22aac0f6f984feb160c4c9cfa33ccfc0db809539",
         "set_conversation_state": "sha256:0daba18329e5477b6ae25f5d57af5c991271d42216d82d5f29649dfc23c63c97",
-        "start_conversation": "sha256:ae4c3e18b7e3bd0cc24d2beae81e276bbf9ad6ddf2a17a54e1ad9532750a1b62",
-        "update_conversation_group": "sha256:981d20a49217600e4c8b164a7a6df1eacfe951d2cbfecb23f6674e8b3eb86f05"
+        "start_conversation": "sha256:be442a07997e3d1732bbdc8d7175363fd1d1e3c4046de729194ebb4a9064ada3",
+        "update_conversation_group": "sha256:f506be1df4c0314114c69725e19d2cf8895c0295a9cffe5339d27c65b48ce482"
       }
     },
     {
@@ -126565,8 +127056,8 @@
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
-        "update_site_page": "sha256:4c8a2e99770e08b78385274b7c6ed0ee84665c8f547af7fb930779325c8e79b8"
+        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b",
+        "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
     {
@@ -126583,8 +127074,8 @@
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
-        "save_media_attachment": "sha256:cc9e636a26151074c36e81f9b3b7e06c8d9141f9712e50abed3101aea1be3a2e",
-        "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a"
+        "save_media_attachment": "sha256:3f9f3f03438a24437f0ffe72b6054ca9c8f9502220d4454777b2dd9d25ad21c3",
+        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b"
       }
     },
     {
@@ -126596,7 +127087,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:34d2de2c189e5cf3ac5eebe909f8d8c6b43a3cf71dbe8a814a665ec6ea77c0ef",
+        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -126605,11 +127096,11 @@
         "list_organizations": "sha256:5be031375fb751c73dcb1ac5b5818e7a81b848a47ca698e5f3a97e96ed70c67b",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "publish_website": "sha256:55191e56c8f4eddd54c4f1f63fa6c9eea3e5fe62146705cd2af5c4b58f81767a",
+        "publish_website": "sha256:aa08b9359d9acba6ee4c9cf71182512ab579f6a4728b8fe15fd8a3ed57de9a0b",
         "save_website_draft": "sha256:1d66e03cccb0c7cad3ccfe3a409fd64f48d2d0c2b35afdf7df14c8a7f8f266f8",
-        "update_menu": "sha256:6c21063e2bfe992c6c0cbced1e518598500e0ac4e23df7c51ce3888832d6be96",
-        "update_organization_settings": "sha256:f27b8b3f30ab25d4346bed9c4faeb944ef77eb463bb9edd768f89a38b66e9a3b",
-        "update_site_page": "sha256:4c8a2e99770e08b78385274b7c6ed0ee84665c8f547af7fb930779325c8e79b8"
+        "update_menu": "sha256:b9119b2652d3307b15e6cd62464fdebe3a71ec1952b403b309bc04d783162fb8",
+        "update_organization_settings": "sha256:684423f1bcd7fbc8a322369ea2e61c227318f2ca83eecc25863a51004ca41bd5",
+        "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
     {
@@ -126627,7 +127118,7 @@
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
+        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
       }
     },
     {
@@ -126644,9 +127135,9 @@
         "list_media_assets": "sha256:4d8315b4b70c68d9cfc68f2874971361a9a054d12c990f6c606c23b6a9f0b5b0",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
-        "set_media": "sha256:7b8e55316aa5b7fe94c439f05770925d1db2586285b89a632658dc600f38617a",
-        "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe",
-        "update_site_page": "sha256:4c8a2e99770e08b78385274b7c6ed0ee84665c8f547af7fb930779325c8e79b8"
+        "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b",
+        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca",
+        "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
     {
@@ -126658,7 +127149,7 @@
         "text": "Use get_workspace_context and get_organization_analytics (conversion/booking-conversion and conversion/sources) to read recent visits and the bookings they led to. Use list_products, get_product and list_product_booking_sessions for bookable offerings and availability, and list_conversations plus get_conversation for current guest demand. Recommend the most useful action supported by those records. Use send_message, update_product or create_post and publish_post for the action the user requests, then read back its actual outcome and report any incomplete delivery or dashboard handoff."
       },
       "toolContracts": {
-        "create_post": "sha256:9fff4000e4cedbb50035f101d8cd361121c1cb63ab235c85af4a3b11e7aef8ac",
+        "create_post": "sha256:64837bba49794fde0251706530abeaf1d489926cdeaea861e0ff85423fcb11eb",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
@@ -126666,9 +127157,9 @@
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "publish_post": "sha256:0cfa931c206ace387399ccb841e8464639b7067b701d7bc88cfeabf8ffe182a7",
-        "send_message": "sha256:1025d19c19c7e46b19b2e800347bf363d996903dab1e1409c170cf5aa12b9029",
-        "update_product": "sha256:d7e686e2469847bcb4fadf3e12aaa0a77576f87e8393d11785208e6b3360b8fe"
+        "publish_post": "sha256:69e699e961079a33c5fb16461561e304e3814a98fb6f8e1eb7681b10822b7b0a",
+        "send_message": "sha256:d538df93eaaee278dea6878a22aac0f6f984feb160c4c9cfa33ccfc0db809539",
+        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
       }
     }
   ]

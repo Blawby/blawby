@@ -33,7 +33,7 @@ export default definePlugin((nitroApp) => {
 
     const contentType = response.headers.get('content-type') || ''
     if (!contentType.includes('text/html')) return
-    // Only the Worker's internal cache key includes the current tenant revision and build.
+    // Only the Worker's internal cache keeps the document and its tenant revision.
     const hasPolicy = response.headers.has('cache-control')
     response.headers.set('cache-control', PRIVATE_CACHE_CONTROL)
     if (isNonProductionHost(url.hostname) || isNonProductionHost(requestHost)

@@ -13,18 +13,19 @@
       class="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-4 border-t border-default bg-default/95 px-5 py-4 shadow-lg backdrop-blur-sm" :class="isStay ? 'md:hidden' : 'lg:hidden'"
     >
       <div v-if="priceLabel" class="min-w-0 text-left">
-        <StayPriceSummary v-if="isStay && (stayBooking.quote.value || stayBooking.quotePending.value)" :controller="stayBooking" />
+        <StayPriceSummary v-if="stayBookingDisplay?.showQuote" :controller="stayBooking" />
         <template v-else>
           <p v-if="!isStay && compareAtLabel" class="text-xs text-muted line-through">{{ compareAtLabel }}</p>
-          <p class="font-semibold leading-tight text-default">{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : priceLabel }}</p>
+          <p class="font-semibold leading-tight text-default">{{ bookingPriceLabel }}</p>
+          <p v-if="priceUnit" class="text-xs text-muted">{{ priceUnit }}</p>
         </template>
-        <button v-if="isStay" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value || t('stay.add_dates') }}</button>
+        <button v-if="stayBookingDisplay?.showQuote" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value }}</button>
       </div>
       <TenantButton v-if="canOrderExternally" class="shrink-0" :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
       <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiryPath">
         {{ t('site.experience_detail.enquire') }}
       </TenantButton>
-      <TenantButton v-else class="shrink-0" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
+      <TenantButton v-else class="shrink-0" :disabled="stayActionDisabled" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
         {{ bookingLabel }}
       </TenantButton>
     </div>
@@ -208,7 +209,7 @@
                the booking card instead, as Airbnb's do. -->
           <section v-if="privateExperiencePreview && upcomingSessions.length" class="border-t border-default pt-8">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.upcoming_availability') }}</h2>
-            <p v-if="priceLabel" class="mt-2 text-muted lg:hidden">{{ [priceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
+            <p v-if="bookingPriceLabel" class="mt-2 text-muted lg:hidden">{{ [bookingPriceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
             <UpcomingSessions class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" show-remaining />
           </section>
           <section v-else-if="canBook && !enquiryOnly && !isStay" class="border-t border-default pt-8 lg:hidden">
@@ -319,15 +320,10 @@
           <div class="space-y-5 rounded-2xl border border-default bg-elevated p-6 shadow-xl">
             <div v-if="priceLabel" class="flex items-center justify-between gap-4">
               <div>
-                <StayPriceSummary v-if="isStay && (stayBooking.quote.value || stayBooking.quotePending.value)" :controller="stayBooking" large />
-                <template v-else-if="isStay && canBook && (!stayBooking.checkIn.value || !stayBooking.checkOut.value)">
-                  <span class="tenant-display text-2xl font-bold text-default">
-                    {{ t('stay.add_dates_for_prices') }}
-                  </span>
-                </template>
+                <StayPriceSummary v-if="stayBookingDisplay?.showQuote" :controller="stayBooking" large />
                 <template v-else>
                   <span class="tenant-display text-2xl font-bold tabular-nums text-default">
-                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : enquiryOnly || free || (product.kind !== 'experience' && sellableVariants.length === 1) ? priceLabel : t('site.experience_detail.from_price', { price: priceLabel }) }}
+                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ bookingPriceLabel }}
                   </span>
                 </template>
                 <p v-if="priceUnit" class="mt-1 text-sm text-muted">{{ priceUnit }}</p>
@@ -371,7 +367,7 @@
               <TenantButton v-else-if="canEnquire" block :to="enquiryPath">
                 {{ t('site.experience_detail.enquire') }}
               </TenantButton>
-              <TenantButton v-else-if="canBook" block size="lg" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
+              <TenantButton v-else-if="canBook" block size="lg" :disabled="stayActionDisabled" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
                 {{ bookingLabel }}
               </TenantButton>
             </div>
@@ -630,11 +626,22 @@ const depositAmount = computed(() => {
 const isMembership = computed(() => isMembershipProduct({ ...props.product, booking: props.booking ?? null }))
 const bookingInteractive = useMounted()
 const stayBooking = useStayBooking(() => ({ product: props.product, location: props.location, checkout: props.stayCheckoutAvailable, confirmationMode: props.stayConfirmationMode }))
-const bookingLabel = computed(() => isStay.value
-  ? stayBooking.checkIn.value && stayBooking.checkOut.value ? stayBooking.actionLabel.value : t('stay.check_availability')
-  : props.vertical === 'service'
-    ? verticalCopy.value.reservationRequestButton
-    : t('site.experience_detail.book_now'))
+const stayBookingDisplay = computed(() => {
+  if (!isStay.value || !canBook.value) return null
+  if (stayBooking.quote.value || stayBooking.quotePending.value) {
+    return { showQuote: true, priceLabel: null, actionLabel: stayBooking.actionLabel.value }
+  }
+  const hasDates = stayBooking.checkIn.value && stayBooking.checkOut.value
+  return {
+    showQuote: false,
+    priceLabel: hasDates ? stayBooking.bookingError.value : t('stay.add_dates_for_prices'),
+    actionLabel: t(hasDates ? 'stay.select_dates' : 'stay.add_dates'),
+  }
+})
+const stayActionDisabled = computed(() => isStay.value && (!bookingInteractive.value || stayBooking.quotePending.value))
+const bookingLabel = computed(() => stayBookingDisplay.value?.actionLabel ?? (props.vertical === 'service'
+  ? verticalCopy.value.reservationRequestButton
+  : t('site.experience_detail.book_now')))
 const bookingSubmitLabel = computed(() => props.vertical === 'service'
   ? verticalCopy.value.reservationRequestButton
   : props.booking?.confirmation_mode === 'review' ? t('booking.request_appointment') : t('site.experience_detail.confirm_booking'))
@@ -739,6 +746,14 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
+const bookingPriceLabel = computed(() => {
+  if (stayBookingDisplay.value) return stayBookingDisplay.value.priceLabel
+  const price = priceLabel.value
+  if (!price) return null
+  if (isStay.value) return t('stay.price_per_night', { price })
+  if (enquiryOnly.value || free.value || (props.product.kind !== 'experience' && sellableVariants.value.length === 1)) return price
+  return t('site.experience_detail.from_price', { price })
+})
 const enquiryPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
 
 const compareAtLabel = computed(() => {

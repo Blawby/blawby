@@ -21,6 +21,8 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'title_in_body' 
   steps_beside?: boolean
   /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
   in_steps?: boolean
+  /** An editor saved or cancelled from one screen. */
+  single_step_form?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
 /** One of the choices a menu lists. */

@@ -108,10 +108,19 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     loadedPath.current = initialDocument !== undefined && pages.current === 1 ? documentPath : undefined
     if (initialDocument !== undefined) setDocument(readSeed())
   }
-  useLayoutEffect(() => {
-    if (loadedPath.current !== path || restoreOffset.current === undefined) return
-    scroll.current?.scrollTo({ y: restoreOffset.current, animated: false })
+  function restoreScroll() {
+    const view = scroll.current
+    const target = restoreOffset.current
+    if (!view || target === undefined || loadedPath.current !== path) return
+    // A web pane can be mounted before it has a viewport. Its layout callback restores the visit when it is shown.
+    if (Platform.OS === 'web' && !(view.getScrollableNode() as unknown as HTMLElement | null)?.clientHeight) return
+    view.scrollTo({ y: target, animated: false })
     restoreOffset.current = undefined
+  }
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return restoreScroll()
+    const frame = requestAnimationFrame(restoreScroll)
+    return () => cancelAnimationFrame(frame)
   }, [document, path])
   const covered = useContext(DialogsHidden)
   const origin = host.apiBaseUrl
@@ -275,6 +284,13 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (action.kind === 'route' && action.presentation === 'page' && !embeddedAgenda) {
       if (actionError) setActionError(null)
       opening.current = !action.replace
+      if (Platform.OS === 'web') {
+        const view = scroll.current?.getScrollableNode() as unknown as HTMLElement | undefined
+        if (view) {
+          offset.current = view.scrollTop
+          scrolled.set(path, view.scrollTop)
+        }
+      }
       return host.openRoute(action).catch(cause => setActionError({ detail: say(cause) }))
     }
     return act(async () => {
@@ -417,9 +433,18 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       acting={acting} failures={failures} suggestedReplies={host.suggestedReplies} searchTrigger={node === head ? searchTrigger : undefined} {...layoutHandlers} />
   }
   function onPaint(_width: number, height: number) {
-    if (height <= 0 || painted.current) return
+    if (height <= 0) return
+    restoreScroll()
+    if (painted.current) return
     painted.current = true
     host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
+  }
+  function onScroll(event: Parameters<NonNullable<React.ComponentProps<typeof FieldScroll>['onScroll']>>[0]) {
+    // The web ScrollView can report its reset after React has detached the departing viewport.
+    const view = scroll.current
+    if (!view || Platform.OS === 'web' && !(view.getScrollableNode() as unknown as HTMLElement | null)?.isConnected) return
+    offset.current = event.nativeEvent.contentOffset.y
+    scrolled.set(path, offset.current)
   }
   const pull = usePull(refresh, ink?.secondary)
   const formEndpoint = dialog?.document?.endpoint
@@ -446,7 +471,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   const column = <>
-    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; scrolled.set(path, offset.current) }} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
+    {screen && ink ? <FieldScroll ref={scroll} refreshControl={pull.control} onScroll={onScroll} scrollEventThrottle={16} style={fitted?.scroll ?? { flex: 1 }} contentContainerStyle={{ alignItems: 'center', paddingBottom: screen.floating ? floatingHeight : 0 }} keyboardShouldPersistTaps="handled" onLayout={restoreScroll} onContentSizeChange={onPaint}>
       {head && (screen.header_dismiss ? <View style={{ width: '100%', ...screen.beside ? { paddingTop: 16 } : { paddingLeft: 16, alignItems: 'center', flexDirection: 'row' } }}>
         {screen.beside ? <View style={{ paddingHorizontal: 16, alignItems: 'flex-start' }}>{paneDismiss}</View> : paneDismiss}
         <View style={screen.beside ? null : { flex: 1, minWidth: 0 }}>{renderNode(head)}</View>

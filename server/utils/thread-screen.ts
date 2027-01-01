@@ -38,7 +38,7 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
  */
 export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
-  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, organizationId: { query: BATCH_VIEWER.organization }, locale }, THREAD_WINDOW)
+  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, organizationId: { query: BATCH_VIEWER.organization }, locale }, THREAD_WINDOW, undefined, query.get('message_id') ?? undefined)
   return { slug, statements: page.queries, read: async ({ db, env, rows, userId, organization }) => {
     const read = await page.read(db, env, rows, userId)
     if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')
@@ -75,10 +75,11 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   const conversation = page.conversation
   // A guest's conversation is headed by the guest, as its inbox row is; a team's and Airbnb Support's keep their own title.
   const title = conversation.customer_name ?? conversation.title
+  const messageId = !personal ? query.get('message_id') : null
   const scheduled = !personal && canReadScheduled ? path + '/scheduled' : undefined
   return {
     title, rows: [], fields: [], presentation: dashboardPresentation,
     read_ahead: [reservation, scheduled].filter((to): to is string => Boolean(to)),
-    thread: { conversation_id: conversationId, path, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
+    thread: { conversation_id: conversationId, path, ...(messageId ? { message_id: messageId } : {}), api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

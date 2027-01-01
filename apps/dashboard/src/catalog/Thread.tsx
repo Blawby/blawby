@@ -46,7 +46,8 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
   const read: ConversationEntry[] = []
   const seen = new Set<string>()
   const headIds = new Set(page.entries.map(item => item.id))
-  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries]) {
+  for (const item of [...older.flatMap(entries => entries.entries).filter(item => !headIds.has(item.id)), ...page.entries]
+    .filter(item => item.type !== 'day').sort((a, b) => a.sequence - b.sequence)) {
     if (seen.has(item.id)) continue
     read.push(item)
     seen.add(item.id)
@@ -155,7 +156,21 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   // Photo messages the server would not take: each stays in the conversation as Not delivered until Try again sends it.
   const [unsent, setUnsent] = useState<SendAttempt[]>([])
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const nearEnd = useRef(true)
+  const nearEnd = useRef(!data.message_id)
+  const focusedMessage = useRef<Pick<React.ComponentRef<typeof View>, 'measureLayout'>>(null)
+  const attachFocusedMessage = useCallback((node: typeof focusedMessage.current) => { focusedMessage.current = node }, [])
+  const focusRef = (id: string) => id === data.message_id ? attachFocusedMessage : undefined
+  const revealedMessage = useRef<string>(undefined)
+  const revealMessage = () => {
+    const messageId = data.message_id
+    const container = scroller.current?.getInnerViewRef()
+    if (!messageId || revealedMessage.current === messageId || !container) return
+    focusedMessage.current?.measureLayout(container, (_x, y, _width, height) => {
+      if (height <= 0 || revealedMessage.current === messageId) return
+      revealedMessage.current = messageId
+      scroller.current?.scrollTo({ y: Math.max(0, y - 16), animated: false })
+    })
+  }
   const readThrough = useRef<string | null>(null)
   const olderCount = useRef(0)
   olderCount.current = older.length
@@ -180,7 +195,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       // An older page the reader loads while this read is in flight changes the count: read again so that page stays.
       do {
         count = olderCount.current
-        const first = await host.request(`${data.api_path}?view=thread`)
+        const query = new URLSearchParams({ view: 'thread', ...data.message_id && { message_id: data.message_id } })
+        const first = await host.request(`${data.api_path}?${query}`)
         if (!isPage(first)) throw new Error('Invalid conversation page')
         head = first; pages = []
         let cursor = head.page.before
@@ -196,7 +212,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     } catch (cause) {
       if (latest.current === read) setRefreshFailure(say(cause, 'document', L('cms.loaded_messages_could_not_be_refreshed')))
     }
-  }, [host, data.api_path, L, say])
+  }, [host, data.api_path, data.message_id, L, say])
 
   useEffect(() => host.subscribeRefresh(() => void refresh()), [host, refresh])
   useEffect(() => host.subscribeConversation?.(data.conversation_id, () => void refresh()), [host, data.conversation_id, refresh])
@@ -247,7 +263,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, active, visible])
   useEffect(() => { void readNewest() }, [readNewest])
   // A message arriving while someone reads back leaves them where they were; one at the end follows.
-  useEffect(() => { if (nearEnd.current) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id, unsent.length])
+  useEffect(() => { if (nearEnd.current && (!data.message_id || revealedMessage.current === data.message_id)) requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: false })) }, [rows.length, newest?.id, pending?.id, unsent.length])
 
   // Opening the keyboard to write shows the newest message above the composer, as iOS Messages does: the keyboard is up by now, so the end is final.
   useEffect(() => {
@@ -496,7 +512,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const team = conversation.kind === 'team'
     const person = first.author_user_id === null ? undefined : conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
-      ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
+      ? <View key={entry.id} testID="conversation-job-card" ref={focusRef(entry.id)} style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
         boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
         {/* The job's state follows its name in the same words' colour; a job nobody has accepted has none to say. */}
         <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{[L('cms.job'), entry.job_status === 'done' ? L('cms.done') : entry.job_status === 'cancelled' ? L('cms.cancelled') : entry.job_status === 'skipped' ? L('cms.skipped')
@@ -507,7 +523,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {page.job_actions?.[entry.id] && !page.job_responses?.[entry.id] ? button(page.job_checklists?.includes(entry.id) ? L('cms.open_checklist') : L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
         {renderNotificationFailures(entry, row.mine)}
       </View>
-      : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
+      : <Text key={entry.id} ref={focusRef(entry.id)} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
     // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
     const face = airbnbSupport && first.side === 'guest' ? supportFace : { name: first.author, image: person?.image ?? null }
     return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
@@ -525,7 +541,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
               } }] : []),
             ...(team && !entry.automatic && !row.mine && !entry.id.startsWith('pending:') ? [{ label: L('cms.report'), run: () => { setReportReason(''); setReporting(entry) } }] : []),
           ]
-        return <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
+        return <View key={entry.id} ref={focusRef(entry.id)} collapsable={entry.id === data.message_id ? false : undefined} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '100%', gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', maxWidth: '100%' }}>
         <View style={{ flexShrink: 1, minWidth: 0 }}>
         {!row.mine && index === row.runs.length - 1 && <View style={{ position: 'absolute', left: -40, bottom: 0 }}><View role="img" accessibilityLabel={face.name}><Avatar label={face.name} image={face.image} ink={ink} size={32} /></View></View>}
@@ -588,7 +604,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     </View>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh('order')} /> : null}
     {refreshFailure ? <ReadFailure message={refreshFailure} retry={() => void refresh()} color={ink.accent} label={L('cms.retry')} /> : null}
-    <ScrollView ref={scroller} onLayout={Platform.OS === 'web' ? undefined : () => { if (nearEnd.current) scroller.current?.scrollToEnd({ animated: false }) }} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
+    <ScrollView ref={scroller} onLayout={() => {
+      if (data.message_id) revealMessage()
+      else if (Platform.OS !== 'web' && nearEnd.current) scroller.current?.scrollToEnd({ animated: false })
+    }} onContentSizeChange={data.message_id ? revealMessage : undefined} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : olderFailure ? <ReadFailure message={olderFailure} retry={() => void loadOlder()} color={ink.accent} label={L('cms.retry')} /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
       {page.failed_sends_outbox ? <View style={{ alignItems: 'center' }}>{button(page.failed_sends_outbox.label, () => open(page.failed_sends_outbox!.to), false, 'conversation-failed-sends-outbox')}</View> : null}
@@ -597,7 +616,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
       </View> : null}
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
-        : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
+        : row.type === 'event' ? <Text key={row.key} ref={focusRef(row.key)} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>

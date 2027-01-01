@@ -1,16 +1,16 @@
 <template>
   <section
-    v-if="allReviews.length"
-    class="tenant-container py-20"
+    v-if="allReviews.length || embedded"
+    :class="embedded ? 'pb-4' : 'tenant-container py-20'"
     data-parity-section="reviews"
   >
     <div>
-      <div class="mb-12 max-w-2xl">
+      <div :class="embedded ? 'mb-4' : 'mb-12 max-w-2xl'">
         <p v-if="kicker" class="tenant-kicker mb-4">{{ kicker }}</p>
-        <h2 class="tenant-display-md text-highlighted">
+        <h2 :class="embedded ? 'text-lg font-semibold text-highlighted group-data-[enhanced=true]/block-tabs:sr-only' : 'tenant-display-md text-highlighted'">
           {{ splitTitle.before }}<span v-if="splitTitle.accent" class="text-[var(--tenant-accent-strong)]">{{ splitTitle.accent }}</span>{{ splitTitle.after }}
         </h2>
-        <p v-if="description" class="mt-4 text-lg text-muted">{{ description }}</p>
+        <p v-if="description" :class="embedded ? 'text-sm text-muted' : 'mt-4 text-lg text-muted'">{{ description }}</p>
       </div>
 
       <!-- Location filter chips if multiple locations -->
@@ -25,7 +25,7 @@
         </NuxtLink>
       </div>
 
-      <div v-if="allReviews.length" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div v-if="allReviews.length" :class="embedded ? 'grid gap-4' : 'grid gap-6 sm:grid-cols-2 lg:grid-cols-3'">
         <TenantReviewCard
           v-for="review in allReviews"
           :key="review.id"
@@ -33,6 +33,7 @@
           :location-title="locations.length > 1 ? (review.location_title || null) : null"
         />
       </div>
+      <p v-else class="text-sm text-muted">{{ $t('site.reviews.empty_title') }}</p>
     </div>
   </section>
 </template>
@@ -43,7 +44,7 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockText, blockRecords, splitAccent } from '~/utils/tenant-page-block-data'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
-const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
+const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage; embedded?: boolean }>()
 const { localePath, locale } = useI18n()
 const { organization } = useTenantOrganization()
 const { locations } = useOrganizationShellState()

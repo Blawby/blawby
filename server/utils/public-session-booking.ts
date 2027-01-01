@@ -4,7 +4,7 @@ import { executeBatch, queryFirst, readInstant, type BatchQuery, type DbClient }
 import { bookableSessions, slotCalendars, slotReadQueries, type SlotCalendar, type SlotRead } from '~/server/utils/availability'
 import { listOrganizationProducts } from '~/server/utils/product-management'
 import type { PublicProduct } from '~/server/types/products'
-import { publicStayCalendarRead } from '~/server/domain/stays'
+import { publicStayCalendarRead, type PublicStayCalendar } from '~/server/domain/stays'
 import { isCurrencyCode } from '~/shared/currencies'
 import { AVAILABILITY_PAGE_DAYS } from '~/shared/bookings'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
@@ -12,6 +12,8 @@ import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { acceptsPublicConsultationBookings } from '~/server/utils/professional-services'
 
 type AvailabilityInput = { location_id?: unknown; from?: unknown; to?: unknown; time_zone?: unknown }
+export type PublicStayAvailability = PublicStayCalendar & { unit: 'nights'; read_at: string }
+
 type SlotProduct = { id: string; name: string; slug: string }
 
 function publicOffering(product: PublicProduct | null, organizationId: string): product is PublicProduct {
@@ -89,6 +91,7 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
   const slots = slotReadQueries(read)
   const queries = [{
     query: `SELECT p.id, p.kind, p.name, p.slug, p.active, p.order_url, o.consultation_settings_json,
+        strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS read_at,
         EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS published
       FROM products p JOIN organization o ON o.id=p.organization_id WHERE p.organization_id=${organization.query} AND p.slug=?`,
     params: [...organization.params ?? [], slug],
@@ -96,9 +99,12 @@ export function preparePublicProductAvailability(organization: BatchQuery, slug:
   return { queries, read: present }
 
   async function present(env: CloudflareEnv, [productResult, ...results]: D1Result[]) {
-    const product = productResult?.results[0] as { id: string; kind: string; name: string; slug: string; active: number; order_url: string | null; published: number; consultation_settings_json: string | null } | undefined
+    const product = productResult?.results[0] as {
+      id: string; kind: string; name: string; slug: string; active: number; order_url: string | null
+      published: number; consultation_settings_json: string | null; read_at: string
+    } | undefined
     if (!product) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
-    if (product.kind === 'stay') return { unit: 'nights' as const, ...stayRead.calendar(results.slice(slots.length)) }
+    if (product.kind === 'stay') return { unit: 'nights', read_at: product.read_at, ...stayRead.calendar(results.slice(slots.length)) } satisfies PublicStayAvailability
     if (!product.active || !product.published) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
     const identity = { id: product.id, name: product.name, slug: product.slug }
     if ((product.kind === 'service' && !acceptsPublicConsultationBookings(product.consultation_settings_json)) || product.order_url) {

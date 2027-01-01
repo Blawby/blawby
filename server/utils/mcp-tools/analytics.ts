@@ -44,7 +44,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
     outputSchema: z.toJSONSchema(insightsPageSchema),
   }),
   organizationTool({
-    name: 'query_google_analytics',
+    name: 'query_google_analytics', title: 'Query Google Analytics',
     description: 'Run a Google Analytics 4 report with GA4 dimension and metric names, over one to four date ranges.',
     domain: 'analytics',
     minimumRole: 'admin',
@@ -81,7 +81,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
     },
   }),
   organizationTool({
-    name: 'get_google_analytics_config',
+    name: 'get_google_analytics_config', title: 'Get Google Analytics settings',
     description: 'Read the connected Google Analytics 4 property: data streams, measurement IDs, key events and Google Ads links.',
     domain: 'analytics',
     minimumRole: 'admin',
@@ -112,7 +112,7 @@ export const ANALYTICS_TOOLS: McpToolDefinition[] = [
     },
   }),
   organizationTool({
-    name: 'query_search_console',
+    name: 'query_search_console', title: 'Query Search Console',
     description: 'Read Google Search clicks, impressions, CTR and position by query, page, country, device or date.',
     domain: 'analytics',
     minimumRole: 'admin',

@@ -10,6 +10,7 @@ import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
+import { UPCOMING_RESERVATION_DAYS } from '~/shared/dashboard-today'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { matchesSearch } from '~/shared/search'
@@ -69,6 +70,12 @@ function readRoute(path: unknown, org?: unknown) {
   if ((day && !isValidCalendarDate(day)) || (params.date && !isValidCalendarDate(params.date)) ||
     (params.from && !isValidCalendarDate(params.from)) || (params.month && !isValidCalendarDate(params.month + '-01'))) {
     throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar date' })
+  }
+  if (params.status && (incoming !== 'list' || !['pending', 'confirmed'].includes(params.status))) {
+    throw new HTTPError({ statusCode: 400, message: 'Choose a valid booking status' })
+  }
+  if (params.to && (!params.from || !isValidCalendarDate(params.to) || params.to <= params.from)) {
+    throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar end date' })
   }
   const kinds = params.kinds?.split(',').map(kind => kind.trim())
   if (kinds?.some(kind => !CALENDAR_KINDS.some(allowed => kind === allowed))) throw new HTTPError({ statusCode: 400, message: 'Choose a valid booking kind' })
@@ -151,16 +158,25 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   // A workspace's year marks which days hold a booking: the days are aggregated by the agenda's records in SQL, not read as rows.
   const yearView = !offeringId && !day && requestedView === 'year'
   const yearDays = yearView ? prepareAgendaDays({ from: first, to: last, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, q: params.q }) : null
+  const pending = params.status === 'pending'
+  // Today anchors the view in the workspace but counts bookings on each booking's own local day.
+  const reservationRange = !day && params.status === 'confirmed' && (params.date || params.to)
+    ? { range: params.to ? 'upcoming' : 'today', now } as const : undefined
+  const reservationEnd = reservationRange?.range === 'upcoming' ? addLocalDays(utcDate, UPCOMING_RESERVATION_DAYS + 1) : utcDate
   const agenda = !yearView && !offeringId && !gridOnly && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
-    from: day ?? first, to: day ?? last,
-    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds: kinds ?? CALENDAR_KINDS,
+    from: day ?? (reservationRange ? utcDate : pending ? params.date ?? first : first),
+    to: day ?? (reservationRange ? reservationEnd : last),
+    reservationRange,
+    ...params.status && { bookingStatus: pending ? 'pending' as const : 'confirmed' as const },
+    ...pending && { reviewAt: now },
+    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds: pending ? ['booking'] : kinds ?? CALENDAR_KINDS,
   }, null, {}) : null
   const operations = !day && requestedView === 'availability' && !offeringId ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
   }) : null
   // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
-  const search = !offeringId && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
+  const search = !pending && !offeringId && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !offeringId && !day && !['availability', 'homes', 'places'].includes(requestedView ?? '') ? prepareMemberSchedulingList(organizationScope, member) : null
   // Whether the page draws the homes grid is known once the batch has read the capabilities and what the link names, so the grid's scope and
   // first window ride in the same batch whenever the page may draw it.
@@ -220,7 +236,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const allHomes = capabilities.default_mode === 'all_homes'
   // All Homes is the one calendar of homes. A business that takes other bookings too keeps its agenda beside it; one that only lets homes has no other view.
   const agendaViews = !allHomes || capabilities.has_places
-  if (!product && (!agendaViews && (day || requestedView && requestedView !== 'homes') || requestedView === 'homes' && !allHomes) ||
+  const pending = params.status === 'pending'
+  if (!product && (!agendaViews && !pending && (day || requestedView && requestedView !== 'homes') || requestedView === 'homes' && !allHomes) ||
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
   const view: View = requestedView ?? (allHomes && !product && !day ? 'homes' : 'month')
   const timezone = organization.timezone
@@ -274,8 +291,12 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const hours = location?.opening_hours ? parseOpeningHours(JSON.parse(location.opening_hours)) : null
   const special = location?.special_hours ? parseSpecialHours(JSON.parse(location.special_hours)) : null
   const isClosed = (date: string) => Boolean(location && (location.status !== 'active' || getDateIntervals(hours, special, date)?.length === 0))
-  const to = (patch: Record<string, string | undefined> = {}, target = day) => businessCalendarLink(slug, { ...params, view, month, ...patch }, target)
-  const root = (patch: Record<string, string | undefined> = {}) => businessCalendarLink(slug, { ...params, view, month, ...patch })
+  const to = (patch: Record<string, string | undefined> = {}, target: string | null | undefined = day) => businessCalendarLink(slug, {
+    ...params, view, month, ...patch,
+    ...(patch.view && patch.view !== 'list' ? { status: undefined } : {}),
+    ...('from' in patch || 'month' in patch ? { to: undefined } : {}),
+  }, target ?? undefined)
+  const root = (patch: Record<string, string | undefined> = {}) => to(patch, null)
   // A reservation opens under the Calendar with the Calendar's own query, so Back and Close return to the same month, view and filters.
   const reservation = (id: string, patch: Record<string, string | undefined> = {}) => calendarReservationPath(slug, id) + (root(patch).to.match(/\?.*$/)?.[0] ?? '')
   const dateTo = (date: string) => to({ month: date.slice(0, 7), q: undefined, offset: undefined }, date)
@@ -390,11 +411,11 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     ...(agendaFilters && (params.kinds || params.assigned_member_id || params.location_id) ? {
       clear_filters: { label: text('clear'), ...to({ kinds: undefined, assigned_member_id: undefined, location_id: undefined }) },
     } : {}),
-    ...(!day && view !== 'availability' && view !== 'homes' ? { search: { label: text(view === 'places' ? 'search_places' : 'search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
+    ...(!pending && !day && view !== 'availability' && view !== 'homes' ? { search: { label: text(view === 'places' ? 'search_places' : 'search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
       value: params.q ?? '', input_key: 'q', path_parameter: 'path', ...root({ q: undefined, offset: undefined }) } } : {}),
   }
 
-  const title = product?.name ?? (day ? formatCalendarDate(day, locale, dateLabel) : view === 'availability' ? text('bookable_times') : text('calendar'))
+  const title = product?.name ?? (day ? formatCalendarDate(day, locale, dateLabel) : view === 'availability' ? text('bookable_times') : text(pending ? 'requests' : 'calendar'))
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...requestedParams.location_id !== params.location_id && { redirect_to: businessCalendarLink(slug, params, day).to },
@@ -408,7 +429,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   screen.toolbar = toolbar
   // The places grid steps its own weeks and months under its dates, as Vue's did, so the document draws no second stepper over it.
   // A day opens as a sheet over its month: it has no pager of its own.
-  if (!operation && view !== 'availability' && !day) {
+  if (!pending && !operation && view !== 'availability' && !day) {
     const step = (delta: -1 | 1) => root({ month: window.first.add(stepsByYear ? { years: delta } : { months: delta }).toString().slice(0, 7), date: undefined, from: undefined })
     const unit = stepsByYear ? 'year' : 'month'
     toolbar.push(
@@ -499,7 +520,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const items = (payload?.items ?? sessionItems).filter(item => !params.q || matchesSearch(params.q, [item.title, item.subtitle, item.location_title, item.name])) ?? []
   const byDay = Map.groupBy(items, item => item.day_key)
   const row = (item: CalendarItem): CatalogRow => {
-    const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
+    const time = item.starts_at.length === 10 ? platformText(locale, 'stay.all_day')
+      : formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     const state = item.blocked ? text('blocked') : item.kind === 'post' ? undefined : status(item.status)
     const summary = [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const facts = [time, state].filter(Boolean).join(' · ')
@@ -545,7 +567,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
     }
   } else if ((payload || sessions) && !operation && (day || view === 'list')) {
     if (day) screen.row_style = 'cards'
-    const visible = [...byDay].filter(([key]) => day ? key === day : key.startsWith(month))
+    const visible = [...byDay].filter(([key]) => day ? key === day : params.status === 'pending' || params.status === 'confirmed' && params.date || params.to || key.startsWith(month))
     for (const [key, values] of visible) {
       // A day's own title is its date, unless it is an offering's, titled with the offering's name.
       groups.push({ id: key, label: day && !product ? '' : formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })

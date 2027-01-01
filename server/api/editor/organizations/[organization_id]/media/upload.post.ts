@@ -1,6 +1,7 @@
 import { defineHandler, HTTPError } from 'nitro';
 import { getQuery, getRouterParam } from 'nitro/h3';
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
+import { imageUploadUnavailableResponse } from '~/server/utils/cloudflare-images'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { storePrivateHomePhoto } from '~/server/domain/home-checklists'
@@ -143,7 +144,7 @@ export default defineHandler(async (event) => {
     })
   } catch (error) {
     if (HTTPError.isError(error) && isRecord(error.data) && error.data.code === 'IMAGE_UPLOAD_UNAVAILABLE') {
-      return jsonResponse({ error: 'Photo uploads are unavailable in this environment.', code: 'IMAGE_UPLOAD_UNAVAILABLE' }, { status: 503 })
+      return imageUploadUnavailableResponse()
     }
     rethrowHttpError(error)
     const normalizedError = error instanceof Error ? error : new Error('Unknown media upload error')

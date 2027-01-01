@@ -487,7 +487,7 @@ export const GOOGLE_ADS_TOOLS: McpToolDefinition[] = [
     }),
   }),
   organizationTool({
-    name: 'list_google_ads_ads',
+    name: 'list_google_ads_ads', title: 'List responsive search ads in Google Ads',
     description: 'List responsive search ads with strength, approval, policy topics, URLs, copy and metrics.',
     domain: 'google_ads',
     minimumRole: 'admin',

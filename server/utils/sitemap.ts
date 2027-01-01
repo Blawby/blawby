@@ -3,7 +3,7 @@ import { localePath } from '~/utils/tenant-locale-path'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import type { ProductKind } from '~/shared/product-details'
 import { catalogNavigation, hasSiteProductPage, locationSurfacePath, productSurfaceOf, presentationForProduct, publicLocationPath, resolveProductPresentation } from '~/utils/product-presentation'
-import { locationTakesTablesSql, PUBLIC_CONTENT_SECTION_QUERIES, PUBLIC_CONTENT_SECTIONS, productCatalogRows, publicContentSectionRows, publicSections, type PublicContentSectionRow } from '~/server/utils/public-shell-query'
+import { locationTakesTablesSql, PUBLIC_CONTENT_SECTION_QUERIES, PUBLIC_CONTENT_SECTIONS, productCatalogRows, publicContentSectionRows, publicSections, publicSiteExperiences, type PublicContentSectionRow } from '~/server/utils/public-shell-query'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import type { PublicSiteSection } from '~/utils/public-resource-contracts'
 import { publicTenantPageSql } from '~/server/utils/content/pages'
@@ -273,7 +273,7 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
   }
 
   const [locations, products, posts, tenantPages, contentRows, careerJobs] = await Promise.all([
-    queryAll<ApiRecord>(
+    queryAll<{ id: string; slug: string; updated_at: string; has_reservations: number }>(
       db,
       `SELECT bl.id, bl.slug, bl.updated_at,
               ${locationTakesTablesSql('bl')} AS has_reservations
@@ -305,7 +305,10 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
       WHERE organization_id = ? AND status = 'published' ORDER BY slug`, [organizationId]),
   ])
   // The sections the site's navigation offers, from the same flags.
-  const sections = publicSections(organization.vertical, productCatalogRows(publicProducts), contentRows,
+  const sections = publicSections(organization.vertical, productCatalogRows([
+    ...publicProducts.filter(product => product.kind !== 'experience'),
+    ...publicSiteExperiences(organization.vertical, publicProducts, locations),
+  ]), contentRows,
     locations.some(location => Number(location.has_reservations) === 1), careerJobs.length > 0)
 
   const dynamicSitemapRoots = new Set([

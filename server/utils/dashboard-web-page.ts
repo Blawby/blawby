@@ -9,7 +9,7 @@ import { dashboardFontFamily, dashboardPresentation, readAheadRoutes } from '~/s
 import { DASHBOARD_INK_STYLE, dashboardInkCss, dashboardThemeScript, dashboardWidthCss, dashboardWidthQueries } from '~/shared/dashboard-web-css'
 import type { DashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardNavCss } from '~/shared/dashboard-web-nav'
-import { dashboardNavSymbols, writeDashboardStaticFrame } from './dashboard-static-frame'
+import { dashboardNavSymbols, dashboardStaticFrame } from './dashboard-static-frame'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** Scripts for the two shared layouts, the active Expo route and the document screens (scripts/build-expo-web.mjs). */
@@ -26,7 +26,7 @@ export const readPage = () => page ??= useStorage('assets:expo-web').getItem<Exp
   const at = value.html.indexOf(tag)
   if (at < 0 || value.html.lastIndexOf(tag) !== at) throw new Error('Cannot locate the deferred Expo entry tag')
   const beforeEntry = value.html.slice(0, at)
-  const fromEntry = `<script src="${entry}" defer fetchpriority="high"></script>` + value.html.slice(at + tag.length)
+  const fromEntry = value.html.slice(at + tag.length)
   return { ...value, bootstrap, entry, beforeEntry, fromEntry }
 })
 
@@ -36,6 +36,9 @@ function layoutArt(document: unknown): string[] {
   const art = (node: DashboardLayoutNode): string[] => [...node.kind === 'image' && node.url?.startsWith('/images/') ? [node.url] : [], ...node.children?.flatMap(art) ?? []]
   return layout ? [...new Set(art(layout.body))] : []
 }
+
+const inkStyle = `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(dashboardPresentation)}</style>`
+const expoPageSlots = /<html lang="en">|<head>|<title>[^<]*<\/title>|<\/head>|<div id="root"><\/div>|<\/body>/g
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -99,8 +102,6 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     const fonts = homes ? expo.font_preloads.map(src => `<${src}>; rel=preload; as=font; type="font/woff2"; crossorigin; fetchpriority=high`) : []
     headers.set('Link', [...fonts, ...[...scripts].map(src => `<${src}>; rel=preload; as=script${src === expo.entry && !homes ? '; fetchpriority=high' : ''}`)].join(', '))
   }
-  // The page's colours are its workspace's, as the shell draws them: the business's, an account page's own, or the platform's where there is neither.
-  const presentation = answer.context?.organization.workspace.presentation ?? payload.paint?.personal_workspace.presentation ?? dashboardPresentation
   const head = [
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
@@ -114,21 +115,14 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
-    `<style id="${DASHBOARD_INK_STYLE}">${dashboardInkCss(presentation)}</style>`,
+    inkStyle,
     `<style>body{margin:0;font-family:${dashboardFontFamily};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}button,input,textarea,select,option{font-family:inherit}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
   // Expo's web runtime recognizes chunks registered by script tags. On All Homes, register the
   // opening route and grid after Metro's bootstrap and before its entry tries to import them.
   const openingScripts = homes ? screenScripts.map(src => `<script src="${src}" defer></script>`).join('') : ''
-  const initial = expo.beforeEntry + openingScripts + expo.fromEntry
-  let html = initial
-    .replace('<html lang="en">', `<html lang="${locale}">`)
-    .replace(/<title>[^<]*<\/title>/, () => head)
-    // The mode the reader chose, on the root before anything is drawn: the head's last element, alone, so a browser that refuses storage stops
-    // only this script.
-    .replace('</head>', () => `<script>${dashboardThemeScript}</script></head>`)
-    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>${entryScript}</body>`)
+  let frame: ReturnType<typeof dashboardStaticFrame> | undefined
   if (status === 200 && !unavailable && 'paint' in answer && screenTitle) {
     const workspace = answer.context?.organization.workspace ?? answer.paint.personal_workspace
     const idleScripts = homes
@@ -137,11 +131,20 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
         ...expo.screens.today!, ...expo.routes.messages!,
       ])].filter(src => !screenScripts.includes(src) && !expo.bootstrap.includes(src) && !conversationScripts.includes(src))
       : []
-    html = writeDashboardStaticFrame(html, workspace, levels, document,
+    frame = dashboardStaticFrame(workspace, levels, document,
       { unread: dashboardInitialUnread(payload), todayWork: answer.context?.workspaces.find(({ id }) => id === answer.context!.organization.id)?.has_today_work }, answer.paint.account, payload.app_words, url, idleScripts, expo.entry)
-  } else html = dashboardNavSymbols(html)
-  return new Response(html, {
-    status,
-    headers,
-  })
+  }
+  // The calendar first frame starts the entry after its fonts are ready.
+  const entry = frame?.calendar ? `<link rel="preload" as="script" href="${expo.entry}">`
+    : `<script src="${expo.entry}" defer fetchpriority="high"></script>`
+  const slots: Record<string, string> = {
+    '<html lang="en">': `<html lang="${locale}">`,
+    '<head>': `<head>${frame?.beforeHead ?? ''}`,
+    '</head>': `<script>${dashboardThemeScript}</script>${frame?.styles ?? ''}</head>`,
+    '<div id="root"></div>': dashboardNavSymbols + (frame?.root ?? '<div id="root"></div>'),
+    '</body>': `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>${entryScript}</body>`,
+  }
+  const html = (expo.beforeEntry + openingScripts + entry + expo.fromEntry).replace(expoPageSlots,
+    tag => tag.startsWith('<title>') ? head : slots[tag]!)
+  return new Response(html, { status, headers })
 }

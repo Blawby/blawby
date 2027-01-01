@@ -153,7 +153,7 @@ export function publicDocumentQueries(request: PublicDocumentRequest): BatchQuer
   const page = getPublicPageRequest(sourcePath)
   const collection = route.collection ?? route.article?.collection
   // Blawby's own catalog addresses are page documents.
-  const datasets = page.page && DATASET_PAGES.has(page.page) && !route.product && !route.post
+  const datasets = page.page && DATASET_PAGES.has(page.page) && !route.product && !route.post && !route.review
     && !(platform && target.page && (page.page === 'products' || page.page === 'experiences'))
   const surface = target.page?.product ? productSurfaceOf(null, target.page.product) : null
   const product = target.page?.product ?? target.product

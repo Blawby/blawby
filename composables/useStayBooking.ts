@@ -476,7 +476,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   const checkout = computed(() => context.value.checkout)
   // The quote says whether these dates are a request: every stay at a home that reviews reservations, and a stay longer than the home's maximum or inside its advance notice where it takes requests for one.
   const needsApproval = computed(() => checkout.value && (quote.value?.confirmation_mode ?? context.value.confirmationMode) === 'review')
-  usePayPagePreload(() => bookingOpen.value && bookingStep.value === 2 && quote.value !== null && checkout.value && !needsApproval.value)
+  usePayPagePreload(() => bookingOpen.value && quote.value !== null && checkout.value && !needsApproval.value)
   const actionLabel = computed(() => t(!checkout.value ? 'stay.send_enquiry' : needsApproval.value ? 'stay.request_to_book' : 'stay.reserve'))
   /** The contact form, told which home, which nights and how many guests the enquiry is about. */
   const enquiryPath = computed(() => {

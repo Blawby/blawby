@@ -165,11 +165,13 @@
 <script setup lang="ts">
 import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
-import type { ReleaseTrain, Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
+import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
 import { stripeClient } from '~/utils/stripe-client'
+import { stripeCheckoutLinks } from '~/composables/usePayPagePreload'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
+import { ROBOTS_DIRECTIVES } from '~/shared/robots-directive'
 import { formatCalendarDate, formatTimestampWithZone } from '~/utils/timezone'
 import { appointmentTime } from '~/utils/booking-receipt'
 import { stayNightlyGroups } from '~/shared/stay-listing'
@@ -181,20 +183,19 @@ import DepositTerms from '~/components/booking/DepositTerms.vue'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } from '~/server/domain/payments/intent'
 
-definePageMeta({ layout: 'standalone' })
+definePageMeta({ layout: 'standalone', public_site_chrome: false })
 useResponseHeader('cache-control').value = 'private, no-store'
-// The package adds Stripe.js only once the page's own code runs; this starts the same file with the document.
-const stripeRelease: ReleaseTrain = 'dahlia'
+const { t, locale, localePath } = useI18n()
 const loadFailureScript = `addEventListener('error',e=>{if(!(e.target instanceof HTMLScriptElement)||!e.target.src.startsWith(location.origin+'/_nuxt/'))return;
 const show=()=>{const failed=document.getElementById('checkout-load-failed');if(!failed)return;document.getElementById('checkout-screen').remove();failed.hidden=false;failed.querySelector('[data-checkout-action]').addEventListener('click',()=>location.reload())};
 document.readyState==='loading'?addEventListener('DOMContentLoaded',show):show()},true)`
 useHead({
-  meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }],
+  title: () => t('payment.title'),
+  meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: ROBOTS_DIRECTIVES.private }],
   // On staging a load whose scripts all failed stayed on "Reviewing payment details" for good (1 January 2027).
   script: import.meta.server ? [{ innerHTML: loadFailureScript }] : [],
-  link: import.meta.server ? [{ rel: 'preload', as: 'script', href: `https://js.stripe.com/${stripeRelease}/stripe.js` }] : [],
+  link: stripeCheckoutLinks,
 })
-const { t, locale, localePath } = useI18n()
 const route = useRoute()
 const { organization } = useTenantOrganization()
 const paidReceipt = usePaidBookingReceipt()
@@ -226,7 +227,6 @@ const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
 // The fragment never reaches the server, so a missing claim is known only once mounted.
 const mounted = useMounted()
-useSocialMetadata(() => ({ path: route.path, title: t('payment.title'), description: t('payment.title'), socialImage: null, discoverability: 'private' }))
 
 const mount = ref<HTMLElement | null>(null)
 const ready = ref(false)

@@ -1,7 +1,7 @@
-import { platformText } from '~/shared/platform-locales'
-import type { ProductKind } from '~/shared/product-details'
-import { isRecord } from '~/utils/api-clients'
-import { dateTimeFormat } from '~/utils/timezone'
+import { platformText } from './platform-locales'
+import type { ProductKind } from './product-details'
+import { isRecord } from '../server/utils/type-guards'
+import { dateTimeFormat } from '../utils/timezone'
 import { calendarDayOffset } from './calendar-date'
 import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation'
 

@@ -5,7 +5,7 @@ import { PageSheet } from '../FormControls'
 import { FieldScroll } from '../KeyboardSpace'
 import { EmptyPanel } from '../catalog/Chrome'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
-import { agreementFieldValue, agreementStatusLine } from '../../../../shared/agreements'
+import { agreementFieldValue } from '../../../../shared/agreements'
 import { dateTimeFormat } from '../../../../utils/timezone'
 import type { DashboardProps } from '../host'
 import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
@@ -24,10 +24,10 @@ export function AgreementSignScreen({ host, documentPath, colorScheme, initialDo
   if (failure) return <View style={{ flex: 1, padding: 16, backgroundColor: ink.background }}><Failure ink={ink} message={failure} /></View>
   if (!screen) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}><ActivityIndicator /></View>
   if (!screen.sign) return <View style={{ padding: 16 }}><EmptyPanel title={words(screen)('agreement_nothing_to_sign')} ink={ink} /></View>
-  return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} ink={ink} />
+  return <Sign host={host} screen={screen} agreement={screen.sign.agreement} defaultName={screen.sign.default_name} statusLine={screen.sign.status_line} ink={ink} />
 }
 
-function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; ink: Ink }) {
+function Sign({ host, screen, agreement, defaultName, statusLine, ink }: { host: DashboardProps['host']; screen: AgreementScreen; agreement: Agreement; defaultName: string; statusLine?: string; ink: Ink }) {
   const say = useMessage()
   const t = useMemo(() => words(screen), [screen])
   const [name, setName] = useState(defaultName)
@@ -85,7 +85,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
       {agreement.can_sign ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
         <Text style={{ color: adopted ? ink.success_accent : ink.text, fontSize: 13, fontWeight: '600' }}>{adopted ? t('signature_adopted') : t('one_signature_required')}</Text>
         {!adopted ? <Pressable testID="next-signature-button" accessibilityRole="button" onPress={() => setDialog(true)}><Text style={{ color: ink.accent, fontWeight: '700' }}>{t('next_signature')}</Text></Pressable> : null}
-      </View> : <Text style={{ color: ink.secondary, fontSize: 13 }}>{agreementStatusLine(agreement, screen.locale)}</Text>}
+      </View> : <Text style={{ color: ink.secondary, fontSize: 13 }}>{statusLine}</Text>}
     </View>
     {error && !dialog ? <View style={{ padding: 12 }}><Failure ink={ink} message={error} dismiss={() => setError('')} label={t('dismiss_error')} /></View> : null}
     <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16, gap: 16 }}>

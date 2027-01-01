@@ -3204,7 +3204,7 @@ export default {
     "lease_email_subject": "{name} is requesting your signature",
     "lease_email_intro": "{name} sent you a lease to review and sign.",
     "lease_email_action": "View and sign your lease",
-    "lease_request_terms": "I’m responsible for the lease, including any required disclosures and addenda. Blawby provides electronic signing and does not give legal advice or confirm that the lease meets local requirements.",
+    "lease_request_terms": "I’m responsible for ensuring my lease meets local requirements, including providing any required disclosures and addenda. Blawby’s role is limited to electronic signing. For legal advice, I can consult an attorney.",
     "lease_request_required": "Add a personal note and agree to the terms to send the lease.",
     "lease_ready": "Your lease is ready to review",
     "lease_ready_intro": "Open your conversation to review and sign the lease or ask your landlord a question.",

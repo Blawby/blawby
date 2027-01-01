@@ -6,7 +6,7 @@ import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
 import { agreementFromResults, agreementQueries, MAX_AGREEMENT_BYTES, presentBookingAgreement } from '~/server/domain/agreements'
-import { agreementLabel, isLongLease, type BookingAgreement } from '~/shared/agreements'
+import { agreementLabel, agreementStatusLine, isLongLease, type BookingAgreement } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -34,7 +34,7 @@ export const SIGN_LABELS = [
   'document_open_failed', 'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
   'signature_placed_finish', 'read_pages_then_sign', 'cancel', 'finish_signing', 'sign_agreement', 'prepared_for_booking', 'review_pdf', 'full_legal_name', 'type_full_name',
   'adopted_electronic_signature', 'your_name', 'electronic_signature_consent', 'adopt_sign', 'signer', 'agreement_open_failed', 'agreement_show_failed',
-  'document_close_failed', 'signature_save_failed', 'lease_initials', 'lease_type_initials', 'lease_name_field', 'email', 'back', 'view_lease',
+  'document_close_failed', 'signature_save_failed', 'lease_initials', 'lease_type_initials', 'lease_name_field', 'email', 'back',
 ] as const
 
 /** A label's own `{name}` slots stay in it for the screen to fill: the values are the slots themselves. */
@@ -55,7 +55,7 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
   if (!agreement || (!input.view && !agreement.can_sign)) return { ...screen, labels: { agreement_nothing_to_sign: platformText(locale, 'cms.agreement_nothing_to_sign') } }
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
-  return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '' } }
+  return { ...screen, labels, sign: { agreement, default_name: viewer?.name ?? '', status_line: agreementStatusLine(agreement, locale) } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */

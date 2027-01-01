@@ -202,9 +202,10 @@ test('Lease invitations seat only their recipient session and the signed packet 
   const { db, env, runtime } = await boot()
   try {
     const cabin = await home(db, env, { name: 'Lease cabin', location: 'cabin-site' })
+    const checkIn = addLocalDays(localDateAt(new Date(), 'America/Denver'), 35)
     const stay = await createStay(db, env, manager, {
       ...guest, guest_name: 'Tenant One', guest_email: 'tenant-one@lease.fixture', product_id: cabin.id,
-      idempotency_key: 'lease-proof', check_in_date: '2031-01-15', check_out_date: '2031-05-15',
+      idempotency_key: 'lease-proof', check_in_date: checkIn, check_out_date: addLocalDays(checkIn, 120),
     })
     const conversation = await db.prepare('SELECT * FROM conversations WHERE id = ?').bind(stay.conversation_id).first<Parameters<typeof sendAgreement>[1]>()
     assert(conversation)

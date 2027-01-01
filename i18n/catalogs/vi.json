@@ -6206,7 +6206,7 @@
   "cms.lease_email_subject": "{name} yêu cầu bạn ký",
   "cms.lease_email_intro": "{name} đã gửi cho bạn một hợp đồng thuê để xem và ký.",
   "cms.lease_email_action": "Xem và ký hợp đồng thuê",
-  "cms.lease_request_terms": "Tôi chịu trách nhiệm về hợp đồng thuê, bao gồm các thông tin công bố và phụ lục bắt buộc. Blawby cung cấp tính năng ký điện tử, không tư vấn pháp lý hay xác nhận hợp đồng đáp ứng yêu cầu tại địa phương.",
+  "cms.lease_request_terms": "Tôi chịu trách nhiệm bảo đảm hợp đồng thuê đáp ứng các yêu cầu tại địa phương, bao gồm việc cung cấp thông tin công bố và phụ lục bắt buộc. Vai trò của Blawby chỉ giới hạn ở việc ký điện tử. Khi cần tư vấn pháp lý, tôi có thể hỏi luật sư.",
   "cms.lease_request_required": "Thêm lời nhắn riêng và đồng ý với các điều khoản để gửi hợp đồng.",
   "cms.lease_ready": "Hợp đồng thuê của bạn đã sẵn sàng để xem",
   "cms.lease_ready_intro": "Mở cuộc trò chuyện để xem và ký hợp đồng thuê hoặc đặt câu hỏi cho chủ cho thuê.",

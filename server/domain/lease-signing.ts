@@ -1,19 +1,20 @@
 import { HTTPError } from 'nitro'
 import type { AgreementBooking } from './agreements'
-import { createDeliveryReceipt, deliverGuestThreadEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
+import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from './guest-threads/deliveries'
 import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { getPlatformDomain, platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { getEmailDeliveryMode, type EmailInput } from '~/server/utils/email-delivery'
+import { buildReplyToAddress } from '~/server/utils/reply-address'
 import type { CloudflareEnv } from '~/server/utils/auth'
 
 type Signer = { key: string; name: string; role: 'guest' | 'host'; email?: string; invite_id?: string }
 type LeaseMail = {
   messageId: string; to: string; logo: string | null; heading: string; subject?: string; body: string; locale: string
-  url?: string; label?: string; attachments?: EmailInput['attachments']
-  delivery: { id: string; channel: 'email'; provider: 'resend' | 'log_only'; purpose: 'status_update' }
+  url?: string; label?: string; attachments?: EmailInput['attachments']; memberUserId?: string
+  delivery: { id: string; channel: 'email'; provider: 'resend' | 'log_only'; purpose: 'status_update' | 'owner_alert' }
 }
 
 /** Lease mail stays with the conversation event that caused it. */
@@ -26,8 +27,10 @@ export async function agreementEmail(env: CloudflareEnv, booking: AgreementBooki
     locale, organizationName: booking.organizationName, organizationLogoUrl: mail.logo, heading, subject: mail.subject ?? heading,
     body, actionUrl: mail.url, actionLabel: mail.label,
   }), { platformDomain: getPlatformDomain(env) })
-  const result = await deliverGuestThreadEmail(env.DB, {
-    delivery, env, to, fromName: booking.organizationName, conversationId: booking.conversationId, email, attachments: mail.attachments,
+  const replyTo = await buildReplyToAddress(env, messageId, mail.memberUserId ? { kind: 'member', userId: mail.memberUserId } : { kind: 'guest' })
+  const result = await deliverReceiptEmail(env.DB, {
+    delivery, env, threadId: booking.conversationId,
+    email: { ...email, to, fromName: booking.organizationName, emailPurpose: 'transactional', replyTo, attachments: mail.attachments },
   })
   if (!isDeliverySent(result)) throw new HTTPError({
     statusCode: 502, message: result.error ?? heading, data: { code: 'DELIVERY_INCOMPLETE', field: 'delivery', delivery_id: result.id },
@@ -46,9 +49,10 @@ export async function notifyLeaseSigned(env: CloudflareEnv, booking: AgreementBo
   const leaseUrl = new URL(`${bookingEditorPath(booking.organizationSlug, booking.bookingId)}/agreement`, platformOrigin(env)).href
   const send = (signer: Signer, kind: string, heading: string, body: string, link?: string, attachments?: EmailInput['attachments']) => {
     if (!signer.email) throw new Error('A lease signer has no delivery address')
-    return agreementEmail(env, booking, { messageId: input.message.id, locale, to: signer.email, logo, heading, body,
+    const memberUserId = signer.role === 'host' && !signer.invite_id ? signer.key.slice(5) : undefined
+    return agreementEmail(env, booking, { messageId: input.message.id, locale, to: signer.email, logo, heading, body, memberUserId,
       url: link, label: link ? t('view_lease') : undefined, attachments,
-      delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: 'status_update',
+      delivery: { id: `lease-${kind}:${input.message.id}:${signer.invite_id ?? signer.key}`, channel: 'email', purpose: memberUserId ? 'owner_alert' : 'status_update',
         provider: getEmailDeliveryMode(env) === 'provider' ? 'resend' : 'log_only' },
     })
   }

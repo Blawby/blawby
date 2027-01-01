@@ -6206,7 +6206,7 @@
   "cms.lease_email_subject": "{name} 请求你签署",
   "cms.lease_email_intro": "{name} 发来一份租约，请你查阅并签署。",
   "cms.lease_email_action": "查看并签署租约",
-  "cms.lease_request_terms": "我对租约及其所需披露和附录负责。Blawby 提供电子签署功能，不提供法律建议，也不确认租约是否符合当地要求。",
+  "cms.lease_request_terms": "我负责确保租约符合当地要求，包括提供任何必需的披露文件及附录。Blawby 的作用仅限于电子签署。如果需要法律建议，我可以咨询律师。",
   "cms.lease_request_required": "请添加个人留言并同意条款，然后发送租约。",
   "cms.lease_ready": "你的租约已可查阅",
   "cms.lease_ready_intro": "打开对话即可查阅并签署租约，也可以向房东提问。",

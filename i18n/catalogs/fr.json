@@ -6206,7 +6206,7 @@
   "cms.lease_email_subject": "{name} vous demande de signer",
   "cms.lease_email_intro": "{name} vous a envoyé un bail à consulter et à signer.",
   "cms.lease_email_action": "Consulter et signer le bail",
-  "cms.lease_request_terms": "Je suis responsable du bail, y compris des informations et annexes obligatoires. Blawby permet la signature électronique, ne fournit pas de conseils juridiques et ne vérifie pas la conformité aux exigences locales.",
+  "cms.lease_request_terms": "Je suis responsable de la conformité du bail aux exigences locales, y compris les informations et annexes obligatoires. Le rôle de Blawby se limite à la signature électronique. Pour obtenir des conseils juridiques, je peux consulter un avocat.",
   "cms.lease_request_required": "Ajoutez une note personnelle et acceptez les conditions pour envoyer le bail.",
   "cms.lease_ready": "Votre bail est prêt à être consulté",
   "cms.lease_ready_intro": "Ouvrez la conversation pour consulter et signer le bail ou poser une question au bailleur.",

@@ -191,7 +191,7 @@ function Workspace({ reportError, ink, t, screen, file, signers, fields, setFiel
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(0)
   const [zoom, setZoom] = useState(1)
-  const pageOverlay = useRef<View>(null)
+  const pageOverlay = useRef<React.ComponentRef<typeof View>>(null)
   const source = useMemo(() => ({ bytes: file.bytes }), [file])
   const sizes = screen.prepare!.field_sizes
   const first = (signer: Signer) => signer.role === 'host' && signer.key.startsWith('user:') ? t('you_08b041') : signer.name.split(' ')[0]!

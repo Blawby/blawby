@@ -1212,6 +1212,7 @@
   "cms.rent_review_proposed_allocation": "Inclut {value_1} de reçus sans mois indiqué, imputés aux mois les plus anciens en premier.",
   "cms.rent_review_outstanding": "Loyer restant dû",
   "cms.rent_review_credit": "Crédit sur ce bail",
+  "cms.paid_above_the_total": "Payé au-delà du total",
   "cms.rent_autopay_invitation_help": "Choisissez le premier mois. Le locataire autorise les paiements futurs sur Blawby depuis l’invitation.",
   "cms.turn_off_rent_reminders": "Désactiver les rappels de loyer",
   "cms.turn_on_rent_reminders": "Activer les rappels de loyer",

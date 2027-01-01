@@ -1247,6 +1247,7 @@
   "cms.rent_review_proposed_allocation": "Gồm {value_1} từ các biên nhận không ghi tháng, phân bổ từ tháng cũ nhất.",
   "cms.rent_review_outstanding": "Tiền thuê còn nợ",
   "cms.rent_review_credit": "Số dư có của hợp đồng này",
+  "cms.paid_above_the_total": "Đã trả vượt tổng tiền",
   "cms.rent_autopay_invitation_help": "Chọn tháng đầu tiên. Người thuê xác nhận các khoản thanh toán sau này trên Blawby qua lời mời.",
   "cms.turn_off_rent_reminders": "Tắt nhắc tiền thuê",
   "cms.turn_on_rent_reminders": "Bật nhắc tiền thuê",

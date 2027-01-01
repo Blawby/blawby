@@ -1212,6 +1212,7 @@
   "cms.rent_review_proposed_allocation": "Enthält {value_1} aus Belegen ohne Monatsangabe, beginnend mit dem ältesten Monat.",
   "cms.rent_review_outstanding": "Offene Miete",
   "cms.rent_review_credit": "Guthaben für diesen Vertrag",
+  "cms.paid_above_the_total": "Über dem Gesamtbetrag bezahlt",
   "cms.rent_autopay_invitation_help": "Wählen Sie den ersten Monat. Der Mieter genehmigt künftige Abbuchungen über die Blawby-Einladung.",
   "cms.turn_off_rent_reminders": "Mieterinnerungen ausschalten",
   "cms.turn_on_rent_reminders": "Mieterinnerungen einschalten",

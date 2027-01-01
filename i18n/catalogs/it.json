@@ -1212,6 +1212,7 @@
   "cms.rent_review_proposed_allocation": "Include {value_1} da ricevute senza mese, attribuite prima ai mesi più vecchi.",
   "cms.rent_review_outstanding": "Affitto da riscuotere",
   "cms.rent_review_credit": "Credito su questo contratto",
+  "cms.paid_above_the_total": "Pagato oltre il totale",
   "cms.rent_autopay_invitation_help": "Scegli il primo mese. L’inquilino autorizza i futuri addebiti su Blawby tramite l’invito.",
   "cms.turn_off_rent_reminders": "Disattiva i promemoria del canone",
   "cms.turn_on_rent_reminders": "Attiva i promemoria del canone",

@@ -1212,6 +1212,7 @@
   "cms.rent_review_proposed_allocation": "Incluye {value_1} de recibos sin mes asignado, aplicados a los más antiguos primero.",
   "cms.rent_review_outstanding": "Alquiler pendiente",
   "cms.rent_review_credit": "Crédito para este contrato",
+  "cms.paid_above_the_total": "Pagado por encima del total",
   "cms.rent_autopay_invitation_help": "Elige el primer mes. El inquilino autoriza los cobros futuros en Blawby desde la invitación.",
   "cms.turn_off_rent_reminders": "Desactivar recordatorios del alquiler",
   "cms.turn_on_rent_reminders": "Activar recordatorios del alquiler",

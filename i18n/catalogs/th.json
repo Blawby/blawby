@@ -1247,6 +1247,7 @@
   "cms.rent_review_proposed_allocation": "รวมยอด {value_1} จากใบเสร็จที่ไม่ระบุเดือน โดยจัดสรรให้เดือนเก่าที่สุดก่อน",
   "cms.rent_review_outstanding": "ค่าเช่าค้างชำระ",
   "cms.rent_review_credit": "เครดิตในสัญญาเช่านี้",
+  "cms.paid_above_the_total": "ชำระเกินยอดรวม",
   "cms.rent_autopay_invitation_help": "เลือกเดือนแรก ผู้เช่าจะอนุมัติการเรียกเก็บเงินในอนาคตผ่าน Blawby จากคำเชิญ",
   "cms.turn_off_rent_reminders": "ปิดการเตือนค่าเช่า",
   "cms.turn_on_rent_reminders": "เปิดการเตือนค่าเช่า",

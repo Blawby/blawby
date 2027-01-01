@@ -1212,6 +1212,7 @@
   "cms.rent_review_proposed_allocation": "含未指定月份的收據款項 {value_1}，依月份從早到晚分配。",
   "cms.rent_review_outstanding": "未付租金",
   "cms.rent_review_credit": "此租約的貸方餘額",
+  "cms.paid_above_the_total": "超出總額的已付款",
   "cms.rent_autopay_invitation_help": "選擇首個月份。租戶透過邀請在 Blawby 授權後續扣款。",
   "cms.turn_off_rent_reminders": "關閉租金提醒",
   "cms.turn_on_rent_reminders": "開啟租金提醒",

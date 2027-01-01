@@ -1247,6 +1247,7 @@
   "cms.rent_review_proposed_allocation": "月の指定がない領収分 {value_1} を古い月から充当しています。",
   "cms.rent_review_outstanding": "未払い家賃",
   "cms.rent_review_credit": "この契約の前受残高",
+  "cms.paid_above_the_total": "合計を超えた支払額",
   "cms.rent_autopay_invitation_help": "最初の月を選択してください。入居者は招待リンクから Blawby で今後の支払いを承認します。",
   "cms.turn_off_rent_reminders": "家賃リマインダーをオフにする",
   "cms.turn_on_rent_reminders": "家賃リマインダーをオンにする",

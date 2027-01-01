@@ -609,7 +609,11 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(guestResponse!.status()).toBe(200)
     await expect(guest.getByRole('heading', { name: 'Cliff Cabin', level: 1, exact: true })).toBeVisible()
     await expect(guest.locator('section[aria-label="Meet your host"]').getByText('Cliff Cabin host', { exact: true })).toBeVisible()
-    await expect(guest.getByRole('button', { name: 'Check availability', exact: true }).last()).toBeVisible()
+    for (const width of [390, 1440]) {
+      await guest.setViewportSize({ width, height: 900 })
+      await expect(guest.getByText('Add dates for prices', { exact: true }).filter({ visible: true })).toBeVisible()
+      await expect(guest.getByRole('button', { name: 'Add dates', exact: true })).toBeVisible()
+    }
     const savedLocation = await call<{ location: { slug: string } }>('get_location', { location_id: location.id })
     expect(savedLocation.error).toBeNull()
     const locationSlug = savedLocation.data!.location.slug
@@ -628,7 +632,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(homeCard).not.toContainText('Unavailable')
     await expect(guest.locator('header a[href^="/locations"], footer a[href^="/locations"]')).toHaveCount(0)
     await homeCard.click()
-    await expect(guest.getByRole('button', { name: 'Check availability', exact: true }).last()).toBeVisible()
+    await expect(guest.getByRole('button', { name: 'Add dates', exact: true }).last()).toBeVisible()
     // The page and its JSON carry the area around the pin and never the pin itself; the area is the one the host's sharing preview draws.
     expect(await guest.content()).not.toMatch(/8\.0326|98\.8225/)
     const stayRead = await readLocalTenant(anonymousListing.request, slug, `/api/public/stays/${pricedProduct.data!.product.slug}`)
@@ -657,7 +661,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     const checkIn = calendar.nights[0]!.date
     const checkOut = calendar.nights[2]!.date
     const guestDialog = guest.getByRole('dialog').filter({ has: guest.locator('[data-stay-calendar]') })
-    await guest.getByRole('button', { name: 'Check availability', exact: true }).last().click()
+    await guest.getByRole('button', { name: 'Add dates', exact: true }).last().click()
     await expect(guestDialog).toBeVisible()
     await guestDialog.locator('input[type="date"]').nth(0).fill(checkIn)
     await guestDialog.locator('input[type="date"]').nth(0).press('Tab')
@@ -673,8 +677,12 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await expect(guestDialog.getByRole('heading', { name: '2 nights', exact: true })).toBeVisible()
     await guestDialog.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(guestDialog).toBeHidden()
-    await expect(guest.getByRole('button', { name: 'THB 300 for 2 nights', exact: true })).toBeVisible()
-    await expect(guest.getByRole('button', { name: 'THB 300 for 2 nights', exact: true })).toHaveText('THB 300 for 2 nights')
+    for (const width of [390, 1440]) {
+      await guest.setViewportSize({ width, height: 900 })
+      const bookingPrice = guest.getByRole('button', { name: 'THB 300 for 2 nights', exact: true })
+      await expect(bookingPrice).toBeVisible()
+      await expect(bookingPrice).toHaveText('THB 300 for 2 nights')
+    }
     await expect(guest.locator('#consultations').getByText('Total', { exact: true })).toHaveCount(0)
     await guest.getByRole('button', { name: 'THB 300 for 2 nights', exact: true }).click()
     const priceDetails = guest.getByRole('dialog').filter({ has: guest.getByRole('heading', { name: 'Price details', exact: true }) })
@@ -755,7 +763,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(pausedResponse!.status()).toBe(200)
     await expect(guest.getByRole('heading', { name: 'Cliff Cabin', level: 1, exact: true })).toBeVisible()
     await expect(guest.getByText('Temporarily unavailable', { exact: true }).last()).toBeVisible()
-    await expect(guest.getByRole('button', { name: /^(Check availability|Reserve|Send enquiry)$/ })).toHaveCount(0)
+    await expect(guest.getByRole('button', { name: /^(Add dates|Reserve|Send enquiry)$/ })).toHaveCount(0)
     const pausedRead = await readLocalTenant(anonymousListing.request, slug, previewURL.pathname.replace(/^\/stays\//, '/api/public/stays/'))
     await expectStatus(pausedRead, 200)
     expect((await pausedRead.json() as { product: Product }).product).toMatchObject({ name: 'Cliff Cabin', active: false })

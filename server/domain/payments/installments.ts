@@ -8,9 +8,10 @@ import { paymentsStripe, readStripeCheckoutSetup, servicedStripeAccount } from '
 import { isStayInstallments, type StayInstallment } from '~/shared/stay-installments'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { isChannelManagedStay } from '~/shared/bookings'
-import { captureBalanceJson, depositPart, paymentApplicationFee, paymentFeeMode } from './fee-treatment'
+import { captureBalanceJson, depositPart, paymentApplicationFee, paymentFeeMode, refundableSql } from './fee-treatment'
 import { quotePaymentsBillingFx } from './fx'
-import type { Payment } from './index'
+import { executeRefund, requirePayment, type Payment } from './index'
+import { visitRefundRowKey } from './visit-refund'
 import { depositTaskQuery, MONEY_REQUEST_MESSAGE, moneyWithRequest, moveInDueOn, readStayMoney, readUnpaidRow, receiptsAre, receiptsChanged, rentChargedAt, rentLabel, moneyRequest, moneyRequestRefusalText, type MoneyRequestRefusal, stayDues, stayMoney, stayMoneyQuery, stayMoneyTaskQueries, ledgerStay, depositDue, type StayMoneyFacts } from '~/server/domain/unpaid'
 import { rentState, rentStateFrom, rentBooking, rentBookingQuery, rentSettings, rentSettingQuery, rentReviewKey, writeRentSetting, type RentBooking, type RentSettings, type RequestedCover } from '~/server/domain/rent-settings'
 import { depositPaidQueries, depositReceivedSql } from '~/server/domain/deposits'
@@ -699,7 +700,7 @@ export async function recordInstallmentPayment(db: DbClient, stripe: Stripe, env
   }
   const requestLines = rentLink ? (firstSnapshot.request as RentSnapshot['request'])?.covers ?? [] : []
   const [depositMinor, feeMinor] = (['deposit', 'fee'] as const).map(kind => requestLines.reduce((sum, line) => sum + (line.kind === kind ? line.amount_minor ?? 0 : 0), 0)) as [number, number]
-  await recordPaidInvoice(db, stripe, env, invoice, {
+  const recorded = await recordPaidInvoice(db, stripe, env, invoice, {
     organizationId, stripeAccount, livemode: first.livemode, subjectType: 'booking', subjectId: bookingId, buyerUserId: first.buyer_user_id, locationId: first.location_id, currency: first.currency,
     snapshot: { title: invoice.description, fee_mode: paymentFeeMode(firstSnapshot), fee_terms_version: firstSnapshot.fee_terms_version, ...(!rentLink ? { checkout_payment_id: first.id } : { rent_link: true, autopay_session_id: firstSnapshot.autopay_session_id, request: firstSnapshot.request }), installment: { period_start: periodStart, period_end: invoice.metadata?.blawby_period_end } },
     ...(rentLink ? { pendingPaymentId: first.id } : {}),
@@ -709,9 +710,27 @@ export async function recordInstallmentPayment(db: DbClient, stripe: Stripe, env
   }, new Date().toISOString(), { query: `EXISTS (${applied.query})`, params: applied.params }),
   // The deposit is held from the same write that records its payment.
   ...(depositMinor ? [...depositPaidQueries({ organizationId, bookingId, paymentId, amountMinor: depositMinor, currency: first.currency, paidAt: new Date((invoice.status_transitions.paid_at ?? invoice.created) * 1000).toISOString(), timezone: stay.timezone }, applied),
-    depositTaskQuery(organizationId, { sql: '?', params: [bookingId] }, new Date().toISOString())] : [])])
+    depositTaskQuery(organizationId, { sql: '?', params: [bookingId] }, new Date().toISOString())] : []),
+  cancelledStayRefundQuery(bookingId, paymentId, applied)])
+  await refundCancelledStayPayment(db, stripe, env, organizationId, bookingId, recorded)
   // The later months a request paid toward are charged for what they still owe, where the tenant authorized it.
   if (rentLink && periodStart === null) await refreshRentAutopay(db, env, organizationId, bookingId, null)
+}
+
+/** Nothing is charged for a cancelled stay: a payment already under way when it was cancelled goes back whole, as the cancellation returns the others, and a deposit in it is returned on its own. */
+const cancelledStayRefundQuery = (bookingId: string, paymentId: string, applied: BatchQuery): BatchQuery => ({
+  query: `INSERT INTO payment_refunds (id, payment_id, idempotency_key, amount, reason, status, created_at, updated_at)
+    SELECT ?, p.id, ?, CASE WHEN ${refundableSql('p')} < p.captured_amount THEN ${refundableSql('p')} END, 'business', 'queued', p.updated_at, p.updated_at
+    FROM payments p JOIN bookings b ON b.organization_id = p.organization_id AND b.id = p.subject_id
+    WHERE p.id = ? AND b.status = 'cancelled' AND ${refundableSql('p')} > 0 AND EXISTS (${applied.query}) ON CONFLICT(idempotency_key) DO NOTHING`,
+  params: [crypto.randomUUID(), visitRefundRowKey('cancel', bookingId, paymentId), paymentId, ...applied.params ?? []],
+})
+
+/** Sends the refund saved with the payment; Stripe's redelivery of the event sends the same one. */
+async function refundCancelledStayPayment(db: DbClient, stripe: Stripe, env: CloudflareEnv, organizationId: string, bookingId: string, paymentId: string) {
+  const key = visitRefundRowKey('cancel', bookingId, paymentId)
+  const refund = await queryFirst<{ amount: number | null }>(db, "SELECT amount FROM payment_refunds WHERE payment_id = ? AND idempotency_key = ? AND status <> 'succeeded'", [paymentId, key])
+  if (refund) await executeRefund(db, stripe, await requirePayment(db, organizationId, paymentId), refund.amount, key, null, null, env)
 }
 
 /**
@@ -1088,9 +1107,11 @@ export async function sendMoneyRequest(db: DbClient, env: CloudflareEnv, input: 
   const covers: Covered = [...(deposit ? [{ kind: 'deposit' as const, period_start: null, label: deposit.label, note: nonrefundableNote(row.deposit_nonrefundable_minor, row.deposit_received_minor, currency), amount_minor: deposit.owed_minor }] : []), ...rentLines(stay, rentMinor, now), ...fees]
   const amountMinor = rentMinor + (deposit?.owed_minor ?? 0) + fees.reduce((sum, line) => sum + line.amount_minor!, 0)
   if (rentMinor < 0) refuse('Request a whole amount.')
+  if (!Number.isSafeInteger(amountMinor)) refuse(`Request up to ${money(Number.MAX_SAFE_INTEGER)}.`)
   if (amountMinor < ask.minimum_minor) refuse(`Stripe’s minimum charge amount is ${money(ask.minimum_minor)}.`)
   if (rentMinor > ask.owed_minor) refuse(`Request at most ${money(ask.owed_minor)}.`)
   for (const line of [rentMinor, ...fees.map(fee => fee.amount_minor!)]) if (line % ask.step_minor) refuse(`Request a multiple of ${money(ask.step_minor)}.`)
+  if (amountMinor % ask.step_minor) refuse(`The total is ${money(amountMinor)}. Change the security deposit so the total is a multiple of ${money(ask.step_minor)}.`)
   const gap = ask.gaps.find(entry => rentMinor >= entry.from && rentMinor <= entry.to)
   if (gap) refuse(`Request ${gap.below ? `up to ${money(gap.below)}, or ` : ''}at least ${money(gap.above)}. We can’t charge what is left otherwise.`)
   const dueOn = deposit ? deposit.due_on : today

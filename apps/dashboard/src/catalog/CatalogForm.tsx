@@ -596,7 +596,15 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || (field.video_url ? Boolean(youTubeVideoId(text.trim())) : field.allow_internal_path ? isSiteLink(text.trim()) : httpsUrl(text.trim()))) && (field.kind !== 'email' || !text.trim() || isEmailAddress(text.trim()))
   }
   const hasContent = (keys: string[] | undefined) => !keys || keys.some(key => Boolean(draft[key]?.trim() || lists[key]?.length))
-  const valid = hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(field => fieldValid(field))
+  const formTotal = doc.form_total
+  const totalMinor = formTotal && formTotal.parts.reduce((sum, part) => {
+    const typed = (text: string) => minorAmount(text.trim(), currencyFractionDigits(formTotal.currency), false, true) ?? 0
+    const value = draft[part.field] ?? ''
+    return sum + (part.column ? (JSON.parse(value || '[]') as Record<string, string>[]).reduce((rows, row) => rows + typed(String(row[part.column!] ?? '')), 0)
+      : part.amount_minor === undefined ? typed(value) : value === 'true' ? part.amount_minor : 0)
+  }, 0)
+  const totalFits = totalMinor === undefined || Number.isSafeInteger(totalMinor)
+  const valid = totalFits && hasContent(doc.require_one_of) && checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(field => fieldValid(field))
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(selectedList(field)) : field.slug_preview ? slugifyTitle(draft[field.key] ?? '') : draft[field.key] ?? ''
   const submission = () => JSON.stringify(doc.fields.filter(field => shown(field)).map(field => [field.key, current(field)]))
   const remedies = remediable?.sent === submission() ? remediable : null
@@ -1338,13 +1346,6 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       <FieldError problem={problem} ink={ink} />
     </View>
   }
-  const formTotal = doc.form_total
-  const totalMinor = formTotal && formTotal.parts.reduce((sum, part) => {
-    const typed = (text: string) => minorAmount(text.trim(), currencyFractionDigits(formTotal.currency), false, true) ?? 0
-    const value = draft[part.field] ?? ''
-    return sum + (part.column ? (JSON.parse(value || '[]') as Record<string, string>[]).reduce((rows, row) => rows + typed(String(row[part.column!] ?? '')), 0)
-      : part.amount_minor === undefined ? typed(value) : value === 'true' ? part.amount_minor : 0)
-  }, 0)
   // Beside the step it reviews, the answers are read at the wide screen's sizes.
   const answerType = beside ? { fontSize: 16, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
   const reviewRows = review?.rows.filter(row => (!beside || !row.step) && (!row.visible_when || met(row.visible_when))) ?? []
@@ -1374,7 +1375,8 @@ export function CatalogForm({ route, doc, host, ink, saved, savedBefore, go, ann
       value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} /></FieldFocus.Provider>)}</View> : null}
     {focusedFigure && main.length < fields.length ? <><View style={{ flexGrow: 1, justifyContent: 'center' }}><GroupedFields fields={main} ink={ink} render={renderField} /></View><GroupedFields fields={fields.filter(field => !main.includes(field))} ink={ink} render={renderField} /></>
       : <GroupedFields fields={introduction || beside ? [] : written.filter(field => field !== canvasTitle && !waits(field))} ink={ink} render={renderField} />}
-    {formTotal && isCurrencyCode(formTotal.currency) ? <View testID="form-total" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingTop: 16, borderTopWidth: 1, borderColor: ink.border }}>
+    {formTotal && !totalFits ? <FieldError problem={{ id: `${formId}-total-error`, message: formTotal.invalid_label }} ink={ink} />
+      : formTotal && isCurrencyCode(formTotal.currency) ? <View testID="form-total" accessibilityLiveRegion="polite" style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingTop: 16, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{formTotal.label}</Text>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{formatMinorAmount(totalMinor!, formTotal.currency, formTotal.locale)}</Text>
     </View> : null}

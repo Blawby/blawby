@@ -4026,6 +4026,11 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     await stopStayPayments(db, env, access.organizationId, stayId, await stayCheckoutPayment(db, access.organizationId, stayId))
     return replayed
   }
+  // Refused while the guest's payment is processing. What is open closes once the cancellation is saved, after which none can be opened;
+  // a payment that starts in between is returned as it is recorded (recordInstallmentPayment).
+  await openStayRent(db, env, access.organizationId, stayId)
+  const checkout = checkoutResult!.results[0] as Payment | undefined
+  if (checkout && current.installments) await refuseProcessingInstallments(env, checkout, stayId, current.installments.map(period => period.period_start))
   const next = current.version + 1
   const now = new Date().toISOString()
   const refund = await visitRefundQueries(db, {
@@ -4034,10 +4039,6 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     payments: (paymentResult?.results ?? []) as unknown as RefundablePayment[], actorRole: () => Promise.resolve(input.actorRole),
     committed: { query: "EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND id=? AND status='cancelled' AND version=?)", params: [access.organizationId, stayId, next] },
   })
-  // Refused while the guest's payment is processing. What is open closes once the cancellation is saved, after which none can be opened.
-  await openStayRent(db, env, access.organizationId, stayId)
-  const checkout = checkoutResult!.results[0] as Payment | undefined
-  if (checkout && current.installments) await refuseProcessingInstallments(env, checkout, stayId, current.installments.map(period => period.period_start))
   const cancellation = await stayCancellationQueries(db, access.organizationId, current, now, {
     reason, actorId: access.actorId, homes: homeResult!.results as TurnoverHomeClock[],
     guard: { query: `version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL AND (${refund.guard?.query ?? '1 = 1'})`,

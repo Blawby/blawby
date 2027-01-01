@@ -326,12 +326,13 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       await expect(page.getByText('One-time charges', { exact: true })).toBeVisible()
       // The host reads what the request comes to before sending it, as they type it.
       const total = page.getByTestId('form-total')
-      const before = await total.textContent()
+      const rent = Number(await page.getByRole('textbox', { name: 'Rent', exact: true }).inputValue())
+      const money = (amount: number) => `THB ${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+      await expect(total).toHaveText(`Total${money(rent + 300)}`)
       await page.getByRole('button', { name: 'Add a charge', exact: true }).click()
       await page.getByRole('textbox', { name: 'What it’s for Charge', exact: true }).fill('Spare key')
       await page.getByRole('textbox', { name: 'Amount Charge', exact: true }).fill('25')
-      await expect(total).not.toHaveText(before!)
-      await expect(total).toContainText('Total')
+      await expect(total).toHaveText(`Total${money(rent + 300 + 25)}`)
       await captureWholePage(page, `${directory}/lease-deposit-move-in-form-${size.width}.png`)
     }
     const moveInRequest = await page.request.post(`/api/dashboard/bookings/${bookingId}/rent-link`, {

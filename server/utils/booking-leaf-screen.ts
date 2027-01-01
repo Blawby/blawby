@@ -339,7 +339,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
             { key: 'note', label: t('note'), kind: 'text', optional: true, hint: t('optional') },
           ] } },
         noteField,
-      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom, form_total: { label: t('total'), currency, locale, parts: [
+      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom, form_total: { label: t('total'), invalid_label: t('request_money_amount_help', { value_1: formatMinorAmount(Number.MAX_SAFE_INTEGER, currency, locale) }), currency, locale, parts: [
         { field: 'deposit', amount_minor: moveIn.owed_minor }, ...(ask.owed_minor ? [{ field: 'amount_minor' }] : []), { field: 'charges', column: 'amount_minor' }] } })
       return form(title, [amountField, noteField], commit,
       { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [

@@ -1870,7 +1870,7 @@ async function handEnteredLease(t: TestContext, shortStayMinor?: number) {
     return Response.json({ id: `fr_${feeReturns.length}` })
    }
    if (resource === 'refunds') {
-    if (!id) refunds.push({ amount: Number(body.get('amount')), status: refunding.status, fee: body.get('refund_application_fee') === 'true', payment_intent: body.get('payment_intent')!, metadata: metadataOf(body) })
+    if (!id) refunds.push({ amount: Number(body.get('amount') ?? invoices.get(body.get('payment_intent')!.slice(3))!.amount), status: refunding.status, fee: body.get('refund_application_fee') === 'true', payment_intent: body.get('payment_intent')!, metadata: metadataOf(body) })
     const made = id ? Number(id.slice(3)) : refunds.length, { fee: _, ...refund } = refunds[made - 1]!
     return Response.json({ id: `re_${made}`, currency: 'usd', created: Math.floor(Date.now() / 1000), ...refund })
    }
@@ -2059,12 +2059,12 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
  } finally { await runtime.dispose() }
 })
 
-/** The database as one save uses it, with `meanwhile` committed just before the save's own batch. */
-const racing = (db: D1Database, meanwhile: () => Promise<unknown>) => {
- let ran = false
+/** The database as one save uses it, with `meanwhile` committed just before the save's own batch, after `reads` batches that only read. */
+const racing = (db: D1Database, meanwhile: () => Promise<unknown>, reads = 0) => {
+ let batches = 0
  return new Proxy(db, { get(target, property) {
   if (property === 'batch') return async (statements: D1PreparedStatement[]) => {
-   if (statements.length > 2 && !ran) { ran = true; await meanwhile() }
+   if (statements.length > 2 && batches++ === reads) await meanwhile()
    return target.batch(statements)
   }
   const value = Reflect.get(target, property)
@@ -2185,7 +2185,7 @@ test('cancelling a stay closes its payments once the cancellation is saved, and 
   await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
   const open = invoices.get('in_1')!
   const cancel = async (database = db) => cancelStay(database, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version })
-  await assert.rejects(cancel(racing(db, async () => { throw new Error('D1_ERROR: unavailable') })), /unavailable/)
+  await assert.rejects(cancel(racing(db, async () => { throw new Error('D1_ERROR: unavailable') }, 1)), /unavailable/)
   open.processing = true
   await assert.rejects(cancel(), /payment is processing/)
   assert.deepEqual([(await getStay(db, access, bookingId)).status, open.status], ['confirmed', 'open'])
@@ -2196,6 +2196,39 @@ test('cancelling a stay closes its payments once the cancellation is saved, and 
   const id = await db.prepare('SELECT id FROM payments WHERE subject_id=?').bind(bookingId).first<string>('id')
   await cancelMoneyRequest(db, env, ORG, bookingId, id!)
   assert.deepEqual([open.status, await waiting()], ['void', []])
+ } finally { await runtime.dispose() }
+})
+
+test('a payment that starts while its stay is being cancelled is recorded, and returned once', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, refunds, pay, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
+  const { version } = await getStay(db, access, bookingId)
+  // The tenant pays after Stripe was asked and before the cancellation is saved.
+  await assert.rejects(cancelStay(racing(db, async () => { invoices.get('in_1')!.processing = true }, 1), env, access, bookingId, { version }), { status: 409, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
+  assert.deepEqual([(await getStay(db, access, bookingId)).status, refunds.length], ['cancelled', 0])
+  invoices.get('in_1')!.processing = false
+  await pay('in_1')
+  assert.deepEqual(await db.prepare(`SELECT p.captured_amount, p.refunded_amount, p.stripe_charge_id, f.status, f.amount, f.stripe_refund_id, count(*) AS refunds
+    FROM payments p JOIN payment_refunds f ON f.payment_id=p.id WHERE p.subject_id=?`).bind(bookingId).first(),
+  { captured_amount: 100000, refunded_amount: 100000, stripe_charge_id: 'ch_in_1', status: 'succeeded', amount: 100000, stripe_refund_id: 're_1', refunds: 1 })
+  assert.equal(refunds.length, 1)
+ } finally { await runtime.dispose() }
+})
+
+test('a request whose total the currency cannot charge is refused before the tenant gets a page', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, sessions, invoices, messages, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  // Stripe charges Ugandan shillings in hundreds of the minor unit (https://docs.stripe.com/currencies#special-cases).
+  await db.prepare("UPDATE bookings SET starts_at=?,ends_at=?,currency='UGX',total_minor=300000 WHERE id=?").bind(day(1), day(4), bookingId).run()
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 101 })
+  await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'odd', deposit: true }), /Change the security deposit so the total is a multiple of/)
+  assert.deepEqual([sessions.size, invoices.size, await messages()], [0, 0, []])
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 200 })
+  const sent = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'even', deposit: true })
+  assert.deepEqual([sent.amount_minor, sent.autopay_requested], [100200, true])
  } finally { await runtime.dispose() }
 })
 

@@ -637,8 +637,8 @@ const catalogStepSchema = z.object({
 export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
-  /** What a form's money fields add up to, kept as they are typed: a toggle's `amount_minor` while it is on, a money field's own amount, and a records field's money `column`. */
-  form_total: z.optional(z.object({ label: z.string(), currency: z.string(), locale: z.string(),
+  /** What a form's money fields add up to, kept as they are typed, or `invalid_label` when that is more than an amount can hold: a toggle's `amount_minor` while it is on, a money field's own amount, and a records field's money `column`. */
+  form_total: z.optional(z.object({ label: z.string(), invalid_label: z.string(), currency: z.string(), locale: z.string(),
     parts: z.array(z.object({ field: z.string(), amount_minor: z.optional(z.int()), column: z.optional(z.string()) })) })),
   /** The screen's own first row draws its title, so the pane's header holds only its controls. */
   title_in_body: z.optional(z.literal(true)),

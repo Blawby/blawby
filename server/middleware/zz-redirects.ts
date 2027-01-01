@@ -5,8 +5,9 @@ import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { markTranscriptMiddlewareComplete } from '~/server/utils/request-metrics'
-import { TENANT_TYPES } from '~/server/utils/tenant-routing'
+import { normalizedPath, TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { presentationForProduct } from '~/utils/product-presentation'
+import { isDashboardPath } from '~/utils/dashboard-path'
 
 const platformRedirects: Record<string, string> = {
   '/mcp': '/plugin',
@@ -86,12 +87,9 @@ async function resolveTenantRedirectForRequest(event: H3Event) {
   return queryFirst<PublicTenantRedirect>(db, query, params)
 }
 
-export default defineHandler(async (event) => {
+export default defineHandler((event) => {
   const url = event.url
-  const normalizedPathname = url.pathname === '/' ? '/' : url.pathname.replace(/\/$/, '')
-  if (event.context.tenantType === TENANT_TYPES.PLATFORM && normalizedPathname === '/features') {
-    return redirect(`/products${url.search}`, 301)
-  }
+  const path = normalizedPath(url.pathname)
 
   // The MCP connector URL is meant for ChatGPT's "Connect" flow, but people
   // tap it directly from emails/WhatsApp messages instead of copying it.
@@ -99,7 +97,7 @@ export default defineHandler(async (event) => {
   // URL is for; leave POST and non-browser GET clients (MCP probes) alone so
   // they still reach server/api/mcp.ts.
   if (
-    normalizedPathname === '/api/mcp' &&
+    path === '/api/mcp' &&
     event.req.method === 'GET' &&
     ((event.req.headers.get('accept')) ?? '').includes('text/html') &&
     url.origin === cloudflareEnv(event).BETTER_AUTH_URL?.replace(/\/$/, '')
@@ -109,9 +107,18 @@ export default defineHandler(async (event) => {
 
   // A site page can be localized, renamed, or retired. API handlers own their
   // paths and use the tenant already resolved from the request's host.
-  if (normalizedPathname === '/api' || normalizedPathname.startsWith('/api/')) {
+  if (path === '/api' || path.startsWith('/api/') || event.context.tenantType === TENANT_TYPES.PLATFORM && isDashboardPath(path)) {
     markTranscriptMiddlewareComplete(event)
     return
+  }
+
+  return resolveSiteRedirect(event, path)
+})
+
+async function resolveSiteRedirect(event: H3Event, normalizedPathname: string) {
+  const url = event.url
+  if (event.context.tenantType === TENANT_TYPES.PLATFORM && normalizedPathname === '/features') {
+    return redirect(`/products${url.search}`, 301)
   }
 
   // Review invitations sent before every kind of visit shared one review
@@ -133,12 +140,6 @@ export default defineHandler(async (event) => {
     const targetWithParams = `${target}${url.search}${url.hash}`
     // Permanent redirect for SEO
     return redirect(targetWithParams, 301)
-  }
-
-  if (event.context.tenantType === TENANT_TYPES.PLATFORM
-    && (normalizedPathname === '/dashboard' || normalizedPathname.startsWith('/dashboard/'))) {
-    markTranscriptMiddlewareComplete(event)
-    return
   }
 
   if (event.context.tenantType === TENANT_TYPES.TENANT) {
@@ -176,7 +177,4 @@ export default defineHandler(async (event) => {
     }
     if (articlePath) return redirect(`${articlePath}${url.search}${url.hash}`, 301)
   }
-
-  // Nuxt's remaining middleware and lazy API handler import run after this point.
-  markTranscriptMiddlewareComplete(event)
-})
+}

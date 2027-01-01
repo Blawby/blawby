@@ -52,3 +52,72 @@ diff --git a/dist/plugins/email-otp/routes.mjs b/dist/plugins/email-otp/routes.m
  	});
  	return otp;
  }
+diff --git a/dist/cookies/index.mjs b/dist/cookies/index.mjs
+--- a/dist/cookies/index.mjs
++++ b/dist/cookies/index.mjs
+@@ -125,6 +125,9 @@
+ 		}
+ 	}
+ }
++const compactCookieHmac = createHMAC("SHA-256", "base64urlnopad");
++// Only the imported verification key is reused. Verify every cookie with the current secret.
++let compactCookieKey;
+ async function decodeCookieCache(ctx, value) {
+ 	const strategy = ctx.context.options.session?.cookieCache?.strategy || "compact";
+ 	if (strategy === "jwe") {
+@@ -156,7 +159,13 @@
+ 	}
+ 	const parsed = parseCompactCookieCache(safeJSONParse(binary.decode(base64Url.decode(value))));
+ 	if (!parsed) return null;
+-	if (!await createHMAC("SHA-256", "base64urlnopad").verify(ctx.context.secret, JSON.stringify({
++	const secret = ctx.context.secret;
++	let key = compactCookieKey?.secret === secret ? compactCookieKey.key : undefined;
++	if (!key) {
++		key = await compactCookieHmac.importKey(secret, "verify");
++		compactCookieKey = { secret, key };
++	}
++	if (!await compactCookieHmac.verify(key, JSON.stringify({
+ 		...parsed.session,
+ 		expiresAt: parsed.expiresAt
+ 	}), parsed.signature)) return null;
+diff --git a/dist/plugins/bearer/index.mjs b/dist/plugins/bearer/index.mjs
+--- a/dist/plugins/bearer/index.mjs
++++ b/dist/plugins/bearer/index.mjs
+@@ -49,7 +49,7 @@
+ 			}],
+ 			after: [{
+ 				matcher(context) {
+-					return true;
++					return Boolean(context.context.responseHeaders?.get("set-cookie"));
+ 				},
+ 				handler: createAuthMiddleware(async (ctx) => {
+ 					const setCookie = ctx.context.responseHeaders?.get("set-cookie");
+diff --git a/dist/plugins/last-login-method/index.mjs b/dist/plugins/last-login-method/index.mjs
+--- a/dist/plugins/last-login-method/index.mjs
++++ b/dist/plugins/last-login-method/index.mjs
+@@ -59,8 +59,8 @@
+ 			} } };
+ 		},
+ 		hooks: { after: [{
+-			matcher() {
+-				return true;
++			matcher(context) {
++				return Boolean(context.context.responseHeaders?.get("set-cookie"));
+ 			},
+ 			handler: createAuthMiddleware(async (ctx) => {
+ 				const lastUsedLoginMethod = resolveMethod(ctx);
+diff --git a/dist/plugins/jwt/index.mjs b/dist/plugins/jwt/index.mjs
+--- a/dist/plugins/jwt/index.mjs
++++ b/dist/plugins/jwt/index.mjs
+@@ -192,10 +192,9 @@
+ 		},
+ 		hooks: { after: [{
+ 			matcher(context) {
+-				return context.path === "/get-session";
++				return !options?.disableSettingJwtHeader && context.path === "/get-session";
+ 			},
+ 			handler: createAuthMiddleware(async (ctx) => {
+-				if (options?.disableSettingJwtHeader) return;
+ 				const session = ctx.context.session || ctx.context.newSession;
+ 				if (session && session.session) {
+ 					const jwt = await getJwtToken(ctx, options);

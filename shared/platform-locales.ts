@@ -95,7 +95,8 @@ export function createPlatformI18n(locale: string) {
     messageResolver: (messages, key) => Object.hasOwn(messages as object, key) ? (messages as Record<string, string>)[key]! : null,
     locale,
     fallbackLocale: false,
-    messages: { [locale]: { ...catalog.messages } },
+    // Bundled catalogs are immutable. Only the composer's locale and catalog map belong to a render.
+    messages: { [locale]: catalog.messages },
   })
 }
 

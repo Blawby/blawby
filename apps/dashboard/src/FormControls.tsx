@@ -9,7 +9,7 @@ import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 import { Minus } from './ScreenGlyphs'
 import { menuWidth } from './MenuPopover'
-import { chipStyle } from './Chips'
+import { filterChipStyle } from '../../../shared/dashboard-layout-presentation'
 import { SheetHeader } from './SheetHeader'
 import { CloseLabel, useLink } from './catalog/link'
 
@@ -260,13 +260,13 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
-        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { ...chipStyle(ink, false).box, borderWidth: 0, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { ...filterChipStyle(ink, false).box, borderWidth: 0, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
       {boxed ? <View style={{ flex: 1, gap: 1 }}>
         {chosen ? <Text style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
         <Text style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
       </View>
-        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && chipStyle(ink, false).label, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
+        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && filterChipStyle(ink, false).label, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
       <Picture name="i-lucide-chevron-down" required size={pill ? 16 : 20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>

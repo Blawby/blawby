@@ -27,7 +27,9 @@ export const dashboardNavIcons = ['bookmark', 'calendar-days', 'layout-grid', 'm
  * (server/utils/business-calendar.ts). The build bundles only these (nuxt.config.ts, `#dashboard-frame-icons`).
  */
 export const dashboardFrameIcons = [...dashboardNavIcons, 'arrow-up', 'calendar-plus', 'chevron-down', 'chevron-left', 'chevron-right', 'clock',
-  'list', 'search', 'settings', 'sliders-horizontal', 'triangle-alert', 'users'] as const
+  'list', 'search', 'settings', 'sliders-horizontal', 'triangle-alert', 'users',
+  'brush-cleaning', 'calendar-check', 'circle-check', 'credit-card', 'house', 'list-checks', 'messages-square',
+  'package', 'pencil', 'scale', 'star', 'ticket', 'utensils', 'wrench'] as const
 const svg = (icon: string) => `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href="#dashboard-icon-${escapeDashboardHtml(icon)}"/></svg>`
 
 /** The same bar is emitted in the document and used by the interactive web shell. */

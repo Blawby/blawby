@@ -18,7 +18,7 @@ export default defineHandler((event) => {
       return finalizeRequestMetrics(event, 'public-config-ssr', config)
     }
     if (options.resourceKind === 'inquiry') {
-      const [{ cloudflareEnv }, { readPublicOrganizationLanguage, readPublicSourceLocale }, { preparePublicInquiryForm, readPublicInquiryForm }] = await Promise.all([
+      const [{ cloudflareEnv }, { readPublicOrganizationLanguage, readPublicSourceLocale }, { readPublicInquiryForm }] = await Promise.all([
         import('~/server/utils/api-response'), import('~/server/utils/localization'), import('~/server/domain/form-questions')])
       const db = cloudflareEnv(event).db
       if (!db) throw new HTTPError({ statusCode: 503, statusMessage: 'Database unavailable' })
@@ -26,11 +26,7 @@ export default defineHandler((event) => {
       if (organizationId !== event.context.organizationId) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
       const source = await readPublicSourceLocale(event, db, organizationId)
       const { locale } = await readPublicOrganizationLanguage(event, db, organizationId, options.query.locale || source.locale, source)
-      const saved = event.context.publicInquiryForm as { organizationId: string; locale: string; value: unknown } | undefined
-      const form = saved?.organizationId === organizationId && saved.locale === locale
-        ? preparePublicInquiryForm(organizationId, locale).read(saved.value)
-        : await readPublicInquiryForm(db, organizationId, locale)
-      return finalizeRequestMetrics(event, 'public-inquiry-ssr', { success: true, ...form })
+      return finalizeRequestMetrics(event, 'public-inquiry-ssr', { success: true, ...await readPublicInquiryForm(db, organizationId, locale) })
     }
     if (options.resourceKind === 'document') {
       if (options.organizationId !== event.context.organizationId) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })

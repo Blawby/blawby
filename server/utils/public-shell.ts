@@ -1,4 +1,3 @@
-import { publicCacheRevision } from '~/server/utils/edge-cache'
 import { translateSiteNavigation } from '~/utils/site-navigation'
 import { HTTPError } from 'nitro';
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -7,22 +6,18 @@ import type { H3Event } from 'nitro';
 import {  setHeader } from 'nitro/h3';
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { queryAll } from '~/server/db'
-import { buildPublicShellCacheKey, getPublicResourceCache, putPublicResourceCache } from '~/server/utils/public-resource-cache'
 import { loadPublicBase } from '~/server/utils/public-base'
 import { buildPublicShellPayload, readPublicShellRows } from '~/server/utils/public-shell-query'
 import { hasBookableConsultation } from '~/server/utils/product-management'
 import { getOptionalPublicConsultationSettings, getPublicCompliance } from '~/server/utils/professional-services'
 import { platformLocale } from '~/shared/platform-locales'
 import { previewSecretOf, resolvePreviewAuthorization } from '~/server/utils/preview-token'
-import { isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { recordRequestPhase } from '~/server/utils/request-metrics'
-import { isPublicShellPayload } from '~/utils/public-resource-contracts'
 import { assertExactCanonicalLocale, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import { isLegalPracticeSite } from '~/utils/site-routing'
 import {
   indexStoredPublicLocalizations,
   projectExactLocalizedResource,
-  preloadedPublicLocalizations,
   publicLocalizationsQuery,
   type StoredPublicLocalizationRow,
 } from '~/server/utils/public-localization'
@@ -47,35 +42,10 @@ export async function loadPublicShellSource(
   const locale = typeof query.locale === 'string' ? query.locale : undefined
   if (locale !== undefined) assertExactCanonicalLocale(locale)
   const previewAuthorized = await resolvePreviewAuthorization(event, organizationId, previewSecretOf(env))
-  const host = (event.req.headers.get('host')) ?? ''
-  const useCache = !previewAuthorized && !isNonProductionHost(host)
-  const revision = useCache ? await publicCacheRevision(event, db, organizationId) : null
-  const cacheKey = buildPublicShellCacheKey(organizationId, locale, revision)
-  const cache = env.ORGANIZATION_CACHE
   if (mutateHeaders) {
     setHeader(event, 'cache-control', previewAuthorized
       ? 'private, no-store'
       : 'public, max-age=60, stale-while-revalidate=300')
-  }
-  if (useCache && cache) {
-    const cacheStartedAt = performance.now()
-    const cached = await getPublicResourceCache(cache, cacheKey)
-    recordRequestPhase(event, 'cache', cacheStartedAt)
-    options.signal?.throwIfAborted()
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached) as unknown
-        if (!isPublicShellPayload(parsed)) throw new Error('Shell cache contract mismatch')
-        if (mutateHeaders) setHeader(event, 'x-bootstrap-cache', 'HIT')
-        return parsed
-      } catch (error) {
-        await cache.delete(cacheKey)
-        throw new HTTPError({ statusCode: 500, statusMessage: 'Public shell cache is invalid', cause: error })
-      }
-    }
-    if (mutateHeaders) setHeader(event, 'x-bootstrap-cache', 'MISS')
-  } else if (mutateHeaders) {
-    setHeader(event, 'x-bootstrap-cache', useCache ? 'NO-KV' : 'SKIP')
   }
 
   const [{ organization }, source] = await Promise.all([
@@ -106,9 +76,7 @@ export async function loadPublicShellSource(
       })) : { consultation: null, can_schedule: false },
     organization.has_compliance === 0 ? null : getPublicCompliance(db, organization.id),
     locale && locale !== sourceLocale ? resolvedLanguage.then(async () => {
-      const stored = preloadedPublicLocalizations(event, organization.id, locale)
-      if (stored) return stored.filter(row => row.resource_type === 'organization' || row.resource_type === 'business_location')
-      const { query, params } = publicLocalizationsQuery(organization.id, locale, ['organization', 'business_location'])
+      const { query, params } = publicLocalizationsQuery(organization.id, locale)
       return queryAll<StoredPublicLocalizationRow>(db, query, params)
     }) : [],
   ])
@@ -127,7 +95,7 @@ export async function loadPublicShellSource(
     page_links.push({ id: 'careers', path: '/careers', title: platformLocale(locale ?? sourceLocale)?.messages['site.contact_page.careers'] || 'Careers' })
   }
 
-  const localizations = locale && locale !== sourceLocale ? indexStoredPublicLocalizations(localizedRows) : undefined
+  const localizations = locale && locale !== sourceLocale ? indexStoredPublicLocalizations(localizedRows, ['organization', 'business_location']) : undefined
   const payload = {
     success: true,
     ...buildPublicShellPayload(organization, shellResults, shellIndexes, experiences, {
@@ -192,9 +160,6 @@ export async function loadPublicShellSource(
         footer_disclaimer: typeof complianceValues.footer_disclaimer === 'string' ? complianceValues.footer_disclaimer : payload.compliance.footer_disclaimer,
       }
     }
-  }
-  if (useCache && cache) {
-    await putPublicResourceCache(cache, cacheKey, JSON.stringify(payload))
   }
   return payload
 }

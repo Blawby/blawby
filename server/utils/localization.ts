@@ -207,7 +207,7 @@ export async function assertOrganizationLanguage(
 }
 
 type OrganizationLanguageRow = OrganizationLanguageStateRow & { organization_slug: string | null }
-const organizationLanguageQuery = (organization: string | { sql: string }, locale: string): BatchQuery => ({ query: `
+export const organizationLanguageQuery = (organization: string | { sql: string }, locale: string): BatchQuery => ({ query: `
     SELECT sl.status AS locale_status, o.slug AS organization_slug
       FROM organization o
       LEFT JOIN organization_locales sl ON sl.organization_id = o.id AND sl.locale = ?

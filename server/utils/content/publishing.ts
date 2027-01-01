@@ -9,6 +9,7 @@ import {
   contentBlockMediaQuery,
   contentBlocksQuery,
   contentBlocksWithMedia,
+  contentDocumentQuery,
   createContentDocumentWithBlocks,
   formatBlockOutline,
   prepareContentDocumentDeletion,
@@ -29,7 +30,8 @@ import {
   publicLocalizationsQuery,
   type StoredPublicLocalizationRow,
 } from '~/server/utils/public-localization'
-import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
+import { mcpDocumentationScopeQuery } from '~/server/utils/mcp-documentation'
+import { listPublicLocaleRepresentations, publicDocumentLocaleQuery } from '~/server/utils/public-locale-representations'
 import { slugifyTitle } from '~/server/utils/post-slugs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
@@ -40,14 +42,15 @@ import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
 import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
-import { attachPageQa } from '~/server/utils/location-qa'
+import { attachPageQa, faqBlockQaQuery } from '~/server/utils/location-qa'
+import type { FaqBlockSource } from '~/shared/faq-block'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertExactCanonicalLocale, getPersistedSourceLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { platformLocale } from '~/shared/platform-locales'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
-import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
+import { loadPublicSocialMedia, preparePublicSocialMedia } from '~/server/utils/public-social-image'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { pageRepresentationQuery } from '~/server/utils/content/pages'
@@ -429,19 +432,8 @@ export function recentArticleCards(rows: unknown[]) {
   return (rows as (ApiRecord & { total: number })[]).map(row => attachArticleCategory(attachCoverMedia(withPublicationSchedule(row))))
 }
 
-/**
- * What a public collection page reads about its collection, in one language and
- * one D1 round trip: the published, listed articles (what list_blog_posts
- * returns, in the same order), the page the site publishes at the index path, if
- * any, the categories, and the languages the index is read in. A translated
- * article is read through its representation, so slug and title are the
- * representation's own; `id` is always the article's, the id MCP and the
- * dashboard name it by.
- */
-export async function readPublicArticleCollection(db: DbClient, env: CloudflareEnv, organizationId: string, collection: ArticleCollection, locale: string) {
-  assertExactCanonicalLocale(locale)
-  const sourcePath = ARTICLE_COLLECTIONS[collection].pathPrefix
-  const [sourceRows, publishedRows, postRows, categoryRows, indexRows, localizationRows] = await executeBatch(db, [
+export function publicArticleCollectionQueries(organizationId: string, collection: ArticleCollection, locale: string): BatchQuery[] {
+  return [
     sourceLocaleQuery(organizationId),
     publishedTranslatedLocalesQuery(organizationId),
     { query: `
@@ -459,16 +451,32 @@ export async function readPublicArticleCollection(db: DbClient, env: CloudflareE
       LIMIT 200
     `, params: [locale, organizationId, collection] },
     publicArticleCategoriesQuery(organizationId, collection),
-    pageRepresentationQuery({ path: sourcePath, locale, preview: false }, organizationId),
-    publicLocalizationsQuery(organizationId, locale, ['article_category']),
-  ], { operation: 'Read public article collection' })
+    pageRepresentationQuery({ path: ARTICLE_COLLECTIONS[collection].pathPrefix, locale, preview: false }, organizationId),
+    publicLocalizationsQuery(organizationId, locale),
+  ]
+}
+
+/**
+ * What a public collection page reads about its collection, in one language and
+ * one D1 round trip: the published, listed articles (what list_blog_posts
+ * returns, in the same order), the page the site publishes at the index path, if
+ * any, the categories, and the languages the index is read in. A translated
+ * article is read through its representation, so slug and title are the
+ * representation's own; `id` is always the article's, the id MCP and the
+ * dashboard name it by.
+ */
+export async function readPublicArticleCollection(db: DbClient, env: CloudflareEnv, organizationId: string, collection: ArticleCollection, locale: string) {
+  assertExactCanonicalLocale(locale)
+  const sourcePath = ARTICLE_COLLECTIONS[collection].pathPrefix
+  const [sourceRows, publishedRows, postRows, categoryRows, indexRows, localizationRows] = await executeBatch(db,
+    publicArticleCollectionQueries(organizationId, collection, locale), { operation: 'Read public article collection' })
   const source = sourceLocaleFromRows(organizationId, sourceRows!.results)
   const published = (publishedRows!.results as { locale: string }[]).map(row => row.locale)
   // A language the site has not published is not readable, here or anywhere public.
   if (locale !== source.locale && !(platformLocale(locale) && published.includes(locale))) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Localized route was not found' })
   }
-  const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[])
+  const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[], ['article_category'])
   const posts = (postRows!.results as ApiRecord[]).map(row => attachArticleCategory(attachCoverMedia(row)))
   const categories = publicArticleCategories(categoryRows!.results)
   const page = indexRows!.results[0] as { title: string; summary: string | null } | undefined
@@ -682,6 +690,40 @@ export async function getBlogPost(db: DbClient, postIdOrSlug: string, organizati
   return editor.read(await executeBatch(db, editor.queries, { operation: 'Read an article and its editor' }), env)
 }
 
+/** `translation` is the language of a translated article, null for the article itself. */
+function publishedArticleQuery(organizationId: string, collection: ArticleCollection, slug: string, translation: string | null, previewAuthorized: boolean): BatchQuery {
+  return { query: `
+    SELECT
+      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
+      p.published_at, p.created_at, d.updated_at,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
+      ${COVER_SELECT}
+    FROM content_documents p
+    JOIN content_documents d ON ${translation
+      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
+      : 'd.id = p.id'}
+    ${articleAuthorJoinSql('p')}
+    ${coverJoinSql('p')}
+    ${articleCategoryJoinSql('p')}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
+    LIMIT 1
+  `, params: [...(translation ? [translation] : []), slug, organizationId, collection] }
+}
+
+/** What an article's page reads, once its document is known by id: `id` is the document read, `articleId` its article's root, `faqSources` what its FAQ blocks list. */
+export function publishedArticleQueries(organizationId: string, collection: ArticleCollection, slug: string, locale: string, sourceLocale: string, article: { id: string; articleId: string; faqSources: FaqBlockSource[] } | null): BatchQuery[] {
+  const published = publishedArticleQuery(organizationId, collection, slug, locale === sourceLocale ? null : locale, false)
+  return !article ? [published] : [
+    published,
+    ...collection === 'docs' ? [mcpDocumentationScopeQuery(article.id)] : [],
+    contentDocumentQuery(article.id), contentBlocksQuery(article.id), contentBlockMediaQuery(article.id),
+    ...preparePublicSocialMedia(organizationId, 'content_document', [article.id]).queries,
+    publicDocumentLocaleQuery(organizationId, article.articleId),
+    ...article.faqSources.map(source => faqBlockQaQuery(organizationId, tenantBlogPostPath(slug, collection), source, locale)),
+  ]
+}
+
 /**
  * One published article of a collection, by slug, in the locale asked for —
  * the read behind every article page on every site. An article is found
@@ -699,23 +741,8 @@ export async function getPublishedBlogPost(
   const sourceLocale = await getPersistedSourceLocale(db, organizationId)
   const localizations = locale === sourceLocale.locale ? null
     : await loadExactPublicLocalizations(env, db, organizationId, locale, { sourceLocale, resourceTypes: ['article_category', 'media_asset'] })
-  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, `
-    SELECT
-      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
-      p.published_at, p.created_at, d.updated_at,
-      p.site_author_id, a.name AS author_name, a.image AS author_image,
-      ${COVER_SELECT}
-    FROM content_documents p
-    JOIN content_documents d ON ${localizations
-      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
-      : 'd.id = p.id'}
-    ${articleAuthorJoinSql('p')}
-    ${coverJoinSql('p')}
-    ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
-      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
-    LIMIT 1
-  `, [...(localizations ? [locale] : []), slug, organizationId, collection])
+  const { query, params } = publishedArticleQuery(organizationId, collection, slug, localizations ? locale : null, previewAuthorized)
+  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, query, params)
   if (!post) return null
 
   const { article_id, site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = attachCoverMedia(post)

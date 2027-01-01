@@ -49,7 +49,7 @@ export function conditionReportQueries(target: AgreementTarget, withAgreement = 
       FROM condition_reports r JOIN condition_report_items i ON i.report_id = r.id JOIN json_each(i.photo_ids) ids
       JOIN media_assets a ON a.organization_id = r.organization_id AND a.id = ids.value AND a.status = 'active'
       JOIN media_placements p ON p.asset_id = a.id AND p.organization_id = a.organization_id AND p.owner_type = 'product'
-        AND p.slot GLOB ('condition_report.' || r.id || '.*') AND p.status = 'active'
+        AND instr(p.slot, 'condition_report.' || r.id || '.') = 1 AND p.status = 'active'
       WHERE ${scope.replace('organization_id', 'r.organization_id').replace('booking_id', 'r.booking_id')}`, params,
   }, ...withAgreement ? agreementQueries(target, true) : []]
 }
@@ -156,10 +156,10 @@ export async function changeConditionReport(db: DbClient, organizationId: string
           VALUES (?,?,?,?,?,?,?,?, CASE WHEN (SELECT COUNT(DISTINCT a.id) FROM json_each(?) j JOIN media_assets a ON a.id = j.value
               JOIN media_placements p ON p.asset_id = a.id AND p.organization_id = a.organization_id
               WHERE a.organization_id = ? AND a.kind = 'image' AND a.status = 'active' AND p.status = 'active'
-              AND p.owner_type = 'product' AND p.owner_id = ? AND p.slot GLOB ?) = ? THEN ? ELSE NULL END)
+              AND p.owner_type = 'product' AND p.owner_id = ? AND instr(p.slot, ?) = 1) = ? THEN ? ELSE NULL END)
           ON CONFLICT(report_id,room,item) DO UPDATE SET rating=excluded.rating,note=excluded.note,cost_minor=excluded.cost_minor,photo_ids=excluded.photo_ids`,
         params: [previous?.id ?? crypto.randomUUID(), reportId, command.room, previous?.item ?? crypto.randomUUID(), previous ? previous.name : command.name, command.rating, command.note || null, command.cost_minor ?? null,
-          JSON.stringify(photos), organizationId, read.booking.product_id, `condition_report.${reportId}.*`, photos.length, JSON.stringify(photos)],
+          JSON.stringify(photos), organizationId, read.booking.product_id, `condition_report.${reportId}.`, photos.length, JSON.stringify(photos)],
       })
       break
     }

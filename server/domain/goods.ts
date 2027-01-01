@@ -233,7 +233,7 @@ export async function setLocationPickup(db: DbClient, organizationId: string, lo
 // ---------------------------------------------------------------------------
 
 export interface OrderLineInput { product_variant_id: string; quantity: number }
-export type OrderDelivery = { method: 'shipping'; country: string; shipping_rate_id?: string } | { method: 'pickup' | 'email'; location_id: string }
+export type OrderDelivery = { method: 'shipping'; country: string; shipping_rate_id?: string } | { method: 'pickup'; location_id: string } | { method: 'email'; location_id: string }
 
 export interface QuotedLine {
   product_id: string; product_variant_id: string; title: string; variant_title: string | null; sku: string | null
@@ -356,7 +356,7 @@ export async function quoteOrder(db: DbClient, organizationId: string, input: { 
       let price: Price | null
       try { price = selectPrice(prices.filter(row => row.product_variant_id === variant.id).map(row => ({ ...row, active: Boolean(row.active) })), { currency, location_id: location.id, at: at_ }) }
       catch (error) { if (error instanceof AmbiguousPriceError) throw new Error(`Variant ${variant.id} has ambiguous prices`, { cause: error }); throw error }
-      if (!price) return { failure: { status: 409, code: 'ITEM_UNPRICED', message: `${variant.product_name} has no price here`, product_variant_id: variant.id } }
+      if (!price || (digital && price.unit_amount <= 0)) return { failure: { status: 409, code: 'ITEM_UNPRICED', message: `${variant.product_name} has no price here`, product_variant_id: variant.id } }
       const available = stock.find(row => row.product_variant_id === variant.id && row.location_id === location.id)?.available ?? 0
       const madeToOrder = madeToOrderQuantity({ inventory_tracked: variant.inventory_tracked === 1, inventory_policy: variant.inventory_policy, available }, line.quantity)
       if (madeToOrder > 0 && (digital || variant.inventory_policy === 'deny')) return { failure: { status: 409, code: 'OUT_OF_STOCK', message: `Only ${available} of ${variant.product_name} left`, product_variant_id: variant.id } }

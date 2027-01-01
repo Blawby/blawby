@@ -101,11 +101,13 @@ const variant = computed(() => props.product.options.length
   ? sellable.value.find(entry => JSON.stringify(entry.option_values) === JSON.stringify(chosen.value)) ?? null
   : sellable.value.find(entry => entry.id === route.query.variant) ?? sellable.value[0] ?? null)
 const giftLocations = computed(() => (props.locations ?? []).filter(place => props.product.locations.some(binding =>
-  binding.active && binding.published && binding.location_id === place.id)).map(place => ({
-  value: place.id, label: place.title,
-  disabled: !variant.value || !selectPrice(variant.value.prices, { currency: props.currency, location_id: place.id }) ||
-    (variant.value.inventory_tracked && stockAt(variant.value, place.id) < 1),
-})))
+  binding.active && binding.published && binding.location_id === place.id)).map(place => {
+  const current = variant.value
+  const outOfStock = current?.inventory_tracked === true && stockAt(current, place.id) < 1
+  const price = current && selectPrice(current.prices, { currency: props.currency, location_id: place.id })
+  return { value: place.id, label: outOfStock ? `${place.title} · ${t('shop.sold_out')}` : place.title,
+    disabled: !price || price.unit_amount <= 0 || outOfStock }
+}))
 watch(giftLocations, places => {
   if (giftLocation.value && !places.some(place => place.value === giftLocation.value && !place.disabled)) giftLocation.value = undefined
   if (!giftLocation.value && places.length === 1 && !places[0]!.disabled) giftLocation.value = places[0]!.value

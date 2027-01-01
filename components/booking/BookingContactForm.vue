@@ -76,6 +76,7 @@ import PhoneInput from '~/components/PhoneInput.vue'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import type { CountryCode } from '~/utils/phone'
 import type { FormQuestion } from '~/shared/form-questions'
+import type { CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { getErrorMessage } from '~/utils/errors'
 import { unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
@@ -100,7 +101,7 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
-  voucher?: { product_id: string; location_id: string | null; currency: string; due_now_minor: number; unit_amount: number }
+  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */

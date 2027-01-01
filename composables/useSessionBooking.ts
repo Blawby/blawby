@@ -3,7 +3,7 @@ import { BOOKING_HORIZON_DAYS } from '~/shared/bookings'
 import { parseDate } from '@internationalized/date'
 import type { PublicProduct } from '~/server/types/products'
 import type { PublicProductLocation, PublicProductSession } from '~/server/utils/public-products'
-import type { CurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice } from '~/shared/prices'
 import { formatProductMoney } from '~/utils/product-money'
 import { addLocalDays, isValidInstant, isValidTimezone, localDateAt, localPartsAt } from '~/utils/timezone'
@@ -42,7 +42,7 @@ export function fetchSessionAvailability(slug: string, location_id: string, date
 }
 
 type TimedQuote = {
-  unit: 'slot'; product_id: string; product_session_id: string; location_id: string | null; currency: string
+  unit: 'slot'; product_id: string; product_session_id: string; location_id: string | null; currency: CurrencyCode
   total_minor: number; due_now_minor: number; payment_required: boolean; policy: BookingPolicy
 }
 
@@ -319,7 +319,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
           validate: (value): value is { quote: TimedQuote } =>
             isRecord(value) && isRecord(value.quote) && value.quote.unit === 'slot'
             && value.quote.product_session_id === session.id && typeof value.quote.payment_required === 'boolean'
-            && typeof value.quote.product_id === 'string' && typeof value.quote.currency === 'string'
+            && typeof value.quote.product_id === 'string' && isCurrencyCode(value.quote.currency)
             && (typeof value.quote.location_id === 'string' || value.quote.location_id === null)
             && Number.isSafeInteger(value.quote.total_minor) && Number.isSafeInteger(value.quote.due_now_minor)
             && isRecord(value.quote.policy),

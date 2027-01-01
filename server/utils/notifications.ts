@@ -38,7 +38,7 @@ import {
   guestContactReceivedMessage,
   guestStayConfirmedMessage,
   organizationInviteMessage,
-  reviewRequestMessage, guestOrderConfirmedMessage, guestOrderShippedMessage, guestOrderCancelledMessage 
+  reviewRequestMessage, guestGiftVoucherMessage, guestOrderConfirmedMessage, guestOrderShippedMessage, guestOrderCancelledMessage
 } from '~/server/notifications/guest-events'
 import type { BookingChangeAssignment, BookingChangeEventInput, ConversationRecord } from '~/server/notifications/events'
 import { orderPlacedMessage, orderCancelledMessage,
@@ -73,6 +73,7 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
+import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 import { organizationPublicUrl } from '~/server/utils/domains'
 import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
@@ -2494,32 +2495,28 @@ export async function notifyGiftVoucherOrder(env: CloudflareEnv, db: DbClient, p
   const recipient = order.voucher_recipient
   if (!recipient) throw new Error('Paid gift voucher order has no recipient')
   const organizationId = payment.organization_id
-  const [source, organization] = await Promise.all([
+  const [source, organization, origin, logoUrl] = await Promise.all([
     getPersistedSourceLocale(db, organizationId),
-    queryFirst<{ name: string; public_url: string | null }>(db, `SELECT o.name,(SELECT 'https://' || d.domain FROM organization_domains d WHERE d.organization_id=o.id AND d.role='canonical' AND d.status='active') AS public_url FROM organization o WHERE o.id=?`, [organizationId]),
+    queryFirst<{ name: string }>(db, 'SELECT name FROM organization WHERE id=?', [organizationId]),
+    resolvePublicTenantOrigin(db, env, organizationId),
+    organizationLogo(db, organizationId),
   ])
-  if (!organization?.public_url) throw new Error('Gift voucher business has no public address')
+  if (!organization || !origin) throw new Error('Gift voucher business has no public address')
   const plan = giftVouchersQuery(organizationId, { order_id: order.id })
   const vouchers = await queryAll<GiftVoucher>(db, plan.query, plan.params)
   if (vouchers.length !== order.lines[0]?.quantity) throw new Error('Paid order is missing its gift vouchers')
-  const t = (key: string, values?: Record<string, string>) => platformText(source.locale, `gift_vouchers.${key}`, values)
   for (const voucher of vouchers) {
     if (!isCurrencyCode(voucher.currency)) throw new Error('Gift voucher has an unsupported currency')
     const code = await giftVoucherCode(env, voucher.id)
-    const url = new URL(formatTenantLocalePath('/gift-vouchers', source.locale, source.locale), organization.public_url)
+    const url = new URL(formatTenantLocalePath('/gift-vouchers', source.locale, source.locale), origin)
     url.hash = code
-    const title = t('receive')
-    const from = t('from', { name: order.guest.name })
-    const email = await (await loadEmailRender()).renderNotificationEmail({
-      emailPurpose: 'transactional', emailReason: t('email_reason'), locale: source.locale,
-      subject: title, title, preheader: from, intro: from, hero: null,
-      quote: recipient.gift_message ? { author: order.guest.name, body: recipient.gift_message, photos: [] } : undefined,
-      facts: [
-        { key: 'voucher', label: voucher.title, value: voucher.eligible_product_title ?? formatMinorAmount(voucher.amount, voucher.currency, source.locale) },
-        { key: 'code', label: t('code'), value: code },
-      ],
-      primaryAction: { url: url.href, label: t('view') },
-    }, { platformDomain: getPlatformDomain(env) })
+    const message = guestGiftVoucherMessage({
+      locale: source.locale, organizationName: organization.name, organizationLogoUrl: logoUrl,
+      buyerName: order.guest.name, giftMessage: recipient.gift_message, voucherTitle: voucher.title,
+      voucherValue: voucher.eligible_product_title ?? formatMinorAmount(voucher.amount, voucher.currency, source.locale),
+      code, url: url.href,
+    })
+    const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) })
     const result = await sendEmail(env, { ...email, to: recipient.recipient_email, fromName: organization.name, idempotencyKey: `gift-voucher:${voucher.id}` })
     if (result.status !== 'sent') throw new Error(`Gift voucher email delivery failed: ${result.code}`)
   }

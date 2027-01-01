@@ -548,6 +548,26 @@ export interface GuestOrderCharges {
   paymentMethod: string | null
 }
 
+export function guestGiftVoucherMessage(input: {
+  locale: string; organizationName: string; organizationLogoUrl: string | null; buyerName: string;
+  giftMessage: string | null; voucherTitle: string; voucherValue: string; code: string; url: string
+}): NotificationMessage {
+  const t = (key: string, values?: Record<string, string>) => platformText(input.locale, `gift_vouchers.${key}`, values)
+  const title = t('receive')
+  const from = t('from', { name: input.buyerName })
+  return {
+    locale: input.locale, subject: title, title, preheader: from, intro: from, hero: null,
+    organizationName: input.organizationName, organizationLogoUrl: input.organizationLogoUrl,
+    quote: input.giftMessage ? { author: input.buyerName, body: input.giftMessage, photos: [] } : undefined,
+    facts: [
+      { key: 'voucher', label: input.voucherTitle, value: input.voucherValue },
+      { key: 'code', label: t('code'), value: input.code },
+    ],
+    primaryAction: { url: input.url, label: t('view') },
+    emailPurpose: 'transactional', emailReason: t('email_reason'),
+  }
+}
+
 /** A paid order's receipt to its buyer, as Shopify's order confirmation. */
 export function guestOrderConfirmedMessage(input: GuestOrderInput & { charges: GuestOrderCharges }): NotificationMessage {
   const locale = guestLocale(input)

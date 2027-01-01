@@ -295,7 +295,7 @@ async function readTenantFromHost(event: H3Event, db: DbClient, canonicalDomain:
       ...publicRedirectQueries(tenant.id, path, platform).slice(0, ruleRows.length).map((rule, index) => ({ ...rule, rows: ruleRows[index]!.results })),
     ],
   })
-  if (steady) await keepSteadyHtml(event, db, tenant.id, now)
+  if (steady) await keepSteadyHtml(event, db, tenant, now)
   if (pagePath) event.context.publicAuthoredPage = { organizationId: tenant.id, locale, path: pagePath, identity: target.page?.identity ?? null }
   if (returnPlan && typeof claim === 'string') {
     event.context.paymentReturnDocument = await sealPaymentReturnDocument(cloudflareEnv(event).BETTER_AUTH_SECRET,

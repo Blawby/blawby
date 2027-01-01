@@ -231,7 +231,7 @@ test('a page kept for a day ends at the next price, session or local day, and ne
   const { db } = await migratedCacheD1(t)
   const kept = async (now: string) => {
     const event = { context: {} as { publicHtmlSteady?: boolean; publicHtmlUntil?: number } }
-    await keepSteadyHtml(event as never, db, 'org', new Date(now))
+    await keepSteadyHtml(event as never, db, { id: 'org', timezone: 'Asia/Bangkok' }, new Date(now))
     return event.context.publicHtmlSteady ? new Date(event.context.publicHtmlUntil!).toISOString() : null
   }
   await db.prepare("INSERT INTO user (id, name, email) VALUES ('actor', 'Actor', 'actor@example.test')").run()

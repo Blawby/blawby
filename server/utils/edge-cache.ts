@@ -63,13 +63,14 @@ export function publicHtmlEdgesQuery(organizationId: string, now: Date): BatchQu
 }
 
 /** Keeps a page for up to a day when its every fact changes with a recorded site change or ends at a named instant. */
-export async function keepSteadyHtml(event: H3Event, db: DbClient, organizationId: string, now: Date) {
-  const { query, params } = publicHtmlEdgesQuery(organizationId, now)
+export async function keepSteadyHtml(event: H3Event, db: DbClient, { id, timezone }: { id: string; timezone: string }, now: Date) {
+  const { query, params } = publicHtmlEdgesQuery(id, now)
   const row = (await queryFirst<{ homes: number; instants: string; timezones: string }>(db, query, params))!
   if (row.homes) return
-  const midnight = (timezone: string) => localDateTimeToInstant(addLocalDays(localDateAt(now, timezone), 1), '00:00', timezone, 'compatible').getTime()
+  const dayStart = (date: string, zone: string) => localDateTimeToInstant(date, '00:00', zone, 'compatible').getTime()
+  const midnight = (zone: string) => dayStart(addLocalDays(localDateAt(now, zone), 1), zone)
   event.context.publicHtmlSteady = true
-  event.context.publicHtmlUntil = Math.min(now.getTime() + DAY_MS, Date.UTC(now.getUTCFullYear() + 1, 0, 1),
+  event.context.publicHtmlUntil = Math.min(now.getTime() + DAY_MS, dayStart(`${Number(localDateAt(now, timezone).slice(0, 4)) + 1}-01-01`, timezone),
     ...(JSON.parse(row.instants) as string[]).map(Date.parse), ...(JSON.parse(row.timezones) as string[]).map(midnight))
 }
 

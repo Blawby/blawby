@@ -57,7 +57,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
       const rows: CatalogRow[] = !read.tenants && !saved ? [] : STEPS.map(part => {
         const ready = part === 'tenants' || (part === 'spaces' ? Boolean(saved) : part === 'items' ? canReview : allRated)
         const done = part === 'tenants' ? Boolean(saved) : part === 'spaces' ? canReview : part === 'items' ? allRated : saved?.status === 'submitted'
-        return { id: part, label: labels[part], value: t(done ? 'condition_complete' : 'condition_to_review'),
+        return { id: part, label: labels[part], badge: { label: t(done ? 'condition_complete' : 'condition_to_review'), tone: done ? 'success' : 'neutral' },
           ...(ready && (draft || !saved || part === 'items' || part === 'finish') ? { to: address(part) } : {}) }
       })
       return { ...page, back_to: base, lead: t(!read.tenants && !saved ? 'condition_finalize_lease_first' : status), rows,
@@ -119,11 +119,15 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
     if (step !== 'finish' || !allRated) throw missingReport()
     const deductions = proposedDeductions(saved)
     const rows: CatalogRow[] = [
-      ...saved.tenant_keys.map(tenant => ({ id: tenant.key, label: tenant.name, value: t(saved.acknowledgements[tenant.key] ? 'condition_acknowledged' : saved.submitted_at ? 'condition_awaiting_acknowledgement' : 'condition_to_receive') })),
+      ...saved.tenant_keys.map((tenant): CatalogRow => ({ id: tenant.key, group: 'tenants', label: tenant.name, badge: {
+        label: t(saved.acknowledgements[tenant.key] ? 'condition_acknowledged' : saved.submitted_at ? 'condition_awaiting_acknowledgement' : 'condition_to_receive'),
+        tone: saved.acknowledgements[tenant.key] ? 'success' : 'neutral',
+      } })),
       ...deductions.map(item => ({ id: `deduction-${item.room}-${item.item}`, group: 'deductions', label: itemLabel(item), summary: item.note ?? rating(item.rating), value: money(item.cost_minor) })),
     ]
-    if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, lead: progress(4) }
-    return { ...page, title: t('condition_summary'), lead: t(status), rows, back_to: address('items'), groups: deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : [],
+    const groups = [{ id: 'tenants' }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
+    if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, groups, lead: progress(4) }
+    return { ...page, title: t('condition_summary'), lead: t(status), rows, groups, back_to: address('items'),
       ...(kind === 'move_out' && ('deposit' in booking.booking && booking.booking.deposit?.held_minor) ? { pinned_action: { id: 'return', label: t('lease_return_deposit'), button: 'primary', to: childAddress(base, 'deposit/return') } } : {}) }
   }, statements)
 }

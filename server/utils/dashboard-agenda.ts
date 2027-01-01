@@ -296,7 +296,7 @@ export function prepareAgenda(
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId), status: query.bookingStatus,
     pending: query.reviewAt !== undefined,
     bookingFilter: query.reviewAt ? bookingReviewFilter(JOINED_VIEWER, query.reviewAt.toISOString()) : undefined,
-    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: wants('stay'), timedOnly: !wants('stay') && !query.reviewAt, sessionConversations: false,
+    includeAssignedStays: true, includeCalendarGrants: query.bookingStatus !== 'confirmed', includeOverbooking: wants('stay'), timedOnly: !wants('stay') && !query.reviewAt, sessionConversations: false,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
   const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1

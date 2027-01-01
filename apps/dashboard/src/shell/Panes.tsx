@@ -734,7 +734,9 @@ export const Panes = memo(function Panes({ host, url, levels, arrangement, foreg
 
   const exit = lastLeaf ? exitOf(end) : null
   const hardwareBack = native && !hidden
-    ? last?.over ?? (dialog || last?.aside || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
+    ? last?.sheet || last?.aside
+      ? stepOf(sheetHead, exit) ?? last.over ?? exit
+      : last?.over ?? (dialog || native.initial ? stepOf(sheetHead, exit) ?? exit : null)
     : null
   useEffect(() => {
     // A linked conversation or sheet can name a return address different from the preceding visit.

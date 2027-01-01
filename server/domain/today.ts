@@ -708,7 +708,7 @@ async function presentToday(
       countDestinations.reservation = calendarCount(businessCalendarLink(viewer.slug, {
         view: homes ? 'homes' : 'list',
         [range === 'today' ? 'date' : 'from']: today(viewer.timezone),
-        ...(homes ? {} : { kinds: 'booking', status: 'confirmed', ...manage ? {} : { assigned_member_id: viewer.member_id } }),
+        ...(homes ? {} : { kinds: 'booking', status: 'confirmed' }),
         ...(range === 'upcoming' ? { to: addLocalDays(today(viewer.timezone), UPCOMING_RESERVATION_DAYS) } : {}),
       }).to)
     }

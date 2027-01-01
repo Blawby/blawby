@@ -704,6 +704,28 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
     const schedule = await calendarOf({ product_id: paddle.product.id, month: inTwoDays.slice(0, 7) })
     assert.deepEqual([shows(schedule), schedule!.title], [['month', undefined], 'Sunset paddle'])
+
+    // A host reads the table's reservation through a listing grant without being its assignee.
+    await db.batch([
+      db.prepare("UPDATE member SET role = 'host' WHERE id = 'bistro-owner'"),
+      db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES ('bistro', ?, 'bistro-owner', 'calendar_and_messaging')").bind(tables.id),
+    ])
+    const hostedToday = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=bistro&range=upcoming&document=true', { cookie }))
+    const hostedCount = hostedToday.screen.layout.body.children?.find(node => node.id === 'today-title')
+      ?.children?.find(part => part.accessibility_label === '1 upcoming reservation')?.action
+    assert.ok(hostedCount?.kind === 'route')
+    const hostedCalendar = resolveDashboardRoute(hostedCount.to)
+    assert.ok(hostedCalendar)
+    const hostedDocument = catalogScreenDocumentSchema.parse(await readDocument(hostedCalendar.documentPath, { cookie }))
+    assert.deepEqual(hostedDocument.rows.map(row => row.id), [`booking:${table.body.conversation_id}`])
+    const picker = hostedDocument.business_calendar?.date_picker
+    assert.ok(picker)
+    const pickedMonth = new URL(picker.to, 'https://proof.example')
+    assert.deepEqual([pickedMonth.searchParams.get('from'), pickedMonth.searchParams.get('to')], [null, null])
+    pickedMonth.searchParams.set('month', inTwoDays.slice(0, 7))
+    const pickedCalendar = resolveDashboardRoute(pickedMonth.pathname + pickedMonth.search)
+    assert.ok(pickedCalendar)
+    assert.equal(catalogScreenDocumentSchema.parse(await readDocument(pickedCalendar.documentPath, { cookie })).business_calendar?.view, 'list')
   } finally {
     await runtime.dispose()
   }

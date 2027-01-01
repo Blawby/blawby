@@ -289,7 +289,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params: requ
   const to = (patch: Record<string, string | undefined> = {}, target: string | null | undefined = day) => businessCalendarLink(slug, {
     ...params, view, month, ...patch,
     ...(patch.view && patch.view !== 'list' ? { status: undefined } : {}),
-    ...(patch.from !== undefined || patch.month !== undefined ? { to: undefined } : {}),
+    ...('from' in patch || 'month' in patch ? { to: undefined } : {}),
   }, target ?? undefined)
   const root = (patch: Record<string, string | undefined> = {}) => to(patch, null)
   // A reservation opens under the Calendar with the Calendar's own query, so Back and Close return to the same month, view and filters.

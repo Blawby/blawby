@@ -437,7 +437,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
-    const references = await submittedReferencePhotos(env, messageRows.map(row => row.reference_assets))
+    const references = await submittedReferencePhotos(env, history.entries.map(row => row.reference_assets))
     // Office repairs can come from contact messages. Consultation threads are for client intake and booking activity.
     const reportsMaintenance = role === 'member' && membership && !context.social && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })

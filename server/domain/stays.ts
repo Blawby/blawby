@@ -12,7 +12,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { STAY_SETUP_MIN_PHOTOS } from '~/shared/stay-home-setup'
 import { calendarDayOffset } from '~/shared/calendar-date'
-import { listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
+import { listingGrantJoin, listingGrantSql, listingLevelSql } from '~/server/domain/listing-access'
 import { bookingReviewDueAt, historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { changedTaskIds, publishEvent, type DomainEvent, type EventsEnv } from '~/server/events'
 import { PUBLIC_PROVIDER_JSON_SQL, PUBLISHED_PROFILE_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
@@ -592,6 +592,16 @@ export function stayHomeMemberScope(alias: string, member: string, role: string,
 /** The homes whose calendar a member reads: the homes they look after or operate, and the homes a cleaner is assigned to. */
 export function homeCalendarMemberScope(alias: string, member: string, role: string) {
   return `(${stayHomeMemberScope(alias, member, role)} OR ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, member, 'cleaning_calendar', role)})`
+}
+
+/** `homeCalendarMemberScope` for a statement that can join what the member holds of each home. */
+export function homeCalendarMemberJoin(alias: string, member: string, role: string) {
+  const grant = (action: 'calendar' | 'cleaning_calendar') => listingGrantJoin(`${alias}.organization_id`, `${alias}.product_id`, member, action, role)
+  return {
+    join: `LEFT JOIN product_booking_configs looked_after ON looked_after.organization_id = ${alias}.organization_id AND looked_after.product_id = ${alias}.product_id
+      ${grant('calendar').join}`,
+    sql: `((${roleMatchesSql(role, assignedOperationsRoles)} AND looked_after.assigned_member_id = ${member}) OR ${grant('calendar').sql} OR ${grant('cleaning_calendar').sql})`,
+  }
 }
 
 /** Checkouts from two days before the request clock's UTC date: wider than any time zone, so the decoder's local check decides. */

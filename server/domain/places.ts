@@ -1,4 +1,4 @@
-import { listingGrantSql } from '~/server/domain/listing-access'
+import { listingGrantJoin, listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -105,15 +105,23 @@ export function placesCalendarQueries(organization: BatchQuery, userId: string |
   return [...placesIdentityQueries(org, userId, only), ...slotReadQueries({ organization: org, products, ...instants(window), scope: 'editor', now: new Date().toISOString() })]
 }
 
-const assignedPlacePredicate = (product: string, member: string, location: boolean, exactLocation: boolean) => `(
+/** What is offered at a location, joined as `pl`, `cfg`, `seating` and `access`; `held` is whether the member is responsible for it or was granted its tables. */
+const assignedTables = (organization: string, location: string, member: string) => {
+  const grant = listingGrantJoin('pl.organization_id', 'pl.product_id', `${member}.id`, 'calendar', `${member}.role`)
+  return { from: `product_locations pl CROSS JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
+        CROSS JOIN products seating ON seating.organization_id = cfg.organization_id AND seating.id = cfg.product_id
+        ${grant.join}`, at: `pl.organization_id = ${organization} AND pl.location_id = ${location}`,
+  held: `((${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND cfg.assigned_member_id = ${member}.id) OR (seating.kind = 'table' AND ${grant.sql}))` }
+}
+
+const assignedPlacePredicate = (product: string, member: string, location: boolean, exactLocation: boolean) => {
+  const tables = assignedTables(`${product}.organization_id`, `${product}.id`, member)
+  return `(
       ${roleMatchesSql(`${member}.role`, workspaceOperationsRoles)}
-      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: `${member}.role`, user: `${member}.userId`, member: `${member}.id`, organization: `${member}.organizationId`, organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
-        JOIN products p ON p.organization_id = cfg.organization_id AND p.id = cfg.product_id
-        WHERE pl.organization_id = ${product}.organization_id AND pl.location_id = ${product}.id
-          AND ((${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND cfg.assigned_member_id = ${member}.id)
-            OR (p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', `${member}.id`, 'calendar', `${member}.role`)})))`
+      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: `${member}.role`, user: `${member}.userId`, member: `${member}.id`, organization: `${member}.organizationId`, organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM ${tables.from} WHERE ${tables.at} AND ${tables.held})`
       : `(${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND c.assigned_member_id = ${member}.id)
         OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, `${member}.id`, 'calendar', `${member}.role`)}`})`
+}
 
 const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
     WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user}
@@ -156,11 +164,13 @@ export function placesPresenceSql(organization: string, member: string) {
   const offerings = `EXISTS (SELECT 1 ${bookable}
     WHERE p.organization_id = ${organization} AND p.kind IN ('experience', 'service')
       AND ${assignedPlacePredicate('p', member, false, false)})`
+  // A table's own row is one of those at its location, so the join always holds a row for a role that sees every place.
+  const tables = assignedTables('link.organization_id', 'link.location_id', member)
   const locations = `EXISTS (SELECT 1 ${bookable}
-    JOIN product_locations link ON link.organization_id = p.organization_id AND link.product_id = p.id
-    JOIN business_locations l ON l.organization_id = link.organization_id AND l.id = link.location_id
-    WHERE p.organization_id = ${organization} AND p.kind = 'table'
-      AND ${assignedPlacePredicate('l', member, true, false)})`
+    CROSS JOIN product_locations link ON link.organization_id = p.organization_id AND link.product_id = p.id
+    CROSS JOIN ${tables.from}
+    WHERE p.organization_id = ${organization} AND p.kind = 'table' AND ${tables.at}
+      AND (${roleMatchesSql(`${member}.role`, workspaceOperationsRoles)} OR ${tables.held}))`
   return { locations, offerings }
 }
 

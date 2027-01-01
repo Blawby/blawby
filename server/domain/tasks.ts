@@ -2,7 +2,7 @@ import { CHECK_IN_MESSAGE_TITLE } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 import { listingGrantSql, staffAccessWritesEnabled } from '~/server/domain/listing-access'
-import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
+import { BOOKED_PERSON_KINDS_SQL } from '~/server/utils/provider-allocation'
 import { assignedOperationsRoles, isOrganizationRole, organizationRoleDefinitions, roleMatchesSql, rolesAllowing, rolesForVertical, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
@@ -12,7 +12,7 @@ import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { d1JsonStringSet, d1JsonValue, execute, executeBatch, mergeStatements, tableColumnsSql, withCte, queryAll, queryAllPages, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { tasks } from '~/server/db/schema'
 import { guestFirstNameSql, searchFieldsMatchSql } from '~/server/domain/search'
-import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, bookingListingScopeSql, conversationBookingDetailsSql, isOrganizationWideRole, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql, guestConversationSql, messageQueries, participantGuard } from '~/server/domain/conversations'
@@ -147,11 +147,11 @@ export function jobLineText(line: JobLine, body: string, locale: string): string
 export function jobPostMatchSql(task: string, message: string): string {
   const key = `json_extract(${message}.payload_json, '$.key')`
   const base = `('${JOB_POST_PREFIX}' || ${task}.id || ':' || COALESCE(${task}.product_id, 'null'))`
-  const ended = `json_extract(job_end.payload_json, '$.key')`
+  const ended = `json_extract(job_end.payload_json, '$.key') || ':'`
   return `(${key} = ${base} OR instr(${key}, ${base} || ':after:') = 1)
     AND NOT EXISTS (SELECT 1 FROM messages job_end WHERE job_end.conversation_id = ${message}.conversation_id
       AND job_end.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND job_end.sequence > ${message}.sequence
-      AND (${JOB_END_STATES.map(state => `(${ended} = ('${state}:' || ${task}.id) OR instr(${ended}, '${state}:' || ${task}.id || ':') = 1)`).join(' OR ')}))`
+      AND (${JOB_END_STATES.map(state => `instr(${ended}, '${state}:' || ${task}.id || ':') = 1`).join(' OR ')}))`
 }
 export const jobEndKeys = (taskId: string) => JOB_END_STATES.map(state => `${state}:${taskId}`)
 
@@ -164,9 +164,10 @@ export const jobAssigneeSeatedSql = (task: string, conversation: string) => `EXI
 export const jobPostAssigneeSql = (task: string, message: string) => `(json_extract(${message}.payload_json, '$.member_id') = ${task}.assigned_member_id
   OR (json_extract(${message}.payload_json, '$.member_id') IS NULL AND NOT EXISTS (
     SELECT 1 FROM conversation_participants seat
-    JOIN member cleaner ON cleaner.organizationId = seat.organization_id AND cleaner.userId = seat.user_id
+    JOIN (SELECT id, organizationId, userId, ${roleMatchesSql('role', workspaceManagementRoles)} AS manages FROM member) cleaner
+      ON cleaner.organizationId = seat.organization_id AND cleaner.userId = seat.user_id
     WHERE seat.conversation_id = ${message}.conversation_id AND seat.organization_id = ${task}.organization_id
-      AND seat.role = 'member' AND cleaner.id <> ${task}.assigned_member_id AND NOT ${roleMatchesSql('cleaner.role', workspaceManagementRoles)})))`
+      AND seat.role = 'member' AND cleaner.id <> ${task}.assigned_member_id AND NOT cleaner.manages)))`
 
 export const turnoverGuestSql = (conversation: string) => `(SELECT json_extract(stay.payload_json, '$.guest.name') FROM conversations stay
   WHERE stay.organization_id = ${conversation}.organization_id AND stay.booking_id = ${conversation}.booking_id AND stay.kind = 'booking')`
@@ -189,14 +190,15 @@ export const turnoverTitleFormSql = (name: string, party: string) => `(2 * (NULL
 /** The active team conversation. A reader must sit in it with the current assignee. */
 export function jobConversationSql(task: string, reader: { booking: string; user: string; requireCurrentPost?: boolean; existsOnly?: boolean }): string {
   return `SELECT ${reader.existsOnly ? '1' : 'c.id'} FROM conversations c
-    JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team'
-      AND c.booking_id IS ${reader.booking}
-      AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL AND ${task}.kind = 'turnover'))
-      AND ${conversationMemberSql('c', reader.user, 'team')}
+    CROSS JOIN conversation_participants reader_seat ON reader_seat.conversation_id = c.id AND reader_seat.organization_id = c.organization_id
+      AND reader_seat.user_id = ${reader.user} AND reader_seat.role = 'member'
+    CROSS JOIN member reader ON reader.organizationId = reader_seat.organization_id AND reader.userId = reader_seat.user_id
+    CROSS JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+    WHERE (c.organization_id = ${task}.organization_id AND c.kind = 'team' AND c.booking_id IS ${reader.booking}
+        AND (${task}.kind = 'maintenance' OR (c.booking_id IS NOT NULL AND ${task}.kind = 'turnover')))
       AND ${jobAssigneeSeatedSql(task, 'c')}
-      ${reader.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
       AND ${jobPostMatchSql(task, 'm')}
+      ${reader.requireCurrentPost ? `AND ${jobPostAssigneeSql(task, 'm')}` : ''}
     ${reader.existsOnly ? '' : 'ORDER BY m.created_at DESC, m.id DESC LIMIT 1'}`
 }
 
@@ -822,28 +824,41 @@ function taskMemberScopeSql(alias: string, assign: string, maintenance: string, 
   const responsibility = `(${alias}.assigned_member_id = m.id
     OR EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ${alias}.organization_id
       AND c.product_id = ${alias}.product_id AND c.assigned_member_id = m.id)
-    OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND ${locationMemberSql(`${alias}.organization_id`, `${alias}.location_id`, 'm.userId')}))`
+    OR (${alias}.product_id IS NULL AND ${alias}.location_id IS NOT NULL AND EXISTS (SELECT 1 FROM product_locations pl
+      CROSS JOIN product_booking_configs c ON c.organization_id = pl.organization_id AND c.product_id = pl.product_id
+      WHERE pl.organization_id = ${alias}.organization_id AND pl.location_id = ${alias}.location_id AND c.assigned_member_id = m.id)))`
   // Work about a guest's booking follows the person a session is booked with; NULL leaves it to whoever is responsible for the offering.
   const booked = `(SELECT CASE WHEN ${alias}.kind = 'booking_review' AND b.id IS NULL THEN 0 WHEN ${alias}.assigned_member_id IS m.id THEN 1
-    WHEN ${bookingAssignedMemberSql('b', "''")} IS NOT '' THEN COALESCE(b.assigned_member_id = m.id, 0) END
-    FROM (SELECT 1) LEFT JOIN bookings b ON b.id = ${jobBookingIdSql(alias)} AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL)`
+    WHEN booked.kind IN (${BOOKED_PERSON_KINDS_SQL}) THEN COALESCE(b.assigned_member_id = m.id, 0) END
+    FROM (SELECT 1) LEFT JOIN bookings b ON b.id = ${jobBookingIdSql(alias)} AND b.organization_id = ${alias}.organization_id AND b.product_session_id IS NOT NULL
+      LEFT JOIN products booked ON booked.organization_id = b.organization_id AND booked.id = b.product_id)`
   return `(${[`${assign} = 1`,
     ...kinds.some(kind => !(guestKinds as readonly TaskKind[]).includes(kind)) ? [`(${alias}.claim_role IS NULL AND ${alias}.assigned_member_id = m.id
         AND ${alias}.kind NOT IN ('message_delivery', 'booking_change', 'booking_review')
         ${reads('maintenance') ? `AND (${alias}.kind <> 'maintenance' OR ${maintenance})` : ''})`] : [],
-    ...reads('custom', 'turnover') ? [`((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
-        AND ${claimAudience})`] : [],
     ...reads('booking_review') ? [`(${alias}.kind = 'booking_review' AND ${listingGrantSql(`${alias}.organization_id`, `${alias}.product_id`, 'm.id', 'update', operationsRole)})`] : [],
     `(${alias}.claim_role IS NULL AND ${alias}.kind <> 'maintenance' AND ${assignedOperations}
         AND ${reads(...guestKinds) ? `COALESCE(CASE WHEN ${alias}.kind IN ('booking_review', 'booking_change', 'message_delivery') THEN ${booked} END, ${responsibility})` : responsibility})`,
+    ...reads('custom', 'turnover') ? [`((${alias}.assigned_member_id = m.id OR (${alias}.assigned_member_id IS NULL AND ${alias}.status = 'open') ${OFFERED_SQL(alias)})
+        AND ${claimAudience})`] : [],
   ].join('\n      OR ')})`
 }
 
 export function taskScopeSql(alias: string, who: () => ViewerTerms, kinds?: readonly TaskKind[]): string {
-  return `${kinds ? `${alias}.kind IN (${kinds.map(kind => `'${kind}'`).join(', ')}) AND ${alias}.subject_type IS NOT 'scheduled_guest_message'` : supportedTaskSql(alias, `'${SUPPORTED_TASK_KINDS}'`)} AND EXISTS (
+  return `${taskKindsSql(alias, kinds)} AND EXISTS (
     SELECT 1 FROM member m WHERE m.id = ${who().member} AND m.organizationId = ${who().organization} AND m.userId = ${who().user}
-    AND ${taskMemberScopeSql(alias, who().organizationWide, roleMatchesSql('m.role', ['maintenance']), roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm.id', 'm.role'), 'm.role', kinds)})`
+    AND ${memberTaskSql(alias, () => who().organizationWide, kinds)})`
 }
+
+const taskKindsSql = (alias: string, kinds?: readonly TaskKind[]) => kinds
+  ? `${alias}.kind IN (${kinds.map(kind => `'${kind}'`).join(', ')}) AND ${alias}.subject_type IS NOT 'scheduled_guest_message'`
+  : supportedTaskSql(alias, `'${SUPPORTED_TASK_KINDS}'`)
+const memberTaskSql = (alias: string, organizationWide: () => string, kinds?: readonly TaskKind[]) => taskMemberScopeSql(alias, organizationWide(), roleMatchesSql('m.role', ['maintenance']),
+  roleMatchesSql('m.role', assignedOperationsRoles), claimAudienceSql(alias, 'm.id', 'm.role'), 'm.role', kinds)
+
+/** `taskScopeSql` for a statement that has joined the viewer's membership of the task's organization, as `m`. */
+export const joinedTaskScopeSql = (alias: string, kinds?: readonly TaskKind[]) =>
+  `${taskKindsSql(alias, kinds)} AND ${memberTaskSql(alias, () => roleMatchesSql('m.role', rolesAllowing({ task: ['assign'] })), kinds)}`
 
 /** `taskScopeSql` for a resolved viewer: every term is bound, in the order the SQL reads it. */
 export function scopeSql(viewer: TaskViewer, alias = 't'): { sql: string; params: unknown[] } {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native'
@@ -7,7 +7,8 @@ import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
-import { pullControl } from '../pull'
+import { usePull } from '../pull'
+import { useScreenRead } from '../useScreenRead'
 import { dialogSurface, Modal } from '../Dialog'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ChevronRight, Menu } from '../Glyphs'
@@ -38,39 +39,13 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
   const overview = url.pathname === '/api/dashboard/insights/overview'
   const slug = url.searchParams.get('org')
-  // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
-  const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
-    : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
-  const drawn = useRef(reading?.path)
-  drawn.current = reading?.path
-  const [failure, setFailure] = useState<{ path: string; message: string }>()
-  const [attempt, setAttempt] = useState(0)
-  const retry = useCallback(() => setAttempt(count => count + 1), [])
-  const [pulled, setPulled] = useState(false)
   const path = url.pathname + url.search
-  useEffect(() => host.subscribeRefresh(retry), [host, retry])
-  const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
-  useEffect(() => {
-    if (served.current === path && attempt === 0) return
-    served.current = undefined
-    const controller = new AbortController()
-    host.request(path, 'GET', undefined, controller.signal)
-      .then(value => {
-        if (controller.signal.aborted) return
-        setPulled(false)
-        setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
-        setFailure(undefined)
-      })
-      .catch(cause => {
-        if (controller.signal.aborted) return
-        setPulled(false)
-        setFailure({ path, message: say(cause, 'document') })
-      })
-    return () => controller.abort()
-  }, [host, path, overview, attempt, say])
+  const { value: shown, revision, error: readError, reload: retry } = useScreenRead<Reading>(host, path,
+    value => overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) }, initialDocument)
   const colors = inkOf(dashboardPresentation, mode)
   const rendered = useRef(false)
-  const shown = reading?.path === path ? reading.value : undefined
+  const [failure, setFailure] = useState<{ path: string; message: string }>()
+  useEffect(() => { setFailure(undefined) }, [revision])
   // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
   const values = shown && 'page' in shown ? shown.page.values : null
   const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: string }>()
@@ -85,7 +60,11 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return () => controller.abort()
   }, [host, values, numbersAttempt, say])
   const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
-  const error = failure?.path === path ? failure.message : undefined
+  const error = readError || (failure?.path === path ? failure.message : undefined)
+  const { control } = usePull(async () => {
+    setNumbersAttempt(count => count + 1)
+    await retry()
+  }, colors.secondary)
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
     rendered.current = true
@@ -155,7 +134,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   return <ScrollView ref={scroller} contentOffset={Platform.OS === 'android' ? reveal?.offset : undefined}
     onLayout={({ nativeEvent: { layout } }) => { viewportHeight.current = layout.height; revealFocusedReview() }}
     onContentSizeChange={(_width, height) => { contentHeight.current = height; revealFocusedReview() }}
-    refreshControl={pullControl(pulled, () => { setPulled(true); retry(); setNumbersAttempt(count => count + 1) }, colors.secondary)} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
+    refreshControl={control} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? issues ? <RecentIssues data={shown.overview} open={open} pageLink={pageLink} colors={colors} /> : <Overview data={shown.overview} days={days}

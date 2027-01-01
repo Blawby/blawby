@@ -3,8 +3,8 @@ import type { useMessage } from '../catalog/ink'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
-import { homeCalendarWindowSchema, type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow, type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
-import { homeCalendarToday } from '../../../../shared/business-calendar'
+import { homeCalendarWindowSchema, type CalendarNight, type CalendarPriceLabel, type CalendarStay, type CalendarStaySegment, type CalendarWindow, type HomeCalendarOperation, type HomeCalendarViewport, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
+import { hasHomeCalendarToday, homeCalendarToday } from '../../../../shared/business-calendar'
 
 export { addLocalDays as addCalendarDays, calendarDayOffset } from '../../../../shared/calendar-date'
 export { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
@@ -30,8 +30,6 @@ interface CalendarData {
   /** The parts of stays moved partway through, by their segment keys: each home's bar for them. */
   segments: ReadonlyMap<string, CalendarStaySegment>
   manage?: boolean
-  can_create_stay?: boolean
-  presentation?: CalendarPresentation
 }
 
 interface CalendarCache extends CalendarData {
@@ -39,8 +37,6 @@ interface CalendarCache extends CalendarData {
   windows: CalendarWindow[]
   next_cursor?: string | null
 }
-
-const emptyData: CalendarData = { rows: [], bookings: new Map(), segments: new Map() }
 
 export function stayCoversNight(stay: CalendarStay | undefined, productId: string, date: string): stay is CalendarStay {
   return stay?.product_id === productId && stay.check_in_date <= date && date < stay.check_out_date
@@ -221,8 +217,7 @@ export function extendCache(key: string, previous: CalendarCache | undefined, pa
     }
     cover(from, to)
   }
-  return { key, rows, bookings, segments, windows, manage: payload.manage,
-    can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation, next_cursor: payload.pagination?.next_cursor }
+  return { key, rows, bookings, segments, windows, manage: payload.manage, next_cursor: payload.pagination?.next_cursor }
 }
 
 function displayNight(night: CalendarNight, prices: HomeCalendarWindow['price_labels'][string] | undefined): DisplayNight {
@@ -266,7 +261,8 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
   const paged = new URLSearchParams(endpoint.split('?')[1]).get('view') === 'homes_page'
   const [reset, setReset] = useState(0)
-  const key = JSON.stringify([scope, endpoint, revision, paged ? search : '', reset])
+  const view = JSON.stringify([scope, endpoint, paged ? search : '', reset])
+  const key = JSON.stringify([view, revision])
   const [saved, setSaved] = useState<{ key: string; pages: CalendarCache[]; request: AbortController }>()
   const seeded = useMemo(() => {
     if (!first || reset || (paged && search !== initialSearch)) return []
@@ -275,28 +271,37 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
   }, [first, initialSearch, key, paged, product, reset, root, search, todayByTimezone])
   const pages = saved?.key === key ? saved.pages : seeded
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
-  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
+  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string; homes?: string[] }>()
   const pending = useRef<AbortController | null>(null)
   const rereading = useRef(false)
   const error = failure?.key === key ? failure : undefined
-  const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
   const nextCursor = pages.at(-1)?.next_cursor
+  // A replacement document's first window may not reach the visible dates or homes. Keep
+  // the drawn pages until the replacement covers that view, using its own paging cursors.
+  const [drawn, setDrawn] = useState<{ view: string; key: string; pages: CalendarCache[] }>()
+  const previous = drawn?.view === view && drawn.key !== key && drawn.pages[0]?.manage === pages[0]?.manage &&
+    drawn.pages.every(page => page.rows.every(({ home }) => hasHomeCalendarToday(todayByTimezone, home.timezone))) ? drawn.pages : undefined
+  const wantedCount = Math.max(wanted?.key === key ? wanted.count : 0, previous?.length ?? 0)
+  const missingDates = Boolean(viewport && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays))))
+  const missingPages = Boolean(nextCursor && wantedCount > pages.length)
+  const retained = previous && (!viewport || missingDates || missingPages) ? previous : undefined
+  const drawnPages = retained ?? pages
+  if (!retained && drawn?.pages !== pages) setDrawn({ view, key, pages })
   const more = useCallback(() => {
-    if (nextCursor && !error) {
+    if (nextCursor && !error && !retained) {
       const count = pages.length + 1
       setWanted(current => current?.key === key && current.count === count ? current : { key, count })
     }
-  }, [error, key, nextCursor, pages.length])
-  const reload = useCallback(() => setFailure(undefined), [])
+  }, [error, key, nextCursor, pages.length, retained])
   const start = useCallback(() => setReset(value => value + 1), [])
   // Homes a change named since their dates were last read.
   const [changed, setChanged] = useState<readonly string[]>([])
   const rereadHome = useCallback((home: string) => setChanged(homes => homes.includes(home) ? homes : [...homes, home]), [])
-  const reread = useCallback((window: CalendarWindow) => {
-    pending.current?.abort()
-    pending.current = null
-    setRefresh({ key, window, index: 0 })
-  }, [key])
+  const reload = useCallback(() => {
+    const failedHomes = error?.homes
+    if (failedHomes) setChanged(homes => [...new Set([...homes, ...failedHomes])])
+    setFailure(undefined)
+  }, [error])
   const from = viewport?.from
   const to = viewport?.to
 
@@ -317,9 +322,8 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
     if (pending.current === saved?.request || pending.current === failure?.request) pending.current = null
     if (!from || !to || pending.current || error) return
     const visible = { from, to }
-    const refreshNow = refresh?.key === key && refresh.index < pages.length ? refresh : undefined
-    let index = refreshNow?.index ?? pages.findIndex(page => firstMissingWindow(visible, page.windows, maxDays))
-    if (index === -1 && (!pages.length || nextCursor && wanted?.key === key && wanted.count > pages.length)) index = pages.length
+    let index = pages.findIndex(page => firstMissingWindow(visible, page.windows, maxDays))
+    if (index === -1 && (!pages.length || missingPages)) index = pages.length
     if (index === -1) {
       // A changed home is read again once the dates on screen are, across the dates already read. A home not shown has nothing to read again.
       const homes = changed.filter(id => pages.some(page => page.rows.some(row => row.home.product_id === id)))
@@ -356,13 +360,13 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
             return { key, pages: loaded, request: controller }
           })
         } catch (cause) {
-          if (!controller.signal.aborted) setFailure({ key, index: 0, request: controller, message: say(cause, 'read') })
+          if (!controller.signal.aborted) setFailure({ key, index: 0, request: controller, message: say(cause, 'read'), homes })
         }
       }
       void readHomes()
       return
     }
-    const window = refreshNow?.window ?? firstMissingWindow(visible, pages[index]?.windows ?? [], maxDays)
+    const window = firstMissingWindow(visible, pages[index]?.windows ?? [], maxDays)
     if (!window) return
     const query = new URLSearchParams(endpoint.split('?')[1])
     query.set('from', window.from)
@@ -372,10 +376,7 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
     if (cursor) query.set('cursor', cursor)
     const controller = new AbortController()
     pending.current = controller
-    rereading.current = refreshNow !== undefined
-    // Dates read again keep the others already read: a panel beside the grid narrows the view, and closing it shows them.
-    const held = [visible, window, ...refreshNow ? pages[index]!.windows : []]
-    const limit = { from: held.map(dates => dates.from).sort()[0]!, to: held.map(dates => dates.to).sort().at(-1)! }
+    rereading.current = false
     async function load() {
       try {
         const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
@@ -384,28 +385,26 @@ export function useHomeCalendar({ scope, operation, todayByTimezone, viewport, r
         setSaved(current => {
           const loaded = current?.key === key ? [...current.pages] : [...seeded]
           const prior = loaded[index]
-          const page = extendCache(key, prior, payload, limit)
+          const page = extendCache(key, prior, payload, visible)
           loaded[index] = page
           if (prior && prior.next_cursor !== page.next_cursor) loaded.length = index + 1
           return { key, pages: loaded, request: controller }
         })
-        if (refreshNow) setRefresh(refreshNow.index + 1 < pages.length ? { ...refreshNow, index: refreshNow.index + 1 } : undefined)
       } catch (cause) {
         if (!controller.signal.aborted) setFailure({ key, index, request: controller, message: say(cause, 'read') })
       }
     }
     void load()
-  }, [changed, endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, say, search, seeded, to, todayByTimezone, wanted])
+  }, [changed, endpoint, error, failure, from, key, maxDays, missingPages, paged, pages, product, read, root, saved, say, search, seeded, to, todayByTimezone])
 
-  const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
-  const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])
-  const segments = useMemo(() => new Map(pages.flatMap(page => [...page.segments])), [pages])
-  const { manage, can_create_stay, presentation } = pages[0] ?? emptyData
+  const rows = useMemo(() => [...new Map(drawnPages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [drawnPages])
+  const bookings = useMemo(() => new Map(drawnPages.flatMap(page => [...page.bookings])), [drawnPages])
+  const segments = useMemo(() => new Map(drawnPages.flatMap(page => [...page.segments])), [drawnPages])
   return {
-    rows, bookings, segments, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
-    moreError: Boolean(error && pages.length && error.index === pages.length), hasMore: Boolean(nextCursor),
-    loading: Boolean(viewport && !error && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays)))),
-    loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more,
-    rereading: Boolean(!error && refresh?.key === key && refresh.index < pages.length), pages: pages.length, reload, start, reread, rereadHome,
+    rows, bookings, segments, error: error && (retained || !pages.length || error.index < pages.length) ? error.message : null,
+    moreError: Boolean(error && !retained && pages.length && error.index === pages.length), hasMore: Boolean(drawnPages.at(-1)?.next_cursor),
+    loading: !retained && !error && missingDates,
+    loadingMore: !retained && !error && missingPages, more,
+    rereading: Boolean(retained && !error), reload, start, rereadHome,
   }
 }

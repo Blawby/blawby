@@ -62,7 +62,7 @@
             :default-country="defaultPhoneCountry"
             :phone-required="phoneRequired"
             :loading="submitting"
-            :voucher="timedQuote?.payment_required && timedQuote.policy.payment ? { product_id: timedQuote.product_id, location_id: timedQuote.location_id, currency: timedQuote.currency, due_now_minor: timedQuote.due_now_minor, unit_amount: timedQuote.policy.payment.basis === 'per_guest' ? timedQuote.policy.payment.unit_amount : timedQuote.total_minor } : undefined"
+            :voucher="timedQuote?.payment_required && timedQuote.policy.payment ? { product_id: timedQuote.product_id, location_id: timedQuote.location_id, currency: timedQuote.currency, due_now_minor: timedQuote.due_now_minor, unit_amount: timedQuote.policy.payment.basis === 'per_guest' ? timedQuote.policy.payment.unit_amount : timedQuote.total_minor, fixed_covers_booking: timedQuote.policy.payment.basis === 'per_booking' || partySize === 1 } : undefined"
             :show-terms="!timedQuote?.payment_required"
             :submit-text="timedQuote?.payment_required ? t('payment.continue_to_pay') : submitText"
             @submit="submitBooking"

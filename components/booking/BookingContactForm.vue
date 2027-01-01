@@ -63,9 +63,9 @@
       </template>
     </div>
     <div class="space-y-3 pt-2">
-      <TermsNotice v-if="showTerms" />
+      <TermsNotice v-if="showTerms || voucherCoversCheckout" />
       <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading">
-        {{ loading ? t('site.experience_detail.processing') : submitText || t('site.experience_detail.confirm_booking') }}
+        {{ loading ? t('site.experience_detail.processing') : (!voucherCoversCheckout && submitText) || t('site.experience_detail.confirm_booking') }}
       </TenantButton>
     </div>
   </form>
@@ -101,7 +101,7 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
-  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number }
+  voucher?: { product_id: string; location_id: string | null; currency: CurrencyCode; due_now_minor: number; unit_amount: number; fixed_covers_booking?: boolean }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -122,11 +122,13 @@ const voucherDraft = ref(code.value)
 const voucherError = ref('')
 const checkingVoucher = ref(false)
 const amountApplied = ref('')
+const voucherCoversCheckout = ref(false)
 const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher) : null)
 watch(voucherTerms, removeVoucher)
 function removeVoucher() {
   form.value.voucher_code = undefined
   amountApplied.value = ''
+  voucherCoversCheckout.value = false
   voucherError.value = ''
 }
 async function applyVoucher() {
@@ -144,6 +146,7 @@ async function applyVoucher() {
     if (voucherTerms.value !== JSON.stringify(terms)) return
     const available = credit.eligible_product_id ? terms.unit_amount : credit.balance
     amountApplied.value = formatMinorAmount(credit.eligible_product_id ? available : Math.min(available, terms.due_now_minor), terms.currency, locale.value)
+    voucherCoversCheckout.value = credit.eligible_product_id ? terms.fixed_covers_booking === true : available >= terms.due_now_minor
     form.value.voucher_code = requested
   } catch (error) {
     voucherError.value = getErrorMessage(error, t('gift_vouchers.unavailable'))

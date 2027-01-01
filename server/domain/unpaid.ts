@@ -371,6 +371,17 @@ export function stayMoneyTaskQueries(organizationId: string, stay: StayMoneyFact
   return stayPaymentTaskQueries({ organizationId, stay, money: stayMoney(stay, stay, new Date(now)), now, guard })
 }
 
+export function refundedStayTaskQueries(organizationId: string, stay: StayMoneyFacts, paymentId: string, refundedMinor: number, depositRefundedMinor: number, now: string): BatchQuery[] {
+  const previous = JSON.parse(stay.online_payments_json) as Array<{ payment_id: string; refunded_minor: number }>
+  const online = previous.map(entry => entry.payment_id === paymentId
+    ? { ...entry, refunded_minor: refundedMinor, deposit_refunded_minor: depositRefundedMinor } : entry)
+  // Refuse a task projection if a receipt changed between its read and write.
+  return [
+    receiptsAre(organizationId, stay.id, JSON.parse(stay.offline_payments_json)),
+    ...stayMoneyTaskQueries(organizationId, { ...stay, online_payments_json: JSON.stringify(online) }, now),
+  ]
+}
+
 /**
  * Every open payment task of a booking that no longer owes the business
  * anything, because it was cancelled or its channel now collects, closed in

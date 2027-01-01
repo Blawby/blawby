@@ -8,12 +8,11 @@ import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbCl
 import { assertRoleAllows } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishPaymentNotification } from './notifications'
-import { depositLostSql, depositPart, DEPOSIT_RETURN_KEY, depositRefundedSql, depositReturnSql, disputeLostSql, disputedSql, earnedRefundedSql, earnedSql, paidLinesSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
-import { depositHeldSql, depositReturnedQueries, returningSql } from '~/server/domain/deposits'
-import { localDateAt } from '~/utils/timezone'
+import { depositPart, DEPOSIT_RETURN_KEY, depositRefundedSql, depositReturnSql, disputedSql, earnedRefundedSql, earnedSql, paidLinesSql, paymentApplicationFee, paymentFeeMode, refundableSql, refundsPaymentFee } from './fee-treatment'
+import { depositHeldSql, settleDeposit, returningSql } from '~/server/domain/deposits'
 import { refundWindow } from '~/shared/deposits'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
-import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
+import { readStayMoney, refundedStayTaskQueries } from '~/server/domain/unpaid'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { isRecord } from '~/server/utils/type-guards'
 import { paymentMoney, paymentDisplay, paymentRefundsDisplay } from '~/shared/payment-display'
@@ -363,14 +362,14 @@ async function returnFeeShare(db: DbClient, stripe: Stripe, payment: Payment, de
 }
 
 /** Native refund state is independent of booking and fulfillment state. */
-export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv, requestedInStripe = false) {
+export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Payment,source:string|Stripe.Refund,env:CloudflareEnv, requestedInStripe = false, bankReturnedFunds = false) {
  const refund=typeof source==='string'?await stripe.refunds.retrieve(source,{}, {stripeAccount:payment.stripe_account_id}):source
  const intentId=typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
  if((typeof source==='string'&&refund.id!==source)||refund.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Native refund identity does not match payment')
  assertMinorAmount(refund.amount)
  const kind=refund.status==='pending'||refund.status==='requires_action'?'refund_pending':refund.status==='succeeded'?'refund_succeeded':refund.status==='failed'?'refund_failed':refund.status==='canceled'?'refund_canceled':null
  if(!kind)throw new Error('Native refund status is missing or unsupported')
- const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;note:string|null;created_by:string|null}>(db,'SELECT id,amount,idempotency_key,note,created_by FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
+ const matched=await queryFirst<{id:string;amount:number|null;idempotency_key:string;note:string|null;created_by:string|null;status:string}>(db,'SELECT id,amount,idempotency_key,note,created_by,status FROM payment_refunds WHERE payment_id=? AND (stripe_refund_id=? OR id=?)',[payment.id,refund.id,stripeMetadataId('refund', refund.metadata)??''])
  const applicationRequest = matched && !matched.idempotency_key.startsWith('provider:')
  const voluntary = refund.reason !== 'expired_uncaptured_charge' && (applicationRequest
    ? !matched.idempotency_key.startsWith('unfulfillable:')
@@ -386,35 +385,34 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  // The deposit a payment carried goes back by its own refund; one made in Stripe takes it only after everything else the payment held.
  const depositMinor=depositPart(snapshot)
  const returnsDeposit=matched?.idempotency_key.startsWith(DEPOSIT_RETURN_KEY)??false
- // Worked out again from the committed refunds in the batch that writes it, so two refunds settling at once each count the other.
- const back="(SELECT COALESCE(-SUM(amount_minor),0) FROM offline_payments WHERE organization_id=? AND booking_id=? AND payment_id=? AND purpose='deposit' AND refund_id IS NOT NULL AND refund_id<>?)"
- const lost=depositLostSql('?')
- const backParams=[payment.organization_id,payment.subject_id,payment.id,id]
- const share:BatchQuery|null=!depositMinor||kind==='refund_pending'?null:refund.status!=='succeeded'?{query:'0',params:[]}:returnsDeposit?{query:`MAX(0,MIN(?,?-${back}-${lost}))`,params:[refund.amount,depositMinor,...backParams,payment.id]}
-  :{query:`MAX(0,MIN(?,?-${back}-${lost},(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND id<>? AND status='succeeded')-${back}+?-?+${disputeLostSql('?')}-${lost}))`,
-   params:[refund.amount,depositMinor,...backParams,payment.id,payment.id,id,...backParams,refund.amount,payment.captured_amount-depositMinor,payment.id,payment.id]}
- const deposits=share?await queryFirst<{earlier:number;share:number}>(db,`SELECT ${back} AS earlier,${share.query} AS share`,[...backParams,...share.params??[]]):null
- const stay=payment.subject_type==='booking'&&payment.subject_id?await readStayMoney(db,payment.organization_id,payment.subject_id):null
- const owedAgain=stay&&kind!=='refund_pending'?await (async()=>{
-  const other=await queryFirst<{amount:number}>(db,"SELECT COALESCE(SUM(amount),0) AS amount FROM payment_refunds WHERE payment_id=? AND id<>? AND status='succeeded'",[payment.id,id])
-  const refunded=(other?.amount??0)+(refund.status==='succeeded'?refund.amount:0)
-  const online=(JSON.parse(stay.online_payments_json) as Array<{payment_id:string;refunded_minor:number}>).map(entry=>entry.payment_id===payment.id?{...entry,refunded_minor:refunded,deposit_refunded_minor:(deposits?.earlier??0)+(deposits?.share??0)}:entry)
-  // Computed from the receipts read here; a receipt committed in between refuses the batch and Stripe's retry reads it.
-  return [receiptsAre(payment.organization_id,stay.id,JSON.parse(stay.offline_payments_json)),...stayMoneyTaskQueries(payment.organization_id,{...stay,online_payments_json:JSON.stringify(online)},now)]
+ // Stripe can ask the customer for new bank details after a successful refund.
+ // Only the verified transition can reopen that refund. A stale pending result cannot.
+ const reopened=refund.status==='requires_action'&&bankReturnedFunds&&matched?.status==='succeeded'
+ const changesBalance=kind!=='refund_pending'||reopened
+ const stay=changesBalance&&payment.subject_type==='booking'&&payment.subject_id?await readStayMoney(db,payment.organization_id,payment.subject_id):null
+ if(changesBalance&&depositMinor&&!stay)throw new Error('A refunded move-in payment has no stay')
+ const settlement=depositMinor&&stay?await settleDeposit(db,{organizationId:payment.organization_id,bookingId:stay.id,paymentId:payment.id,
+  currency:payment.currency,timezone:stay.timezone,capturedMinor:payment.captured_amount,depositMinor,settled:refund.status==='succeeded',
+  debit:{id:`deposit-returned:${id}`,refund_id:id,amount:refund.amount,occurred_at:made,deposit_only:returnsDeposit,note:matched?.note??null,actor:matched?.created_by??'stripe'}}):null
+ const owedAgain=stay?await (async()=>{
+  const other=settlement?null:await queryFirst<{amount:number}>(db,"SELECT COALESCE(SUM(amount),0) AS amount FROM payment_refunds WHERE payment_id=? AND id<>? AND status='succeeded'",[payment.id,id])
+  const refunded=settlement?.refundedMinor??((other?.amount??0)+(refund.status==='succeeded'?refund.amount:0))
+  return refundedStayTaskQueries(payment.organization_id,stay,payment.id,refunded,settlement?.refundedDepositMinor??0,now)
  })():[]
  const written=await executeBatch(db,[
+  ...(settlement?[settlement.unchanged]:[]),
   {query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,stripe_refund_id,amount,reason,status,voluntary_refund,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stripe_refund_id=excluded.stripe_refund_id,amount=excluded.amount,status=excluded.status,voluntary_refund=MAX(payment_refunds.voluntary_refund,excluded.voluntary_refund),error=NULL,created_at=excluded.created_at,updated_at=excluded.updated_at
-     WHERE excluded.status NOT IN ('pending','requires_action') OR payment_refunds.status NOT IN ('succeeded','failed','canceled')`,params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),made,now]},
+     WHERE excluded.status NOT IN ('pending','requires_action') OR payment_refunds.status NOT IN ('succeeded','failed','canceled') OR (?=1 AND payment_refunds.status='succeeded')`,
+   params:[id,payment.id,`provider:${payment.stripe_account_id}:${payment.livemode}:${refund.id}`,refund.id,refund.amount,refund.reason??'provider',refund.status,Number(eligible),made,now,Number(reopened)]},
   {query:"UPDATE payments SET refunded_amount=(SELECT COALESCE(SUM(amount),0) FROM payment_refunds WHERE payment_id=? AND status='succeeded'),updated_at=? WHERE id=?",params:[payment.id,now,payment.id]},
   // An order refunded in full is cancelled, as Shopify's is, and nothing is left to ship.
   // An order refunded in full before it ships is cancelled, as Shopify's is: its stock back, its task closed.
   ...(payment.subject_type==='order'?cancelRefundedOrderQueries(payment,now):[]),
   {query:`UPDATE payment_authorizations SET consumed_at=COALESCE(consumed_at,?) WHERE payment_id=? AND approved_at IS NOT NULL AND action IN ('refund','return_deposit') AND EXISTS(SELECT 1 FROM payment_refunds r WHERE r.id=? AND r.payment_id=payment_authorizations.payment_id AND r.idempotency_key=CASE payment_authorizations.action WHEN 'refund' THEN 'approved:' ELSE '${DEPOSIT_RETURN_KEY}' END||payment_authorizations.id AND (payment_authorizations.amount IS NULL OR r.amount=payment_authorizations.amount) AND r.created_by=payment_authorizations.user_id)`,params:[now,payment.id,id]},
   ...owedAgain,
-  ...(share?depositReturnedQueries({organizationId:payment.organization_id,bookingId:payment.subject_id!,paymentId:payment.id,source:{refundId:id},share,currency:payment.currency,
-    paidOn:localDateAt(new Date(refund.created*1000),stay!.timezone),actorId:matched?.created_by??'stripe',note:matched?.note??null}):[]),
+  ...settlement?.queries??[],
  ])
- if(written[0]!.meta.changes===0){
+ if(written[settlement?1:0]!.meta.changes===0){
   const recorded=await queryFirst<{status:string}>(db,'SELECT status FROM payment_refunds WHERE id=?',[id])
   return {id,stripe_refund_id:refund.id,status:recorded!.status}
  }
@@ -422,7 +420,7 @@ export async function reconcileRefundState(db:DbClient,stripe:Stripe,payment:Pay
  // The refund that cancelled an unshipped order also tells the buyer and the business the order is off.
  // Its notices are keyed by order and recipient, so publishing again on a retry sends nothing twice.
  if(payment.subject_type==='order'&&written[6]?.results.length)await publishEvent(env,{type:'order.cancelled',organization_id:payment.organization_id,order_id:payment.subject_id!})
- const depositReturned=share?(written.at(-1)!.results[0] as {returned:number}|undefined)?.returned??0:0
+ const depositReturned=settlement?.returnedMinor??0
  if(refund.status==='succeeded'&&refund.amount>depositReturned){
   await recordPaymentRefunded(db,payment,{id:refund.id,amount:refund.amount-depositReturned},id)
   if(depositMinor&&applicationRequest&&returnsStandardFee(matched.idempotency_key,snapshot))await returnFeeShare(db,stripe,payment,depositMinor,id,refund.id)

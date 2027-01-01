@@ -52,8 +52,6 @@ export const paidLinesSql = (p: string, kind: 'deposit' | 'fee') => `CASE WHEN $
 export const depositRefundedSql = (p: string) => `CASE WHEN ${p}.refunded_amount > 0 AND json_type(${p}.price_snapshot_json, '$.request') IS NOT NULL THEN (SELECT COALESCE(-SUM(back.amount_minor), 0)
   FROM offline_payments back WHERE back.payment_id = ${p}.id AND back.purpose = 'deposit' AND back.refund_id IS NOT NULL) ELSE 0 END`
 export const depositReversedSql = (payment: string) => `(SELECT COALESCE(-SUM(amount_minor), 0) FROM offline_payments WHERE payment_id = ${payment} AND purpose = 'deposit' AND amount_minor < 0)`
-export const depositLostSql = (payment: string) => `(SELECT COALESCE(-SUM(amount_minor), 0) FROM offline_payments WHERE payment_id = ${payment} AND purpose = 'deposit' AND amount_minor < 0 AND refund_id IS NULL)`
-export const disputeLostSql = (payment: string) => `(SELECT COALESCE(SUM(amount), 0) FROM payment_disputes WHERE payment_id = ${payment} AND status = 'lost')`
 /** What a payment `p` (SQL) paid toward its stay, and what was refunded of that: a refund that is not the deposit's returns one-time charges before rent. */
 export const rentPaidSql = (p: string) => `(${p}.captured_amount - ${paidLinesSql(p, 'deposit')} - ${paidLinesSql(p, 'fee')})`
 export const rentRefundedSql = (p: string) => `MAX(0, ${p}.refunded_amount - ${depositRefundedSql(p)} - ${paidLinesSql(p, 'fee')})`
@@ -67,5 +65,7 @@ export const refundableSql = (p: string) => `(${earnedSql(p)} - ${earnedRefunded
 export const DEPOSIT_RETURN_KEY = 'deposit-return:'
 export const depositReturnSql = (refund: string) => `${refund}.idempotency_key LIKE '${DEPOSIT_RETURN_KEY}%'`
 /** A payment `p` (SQL) whose money the bank holds for a dispute, or took back with it, so Stripe refuses to refund it. */
-export const disputeOpenSql = (status: string) => `${status} NOT IN ('won', 'lost', 'warning_closed', 'prevented')`
+const closedDisputes = ['won', 'lost', 'warning_closed', 'prevented']
+export const isDisputeOpen = (status: string) => !closedDisputes.includes(status)
+export const disputeOpenSql = (status: string) => `${status} NOT IN ('${closedDisputes.join("', '")}')`
 export const disputedSql = (p: string) => `EXISTS (SELECT 1 FROM payment_disputes d WHERE d.payment_id = ${p}.id AND (d.status = 'lost' OR ${disputeOpenSql('d.status')}))`

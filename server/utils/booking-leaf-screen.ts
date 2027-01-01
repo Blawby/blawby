@@ -558,7 +558,7 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         rows: [
           ...(deposit.cancelled ? [] : [{ id: 'required', group: 'summary', label: t('amount_you_ask_for'), value: deposit.required_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : money(deposit.required_minor), ...link('deposit/required') }]),
           ...(deposit.deposit_nonrefundable_minor || deposit.nonrefundable_minor ? [{ id: 'nonrefundable', group: 'summary', label: t('nonrefundable_part'), value: money(deposit.entries.length ? deposit.nonrefundable_minor : deposit.deposit_nonrefundable_minor!) }] : []),
-          { id: 'held', group: 'summary', label: t('held_now'), value: money(deposit.held_minor) },
+          { id: 'held', group: 'summary', label: t('held_now'), value: paymentMoney(deposit.held_minor, currency, locale) },
           ...(disputed ? [{ id: 'disputed', group: 'summary', label: t('deposit_return_wait_for_dispute') }] : []),
           ...(deposit.returning_minor ? [{ id: 'returning', group: 'summary', label: t('on_its_way_back'), value: money(deposit.returning_minor) }] : []),
           ...deposit.entries.map((entry): CatalogRow => ({ id: entry.id, group: 'recorded', label: `${kinds[entry.kind].entry} · ${money(entry.amount_minor)}`,

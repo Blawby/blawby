@@ -3,7 +3,7 @@ import { BLAWBY_PAYMENT, depositLabel, type BookingDeposit, type DepositEntry, t
 import { stayPaymentMethodLabels } from '~/shared/bookings'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
-import { formatCalendarDate } from '~/utils/timezone'
+import { formatCalendarDate, localDateAt } from '~/utils/timezone'
 import type { ProductKind } from '~/shared/product-details'
 import { depositReturnSql, disputeOpenSql } from '~/server/domain/payments/fee-treatment'
 
@@ -124,19 +124,59 @@ export function depositPaidQueries(input: { organizationId: string; bookingId: s
   ]
 }
 
-/** What a refund returned of the deposit its payment carried, as Stripe now states the refund: nothing until it succeeds, and again nothing if it then fails. `share` is worked out as it is written; the last statement answers with it. */
-export function depositReturnedQueries(input: { organizationId: string; bookingId: string; paymentId: string; source: { refundId: string } | { disputeId: string }; share: BatchQuery; currency: string; paidOn: string; actorId: string; note: string | null }): BatchQuery[] {
-  const refundId = 'refundId' in input.source ? input.source.refundId : null
-  const key = 'refundId' in input.source ? `deposit-returned:${input.source.refundId}` : DEPOSIT_DISPUTE_KEY + input.source.disputeId
-  return [
-    { query: `DELETE FROM offline_payments WHERE organization_id = ? AND idempotency_key = ?${refundId ? '' : " AND NOT EXISTS (SELECT 1 FROM payment_disputes WHERE payment_id = ? AND stripe_dispute_id = ? AND status = 'lost')"}`,
-      params: [input.organizationId, key, ...('disputeId' in input.source ? [input.paymentId, input.source.disputeId] : [])] },
-    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_by)
-        SELECT ?, ?, ?, -share, ?, '${BLAWBY_PAYMENT}', ?, ?, 'deposit', ?, ?, ?, ? FROM (SELECT ${input.share.query} AS share) WHERE share > 0 ON CONFLICT (id) DO NOTHING`,
-    params: [key, input.organizationId, input.bookingId, input.currency, input.paidOn, input.note, input.paymentId, refundId, key, input.actorId, ...input.share.params ?? []] },
-    ...nonrefundablePartQueries(input.organizationId, input.bookingId),
-    { query: 'SELECT -amount_minor AS returned FROM offline_payments WHERE id = ?', params: [key] },
+interface DepositDebit {
+  id: string; refund_id: string | null; amount: number; occurred_at: string; deposit_only: boolean; note: string | null; actor: string
+}
+const depositDebits = `SELECT json_group_array(json_object(
+    'id', id, 'refund_id', refund_id, 'amount', amount, 'occurred_at', occurred_at, 'deposit_only', deposit_only, 'note', note, 'actor', actor
+  ) ORDER BY id) AS debits FROM (
+    SELECT 'deposit-returned:' || r.id AS id, r.id AS refund_id, r.amount, r.created_at AS occurred_at, ${depositReturnSql('r')} AS deposit_only, r.note, COALESCE(r.created_by,'stripe') AS actor
+      FROM payment_refunds r WHERE r.payment_id = ? AND r.status = 'succeeded'
+    UNION ALL
+    SELECT '${DEPOSIT_DISPUTE_KEY}' || stripe_dispute_id, NULL, amount, updated_at, 0, 'Payment dispute lost', 'stripe'
+      FROM payment_disputes WHERE payment_id = ? AND status = 'lost'
+  )`
+
+/**
+ * Project the deposit split from the refunds and disputes Stripe has settled.
+ * A deposit return uses the deposit first. Other debits use rent and charges
+ * first, in order. If a debit is reversed later, what survives is split again.
+ */
+export async function settleDeposit(db: DbClient, input: {
+  organizationId: string; bookingId: string; paymentId: string; currency: string; timezone: string
+  capturedMinor: number; depositMinor: number; debit: DepositDebit; settled: boolean
+}) {
+  const { organizationId, bookingId, paymentId, currency, timezone, capturedMinor, depositMinor, debit, settled } = input
+  const params = [paymentId, paymentId]
+  const { debits } = (await queryFirst<{ debits: string }>(db, depositDebits, params))!
+  const active = (JSON.parse(debits) as DepositDebit[]).filter(entry => entry.id !== debit.id)
+  if (settled) active.push(debit)
+  active.sort((left, right) => Number(right.deposit_only) - Number(left.deposit_only) || left.occurred_at.localeCompare(right.occurred_at) || left.id.localeCompare(right.id))
+  let depositLeft = depositMinor, earnedLeft = capturedMinor - depositMinor
+  const allocations = active.flatMap(entry => {
+    const earned = entry.deposit_only ? 0 : Math.min(earnedLeft, entry.amount)
+    earnedLeft -= earned
+    const amount = Math.min(depositLeft, entry.amount - earned)
+    depositLeft -= amount
+    return amount > 0 ? [{ ...entry, amount, paid_on: localDateAt(new Date(entry.occurred_at), timezone) }] : []
+  })
+  // Refuse a projection whose source changed before this batch. A Stripe
+  // redelivery reads the committed state before trying the event again.
+  const unchanged: BatchQuery = { query: `SELECT CASE WHEN (${depositDebits}) = ? THEN 1 ELSE json_extract('{}', 'DEPOSIT_SETTLEMENT_CHANGED') END`, params: [...params, debits] }
+  const queries: BatchQuery[] = [
+    { query: "DELETE FROM offline_payments WHERE payment_id = ? AND purpose = 'deposit' AND amount_minor < 0", params: [paymentId] },
+    { query: `INSERT INTO offline_payments (id, organization_id, booking_id, amount_minor, currency, method, paid_on, note, purpose, payment_id, refund_id, idempotency_key, created_at, created_by)
+        SELECT value->>'$.id', ?, ?, -(value->>'$.amount'), ?, '${BLAWBY_PAYMENT}', value->>'$.paid_on', value->>'$.note',
+               'deposit', ?, value->>'$.refund_id', value->>'$.id', value->>'$.occurred_at', value->>'$.actor'
+          FROM json_each(?)`, params: [organizationId, bookingId, currency, paymentId, JSON.stringify(allocations)] },
+    ...nonrefundablePartQueries(organizationId, bookingId),
   ]
+  return {
+    unchanged, queries,
+    returnedMinor: allocations.find(entry => entry.id === debit.id)?.amount ?? 0,
+    refundedMinor: active.reduce((total, entry) => total + (entry.refund_id ? entry.amount : 0), 0),
+    refundedDepositMinor: allocations.reduce((total, entry) => total + (entry.refund_id ? entry.amount : 0), 0),
+  }
 }
 
 /** What became of the deposit, line by line, as its guest is told it. */

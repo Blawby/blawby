@@ -20,6 +20,7 @@ import { findMessageByDedupeKey } from '~/server/domain/conversations'
 import { creationRequestHash } from '~/server/utils/organization-events'
 import { chargeableMinor, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
+import { depositLabel } from '~/shared/deposits'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 
 /**
@@ -40,7 +41,8 @@ const openRentForMonths = `${openRentLink} AND EXISTS (SELECT 1 FROM json_each(?
      OR month.value IN (SELECT CASE coalesce(json_extract(covered.value,'$.kind'),'rent') WHEN 'rent' THEN coalesce(json_extract(covered.value,'$.period_start'),'') ELSE json_extract(covered.value,'$.kind') END
        FROM json_each(price_snapshot_json,'$.request.covers') AS covered))`
 const requestsDeposit = `EXISTS (SELECT 1 FROM json_each(price_snapshot_json,'$.request.covers') line WHERE json_extract(line.value,'$.kind')='deposit')`
-const hostedDepositRequest = `${openRentLink} AND json_extract(price_snapshot_json,'$.autopay_session_id') IS NULL AND ${requestsDeposit}`
+const hostedDepositRequest = `${openRentLink} AND json_extract(price_snapshot_json,'$.autopay_session_id') IS NULL
+  AND (${requestsDeposit} OR json_extract(price_snapshot_json,'$.request.key') LIKE 'deposit-receipt:%')`
 
 export const openStayRentInvoiceSql = (booking: string) => `EXISTS (SELECT 1 FROM payments WHERE
   organization_id=${booking}.organization_id AND subject_id=${booking}.id AND ${openRentLink})`
@@ -68,9 +70,9 @@ const longDate = (day: string) => formatCalendarDate(day, 'en', { month: 'long',
 const coveredMonths = (covers: Covered) => JSON.stringify(covers.flatMap(due => due.kind === 'fee' ? [] : [due.kind === 'deposit' ? 'deposit' : due.period_start ?? MONEY_REQUEST]))
 /** What the business keeps of a deposit from the day it is paid, which the tenant reads before paying. */
 const nonrefundableNote = (terms: number | null, received: number, currency: CurrencyCode) => (terms ?? 0) > received ? `${formatMinorAmount(terms! - received, currency, 'en')} is nonrefundable` : null
-type DepositNow = { organization_id: string; owed: number; terms: number | null; received: number }
+type DepositNow = { organization_id: string; deposit_minor: number | null; owed: number; terms: number | null; received: number }
 /** What is still owed of a booking's deposit, and its present terms. */
-const depositNowQuery = (bookingId: string): BatchQuery => ({ query: `SELECT b.organization_id, MAX(0, coalesce(b.deposit_minor,0) - ${depositReceivedSql('b.organization_id', 'b.id')}) AS owed, b.deposit_nonrefundable_minor AS terms,
+const depositNowQuery = (bookingId: string): BatchQuery => ({ query: `SELECT b.organization_id, b.deposit_minor, MAX(0, coalesce(b.deposit_minor,0) - ${depositReceivedSql('b.organization_id', 'b.id')}) AS owed, b.deposit_nonrefundable_minor AS terms,
   ${depositReceivedSql('b.organization_id', 'b.id')} AS received FROM bookings b WHERE b.id=?`, params: [bookingId] })
 /** A request's lines with its deposit as it stands now. */
 function withDepositNow(covers: Covered, now: DepositNow, currency: CurrencyCode): Covered {
@@ -874,20 +876,29 @@ export async function replaceHostedDepositRequest(db: DbClient, env: CloudflareE
   if (!deposit) throw new Error('The hosted deposit request has no deposit terms')
   const { request } = JSON.parse(previous.price_snapshot_json) as RentSnapshot
   if (!request) throw new Error('The hosted deposit request has no payment lines')
-  const covers = withDepositNow(request.covers, { ...deposit, owed: Math.max(0, deposit.owed - receivedMinor), received: deposit.received + receivedMinor }, stay.currency)
+  const received = deposit.received + receivedMinor
+  const owed = Math.max(0, (deposit.deposit_minor ?? 0) - received)
+  const rent = request.covers.filter(line => line.kind === 'rent')
+  const fees = request.covers.filter(line => line.kind === 'fee')
+  const covers: Covered = [...rent, ...(owed ? [{ kind: 'deposit' as const, period_start: null, label: depositLabel('stay'),
+    amount_minor: owed, note: nonrefundableNote(deposit.terms, received, stay.currency) }] : []), ...fees]
   const amountMinor = covers.reduce((sum, line) => sum + line.amount_minor!, 0)
   const unchanged = mustExist(`SELECT 1 FROM (${depositNowQuery(bookingId).query})
-     WHERE organization_id=? AND owed=? AND terms IS ? AND received=?
-       AND NOT EXISTS (SELECT 1 FROM offline_payments WHERE organization_id=? AND idempotency_key=?)`,
-  [bookingId, organizationId, deposit.owed, deposit.terms, deposit.received, organizationId, receiptKey])
+     WHERE organization_id=? AND deposit_minor IS ? AND terms IS ? AND received=?`,
+  [bookingId, organizationId, deposit.deposit_minor, deposit.terms, deposit.received])
+  const applied = mustExist(`SELECT 1 FROM (${depositNowQuery(bookingId).query}) WHERE organization_id=? AND received=?`, [bookingId, organizationId, received])
+  if (JSON.stringify(covers) === JSON.stringify(request.covers)) {
+    await executeBatch(db, [unchanged, ...receipt, applied], { operation: 'Record the deposit receipt change' })
+    return true
+  }
   if (!amountMinor) {
     const current = await rentAtStripe(env, previous)
     if (current.settling) throw new HTTPError({ statusCode: 409, message: 'The guest’s payment is processing. Wait for it before you record the deposit.' })
     await retireReplacedRent(env, current)
-    await executeBatch(db, [unchanged, forgetRentQuery(organizationId, previous), ...receipt], { operation: 'Record the deposit and close the paid request' })
+    await executeBatch(db, [unchanged, forgetRentQuery(organizationId, previous), ...receipt, applied], { operation: 'Record the deposit and close the paid request' })
     return true
   }
-  const key = `deposit-receipt:${receiptKey}`
+  const key = `deposit-receipt:${receivedMinor < 0 ? 'removed' : 'recorded'}:${receiptKey}`
   const idempotencyKey = MONEY_REQUEST_MESSAGE + key
   const money = (minor: number) => formatMinorAmount(minor, stay.currency, 'en')
   const pay = `Pay ${money(amountMinor)}`
@@ -896,15 +907,15 @@ export async function replaceHostedDepositRequest(db: DbClient, env: CloudflareE
     key, amountMinor, covers, movesIn: true, replacing: previous, read: { booking, stay },
     commit: async (url, queries) => sendPaymentPage(db, env, {
       organizationId, booking, idempotencyKey, actorUserId: actorId,
-      body: `We recorded part of your move-in costs as paid. Here’s what’s left for ${booking.home_name}.\n${lines.join('\n')}\n\n${pay}:\n${url}`,
-      facts: { links: [{ label: pay, url }] }, queries: [unchanged, ...queries, ...receipt], failure: 'The updated payment request could not be sent to the guest.',
+      body: `${receivedMinor > 0 ? 'We recorded part of your move-in costs as paid.' : 'We updated your move-in payment request.'} Here’s what’s left for ${booking.home_name}.\n${lines.join('\n')}\n\n${pay}:\n${url}`,
+      facts: { links: [{ label: pay, url }] }, queries: [unchanged, ...receipt, applied, ...queries], failure: 'The updated payment request could not be sent to the guest.',
     }),
   } })
   return true
 }
 
-export async function resendHostedDepositRequest(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, receiptKey: string) {
-  const key = `deposit-receipt:${receiptKey}`
+export async function resendHostedDepositRequest(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, receiptKey: string, change: 'recorded' | 'removed') {
+  const key = `deposit-receipt:${change}:${receiptKey}`
   const open = await queryFirst(db, `SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${openRentLink}
     AND json_extract(price_snapshot_json,'$.request.key')=?`, [organizationId, bookingId, key])
   if (!open) return

@@ -1,4 +1,4 @@
-import { captureBalanceJson, depositLostSql, depositPart, depositReversedSql, disputeLostSql, disputeOpenSql, refundableSql, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
+import { captureBalanceJson, depositPart, isDisputeOpen, paymentApplicationFee, paymentFeeMode, refundsPaymentFee } from './fee-treatment'
 import { isStayInstallments, stayCheckoutAmount } from '~/shared/stay-installments'
 import { STAY_INVOICE_COLLECT_AT, activateRentAutopay, recordInstallmentPayment, scheduleStayInstallments } from './installments'
 import { recordMembershipPayment } from '~/server/domain/memberships'
@@ -27,9 +27,8 @@ import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, OrderStockUna
 import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
-import { depositTaskQuery, readStayMoney, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
-import { depositReturnedQueries } from '~/server/domain/deposits'
-import { localDateAt } from '~/utils/timezone'
+import { depositTaskQuery, readStayMoney, refundedStayTaskQueries, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
+import { DEPOSIT_DISPUTE_KEY, settleDeposit } from '~/server/domain/deposits'
 import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
 import { checkoutStayChangedEvent, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
@@ -498,6 +497,21 @@ export function confirmationHoldUntil(startedAt: string): string {
 }
 
 export function paymentEventKey(event:Pick<Stripe.Event,'id'|'account'|'livemode'>):string{return `payments:${event.account??'unscoped'}:${Number(event.livemode)}:${event.id}`}
+
+async function invoicePaymentForEvent(db: DbClient, stripe: Stripe, stripeAccount: string, livemode: boolean, intentId: string, event: 'refund' | 'dispute') {
+  const payment = await queryFirst<Payment>(db, 'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?', [stripeAccount, Number(livemode), intentId])
+  if (payment) return payment
+  // Stripe redelivers the signed event when invoice.paid has yet to link a Blawby invoice.
+  for await (const { invoice } of stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intentId }, expand: ['data.invoice'], limit: 100 }, { stripeAccount })) {
+    if (typeof invoice === 'string') throw new Error(`Stripe did not expand the ${event} invoice`)
+    if (invoice.deleted) continue
+    if (invoice.metadata?.blawby_booking_id || invoice.parent?.subscription_details?.metadata?.blawby_product_id) {
+      throw new Error(`Stripe ${event} arrived before its Blawby invoice payment`)
+    }
+  }
+  return null
+}
+
 export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe.Event,env:CloudflareEnv) {
   const rentEnrollment = event.type === 'checkout.session.completed' && event.data.object.metadata?.blawby_rent_autopay === '1'
   const installmentFailure = (event.type === 'invoice.payment_failed' || event.type === 'invoice.payment_action_required')
@@ -588,27 +602,17 @@ export async function processPaymentEvent(db:DbClient,stripe:Stripe,event:Stripe
       const refund = await stripe.refunds.retrieve(object.id,{}, {stripeAccount:event.account})
       const intentId = typeof refund.payment_intent==='string'?refund.payment_intent:refund.payment_intent?.id
       if (!intentId) return
-      const payment = await queryFirst<Payment>(db,'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?',[event.account,Number(event.livemode),intentId])
-      if (!payment) {
-        // Stripe redelivers the original signed refund event if invoice.paid has not saved the payment yet.
-        const linked = stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intentId }, expand: ['data.invoice'], limit: 100 }, { stripeAccount: event.account })
-        for await (const { invoice } of linked) {
-          if (typeof invoice === 'string') throw new Error('Stripe did not expand the refund’s invoice')
-          if (invoice.deleted) continue
-          if (invoice.metadata?.blawby_booking_id || invoice.parent?.subscription_details?.metadata?.blawby_product_id) {
-            throw new Error('Stripe refund arrived before its Blawby invoice payment')
-          }
-        }
-        return
-      }
-      await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id))
+      const payment = await invoicePaymentForEvent(db,stripe,event.account,event.livemode,intentId,'refund')
+      if (!payment) return
+      const bankReturnedFunds = event.type === 'refund.updated' && object.status === 'requires_action' && event.data.previous_attributes?.status === 'succeeded'
+      await reconcileRefundState(db,stripe,payment,refund,env,event.type==='refund.created'&&Boolean(event.request?.id),bankReturnedFunds)
       return
     }
     if (event.type.startsWith('charge.dispute.')) {
-      const object=event.data.object as Stripe.Dispute
-      const dispute=await stripe.disputes.retrieve(object.id,{}, {stripeAccount:event.account})
+      const dispute=event.data.object as Stripe.Dispute
       const intentId=typeof dispute.payment_intent==='string'?dispute.payment_intent:dispute.payment_intent?.id
-      const payment=await queryFirst<Payment>(db,'SELECT * FROM payments WHERE stripe_account_id=? AND livemode=? AND stripe_payment_intent_id=?',[event.account,Number(event.livemode),intentId])
+      if (!intentId) return
+      const payment=await invoicePaymentForEvent(db,stripe,event.account,event.livemode,intentId,'dispute')
       if (!payment) return
       await reconcileDisputeState(db,stripe,payment,dispute,env,event.created)
     }
@@ -619,19 +623,29 @@ async function reconcileDisputeState(db:DbClient,stripe:Stripe,payment:Payment,d
  const intentId=typeof dispute.payment_intent==='string'?dispute.payment_intent:dispute.payment_intent?.id
  if(dispute.livemode!==Boolean(payment.livemode)||dispute.currency.toUpperCase()!==payment.currency||intentId!==payment.stripe_payment_intent_id)throw new Error('Dispute native financial identity mismatch')
  assertMinorAmount(dispute.amount,false)
+ const scope=[payment.id,dispute.id]
+ const previous=await queryFirst<{status:string;updated_at:string}>(db,'SELECT status,updated_at FROM payment_disputes WHERE payment_id=? AND stripe_dispute_id=?',scope)
+ const observed=new Date(eventCreated*1000).toISOString()
+ const stillLost=previous?.status==='lost'&&dispute.status==='lost'
+ if(previous&&((!stillLost&&observed<previous.updated_at)||(observed===previous.updated_at&&!isDisputeOpen(previous.status)&&isDisputeOpen(dispute.status))))return
+ const occurredAt=previous&&stillLost&&previous.updated_at<observed?previous.updated_at:observed
  const depositMinor=depositPart(JSON.parse(payment.price_snapshot_json))
- const stay=depositMinor?await readStayMoney(db,payment.organization_id,payment.subject_id!):null
- if(depositMinor&&!stay)throw new Error('A disputed move-in payment has no stay')
- const share:BatchQuery={query:`(SELECT MAX(0, MIN(?-${depositReversedSql('p.id')}, d.amount-MAX(0,${refundableSql('p')}-(${disputeLostSql('p.id')}-d.amount-${depositLostSql('p.id')}))))
-    FROM payments p JOIN payment_disputes d ON d.payment_id=p.id WHERE p.id=? AND d.stripe_dispute_id=? AND d.status='lost')`,params:[depositMinor,payment.id,dispute.id]}
- const [written]=await executeBatch(db,[
+ const changesDeposit=depositMinor>0&&(dispute.status==='lost'||previous?.status==='lost')
+ const stay=changesDeposit?await readStayMoney(db,payment.organization_id,payment.subject_id!):null
+ if(changesDeposit&&!stay)throw new Error('A disputed move-in payment has no stay')
+ const settlement=stay?await settleDeposit(db,{organizationId:payment.organization_id,bookingId:stay.id,paymentId:payment.id,
+  currency:payment.currency,timezone:stay.timezone,capturedMinor:payment.captured_amount,depositMinor,settled:dispute.status==='lost',
+  debit:{id:DEPOSIT_DISPUTE_KEY+dispute.id,refund_id:null,amount:dispute.amount,occurred_at:occurredAt,deposit_only:false,note:'Payment dispute lost',actor:'stripe'}}):null
+ await executeBatch(db,[
+  {query:`SELECT CASE WHEN (SELECT json_array(status,updated_at) FROM payment_disputes WHERE payment_id=? AND stripe_dispute_id=?) IS ?
+    THEN 1 ELSE json_extract('{}','PAYMENT_DISPUTE_CHANGED') END`,params:[...scope,previous?JSON.stringify([previous.status,previous.updated_at]):null]},
+  ...(settlement?[settlement.unchanged]:[]),
   {query:`INSERT INTO payment_disputes(id,payment_id,stripe_dispute_id,amount,currency,reason,status,evidence_due_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(payment_id,stripe_dispute_id) DO UPDATE SET amount=excluded.amount,status=excluded.status,evidence_due_at=excluded.evidence_due_at,updated_at=excluded.updated_at
-      WHERE NOT (${disputeOpenSql('excluded.status')}) OR ${disputeOpenSql('payment_disputes.status')}`,params:[crypto.randomUUID(),payment.id,dispute.id,dispute.amount,payment.currency,dispute.reason,dispute.status,dispute.evidence_details.due_by?new Date(dispute.evidence_details.due_by*1000).toISOString():null,new Date().toISOString()]},
-  ...(stay?depositReturnedQueries({organizationId:payment.organization_id,bookingId:stay.id,paymentId:payment.id,source:{disputeId:dispute.id},share,currency:payment.currency,
-    paidOn:localDateAt(new Date(eventCreated*1000),stay.timezone),actorId:'stripe',note:'Payment dispute lost'}):[]),
+    ON CONFLICT(payment_id,stripe_dispute_id) DO UPDATE SET amount=excluded.amount,status=excluded.status,evidence_due_at=excluded.evidence_due_at,updated_at=excluded.updated_at`,
+   params:[crypto.randomUUID(),...scope,dispute.amount,payment.currency,dispute.reason,dispute.status,dispute.evidence_details.due_by?new Date(dispute.evidence_details.due_by*1000).toISOString():null,occurredAt]},
+  ...settlement?.queries??[],
+  ...(settlement&&stay?refundedStayTaskQueries(payment.organization_id,stay,payment.id,settlement.refundedMinor,settlement.refundedDepositMinor,new Date().toISOString()):[]),
  ])
- if(written!.meta.changes===0)return
  const kind=dispute.status==='needs_response'||dispute.status==='warning_needs_response'?'dispute_needs_response':dispute.status==='won'?'dispute_won':dispute.status==='lost'?'dispute_lost':dispute.status==='warning_closed'||dispute.status==='prevented'?'dispute_closed':null
  if(kind)await notifyPaymentFinancialEvent(db,stripe,env,payment,{kind,nativeId:dispute.id,status:dispute.status,amount:dispute.amount,responseDueBy:dispute.evidence_details.due_by?`${new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'}).format(new Date(dispute.evidence_details.due_by*1000))} UTC`:null})
 }

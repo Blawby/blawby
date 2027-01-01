@@ -132,7 +132,7 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
   const earlier = await replay()
   if (earlier) {
     if (kind === 'received') {
-      await resendHostedDepositRequest(db, env, actor.organizationId, bookingId, key)
+      await resendHostedDepositRequest(db, env, actor.organizationId, bookingId, key, 'recorded')
       await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
     }
     return earlier
@@ -178,26 +178,40 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
 export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor: DepositActor, bookingId: string, entryId: string): Promise<BookingDeposit | null> {
   const booking = await depositBooking(db, actor, bookingId)
   const at = [actor.organizationId, bookingId]
+  const receiptKey = entryId
+  const eventKey = `booking.deposit_deleted:${actor.organizationId}:${entryId}`
   // What is still held must cover what was returned, kept or is on its way back without this entry.
   const removable = `method <> '${BLAWBY_PAYMENT}' AND (purpose <> 'deposit' OR amount_minor < 0 OR ${coversWhatLeft(`(${depositReceivedSql('?', '?')} - amount_minor)`, '(SELECT deposit_nonrefundable_minor FROM bookings WHERE organization_id = ? AND id = ?)')})`
   const covered = [...at, ...at, ...at, ...at, ...at]
-  const receipt = await queryFirst(db, `SELECT 1 FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND ${removable}`, [...at, entryId, ...covered])
-  const closed = receipt && await closeDepositRequests(db, env, actor.organizationId, bookingId)
-  const [deleted] = await executeBatch(db, [
+  const receipt = await queryFirst<{ amount_minor: number }>(db, `SELECT amount_minor FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND ${removable}`, [...at, entryId, ...covered])
+  const queries: BatchQuery[] = [
     {
       query: `DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN ${ENTRY_PURPOSES} AND ${removable}`,
       params: [...at, entryId, ...covered],
     },
-    organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_deleted', entityType: 'booking', entityId: bookingId, metadata: { entry_id: entryId }, onlyIfPreviousChangedOneRow: true }),
+    organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_deleted', entityType: 'booking', entityId: bookingId,
+      dedupeKey: eventKey, metadata: { entry_id: entryId, receipt: Boolean(receipt) }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, new Date().toISOString()),
-  ], { operation: 'Delete deposit entry' })
+  ]
+  const replaced = receipt && await replaceHostedDepositRequest(db, env, {
+    organizationId: actor.organizationId, bookingId, actorId: actor.actorId, receiptKey, receivedMinor: -receipt.amount_minor, receipt: queries,
+  })
+  const closed = receipt && !replaced && await closeDepositRequests(db, env, actor.organizationId, bookingId, true)
+  const [deleted] = replaced ? [] : await executeBatch(db, [...queries, ...(receipt ? [hostedDepositRequestClosed(actor.organizationId, bookingId)] : [])], { operation: 'Delete deposit entry' })
   const deposit = await readBookingDeposit(db, actor.organizationId, bookingId)
-  if ((deleted?.meta.changes ?? 0) === 0) {
+  if (!replaced && (deleted?.meta.changes ?? 0) === 0) {
     const kept = deposit?.entries.find(entry => entry.id === entryId)
     if (kept?.method === BLAWBY_PAYMENT) fail(409, 'DEPOSIT_PAID_ONLINE', 'This was paid through Blawby, so it stays on the record.', 'entry_id')
     if (kept) fail(409, 'DEPOSIT_IN_USE', 'Part of this receipt was already returned or kept. Remove those entries first.', 'entry_id')
-    fail(404, 'ENTRY_NOT_FOUND', 'That deposit entry is not on this booking', 'entry_id')
+    const prior = await queryFirst<{ receipt: number }>(db, `SELECT json_extract(payload_json,'$.metadata.receipt') AS receipt FROM activity_entries
+      WHERE organization_id=? AND dedupe_key=? AND event_name='booking.deposit_deleted' AND json_extract(payload_json,'$.entityId')=?`, [actor.organizationId, eventKey, bookingId])
+    if (!prior) fail(404, 'ENTRY_NOT_FOUND', 'That deposit entry is not on this booking', 'entry_id')
+    if (prior.receipt) {
+      await resendHostedDepositRequest(db, env, actor.organizationId, bookingId, receiptKey, 'removed')
+      await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
+    }
+    return deposit
   }
   if (closed) await refreshRentAutopay(db, env, actor.organizationId, bookingId, null)
   await publishBusinessInvalidation(env, actor.organizationId)

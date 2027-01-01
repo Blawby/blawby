@@ -18119,7 +18119,7 @@ __metadata:
 
 "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch":
   version: 0.88.1
-  resolution: "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch::version=0.88.1&hash=fa9ee5"
+  resolution: "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch::version=0.88.1&hash=855e09"
   dependencies:
     "@react-native/asset-utils": "npm:0.88.1"
     "@react-native/codegen": "npm:0.88.1"
@@ -18158,7 +18158,7 @@ __metadata:
       optional: true
   bin:
     react-native: cli.js
-  checksum: 10c0/92d0ddac0e83748d2275b500dd6e9c0d581fe5f827ded3c1723786b41189bf2b09a612ae9886906360230446e1f7c009bca0e3f5ebdaa40dc94ae6755fca4cce
+  checksum: 10c0/c372957f39408c5bc8c6faf11d5a9e9bba1d60d8e00b7478c723f7ab920114188ded6185511940895a18bc8e469d844fbfb617551cf30b05e6bff268139c87f5
   languageName: node
   linkType: hard
 

@@ -15,7 +15,8 @@
         <StayPriceSummary v-if="isStay && (stayBooking.quote.value || stayBooking.quotePending.value)" :controller="stayBooking" />
         <template v-else>
           <p v-if="!isStay && compareAtLabel" class="text-xs text-muted line-through">{{ compareAtLabel }}</p>
-          <p class="font-semibold leading-tight text-default">{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : priceLabel }}</p>
+          <p class="font-semibold leading-tight text-default">{{ bookingPriceLabel }}</p>
+          <p v-if="priceUnit" class="text-xs text-muted">{{ priceUnit }}</p>
         </template>
         <button v-if="isStay" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value || t('stay.add_dates') }}</button>
       </div>
@@ -207,7 +208,7 @@
                the booking card instead, as Airbnb's do. -->
           <section v-if="privateExperiencePreview && upcomingSessions.length" class="border-t border-default pt-8">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.upcoming_availability') }}</h2>
-            <p v-if="priceLabel" class="mt-2 text-muted lg:hidden">{{ [priceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
+            <p v-if="bookingPriceLabel" class="mt-2 text-muted lg:hidden">{{ [bookingPriceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
             <UpcomingSessions class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" show-remaining />
           </section>
           <section v-else-if="canBook && !enquiryOnly && !isStay" class="border-t border-default pt-8 lg:hidden">
@@ -326,7 +327,7 @@
                 </template>
                 <template v-else>
                   <span class="tenant-display text-2xl font-bold tabular-nums text-default">
-                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : enquiryOnly || free || (product.kind !== 'experience' && sellableVariants.length === 1) ? priceLabel : t('site.experience_detail.from_price', { price: priceLabel }) }}
+                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ bookingPriceLabel }}
                   </span>
                 </template>
                 <p v-if="priceUnit" class="mt-1 text-sm text-muted">{{ priceUnit }}</p>
@@ -735,6 +736,13 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
+const bookingPriceLabel = computed(() => {
+  const price = priceLabel.value
+  if (!price) return null
+  if (isStay.value) return t('stay.price_per_night', { price })
+  if (enquiryOnly.value || free.value || (props.product.kind !== 'experience' && sellableVariants.value.length === 1)) return price
+  return t('site.experience_detail.from_price', { price })
+})
 const enquiryPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
 
 const compareAtLabel = computed(() => {

@@ -276,13 +276,14 @@ export async function loadConversationPage(
 /** A conversation page's one statement: the authorized conversation with its window of messages, and how its row reads for the reader. */
 export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date()) {
   const head = window.before === null
+  const workspace = organizationId !== undefined
   const access = conversationAccessQuery(userId, conversationId, organizationId)
   const historyQuery = conversationHistorySql(window, {
-    query: `(c.viewer_role = 'member' OR ${guestVisibleSql('m', 'c.user_id = c.viewer_user_id')})`,
+    query: workspace ? '1' : `(c.viewer_role = 'member' OR ${guestVisibleSql('m', 'c.user_id = c.viewer_user_id')})`,
   }, 'c')
   const header: BatchQuery = {
     query: `WITH authorized AS MATERIALIZED (${access.query})
-      SELECT c.*, ord.number AS order_number, booked.kind AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
+      SELECT c.*, ord.number AS order_number, CASE WHEN b.id IS NOT NULL THEN booked.kind END AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
         -- Who may send an automatic message again: whoever may change them.
         CASE WHEN c.viewer_role = 'member' THEN ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))} ELSE 0 END AS manages_messages,
@@ -292,7 +293,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
           THEN COALESCE(channel.provider = 'channex', 0) OR COALESCE(b.owner = 'channel', 0)
           ELSE 0 END AS airbnb,
         CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' AND channel.provider IN ('instagram', 'facebook') THEN channel.provider END AS social,
-        ${head ? `CASE WHEN c.viewer_role = 'guest' AND ${ownConversationBookingSql('c', 'b', 'c.viewer_user_id')}
+        ${head && !workspace ? `CASE WHEN c.viewer_role = 'guest' AND ${ownConversationBookingSql('c', 'b', 'c.viewer_user_id')}
           THEN CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END END` : 'NULL'} AS booking_type,
         ${head ? `(c.viewer_role = 'member' AND b.id IS NOT NULL AND ${conversationBookingDetailsSql('b', 'c.member_id', 'c.member_role')})` : '0'} AS can_read_booking,
         l.title AS location_title,
@@ -304,9 +305,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
           WHERE seat.conversation_id = c.id AND seat.role = 'member') END` : 'NULL'} AS readers,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
-        ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p
-          LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
-          WHERE p.organization_id = c.organization_id AND p.id = COALESCE(b.product_id, channel.product_id, session.product_id))` : 'NULL'} AS record_title,
+        ${head ? "CASE WHEN c.viewer_role = 'guest' THEN booked.name ELSE COALESCE(home.internal_name, booked.name) END" : 'NULL'} AS record_title,
         -- The class or experience date a session's conversation is for.
         ${head ? "CASE WHEN session.id IS NOT NULL THEN json_object('id', session.id, 'product_id', session.product_id, 'starts_at', session.starts_at, 'timezone', session.timezone) END" : 'NULL'} AS session,
         -- Each booking in the session, and the name its guest booked under, to name their messages.
@@ -385,18 +384,18 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ${head ? `(SELECT json_group_array(json_object('locale', source.locale, 'status', source.status)) FROM (${sourceLocaleQuery({ sql: 'c.organization_id' }).query}) source)` : 'NULL'} AS source_locales,
         -- Where a guest's report of something broken is: the booked listing and its location, else the conversation's location.
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
-        ${head ? 'COALESCE(b.location_id, home.location_id, c.location_id)' : 'NULL'} AS place_location_id,
+        ${head ? 'COALESCE(b.location_id, CASE WHEN b.id IS NOT NULL THEN home.location_id END, c.location_id)' : 'NULL'} AS place_location_id,
         -- The window of messages, read beside the conversation it is authorized for.
         (${rowsJson({ ...historyQuery, order: 'sequence' })}) AS history_rows
       FROM authorized c
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
       LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id
-      LEFT JOIN products booked ON booked.id = b.product_id AND booked.organization_id = b.organization_id
       LEFT JOIN orders ord ON ord.conversation_id = c.id AND ord.organization_id = c.organization_id
-      LEFT JOIN channel_threads channel ON channel.conversation_id = c.id AND channel.organization_id = c.organization_id${head ? `
-      LEFT JOIN product_stay_configs home ON home.organization_id = b.organization_id AND home.product_id = b.product_id
-      LEFT JOIN product_sessions session ON session.organization_id = c.organization_id AND session.id = c.product_session_id` : ''}`,
+      LEFT JOIN channel_threads channel ON channel.conversation_id = c.id AND channel.organization_id = c.organization_id
+      ${head ? 'LEFT JOIN product_sessions session ON session.organization_id = c.organization_id AND session.id = c.product_session_id' : ''}
+      LEFT JOIN products booked ON booked.organization_id = c.organization_id AND booked.id = ${head ? 'COALESCE(b.product_id, channel.product_id, session.product_id)' : 'b.product_id'}
+      ${head ? 'LEFT JOIN product_stay_configs home ON home.organization_id = booked.organization_id AND home.product_id = booked.id' : ''}`,
     params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
   }
   // The first page reads its owed work against one clock.

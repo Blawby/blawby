@@ -27,7 +27,7 @@ import { type CloudflareEnv, dashboardSessionUserQuery, getAuthSession, type Das
 import { dashboardOrganizationFrom, getDashboardSession, readDashboardMembership } from '~/server/utils/dashboard-context'
 import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { membershipBySlugQuery, mergeViewerStatements, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
+import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { requestNow } from '~/server/utils/request-scope'
 import { readPersonalWorkspace } from '~/server/utils/workspace-description'
 import { prepareToday } from '~/server/domain/today'
@@ -396,12 +396,9 @@ function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareE
   }) : null
   const catalogQuery = panes.menu ?? panes.list
   const catalog = catalogQuery ? prepareDashboardCatalog(catalogQuery, applicationLocale(event)) : null
-  // Today reads none of the shell's statements again, as an inbox does, so there they are one.
-  const shell = today ? mergeViewerStatements(membership, workspace.queries) : null
-  const shellQueries = shell ? [shell.query] : workspace.queries.map(query => withViewer(membership, query))
   const statements = [
     membership,
-    ...shellQueries,
+    ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
     ...panes.statements.map(query => withViewer(membership, query)),
@@ -424,9 +421,8 @@ function prepareWorkspacePage(event: H3Event, env: ReturnType<typeof cloudflareE
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
     event.context.dashboardWorkspaceSlug = organization.slug
-    const shellRows = rest.slice(0, shellQueries.length)
-    await readDashboardWorkspaceAccess(event, { db: env.DB, env, organization }, false, workspace.read(shell ? shell.read(shellRows[0]!) : shellRows, organization.id))
-    const panelRows = rest.slice(shellQueries.length)
+    await readDashboardWorkspaceAccess(event, { db: env.DB, env, organization }, false, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
+    const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy
       await readDashboardTodayDocument(event, slug, {

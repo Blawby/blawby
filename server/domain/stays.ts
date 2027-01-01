@@ -38,7 +38,7 @@ import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries, type RefundablePayment } from '~/server/domain/payments/visit-refund'
 import { depositPart, refundableSql } from '~/server/domain/payments/fee-treatment'
-import { MONEY_REQUEST, cancelStayInstallments, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, rentInvoicesClosed, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
+import { cancelStayInstallments, closeSuperseded, dispatchTaxedStandardInstallments, openStayRentInvoiceSql, refreshRentAutopay, refuseProcessingInstallments, rentInvoicesClosed, rentReplacedByReceipt, sendMoneyRequest, settleInstallmentOutside, stopRentAutopay, voidStayRentInvoices, withdrawRentInvitation } from '~/server/domain/payments/installments'
 import { contractualRentPeriods, enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal, rentProjectionEnd, rentScheduleSchema, type RentSchedule } from '~/shared/stay-installments'
 import { paidAtCheckout, bookingDues, ledgerStay, type Due, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, STAY_NIGHT_CANCELLATION_POLICIES, type StayNightCancellationPolicy, LONG_TERM_STAY_NIGHTS, NON_REFUNDABLE_PRICE_FACTOR, nonRefundableNightPrice, nonRefundableOffered, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
@@ -4541,33 +4541,35 @@ export async function recordStayPayment(db: DbClient, env: CloudflareEnv, access
     return { stay: updated, payment: recorded }
   }
   // Money paid outside Stripe toward later months Stripe would charge leaves Stripe only the rest to collect; a retry finishes it.
-  const settle = async (result: { stay: StayDetail; payment: StayPayment }) => {
+  const settle = async (result: { stay: StayDetail; payment: StayPayment }, period: string | null) => {
+    await closeSuperseded(db, env, access.organizationId, await rentReplacedByReceipt(db, env, access.organizationId, stayId, period, result.payment.created_at))
     await settleMonthsOutside(db, env, access, result.stay, result.payment, `record:${result.payment.id}`)
     await refreshRentAutopay(db, env, access.organizationId, stayId, null)
     return result
   }
   const earlier = await replay()
-  if (earlier) return settle(earlier)
+  if (earlier) return settle(earlier, rentInvoicePeriod(stayWithoutReceipt(access, row!, earlier.payment.id), stay, payment.period_start))
   // The stay as this receipt leaves it: the month it pays, or the oldest months, closes on Today.
   const paid = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify([...JSON.parse(row!.offline_payments_json) as StayPayment[], { amount_minor: payment.amount_minor, period_start: payment.period_start }]) })
   const invoicePeriod = rentInvoicePeriod(stay, paid, payment.period_start)
-  await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
-  if (invoicePeriod) await voidStayRentInvoices(db, env, access.organizationId, stayId, MONEY_REQUEST)
+  const outside = await monthsOutside(db, access, paid, payment)
+  if (outside) await refuseProcessingInstallments(env, outside.payment, stayId, outside.months.map(month => month.period_start))
+  const replaced = await rentReplacedByReceipt(db, env, access.organizationId, stayId, invoicePeriod)
   const now = new Date().toISOString()
   try {
-    await executeBatch(db, [rentInvoicesClosed(access.organizationId, stayId, invoicePeriod), ...stayPaymentInsert(access, stay, payment, key, now), receiptsAre(access.organizationId, stayId, paid.payments),
+    await executeBatch(db, [rentInvoicesClosed(access.organizationId, stayId, invoicePeriod, replaced), ...stayPaymentInsert(access, stay, payment, key, now), receiptsAre(access.organizationId, stayId, paid.payments),
       ...stayPaymentTaskQueries({ organizationId: access.organizationId, stay: paid, money: paid, now })], { operation: 'Record stay payment' })
   } catch (error) {
     if (receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))) fail(409, 'PAYMENT_CHANGED', 'The payments changed. Reload the stay and record this payment again.', 'payment_id')
     if (/UNIQUE constraint failed: offline_payments\.organization_id, offline_payments\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {
       const concurrent = await replay()
-      if (concurrent) return settle(concurrent)
+      if (concurrent) return settle(concurrent, invoicePeriod)
     }
     throw error
   }
   const recorded = await replay()
   if (!recorded) fail(409, 'PAYMENT_CHANGED', 'The payment was recorded but removed before readback. Reload the stay before another change.', 'payment_id', { committed: true, booking_id: stayId })
-  return settle(recorded)
+  return settle(recorded, invoicePeriod)
 }
 
 /**
@@ -4654,33 +4656,41 @@ export async function deleteSessionPayment(db: DbClient, env: CloudflareEnv, acc
 export async function deleteStayPayment(db: DbClient, env: CloudflareEnv, access: StayAccess, stayId: string, paymentId: string): Promise<StayDetail> {
   requireManager(access)
   const { query, params } = stayDetailQuery(access, stayId)
-  const row = await queryFirst<Record<string, unknown> & { offline_payments_json?: string }>(db, query, params)
+  const row = await queryFirst<Record<string, unknown> & StayMoneyRow>(db, query, params)
   const stay = stayDetailFrom(access, row)
   const removed = stay.payments.find(payment => payment.id === paymentId)
-  if (!removed) fail(404, 'PAYMENT_NOT_FOUND', 'That payment is not on this stay')
-  // Stripe is told first, from the ledger as it will be without this receipt, so a failure leaves the receipt
-  // in place and the same delete retries the same Stripe writes; the delete commits only once Stripe holds the month.
-  const without = stayDetailFrom(access, { ...row!, offline_payments_json: JSON.stringify((JSON.parse(row!.offline_payments_json!) as StayPayment[]).filter(payment => payment.id !== paymentId)) })
+  // Stripe follows the saved delete. One it refused to follow is finished by the same delete again, from the delete's own event.
+  const dedupeKey = `stay.payment_deleted:${access.organizationId}:${paymentId}`
+  const settle = async () => {
+    const deleted = await queryFirst<{ occurred_at: string; period_start: string | null; invoice_period: string | null }>(db, `SELECT occurred_at, json_extract(payload_json, '$.metadata.period_start') AS period_start,
+      json_extract(payload_json, '$.metadata.invoice_period') AS invoice_period FROM activity_entries WHERE organization_id = ? AND dedupe_key = ? AND json_extract(payload_json, '$.entityId') = ?`, [access.organizationId, dedupeKey, stayId])
+    if (!deleted) fail(404, 'PAYMENT_NOT_FOUND', 'That payment is not on this stay')
+    await closeSuperseded(db, env, access.organizationId, await rentReplacedByReceipt(db, env, access.organizationId, stayId, deleted.invoice_period, deleted.occurred_at))
+    await settleMonthsOutside(db, env, access, await getStay(db, access, stayId), deleted, `delete:${paymentId}`)
+    await refreshRentAutopay(db, env, access.organizationId, stayId, deleted.invoice_period)
+    await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, location_id: stay.location_id, product_id: stay.product_id, booking_id: stayId }, { version: stay.version })
+    return getStay(db, access, stayId)
+  }
+  if (!removed) return settle()
+  const without = stayWithoutReceipt(access, row!, paymentId)
   const invoicePeriod = rentInvoicePeriod(stay, without, removed.period_start)
-  await voidStayRentInvoices(db, env, access.organizationId, stayId, invoicePeriod)
-  if (invoicePeriod) await voidStayRentInvoices(db, env, access.organizationId, stayId, MONEY_REQUEST)
-  await settleMonthsOutside(db, env, access, without, removed, `delete:${paymentId}`)
+  const outside = await monthsOutside(db, access, without, removed)
+  if (outside) await refuseProcessingInstallments(env, outside.payment, stayId, outside.months.map(month => month.period_start))
+  const replaced = await rentReplacedByReceipt(db, env, access.organizationId, stayId, invoicePeriod)
   try {
     await executeBatch(db, [
-      rentInvoicesClosed(access.organizationId, stayId, invoicePeriod),
+      rentInvoicesClosed(access.organizationId, stayId, invoicePeriod, replaced),
       { query: 'DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ?', params: [access.organizationId, stayId, paymentId] },
-      organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId, eventType: 'stay.payment_deleted', entityType: 'stay', entityId: stayId, metadata: { payment_id: paymentId }, onlyIfPreviousChangedOneRow: true }),
+      organizationEventQuery({ organizationId: access.organizationId, locationId: stay.location_id, actorId: access.actorId, eventType: 'stay.payment_deleted', entityType: 'stay', entityId: stayId, dedupeKey, metadata: { payment_id: paymentId, period_start: removed.period_start, invoice_period: invoicePeriod }, onlyIfPreviousChangedOneRow: true }),
       receiptsAre(access.organizationId, stayId, without.payments),
       // What the receipt paid is owed again.
       ...stayPaymentTaskQueries({ organizationId: access.organizationId, stay: without, money: without, now: new Date().toISOString() }),
     ], { operation: 'Delete stay payment' })
   } catch (error) {
-    if (receiptsChanged(error)) fail(409, 'PAYMENT_CHANGED', 'The payments on this stay changed at the same time. Reload the stay and try again.', 'payment_id')
+    if (receiptsChanged(error) || (error instanceof Error && error.message.includes('RENT_PAYMENT_CHANGED'))) fail(409, 'PAYMENT_CHANGED', 'The payments on this stay changed at the same time. Reload the stay and try again.', 'payment_id')
     throw error
   }
-  await refreshRentAutopay(db, env, access.organizationId, stayId, invoicePeriod)
-  await publishStayInvalidation(env, { type: 'stay.changed', organization_id: access.organizationId, location_id: stay.location_id, product_id: stay.product_id, booking_id: stayId }, { version: stay.version })
-  return getStay(db, access, stayId)
+  return settle()
 }
 
 /** The one-time charges of a request: what each is for, its amount, and the host's note on it. */
@@ -4711,6 +4721,9 @@ export async function requestStayMoney(db: DbClient, env: CloudflareEnv, access:
     amountMinor: amount as number | undefined, deposit: input.deposit as boolean | undefined, charges: requestedCharges(input.charges), note: (note as string | null | undefined)?.trim() })
 }
 
+const stayWithoutReceipt = (access: StayAccess & { manage: true }, row: Record<string, unknown> & StayMoneyRow, paymentId: string) => stayDetailFrom(access,
+  { ...row, offline_payments_json: JSON.stringify((JSON.parse(row.offline_payments_json) as StayPayment[]).filter(payment => payment.id !== paymentId)) })
+
 function rentInvoicePeriod(before: StayDetail, after: StayDetail, period: string | null) {
   if (!period || after.installments?.some((entry, index) =>
     entry.period_start !== period && entry.paid_minor !== before.installments?.[index]?.paid_minor)) return null
@@ -4725,12 +4738,16 @@ function rentInvoicePeriod(before: StayDetail, after: StayDetail, period: string
  * repeats Stripe's own idempotent writes and a later change makes new ones.
  */
 async function settleMonthsOutside(db: DbClient, env: CloudflareEnv, access: StayAccess, stay: StayDetail, receipt: Pick<StayPayment, 'period_start'>, change: string) {
+  const outside = await monthsOutside(db, access, stay, receipt)
+  if (outside) for (const month of outside.months) await settleInstallmentOutside(env, outside.payment, stay.id, month.period_start, month.amount_minor - month.paid_minor, change)
+}
+
+/** The later months of a stay paid at checkout that a receipt bears on, with the payment Stripe collects them through. */
+async function monthsOutside(db: DbClient, access: StayAccess, stay: StayDetail, receipt: Pick<StayPayment, 'period_start'>) {
   const checkout = stay.online_payments[0]
-  if (!checkout || !stay.installments || stay.status === 'cancelled') return
+  if (!checkout || !stay.installments || stay.status === 'cancelled') return null
   const months = stay.installments.slice(1).filter(period => receipt.period_start === null || period.period_start === receipt.period_start)
-  if (!months.length) return
-  const payment = await requirePayment(db, access.organizationId, checkout.payment_id)
-  for (const month of months) await settleInstallmentOutside(env, payment, stay.id, month.period_start, month.amount_minor - month.paid_minor, change)
+  return months.length ? { months, payment: await requirePayment(db, access.organizationId, checkout.payment_id) } : null
 }
 
 /**

@@ -47,7 +47,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
+import { createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, deleteStayPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -2223,6 +2223,51 @@ test('a deposit save that is refused or that Stripe cannot follow leaves the sch
   charge.void_refused = false
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 90000 })
   assert.deepEqual([charge.status, await scheduled()], ['void', [[190000, 'draft', true]]])
+ } finally { await runtime.dispose() }
+})
+
+test('recording or removing a stay payment closes the tenant’s rent invoice only once it is saved', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, access } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  const receipt = { method: 'cash', paid_on: day(0), period_start: day(-2) }
+  const down = async () => { throw new Error('D1_ERROR: unavailable') }
+  const receipts = async () => (await db.prepare("SELECT id, amount_minor FROM offline_payments WHERE booking_id=? ORDER BY created_at").bind(bookingId).all<{ id: string; amount_minor: number }>()).results
+  const links = () => db.prepare("SELECT count(*) AS n FROM payments WHERE subject_id=? AND captured_amount=0").bind(bookingId).first('n')
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'first', amount_minor: 50000 })
+  const first = invoices.get('in_1')!
+  const cash = { ...receipt, idempotency_key: 'cash', amount_minor: 20000 }
+  // The batch fails, then Stripe is still processing the tenant's payment: nothing is saved and the invoice stands.
+  await assert.rejects(recordStayPayment(racing(db, down), env, access, bookingId, cash), /unavailable/)
+  assert.deepEqual([first.status, await receipts(), await links()], ['open', [], 1])
+  first.processing = true
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, cash), /payment is processing/)
+  assert.deepEqual([first.status, await receipts()], ['open', []])
+  // Stripe refuses to void it: the receipt is saved, the link is still shown as payable, and the same save again closes it.
+  Object.assign(first, { processing: false, void_refused: true })
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, cash), /refused to void/)
+  assert.deepEqual([first.status, (await receipts()).length, await links()], ['open', 1, 1])
+  first.void_refused = false
+  const { payment } = await recordStayPayment(db, env, access, bookingId, cash)
+  assert.deepEqual([first.status, (await receipts()).length, await links()], ['void', 1, 0])
+
+  t.mock.timers.tick(60_000)
+  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'second', amount_minor: 50000 })
+  const second = invoices.get('in_2')!
+  // The saved receipt sent again leaves a request made after it alone.
+  await recordStayPayment(db, env, access, bookingId, cash)
+  assert.equal(second.status, 'open')
+  await assert.rejects(deleteStayPayment(racing(db, down), env, access, bookingId, payment.id), /unavailable/)
+  assert.deepEqual([second.status, (await receipts()).length, await links()], ['open', 1, 1])
+  second.processing = true
+  await assert.rejects(deleteStayPayment(db, env, access, bookingId, payment.id), /payment is processing/)
+  assert.deepEqual([second.status, (await receipts()).length], ['open', 1])
+  Object.assign(second, { processing: false, void_refused: true })
+  await assert.rejects(deleteStayPayment(db, env, access, bookingId, payment.id), /refused to void/)
+  assert.deepEqual([second.status, await receipts(), await links()], ['open', [], 1])
+  second.void_refused = false
+  await deleteStayPayment(db, env, access, bookingId, payment.id)
+  assert.deepEqual([second.status, await links()], ['void', 0])
  } finally { await runtime.dispose() }
 })
 

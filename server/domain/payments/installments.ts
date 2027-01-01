@@ -367,6 +367,21 @@ export async function voidStayRentInvoices(db: DbClient, env: Parameters<typeof 
   for (const entry of open) if (!entry.settling) await closeReplacedRent(db, env, organizationId, entry)
 }
 
+/**
+ * The invoices a receipt recorded or removed for this month replaces, and the money requested with it; every open one when the month is null.
+ * `until` keeps to those the receipt found, for the same change run again. Refused, with nothing changed, while the guest is paying any of them.
+ */
+export async function rentReplacedByReceipt(db: DbClient, env: CloudflareEnv, organizationId: string, bookingId: string, periodStart: string | null, until: string | null = null): Promise<OpenRent[]> {
+  const rows = await queryAll<OpenRentRow>(db, `SELECT id, livemode, stripe_account_id, price_snapshot_json FROM payments
+    WHERE organization_id=? AND subject_id=? AND ${openRentLink} AND (? IS NULL OR created_at<=?)
+      AND (? IS NULL OR coalesce(json_extract(price_snapshot_json, '$.installment.period_start'), '${MONEY_REQUEST}') IN (?, '${MONEY_REQUEST}')) ORDER BY created_at, id`,
+  [organizationId, bookingId, until, until, periodStart, periodStart])
+  const open = await Promise.all(rows.map(row => rentAtStripe(env, row)))
+  // Stripe does not void an invoice with a payment under way (https://docs.stripe.com/invoicing/partial-payments).
+  if (open.some(entry => entry.settling)) throw new HTTPError({ statusCode: 409, message: 'The guest’s payment is processing. Wait for it, then reload the reservation and try again.' })
+  return open
+}
+
 /** Stops a change to the deposit while a request the change did not read would still collect it as it was. */
 export function depositRequestsClosed(organizationId: string, bookingId: string, superseded: OpenRentRow[] = []): BatchQuery {
   return mustExist(`SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${hostedDepositRequest}
@@ -406,7 +421,7 @@ async function supersededRent(env: CloudflareEnv, rows: OpenRentRow[]): Promise<
  * Closes what a saved change replaced. One Stripe could not close keeps its row, so it is still shown as payable.
  * When the guest has just paid it, the request that took its place is closed instead: they are not asked twice.
  */
-async function closeSuperseded(db: DbClient, env: CloudflareEnv, organizationId: string, superseded: OpenRent[], replacement?: OpenRent) {
+export async function closeSuperseded(db: DbClient, env: CloudflareEnv, organizationId: string, superseded: OpenRent[], replacement?: OpenRent) {
   for (const open of superseded) {
     try {
       await closeReplacedRent(db, env, organizationId, open)
@@ -476,12 +491,14 @@ async function closeEnrollment(db: DbClient, env: CloudflareEnv, organizationId:
   await execute(db, "UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.autopay') WHERE organization_id=? AND id=? AND json_extract(rent_settings_json,'$.autopay.session_id')=?", [organizationId, bookingId, autopay.session_id])
 }
 
-export function rentInvoicesClosed(organizationId: string, bookingId: string, periodStart: string | null): BatchQuery {
+/** Stops a write while an invoice other than those it replaces is open. */
+export function rentInvoicesClosed(organizationId: string, bookingId: string, periodStart: string | null, superseded: OpenRent[] = []): BatchQuery {
   return {
     query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM payments WHERE organization_id=? AND subject_id=? AND ${openRentLink}
-      AND (? IS NULL OR coalesce(json_extract(price_snapshot_json, '$.installment.period_start'), '${MONEY_REQUEST}') IN (?, '${MONEY_REQUEST}')))
+      AND (? IS NULL OR coalesce(json_extract(price_snapshot_json, '$.installment.period_start'), '${MONEY_REQUEST}') IN (?, '${MONEY_REQUEST}'))
+      AND id NOT IN (SELECT old.value FROM json_each(?) old))
       THEN json_extract('{}', 'RENT_PAYMENT_CHANGED') ELSE 1 END`,
-    params: [organizationId, bookingId, periodStart, periodStart],
+    params: [organizationId, bookingId, periodStart, periodStart, JSON.stringify(superseded.map(({ row }) => row.id))],
   }
 }
 
@@ -748,6 +765,19 @@ export async function recordPaidInvoice(db: DbClient, stripe: Stripe, env: Cloud
     notice: { kind: 'payment_captured', nativeId: intent.id, status: intent.status, amount: invoice.amount_paid, email: charge.billing_details.email ?? null },
   })
   return recorded
+}
+
+/** Refuses, before a receipt is saved, one for a month of a stay paid at checkout whose debit Stripe is still processing. */
+export async function refuseProcessingInstallments(env: CloudflareEnv, payment: Payment, bookingId: string, months: string[]): Promise<void> {
+  if (!checkoutPlan(payment)) return
+  const stripe = paymentsStripe(env, Boolean(payment.livemode))
+  const account = { stripeAccount: payment.stripe_account_id }
+  for await (const { id, metadata } of stripe.invoices.list({ customer: await buyerCustomer(env.DB, payment), status: 'open', limit: 100 }, account)) {
+    if (metadata?.[BOOKING_KEY] !== bookingId || !months.includes(metadata.blawby_period_start ?? '')) continue
+    if (rentInvoiceProcessing(await stripe.invoices.retrieve(id, { expand: ['payments.data.payment.payment_intent'] }, account))) {
+      throw new HTTPError({ statusCode: 409, message: 'The guest’s payment is processing. Wait for it, then reload the reservation and try again.' })
+    }
+  }
 }
 
 /**

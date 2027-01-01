@@ -1,3 +1,4 @@
+import { parseDate } from '@internationalized/date'
 import type { MaybeRefOrGetter } from 'vue'
 import { isLodgingConfirmationMode, type LodgingConfirmationMode } from '~/shared/lodging-booking'
 import type { PublicProduct } from '~/server/types/products'
@@ -74,61 +75,53 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     return code && isCurrencyCode(code) ? code : null
   })
 
-  const calendarPages = new Map<string, Promise<PublicStayCalendar>>()
+  const calendarLoads = new Map<string, Promise<void>>()
   const horizon = computed(() => calendar.value ? addLocalDays(calendar.value.home.today, STAY_CALENDAR_DAYS) : null)
-  let pendingPages = 0
 
-  async function loadCalendar(start?: string, end?: string, refresh = false) {
-    try {
-      const timeZone = context.value.location?.timezone
-      if (!timeZone) throw new Error('The home has no timezone')
-      const today = localDateAt(new Date(), timeZone)
-      const last = addLocalDays(today, STAY_CALENDAR_DAYS)
-      const from = start && start > today ? start : today
-      const until = end && end < last ? end : last
-      if (until <= from) return
-      const slug = context.value.product.slug
-      const pages: Promise<PublicStayCalendar>[] = []
-      for (let cursor = from; cursor < until;) {
-        const pageEnd = addLocalDays(cursor, AVAILABILITY_PAGE_DAYS)
-        const to = pageEnd < until ? pageEnd : until
-        const key = `${slug}:${cursor}:${to}`
-        if (refresh) calendarPages.delete(key)
-        let loaded = true
-        for (let day = cursor; day <= to && loaded; day = addLocalDays(day, 1)) loaded = Boolean(night(day))
-        if (refresh || !loaded) {
-          let page = calendarPages.get(key)
-          if (!page) {
-            page = publicApiRequest<PublicStayCalendar>(`/api/public/products/${encodeURIComponent(slug)}/availability`, {
-              query: { from: cursor, to },
-              validate: (value): value is PublicStayCalendar => isRecord(value) && value.unit === 'nights' && isRecord(value.home) && Array.isArray(value.nights),
-            }).finally(() => { calendarPages.delete(key) })
-            calendarPages.set(key, page)
-          }
-          pages.push(page)
-        }
-        cursor = to
-      }
-      if (!pages.length) return
-      calendarPending.value = true
-      pendingPages++
-      calendarError.value = ''
-      try {
-        const incoming = await Promise.all(pages)
-        if (slug !== context.value.product.slug) return
-        const nights = new Map(nightsByDate.value)
-        for (const page of incoming) for (const night of page.nights) nights.set(night.date, night)
-        calendar.value = { home: incoming[0]!.home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
-      } finally {
-        pendingPages--
-        calendarPending.value = pendingPages > 0
-      }
-    } catch (error) {
-      calendarError.value = normalizeApiError(error).message
+  function loadCalendar(start: string, end: string, refresh = false) {
+    const timeZone = context.value.location?.timezone
+    if (!timeZone) {
+      calendarError.value = 'The home has no timezone'
+      return
     }
+    const today = localDateAt(new Date(), timeZone)
+    const last = addLocalDays(today, STAY_CALENDAR_DAYS)
+    const from = start > today ? start : today
+    const to = end < last ? end : last
+    if (to <= from) return
+    if (!refresh) {
+      let loaded = true
+      for (let day = from; day <= to && loaded; day = addLocalDays(day, 1)) loaded = Boolean(night(day))
+      if (loaded) return
+    }
+    const slug = context.value.product.slug
+    const key = `${slug}:${from}:${to}`
+    const pending = calendarLoads.get(key)
+    if (pending && !refresh) return pending
+
+    calendarPending.value = true
+    calendarError.value = ''
+    const loading: Promise<void> = publicApiRequest<PublicStayCalendar>(`/api/public/products/${encodeURIComponent(slug)}/availability`, {
+      query: { from, to },
+      validate: (value): value is PublicStayCalendar => isRecord(value) && value.unit === 'nights' && isRecord(value.home) && Array.isArray(value.nights),
+    }).then((incoming) => {
+      if (calendarLoads.get(key) !== loading || slug !== context.value.product.slug) return
+      const nights = new Map(nightsByDate.value)
+      for (const night of incoming.nights) nights.set(night.date, night)
+      calendar.value = { home: incoming.home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
+    }).catch((error) => {
+      if (calendarLoads.get(key) === loading && slug === context.value.product.slug) {
+        calendarError.value = normalizeApiError(error).message
+      }
+    }).finally(() => {
+      if (calendarLoads.get(key) === loading) calendarLoads.delete(key)
+      calendarPending.value = calendarLoads.size > 0
+    })
+    calendarLoads.set(key, loading)
+    return loading
   }
 
-  async function openCalendar() {
+  async function openCalendar(months = 2) {
     const { check_in_date: arrival, check_out_date: departure, stay_edit: mode } = route.query
     const timezone = context.value.location?.timezone
     if (!timezone) {
@@ -137,13 +130,12 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     }
     const today = localDateAt(new Date(), timezone)
     const returning = !restoredSelection && ['dates', 'guests'].includes(String(mode))
-    if (returning && isValidCalendarDate(arrival) && isValidCalendarDate(departure)
+    const range = returning && isValidCalendarDate(arrival) && isValidCalendarDate(departure)
       && arrival >= today && departure > arrival && departure <= addLocalDays(today, STAY_CALENDAR_DAYS)
-      && departure <= addLocalDays(arrival, MAX_STAY_NIGHTS)) {
-      await loadCalendar(arrival, departure)
-    } else {
-      await loadCalendar(today, addLocalDays(today, AVAILABILITY_PAGE_DAYS))
-    }
+      && departure <= addLocalDays(arrival, MAX_STAY_NIGHTS) ? { arrival, departure } : null
+    const month = parseDate(range?.arrival ?? today).set({ day: 1 })
+    const end = month.add({ months }).toString()
+    await loadCalendar(month.toString(), range && range.departure > end ? range.departure : end)
     if (returning) restoreSelection()
   }
 

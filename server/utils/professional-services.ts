@@ -54,9 +54,11 @@ export async function setPublicConsultationMode(db: DbClient, organizationId: st
   return { ...settings, mode, external_url: external }
 }
 
-export function publicConsultationSettingsQuery(organizationId: string) {
+export function publicConsultationSettingsQuery(organizationId: string | { sql: string }) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `SELECT consultation_settings_json FROM organization
-    WHERE id = ? AND json_type(consultation_settings_json) = 'object' LIMIT 1`, params: [organizationId] }
+    WHERE id = ${org} AND json_type(consultation_settings_json) = 'object' LIMIT 1`,
+    params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
 
 export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
@@ -90,7 +92,9 @@ export async function getPublicConsultationSettings(db: DbClient, organizationId
   return requireConsultationSettings(await getOptionalPublicConsultationSettings(db, organizationId))
 }
 
-export function publicComplianceQueries(organizationId: string) {
+export function publicComplianceQueries(organizationId: string | { sql: string }) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const params = typeof organizationId === 'string' ? [organizationId] : []
   return [{ query: `
     SELECT json_extract(settings_json, '$.compliance.entity_name') AS entity_name,
            json_extract(settings_json, '$.compliance.dba_name') AS dba_name,
@@ -107,17 +111,17 @@ export function publicComplianceQueries(organizationId: string) {
            json_extract(settings_json, '$.compliance.contact_points') AS contact_points,
            json_extract(settings_json, '$.compliance.address_visibility') AS address_visibility
       FROM organization
-     WHERE id = ? AND json_type(settings_json, '$.compliance') = 'object'
+     WHERE id = ${org} AND json_type(settings_json, '$.compliance') = 'object'
      LIMIT 1
-  `, params: [organizationId] }, { query: `
+  `, params }, { query: `
     SELECT ma.id, ma.public_url, ma.kind, ma.alt_text, ma.file_name,
            mp.slot
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.status = 'active'
-     WHERE mp.organization_id = ? AND mp.owner_type = 'organization' AND mp.owner_id = ?
+     WHERE mp.organization_id = ${org} AND mp.owner_type = 'organization' AND mp.owner_id = ${org}
        AND mp.slot = 'compliance_document' AND mp.status = 'active'
      ORDER BY mp.sort_order
-  `, params: [organizationId, organizationId] }]
+  `, params: [...params, ...params] }]
 }
 
 export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {

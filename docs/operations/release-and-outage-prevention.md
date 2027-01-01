@@ -463,8 +463,10 @@ It must report `unchanged`. Resolve any difference before changing the
 staging account's webhooks.
 Then deactivate production's webhook in the staging.channex.io account
 (`PUT /webhooks/<id>` with `is_active: false`, or in Channex's web app). Production no longer reads
-that account, and staging cannot register while it is active. Only after that run
-`corepack yarn channex:webhook --env staging`, then again with `--apply`.
+that account, and staging cannot register while it is active. Have staging's
+`CHANNEX_API_KEY` and `CHANNEX_WEBHOOK_SECRET` available before deactivating it.
+With those values in the environment, run `corepack yarn channex:webhook --env staging`,
+review the changes, run it with `--apply`, and check again without `--apply`.
 
 Rollback: re-activate the staging.channex.io webhook before step 5's rollback.
 
@@ -480,15 +482,6 @@ for checks that write or send a message:
 - A calendar change appears on the Airbnb listing.
 - Vrbo setup opens against app.channex.io for one home.
 - Workers logs show no `CHANNEL_GROUP_NOT_FOUND` for that business.
-
-These need a connected home and cannot be checked before the release:
-
-- that the route's key reads every enabled home's property, room and rate;
-- that Channex production delivers with the route's webhook secret;
-- that a revision is acknowledged;
-- that a reply, a calendar push and a Vrbo frame reach the channel.
-
-Steps 1, 2 and 6 in check mode are the only verification available before.
 
 ## Verifying a release
 

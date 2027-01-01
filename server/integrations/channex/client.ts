@@ -1,4 +1,5 @@
 import type { StayChannel } from '~/shared/stay-channels'
+import { z } from 'zod'
 import { HTTPError } from 'nitro'
 import { ChannexDataError, object, resource, string, type JsonRecord, type Resource } from './data'
 

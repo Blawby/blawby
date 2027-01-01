@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { devices, expect, test, type Route } from '@playwright/test'
 import Stripe from 'stripe'
-import { bookingEditorPath } from '../../shared/messages-contract'
+import { bookingEditorPath, type ConversationPage } from '../../shared/messages-contract'
 import { localDateAt } from '../../utils/timezone'
 import { captureWholePage } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
@@ -336,12 +336,19 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     expect(await moveInRequest.json()).toMatchObject({ autopay_requested: true })
     await page.goto(`${dashboard}/messages/${conversationId}`)
     const moveInMessage = page.getByTestId(/^conversation-bubble:/).filter({ hasText: 'Move-in payment for your stay.' })
-    const moveInUrl = new URL((await moveInMessage.getByRole('link', { name: /^Pay THB/ }).getAttribute('href'))!, baseURL)
+    await expect(moveInMessage.getByRole('link', { name: /^Pay THB/ })).toBeVisible()
+    const messageRead = await page.request.get(`/api/messages/${conversationId}`)
+    expect(messageRead.status(), await messageRead.text()).toBe(200)
+    const transcript = await messageRead.json() as ConversationPage
+    const entry = transcript.entries.find(item => item.type === 'message' && item.body?.includes('Move-in payment for your stay.'))
+    if (entry?.type !== 'message' || entry.links.length !== 1) throw new Error('The move-in message does not have one payment link')
+    const moveInUrl = new URL(entry.links[0]!.url)
+    expect(moveInUrl.pathname).toBe('/rent-autopay')
     const tenantPreview = await context.newPage()
     try {
       for (const size of sizes) {
         await tenantPreview.setViewportSize(size)
-        await tenantPreview.goto(`${baseURL}${moveInUrl.pathname}${moveInUrl.search}`)
+        await tenantPreview.goto(new URL(`${moveInUrl.pathname}${moveInUrl.search}`, baseURL).href)
         await expect(tenantPreview.getByRole('heading', { name: 'Move-in costs', exact: true })).toBeVisible()
         await expect(tenantPreview.locator('dl').first().locator('dt').first()).toContainText('Security deposit')
         await expect(tenantPreview.locator('dt', { hasText: 'Spare key' })).toBeVisible()

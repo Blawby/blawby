@@ -1077,16 +1077,22 @@ test('every read of the dashboard first paint and Messages still runs inside 20 
   const { runtime, db, env, app, cookie } = await boot()
   t.after(() => runtime.dispose())
   const sent = new Map<string, unknown[]>()
+  const prepared = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
   const binding = (client: D1Database): D1Database => new Proxy(client, { get(target, key) {
     if (key === 'withSession') return (...args: Parameters<D1Database['withSession']>) => binding(target.withSession(...args) as unknown as D1Database)
+    if (key === 'batch') return (statements: D1PreparedStatement[]) => target.batch(statements.map(statement => prepared.get(statement) ?? statement))
     if (key === 'prepare') return (query: string) => {
-      sent.set(query, [])
-      const statement = target.prepare(query)
-      const bind = statement.bind.bind(statement)
-      statement.bind = (...params) => {
-        sent.set(query, params)
-        return bind(...params)
-      }
+      if (!sent.has(query)) sent.set(query, [])
+      const own = target.prepare(query)
+      const statement = new Proxy(own, { get(_, name) {
+        if (name === 'bind') return (...params: unknown[]) => {
+          sent.set(query, params)
+          return own.bind(...params)
+        }
+        const value = Reflect.get(own, name)
+        return typeof value === 'function' ? value.bind(own) : value
+      } })
+      prepared.set(statement, own)
       return statement
     }
     const value = Reflect.get(target, key)

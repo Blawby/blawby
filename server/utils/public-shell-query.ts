@@ -13,7 +13,7 @@ import { PUBLIC_LOCATION_SECTIONS, PUBLIC_SITE_SECTIONS, type PublicLocationSect
 import { listOrganizationProducts, prepareCollectionList, preparePublicProductSelection, preparePublicExperiences, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { productSurfaceOf } from '~/utils/product-presentation'
+import { productSurfaceOf, resolveProductPresentation } from '~/utils/product-presentation'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -111,6 +111,16 @@ export function productCatalogRows(products: readonly Product[]): PublicCatalogR
     { kind: product.kind, location_id: null },
     ...product.locations.filter(entry => entry.published).map(entry => ({ kind: product.kind, location_id: entry.location_id })),
   ])
+}
+
+/** Experiences that the site-wide collection can list. Branch visibility is independent of booking readiness. */
+export function publicSiteExperiences(vertical: string | null, products: readonly Product[], locations: readonly { id: string }[]): Product[] {
+  if (!resolveProductPresentation(vertical)) return []
+  const publicLocations = new Set(locations.map(location => location.id))
+  return products.filter(product => product.kind === 'experience' && (
+    product.order_url || product.booking?.held_online
+    || product.locations.some(binding => binding.published && publicLocations.has(binding.location_id))
+  ))
 }
 
 /**
@@ -236,7 +246,9 @@ export function preparePublicShellRows(
         indexes,
         results: results.slice(0, shellLength),
         collection: collection?.read(results.slice(shellLength, experienceStart)),
-        experiences: await experiences.read(results.slice(experienceStart), db, env, organization.id, organization.default_currency),
+        experiences: publicSiteExperiences(organization.vertical,
+          await experiences.read(results.slice(experienceStart), db, env, organization.id, organization.default_currency),
+          results[indexes.locations]!.results as { id: string }[]),
       }
     },
   }

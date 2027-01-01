@@ -4426,13 +4426,12 @@ export async function cancelStayAsGuest(db: DbClient, env: StayMutationEnv & Clo
     fail(409, 'STAY_ALREADY_CANCELLED', 'This stay was already cancelled', 'booking_id')
   }
   const saved = stay.status === 'cancelled' ? stay : await storedStay(db, organizationId, stayId)
-  const refunds = await queryAll<{ payment_id: string; idempotency_key: string; amount: number | null }>(db,
-    `SELECT f.payment_id, f.idempotency_key, f.amount FROM payment_refunds f WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
+  // A refund of everything a payment still holds has no amount until Stripe answers.
+  const refunds = await queryAll<{ payment_id: string; idempotency_key: string; amount: number | null; owed: number }>(db,
+    `SELECT f.payment_id, f.idempotency_key, f.amount, COALESCE(f.amount, p.captured_amount - p.refunded_amount) AS owed FROM payment_refunds f
+     JOIN payments p ON p.id = f.payment_id WHERE f.payment_id IN (SELECT value FROM json_each(?)) AND f.idempotency_key = ? || ':' || f.payment_id`, [paymentIds, key])
   // The stay is cancelled from here: the host, the guest and the channels learn it even if a Stripe call below fails.
-  const owed = refunds.reduce((sum, refund) => {
-    if (refund.amount === null) throw new Error('A guest stay refund has no amount')
-    return sum + refund.amount
-  }, 0)
+  const owed = refunds.reduce((sum, refund) => sum + refund.owed, 0)
   await publishStayChange(env, organizationId, saved, [[saved.check_in_date, saved.check_out_date]], true, taskIds, false, owed)
   await cancelMonthlyPayments(db, env, organizationId, stayId)
   let refundMinor = 0

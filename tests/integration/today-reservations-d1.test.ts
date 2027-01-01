@@ -759,7 +759,7 @@ test('Today retains the preceding clean on a same-day arrival before and after i
 
 test('The calendar opens on the business’s today in every view, and All Homes marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
   const clock = new Date('2026-12-15T19:35:00Z')
-  const { runtime, db, env, app, token, metrics } = await boot(clock)
+  const { runtime, db, env, app, token, metrics, event } = await boot(clock)
   try {
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
       SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at
@@ -816,6 +816,34 @@ test('The calendar opens on the business’s today in every view, and All Homes 
       const { date_grid, business_calendar } = catalogScreenDocumentSchema.parse(await agenda.json())
       assert.deepEqual([date_grid?.today, business_calendar?.month, business_calendar?.date], [today, today.slice(0, 7), today])
     }
+
+    // The table is already on its next civil date when the workspace opens Today.
+    const tokyoDay = addLocalDays(localDateAt(new Date(), 'UTC'), 3)
+    clock.setTime(Date.parse(`${tokyoDay}T03:00:00Z`))
+    await db.prepare("UPDATE business_locations SET timezone = 'Asia/Tokyo' WHERE id = 'bistro-site'").run()
+    const table = await createTables(db, env, { organizationId: 'bistro', locationId: 'bistro-site', actorId: OWNER, memberId: 'bistro-owner',
+      name: 'East table', durationMinutes: 90, seats: 20, open: '17:00', lastSeating: '20:00' })
+    const start = localDateTimeToInstant(tokyoDay, '18:00', 'Asia/Tokyo', 'compatible').toISOString()
+    const seating = (await listBookableSessions(db, { env, organizationId: 'bistro', productId: table.id, fromInstant: start, toInstant: new Date(Date.parse(start) + 1).toISOString() }))[0]
+    assert.ok(seating)
+    const booking = await createProductBooking(event(), { organizationId: 'bistro', slug: table.slug, financialWritesAllowed: false, operator: operator('east-table'),
+      body: { guest_name: 'Table guest', guest_email: 'table-guest@proof.example', guest_phone: '+12025550142', product_session_id: seating.id, party_size: 2 } })
+    assert.equal(booking.status, 201, JSON.stringify(booking.body))
+    const todayPlan = prepareToday({ slug: 'bistro', userId: OWNER, range: 'today', now: clock, document: true })
+    const todayRows = await db.batch(todayPlan.queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+    const counted = todayScreenResponseSchema.parse((await todayPlan.read(todayRows)).document).screen.layout.body.children
+      ?.find(node => node.id === 'today-title')?.children?.find(part => part.accessibility_label === '1 reservation')?.action
+    assert.ok(counted?.kind === 'route')
+    assert.equal(new URL(counted.to, 'https://proof.example').searchParams.get('date'), addLocalDays(tokyoDay, -1))
+    const listRoute = resolveDashboardRoute(counted.to)
+    assert.ok(listRoute)
+    const listed = await app.request(Object.assign(new Request('https://proof.example' + listRoute.documentPath, {
+      headers: { authorization: `Bearer ${token}` },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(listed.status, 200, await listed.clone().text())
+    const visible = catalogScreenDocumentSchema.parse(await listed.json())
+    assert.deepEqual(visible.rows.map(row => row.id), [`booking:${booking.body.conversation_id}`])
+
     clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
     const invalid = await request()
@@ -1036,6 +1064,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       const filteredBack = `${back}&category=${category}`
       const page = await loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
       const job = category === 'clean' ? Object.entries(page.job_actions ?? {}).find(([, taskId]) => cardId === `task:${taskId}`) : undefined
+      if (category === 'clean') assert.ok(job, 'The cleaning card has a job post in its conversation')
       const focus = job ? { message_id: job[0] } : {}
       assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back, ...focus })}`)
       assert.equal(resolveDashboardRoute(unfiltered.to)?.over, back)

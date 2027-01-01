@@ -8,6 +8,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { isValidCalendarDate } from '~/shared/calendar-date'
+import { STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { formatCalendarDate, localDateAt, addLocalDays } from '~/utils/timezone'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -41,7 +42,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
       summary: t('lease_stop_autopay_to_change_dates') }] : []
     if (leaf === 'lease-end') {
       const rows: CatalogRow[] = [{ id: 'pdf', label: t('lease_signed_copy'), external_url: booking.agreement.signed_url, icon: 'i-lucide-file-text' }]
-      if (term.renewal_id) rows.push({ id: 'renewal', label: t('lease_view_renewal'), to: bookingEditorPath(slug, term.renewal_id), icon: 'i-lucide-file-plus' },
+      if (term.renewal_id) rows.push({ id: 'renewal', label: t('lease_view_renewal'), to: bookingEditorPath(slug, term.renewal_id), icon: 'i-lucide-repeat' },
         { id: 'deposit', label: t('security_deposit'), summary: t('lease_deposit_on_renewal'), to: `${bookingEditorPath(slug, term.renewal_id)}/deposit`, icon: 'i-lucide-shield' })
       else rows.push({ id: 'renew', label: t('lease_renew'), to: childAddress(root, 'renew'), icon: 'i-lucide-repeat' })
       if (!term.lease_end_confirmed_at && !term.renewal_id) rows.push({ id: 'end', label: t('lease_confirm_end'), to: childAddress(root, 'end'), icon: 'i-lucide-calendar-check' })
@@ -58,7 +59,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
     if (leaf === 'lease-end-term') return form(t('lease_new_dates'), [
       { key: 'start_later', label: t('lease_start_later'), kind: 'toggle', value: 'false' },
       { ...date('next_check_in_date', t('lease_start_date'), priorEnd), visible_when: [{ field: 'start_later', values: ['true'] }] },
-      { ...date('next_check_out_date', t('lease_end_date'), addLocalDays(priorEnd, 365)), not_before: { field: 'next_check_in_date', days: LONG_TERM_STAY_NIGHTS } },
+      { ...date('next_check_out_date', t('lease_end_date'), [addLocalDays(priorEnd, 365), addLocalDays(today, STAY_CALENDAR_DAYS)].sort()[0]!), not_before: { field: 'next_check_in_date', days: LONG_TERM_STAY_NIGHTS } },
     ], childAddress(renew, 'current'), 'review_dates', { check_out_date: priorEnd })
     const next_check_in_date = query.get('next_check_in_date')
     const next_check_out_date = query.get('next_check_out_date')
@@ -83,9 +84,9 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
       ...!editing && rate !== null ? [{ id: 'rent', label: t('monthly_rent'), value: formatMinorAmount(rate, currency, locale), to: notice }] : [],
       { id: 'dates', label: t('lease_new_dates'), value: `${day(next_check_in_date)} – ${day(next_check_out_date)}` },
       { id: 'deposit', label: t('security_deposit'), value: term.deposit_minor === null ? t('not_set') : formatMinorAmount(term.deposit_minor, currency, locale),
-        ...(term.deposit_held_minor > 0 ? { summary: t('lease_deposit_carries', { value_1: formatMinorAmount(term.deposit_held_minor, currency, locale) }) } : {}) },
+        ...(term.deposit_held_minor > 0 ? { lines: [t('lease_deposit_carries', { value_1: formatMinorAmount(term.deposit_held_minor, currency, locale) })] } : {}) },
       ...(dueDay === undefined ? [] : [{ id: 'due-day', label: t('rent_due_day'), value: String(dueDay) }]),
-      ...(schedule?.second_due_day === undefined ? [] : [{ id: 'second-due-day', label: t('rent_second_due_day'), value: String(schedule.second_due_day), summary: formatMinorAmount(schedule.second_amount_minor!, currency, locale) }]),
+      ...(schedule?.second_due_day === undefined ? [] : [{ id: 'second-due-day', label: t('rent_second_due_day'), value: String(schedule.second_due_day), lines: [formatMinorAmount(schedule.second_amount_minor!, currency, locale)] }]),
       ...(term.settings.reminders_enabled_at ? [{ id: 'reminders', label: t('lease_rent_reminders'), value: t('on') }] : []),
       ...(term.settings.autopay || term.autopaid ? [{ id: 'autopay', label: t('lease_automatic_payments'), summary: t('lease_autopay_again') }] : []),
     ] }

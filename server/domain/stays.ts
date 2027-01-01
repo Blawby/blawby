@@ -449,7 +449,7 @@ export function homeToday(timezone: string, now = new Date()): string {
   return dateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
-function assertStayCheckoutHorizon(checkOut: string, today: string) {
+export function assertStayCheckoutHorizon(checkOut: string, today: string) {
   if (checkOut > addLocalDays(today, STAY_CALENDAR_DAYS)) fail(422, 'STAY_TOO_FAR_AHEAD', `Stays can be booked up to ${STAY_CALENDAR_DAYS} days ahead`, 'check_out_date')
 }
 

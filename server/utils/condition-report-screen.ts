@@ -108,7 +108,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
         ...saved.items.filter(item => item.room === room.id).map(item => {
           const before = moveIn?.items.find(previous => previous.room === room.id && previous.item === item.item)
           return { id: `${room.id}-${item.item}`, group: room.id, label: itemLabel(item), value: rating(item.rating),
-            ...(before ? { summary: `${t('condition_move_in')} · ${rating(before.rating)}`, value: `${t('condition_move_out')} · ${rating(item.rating)}` } : {}),
+            ...(before ? { value: `${t('condition_move_in')} · ${rating(before.rating)}`, lines: [`${t('condition_move_out')} · ${rating(item.rating)}`] } : {}),
             to: address('items/item', { condition_room: room.id, condition_item: item.item }) }
         }),
         ...draft ? [{ id: `new-${room.id}`, group: room.id, label: t('condition_add_item'), icon: 'i-lucide-plus', to: address('items/item', { condition_room: room.id }) }] : [],
@@ -123,7 +123,7 @@ export function conditionReportPane(event: H3Event, slug: string, bookingId: str
         label: t(saved.acknowledgements[tenant.key] ? 'condition_acknowledged' : saved.submitted_at ? 'condition_awaiting_acknowledgement' : 'condition_to_receive'),
         status: saved.acknowledgements[tenant.key] ? 'success' : 'neutral',
       } })),
-      ...deductions.map(item => ({ id: `deduction-${item.room}-${item.item}`, group: 'deductions', label: itemLabel(item), summary: item.note ?? rating(item.rating), value: money(item.cost_minor) })),
+      ...deductions.map(item => ({ id: `deduction-${item.room}-${item.item}`, group: 'deductions', label: itemLabel(item), value: money(item.cost_minor), lines: [item.note ?? rating(item.rating)] })),
     ]
     const groups = [{ id: 'tenants', label: t('tenant_information') }, ...deductions.length ? [{ id: 'deductions', label: t('condition_proposed_deductions') }] : []]
     if (draft) return { ...form(labels.finish, [], 'submit', address('finish'), address('items'), {}, t('condition_submit')), rows, groups, lead: progress(4) }

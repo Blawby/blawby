@@ -16,7 +16,7 @@ import { appUsesBearerSession, releasedAndroidApp, releasedApp } from '~/server/
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { buildPostLoginUrl } from '~/shared/auth/return-target'
 import { bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
-import { announcementDismissPath, guestGroup, isTodayCategory, todayCountKeys, UPCOMING_RESERVATION_DAYS, todayIcon, workspaceTodayPath, type BusinessToday, type TodayCategory, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
+import { announcementDismissPath, guestGroup, isTodayCategory, todayCountKeys, todayIncludesBookingDay, UPCOMING_RESERVATION_DAYS, todayIcon, workspaceTodayPath, type BusinessToday, type TodayCategory, type TodayHeadingPart, type TodayHeadingSection, type TodayItem, type TodayRange } from '~/shared/dashboard-today'
 import { isChannelManagedStay, STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { initial } from '~/server/domain/guest-threads/presentation'
@@ -245,7 +245,7 @@ async function presentToday(
   }
   const cardDestination = (path: string) => input.document ? fromToday(path) : path
   const today = localDatesAt(now)
-  const shows = (day: string, timezone: string) => range === 'today' ? day === today(timezone) : day > today(timezone) && day <= addLocalDays(today(timezone), UPCOMING_RESERVATION_DAYS)
+  const shows = (day: string, timezone: string) => todayIncludesBookingDay(day, today(timezone), range)
   const time = viewerClock(event, locale)
   const dayTime = (instant: string, timezone: string) => `${formatTimestamp(instant, locale, timezone, { weekday: 'short', month: 'short', day: 'numeric' })} · ${time(instant, timezone)}`
   const nights = (record: Pick<BookedRecordInRange, 'starts_at' | 'ends_at' | 'timezone'>) => formatCalendarRange(bookingDay(record.starts_at, record.timezone), bookingDay(record.ends_at, record.timezone), locale)

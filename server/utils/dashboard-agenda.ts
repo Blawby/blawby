@@ -12,13 +12,14 @@ import type { ProductKind } from '~/shared/product-details'
 import { CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { postEditorPath } from '~/server/utils/dashboard-links'
 import type { AccountPane } from '~/server/utils/dashboard-context'
-import { agendaToTodayCard, todayFeedSchema, type TodayFeedPayload } from '~/shared/dashboard-today'
+import { agendaToTodayCard, todayFeedSchema, todayIncludesBookingDay, type TodayFeedPayload, type TodayRange } from '~/shared/dashboard-today'
 import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
 import { staySegmentsFrom, type Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { searchFieldsMatchSql } from '~/server/domain/search'
+import { localDatesAt } from './request-scope'
 
 export const AGENDA_KINDS = ['booking', 'post', 'stay'] as const
 export type AgendaKind = typeof AGENDA_KINDS[number]
@@ -90,6 +91,7 @@ export interface AgendaQuery {
   currentStaysAt?: Date
   bookingStatus?: 'pending' | 'confirmed'
   reviewAt?: Date
+  reservationRange?: { range: TodayRange; now: Date }
 }
 
 export interface AgendaLocation {
@@ -408,6 +410,8 @@ export function prepareAgenda(
     for (const group of groups) applyPictures(group, mediaByOrg.get(group.organizationId) ?? [])
 
     const organizationPath = query.organizationSlug ?? (typeof scope.organizationId === 'string' ? scope.organizationId : undefined)
+    const reservationRange = query.reservationRange
+    const reservationDay = reservationRange ? localDatesAt(reservationRange.now) : undefined
     const items = rows.flatMap<AgendaItem>((row) => {
       const timezone = row.timezone
       if (!isValidTimezone(timezone)) throw new Error(`Timezone is not configured for agenda item ${row.id}`)
@@ -415,7 +419,9 @@ export function prepareAgenda(
       const stayRequest = query.reviewAt && row.product_kind === 'stay'
       const starts_at = stayRequest ? row.starts_at : instantDate(row.starts_at).toISOString()
       const day_key = bookingDay(starts_at, timezone)
-      if (!query.reviewAt && (day_key < query.from || day_key > query.to)) return []
+      if (reservationRange && reservationDay) {
+        if (!todayIncludesBookingDay(day_key, reservationDay(timezone), reservationRange.range)) return []
+      } else if (!query.reviewAt && (day_key < query.from || day_key > query.to)) return []
       // The business reads who is coming; the buyer reads where they are going.
       const to = scope.buyerUserId !== undefined
         ? guestConversationPath('account', row.id)

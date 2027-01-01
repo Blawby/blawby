@@ -6,7 +6,7 @@ import { bookingDay } from '~/server/domain/requests'
 import { rentSettings } from '~/server/domain/rent-settings'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
-import { isValidCalendarDate } from '~/shared/calendar-date'
+import { calendarDayOffset, isValidCalendarDate } from '~/shared/calendar-date'
 
 export function leaseTermQuery(target: AgreementTarget): BatchQuery {
   return { query: `SELECT b.starts_at, b.ends_at, b.timezone, b.version, b.lease_end_confirmed_at, b.lease_renewal_of,
@@ -43,6 +43,16 @@ export function checkLeaseEndDate(term: ReturnType<typeof leaseTermFrom>, value:
   return value
 }
 
+export function checkRenewalDates(endDate: string, { next_check_in_date, next_check_out_date }: Record<string, unknown>) {
+  if (!isValidCalendarDate(next_check_in_date) || next_check_in_date < endDate) {
+    throw new HTTPError({ statusCode: 422, message: 'Start the next term on or after the current end date.', data: { field: 'next_check_in_date' } })
+  }
+  if (!isValidCalendarDate(next_check_out_date) || calendarDayOffset(next_check_in_date, next_check_out_date) < LONG_TERM_STAY_NIGHTS) {
+    throw new HTTPError({ statusCode: 422, message: `Choose an end date at least ${LONG_TERM_STAY_NIGHTS} nights after the new term starts.`, data: { field: 'next_check_out_date' } })
+  }
+  return { next_check_in_date, next_check_out_date }
+}
+
 export async function finishLease(env: CloudflareEnv, access: StayAccess, bookingId: string, input: Record<string, unknown>, locale: string) {
   requireManager(access)
   const term = await readFinalizedLease(env.DB, access.organizationId, bookingId)
@@ -51,15 +61,13 @@ export async function finishLease(env: CloudflareEnv, access: StayAccess, bookin
   if (input.version !== term.version) throw new HTTPError({ statusCode: 409, message: 'This lease changed. Reopen it and try again.', data: { field: 'version' } })
   if (input.operation === 'end') return updateStay(env.DB, env, access, bookingId, { version: term.version, check_out_date: endDate }, locale, undefined, true)
   if (input.operation !== 'renew') throw new HTTPError({ statusCode: 422, message: 'Choose how to finish the lease.' })
-  if (!isValidCalendarDate(input.next_check_in_date) || input.next_check_in_date < endDate || !isValidCalendarDate(input.next_check_out_date) || input.next_check_out_date <= input.next_check_in_date) {
-    throw new HTTPError({ statusCode: 422, message: 'Choose new term dates that begin on or after the current end date.', data: { field: 'next_check_in_date' } })
-  }
+  const dates = checkRenewalDates(endDate, input)
   const rate = input.monthly_rate_minor
   if (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0) throw new HTTPError({ statusCode: 422, message: 'Enter the new monthly rent.', data: { field: 'monthly_rate_minor' } })
   if (term.monthly_rate_minor !== null && rate !== term.monthly_rate_minor && input.tenant_notified !== true) throw new HTTPError({ statusCode: 422, message: 'Confirm you notified the tenant before changing the rent.', data: { field: 'tenant_notified' } })
   const stay = await getStay(env.DB, access, bookingId)
-  return createStay(env.DB, env, access, { product_id: stay.product_id, idempotency_key: `lease-renewal:${bookingId}`, check_in_date: input.next_check_in_date,
-    check_out_date: input.next_check_out_date, monthly_rate_minor: rate, adults: stay.adults, children: stay.children, infants: stay.infants,
+  return createStay(env.DB, env, access, { product_id: stay.product_id, idempotency_key: `lease-renewal:${bookingId}`, check_in_date: dates.next_check_in_date,
+    check_out_date: dates.next_check_out_date, monthly_rate_minor: rate, adults: stay.adults, children: stay.children, infants: stay.infants,
     guest_name: stay.guest_name, guest_email: stay.guest_email, guest_phone: stay.guest_phone, answers: stay.answers },
   { renewal: { bookingId, version: term.version, endDate, depositMinor: term.deposit_minor, dueDay: term.dueDay, locale } })
 }

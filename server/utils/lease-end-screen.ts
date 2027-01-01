@@ -8,6 +8,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { isValidCalendarDate } from '~/shared/calendar-date'
+import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { formatCalendarDate, localDateAt, addLocalDays } from '~/utils/timezone'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -55,7 +56,7 @@ export function leaseEndPane(event: H3Event, slug: string, bookingId: string, le
     const dates = { lease_end_date: priorEnd }
     if (leaf === 'lease-end-term') return form(t('lease_new_dates'), [
       date('next_check_in_date', t('lease_start_date'), priorEnd),
-      date('next_check_out_date', t('lease_end_date'), addLocalDays(priorEnd, 365)),
+      { ...date('next_check_out_date', t('lease_end_date'), addLocalDays(priorEnd, 365)), not_before: { field: 'next_check_in_date', days: LONG_TERM_STAY_NIGHTS } },
     ], childAddress(renew, 'current'), 'review_dates', { check_out_date: priorEnd })
     const next_check_in_date = query.get('next_check_in_date')
     const next_check_out_date = query.get('next_check_out_date')

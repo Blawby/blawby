@@ -76,7 +76,7 @@ const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial
   ['lease-end/renew', 'lease-end-renew', { index: true }], ['lease-end/renew/current', 'lease-end-current'],
   ['lease-end/renew/term', 'lease-end-term', { query: ['lease_end_date'] }],
   ['lease-end/renew/rent', 'lease-end-rent', { index: true, query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
-  ['lease-end/renew/rent/notice', 'lease-end-notice', { query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
+  ['lease-end/renew/rent/notice', 'lease-end-notice', { index: true, query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
   ['lease-end/renew/rent/notice/edit', 'lease-end-rent-edit', { query: ['lease_end_date', 'next_check_in_date', 'next_check_out_date'] }],
   ['cancel', 'cancel'], ['change', 'change', { query: ['change_from'] }], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'], ['extension', 'extension', { query: ['extension_from', 'to', 'version'] }],

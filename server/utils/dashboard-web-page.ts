@@ -15,7 +15,7 @@ import { personalWorkspace } from '~/server/utils/workspace-description'
 /** Scripts for the two shared layouts, the active Expo route and the document screens (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; layouts: string[]; routes: Record<string, string[]>; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string }> | undefined
-const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
+export const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
   // The export's HTML lists the bootstrap scripts in execution order.
   const bootstrap = [...value.html.matchAll(/<script src="(\/_expo\/static\/js\/web\/[^"<>]+\.js)" defer><\/script>/g)].map(([, src]) => src!)

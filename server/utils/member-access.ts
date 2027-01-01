@@ -6,7 +6,7 @@ import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesA
 import { HTTPError } from 'nitro';
 import { isRecord } from '~/server/utils/type-guards'
 
-import { executeBatch, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -635,6 +635,17 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
  * every reference to it. */
 export function withViewer(membership: MembershipQuery, statement: BatchQuery): BatchQuery {
   return withCte('viewer', membership.viewer ?? membership, statement, true)
+}
+
+/**
+ * Statements that read BATCH_VIEWER or JOINED_VIEWER, as one statement. Their viewer is one row beside them all, so each term is a column of it
+ * rather than a `(SELECT … FROM viewer)` D1 plans at every place it stands. Someone who is not a member has no row to read back.
+ */
+export function mergeViewerStatements(membership: MembershipQuery, statements: BatchQuery[]) {
+  const viewer = membership.viewer ?? membership
+  return mergeStatements(null, statements.map(({ query, params }) => ({
+    query: query.replace(/\(SELECT (\w+) FROM viewer\)/g, 'viewer.$1').replaceAll(JOINED_VIEWER.join, ''), params,
+  })), [{ query: `viewer AS MATERIALIZED (${viewer.query})`, params: viewer.params }], ['viewer'])
 }
 
 export function assignedMemberSql(alias: string, userSql = '?', assignedMember = `${alias}.assigned_member_id`): string {

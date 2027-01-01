@@ -64,7 +64,7 @@ import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from 
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
 import { inviteRentAutopay, openStayRentInvoice, rentReminderPayment, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
-import { moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { stayCredit, moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
@@ -2125,6 +2125,37 @@ test('after a rent change, new dates prorate each month at the rate it has', { t
   // The tenant arrived on December 11: 21 of December's 31 days at the rate December has.
   await change({ check_in_date: '2026-12-11' })
   assert.deepEqual(await rent(), [5427419, [['2026-12-11', 677419], ['2027-01-01', 1000000], ['2027-02-01', 1250000], ['2027-03-01', 1250000], ['2027-04-01', 1250000]]])
+ } finally { await runtime.dispose() }
+})
+
+test('what a month was paid stays paid when the dates change what it owes', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, pay, access } = await handEnteredLease(t)
+ try {
+  t.mock.timers.setTime(Date.parse('2027-01-02T12:00:00.000Z'))
+  await connectStripe()
+  await db.prepare("UPDATE bookings SET starts_at='2026-12-11',ends_at='2027-05-01',total_minor=4677419,monthly_rate_minor=1000000 WHERE id=?").bind(bookingId).run()
+  const change = async (input: Record<string, unknown>) => updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, ...input }, 'en')
+  const read = async () => { const stay = await getStay(db, access, bookingId); return [stay.paid_minor, stay.balance_minor, stayCredit(stay), stay.installments!.slice(0, 2).map(month => [month.amount_minor, month.paid_minor])] }
+  // December from the 11th is paid, then the tenant turns out to have arrived on the 1st: the rest of December is due.
+  await recordStayPayment(db, env, access, bookingId, { idempotency_key: 'december', mark_as_paid: true, period_start: '2026-12-11', amount_minor: 677419, method: 'cash', paid_on: '2027-01-02' })
+  await change({ check_in_date: '2026-12-01' })
+  assert.deepEqual(await read(), [677419, 4322581, 0, [[1000000, 677419], [1000000, 0]]])
+  // January is paid in full, then checkout moves to the 16th: what January no longer owes goes to December.
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: '2027-01-01' })
+  await pay(`in_${invoices.size}`)
+  await change({ check_out_date: '2027-01-16' })
+  assert.deepEqual(await read(), [1677419, 0, 193548, [[1000000, 1000000], [483871, 483871]]])
+ } finally { await runtime.dispose() }
+})
+
+test('rent paid above a month of a signed schedule goes to its next unpaid month', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, access } = await handEnteredLease(t)
+ try {
+  await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify({ rent_due_day: 1, rent_schedule: { first_due_on: day(-2), last_due_on: day(2) } }), bookingId).run()
+  await recordStayPayment(db, env, access, bookingId, { idempotency_key: 'first', mark_as_paid: true, period_start: day(-2), amount_minor: 100000, method: 'cash', paid_on: day(0) })
+  await updateStay(db, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version, monthly_rate_minor: 80000 }, 'en')
+  const stay = await getStay(db, access, bookingId)
+  assert.deepEqual([stay.paid_minor, stay.balance_minor, stayCredit(stay), stay.installments!.map(month => month.paid_minor)], [100000, 300000, 0, [80000, 20000, 0, 0, 0]])
  } finally { await runtime.dispose() }
 })
 

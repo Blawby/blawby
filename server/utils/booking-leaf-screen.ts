@@ -1,6 +1,6 @@
 import { rentActivityQuery, type RentPaymentActivity } from '~/server/domain/payments/rent-activity'
 import { leaseRentScreen } from './lease-rent-screen'
-import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
+import { moneyRequestRefusalText, paidAtCheckout, stayCredit } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -27,7 +27,7 @@ import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { paymentHistoryMoney, paymentMoney } from '~/shared/payment-display'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { bookingScreenEndpoint } from '~/shared/catalog-routes'
+import { bookingScreenEndpoint, purchaseScreenEndpoint } from '~/shared/catalog-routes'
 import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
 import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
@@ -421,8 +421,12 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const rentTab = query.get('rent_tab')
     if (lease && stay && periods && stay.payments && (rentAction ? rentAction !== 'record' && rentAction !== 'record_payment' : !selected)) {
       const offline = { rent_action: 'record_payment', ...(rentTab ? { rent_tab: rentTab } : {}) }
+      const credit = stayCredit({ ...stay, total_minor: stay.total_minor!, paid_minor: stay.paid_minor!, payment_status: stay.payment_status!, ongoing_rent: Boolean(stay.ongoing_rent), installments: periods })
+      const refundable = credit ? stay.online_payments?.findLast(payment => payment.captured_minor > payment.refunded_minor) : undefined
       return leaseRentScreen({ slug, bookingId, locale, back, query, endpoint, editEndpoint: `${path}?org=${org}`, paymentEndpoint: id => `${path}/payments${id ? `/${encodeURIComponent(id)}` : ''}?org=${org}`, address: paymentAddress,
-        stay: { ...stay, payments: stay.payments }, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
+        stay: { ...stay, payments: stay.payments, credit_minor: credit }, monthlyRate: stay.monthly_rate_minor ?? null, periods, today, currency, settings, activity, actions: [
+          ...(refundable ? [{ id: 'refund-credit', label: t('send_a_refund'), icon: 'i-lucide-undo-2', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(refundable.payment_id)}/refund`,
+            document: { kind: 'catalog_screen' as const, endpoint: purchaseScreenEndpoint(slug, refundable.payment_id, 'refund') } }] : []),
           ...actions,
           { id: 'record-offline-payment', label: t('record_a_payment'), to: paymentAddress(offline),
             document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, 'payment', { ...offline, ...bookingOrigin }) } },

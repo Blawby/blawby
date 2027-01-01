@@ -1,4 +1,4 @@
-import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import { moneyRequest, moneyRequested, paidAtCheckout, stayCredit, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -449,6 +449,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       const split = ongoing || paidInPart(withPayments)
       if (split || withPayments.refunded_minor > 0) for (const row of bookingPaidRows(withPayments, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
+      const credit = stayCredit(withPayments)
+      if (credit) add({ id: 'credit', group: 'payments', label: t('paid_above_the_total'), value: money(credit) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
       for (const payment of withPayments.payments) add({ id: payment.id, group: 'payments', label: `${money(payment.amount_minor)} · ${labels[payment.method as StayPaymentMethod]}`,

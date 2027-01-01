@@ -5307,6 +5307,7 @@ export default {
     "rent_review_proposed_allocation": "Includes {value_1} from receipts without a named month, applied oldest first.",
     "rent_review_outstanding": "Outstanding rent",
     "rent_review_credit": "Credit on this lease",
+    "paid_above_the_total": "Paid above the total",
     "rent_autopay_invitation_help": "Choose the first rent installment Blawby should collect. The tenant authorizes future charges with Blawby from the invitation.",
     "turn_off_rent_reminders": "Turn off rent reminders",
     "turn_on_rent_reminders": "Turn on rent reminders",

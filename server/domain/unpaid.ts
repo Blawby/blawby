@@ -159,12 +159,13 @@ function stayLedger(stay: LedgerStay & { rent_earlier_rates?: RentEarlierRates }
     + toward(period).offline.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0))
   const returned = periods.map((period, index) => Math.min(Math.max(0, named[index]! - period.amount_minor),
     toward(period).online.reduce((sum, payment) => sum + payment.refunded_minor, 0) - toward(period).offline.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)))
-  // Only receipts without an assigned period can carry forward under a signed schedule; a refund naming no month comes out of them first.
+  // What a month was paid above its rent carries to the oldest unpaid month, as a receipt naming none of them does; a refund naming no month
+  // comes out first. Under a signed schedule a receipt for a month it no longer has stays history.
   const loose = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
   // Money requested for no one month is received as such a receipt is: the oldest unpaid month first, then the next.
   const requested = online.filter(payment => payment.requested)
   const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0)
-    + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
+    + (plan ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
   const returnedLoose = Math.min(carried, -loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
   let unassigned = carried - returnedLoose
   const ledger = periods.map((period, index) => {
@@ -180,6 +181,11 @@ function stayLedger(stay: LedgerStay & { rent_earlier_rates?: RentEarlierRates }
   const returnedRequested = Math.min(unassigned, requested.reduce((sum, payment) => sum + payment.refunded_minor, 0))
   return { returned_excess_minor: returned.reduce((sum, amount) => sum + amount, 0) + returnedLoose + returnedRequested, periods: ledger as StayLedgerPeriod[] }
 }
+
+/** What the guest paid above everything the stay bills, left once every month is paid. */
+export const stayCredit = (stay: Pick<StayMoney, 'paid_minor' | 'ongoing_rent' | 'payment_status' | 'installments'> & { total_minor: number }) =>
+  stay.payment_status === 'overpaid' ? stay.paid_minor - stay.total_minor
+    : stay.ongoing_rent ? Math.max(0, stay.paid_minor - stay.installments!.reduce((sum, period) => sum + period.paid_minor, 0)) : 0
 
 /** Whether the stay was paid through its own checkout: that payment names no month, and no request made it. */
 export const paidAtCheckout = (online: readonly Pick<StayOnlinePayment, 'period_start' | 'requested'>[]) => online.some(payment => payment.period_start === null && !payment.requested)

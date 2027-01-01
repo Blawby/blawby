@@ -14,7 +14,7 @@ import { formatCalendarDate, formatCalendarRange, localDateAt } from '~/utils/ti
 
 const tabs = ['upcoming', 'completed', 'past_due'] as const
 const remaining = (period: StayLedgerPeriod) => Math.max(0, period.amount_minor - period.paid_minor)
-type LeaseStay = Pick<StayDetail, 'check_in_date' | 'check_out_date' | 'guest_name' | 'guest_email' | 'payments' | 'timezone' | 'version' | 'status'>
+type LeaseStay = Pick<StayDetail, 'check_in_date' | 'check_out_date' | 'guest_name' | 'guest_email' | 'payments' | 'timezone' | 'version' | 'status'> & { credit_minor: number }
 
 export function leaseRentScreen(input: {
   slug: string; bookingId: string; locale: string; back: string; endpoint: string; editEndpoint: string;
@@ -234,6 +234,7 @@ export function leaseRentScreen(input: {
       value: t(term?.second_due_day ? 'lease_rent_two_days' : 'lease_rent_due_day', { day: settings.rent_due_day ?? 1, second: term?.second_due_day ?? 0 }) }] : []),
     { id: 'term-period', label: t('lease_rent_payment_period'), value: lastDay ? formatCalendarRange(stay.check_in_date, lastDay, locale) : t('rent_month_to_month'),
       lines: firstDue ? [t('lease_rent_first_due', { date: date(firstDue) })] : undefined },
+    ...(stay.credit_minor ? [{ id: 'credit', label: t('rent_review_credit'), value: money(stay.credit_minor) }] : []),
     { id: 'primary-tenant', label: t('lease_rent_primary_tenant'), value: stay.guest_name ?? undefined, lines: stay.guest_email ? [stay.guest_email] : undefined },
   ]
   return { ...frame,

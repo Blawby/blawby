@@ -4,9 +4,9 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { depositDisputedSql, depositHeldSql, depositQuery, depositReceivedSql, depositStatementLines, ENTRY_PURPOSES, nonrefundablePartQueries, presentDeposit, readBookingDeposit, returningSql, type DepositTarget } from '~/server/domain/deposits'
 import { depositReturnableSql, depositReturnSql, disputeOpenSql, disputedSql } from '~/server/domain/payments/fee-treatment'
-import { authorizedDepositReady, depositChanged, depositRequestsClosed, replaceDepositRequest, resendHostedDepositReceipt, settleDepositRequests } from '~/server/domain/payments/installments'
+import { refuseOpenRequest, requestClosedQuery, requestOpened, requestStillOpen } from '~/server/domain/payments/installments'
 import { requestRefundAuthorization, type FinancialPrincipal } from '~/server/domain/payments'
-import { rentBooking, rentSettings } from '~/server/domain/rent-settings'
+import { rentBooking } from '~/server/domain/rent-settings'
 import { findMessageByDedupeKey } from '~/server/domain/conversations'
 import { operationDedupeKey, sendScheduledGuestReply } from '~/server/domain/guest-threads/operations'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
@@ -30,8 +30,8 @@ export interface DepositActor { organizationId: string; actorId: string }
 
 /** The booking's own facts a deposit write checks: the business owns it, and it has a currency. */
 async function depositBooking(db: DbClient, actor: DepositActor, bookingId: string) {
-  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; deposit_minor: number | null; deposit_nonrefundable_minor: number | null; currency: string | null; location_id: string | null; rent_settings_json: string | null; disputed: number }>(db,
-    `SELECT b.owner, b.status, b.deposit_minor, b.deposit_nonrefundable_minor, COALESCE(b.currency, o.default_currency) AS currency, b.location_id, b.rent_settings_json,
+  const booking = await queryFirst<{ owner: 'app' | 'channel'; status: string; deposit_minor: number | null; deposit_nonrefundable_minor: number | null; currency: string | null; location_id: string | null; disputed: number }>(db,
+    `SELECT b.owner, b.status, b.deposit_minor, b.deposit_nonrefundable_minor, COALESCE(b.currency, o.default_currency) AS currency, b.location_id,
       ${depositDisputedSql('b.organization_id', 'b.id')} AS disputed FROM bookings b JOIN organization o ON o.id = b.organization_id WHERE b.organization_id = ? AND b.id = ?`, [actor.organizationId, bookingId])
   if (!booking) fail(404, 'BOOKING_NOT_FOUND', 'That booking is not in this organization', 'booking_id')
   // A channel's guest pays its deposit through the channel, as they pay the stay.
@@ -52,6 +52,13 @@ const depositStillCoversReturns = (organizationId: string, bookingId: string): B
   params: [organizationId, bookingId, organizationId, bookingId],
 })
 
+/** A deposit write another write or a request sent meanwhile stopped: nothing of it was saved. */
+function depositChanged(error: unknown): never {
+  if (requestOpened(error)) throw requestStillOpen(error)
+  if (error instanceof Error && /DEPOSIT_IN_USE|DEPOSIT_TERMS_CHANGED/u.test(error.message)) throw new HTTPError({ statusCode: 409, message: 'The deposit changed at the same time. Reload the reservation and try again.', data: { code: 'DEPOSIT_CHANGED', field: 'deposit_minor' }, cause: error })
+  throw error
+}
+
 /** Set the deposit the business asks for and its nonrefundable part, or null for none. What was already recorded stays. */
 export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor: DepositActor, bookingId: string, input: { deposit_minor?: unknown; deposit_nonrefundable_minor?: unknown }): Promise<BookingDeposit | null> {
   const { deposit_minor: depositMinor } = input
@@ -65,22 +72,21 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
   if (nonrefundable !== null && nonrefundable > (depositMinor as number)) fail(422, 'INVALID_AMOUNT', 'The nonrefundable part can be at most the deposit', 'deposit_nonrefundable_minor')
   if (depositMinor !== null && booking.status === 'cancelled') fail(409, 'BOOKING_CANCELLED', 'This booking is cancelled, so it asks for no deposit', 'booking_id')
   const now = new Date().toISOString()
-  // An open request names the deposit and its nonrefundable part, so a change to either replaces it.
   const left = before ? before.returned_minor + before.withheld_minor + before.returning_minor : 0
   const received = before ? before.held_minor + before.nonrefundable_minor + before.returned_minor + before.withheld_minor : 0
   const reversed = before ? Math.min(before.deposit_nonrefundable_minor ?? 0, received) - before.nonrefundable_minor : 0
   if (received - Math.max(0, Math.min(nonrefundable ?? 0, received) - reversed) < left) fail(409, 'DEPOSIT_IN_USE', 'Part of this deposit was already returned or kept, so less of it can be nonrefundable.', 'deposit_nonrefundable_minor')
+  // Money already held is kept with a reason the guest reads on their statement, never by changing the terms it was paid under.
+  if (Math.min(nonrefundable ?? 0, received) > Math.min(before?.deposit_nonrefundable_minor ?? 0, received)) fail(409, 'DEPOSIT_HELD', 'The guest already paid this deposit as refundable. To keep part of it, record what you kept and why.', 'deposit_nonrefundable_minor')
   const changes = booking.deposit_minor !== depositMinor || booking.deposit_nonrefundable_minor !== nonrefundable
-  const enrollment = rentSettings(booking.rent_settings_json).autopay
-  const authorizedDeposit = enrollment?.requested_covers?.find(line => line.kind === 'deposit')?.amount_minor
-  if (authorizedDeposit && depositMinor !== null && depositMinor > (before?.required_minor ?? 0) && depositMinor - received > authorizedDeposit) {
-    fail(409, 'DEPOSIT_REAUTHORIZATION_REQUIRED', 'Stop autopay on the payment page before raising this deposit. Then request the revised move-in costs so the tenant can approve the new amount.', 'deposit_minor')
-  }
+  if (changes) await refuseOpenRequest(db, env, actor.organizationId, bookingId)
   const at = [actor.organizationId, bookingId]
   const queries: BatchQuery[] = [
-    // The terms and rent settings all of this was worked out from are still the stored ones, or nothing is written.
-    { query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND deposit_minor IS ? AND deposit_nonrefundable_minor IS ? AND rent_settings_json IS ?)
-        THEN 1 ELSE json_extract('{}', 'DEPOSIT_TERMS_CHANGED') END`, params: [...at, booking.deposit_minor, booking.deposit_nonrefundable_minor, booking.rent_settings_json] },
+    ...changes ? [requestClosedQuery(actor.organizationId, bookingId)] : [],
+    // The terms all of this was worked out from are still the stored ones, or nothing is written.
+    { query: `SELECT CASE WHEN EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND deposit_minor IS ? AND deposit_nonrefundable_minor IS ?
+          AND ${depositReceivedSql('bookings.organization_id', 'bookings.id')} = ?)
+        THEN 1 ELSE json_extract('{}', 'DEPOSIT_TERMS_CHANGED') END`, params: [...at, booking.deposit_minor, booking.deposit_nonrefundable_minor, received] },
     { query: `UPDATE bookings SET deposit_minor = ?, deposit_nonrefundable_minor = ?, version = version + 1, updated_at = ? WHERE organization_id = ? AND id = ?
         AND (deposit_minor IS NOT ? OR deposit_nonrefundable_minor IS NOT ?) AND (? IS NULL OR status <> 'cancelled') AND ${coversWhatLeft(depositReceivedSql('bookings.organization_id', 'bookings.id'), '?')}`,
     params: [depositMinor, nonrefundable, now, ...at, depositMinor, nonrefundable, depositMinor, nonrefundable, ...at, ...at, ...at] },
@@ -89,14 +95,9 @@ export async function setBookingDeposit(db: DbClient, env: CloudflareEnv, actor:
     ...changes ? [depositStillCoversReturns(actor.organizationId, bookingId)] : [],
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ]
-  if (changes) await authorizedDepositReady(db, env, actor.organizationId, bookingId, enrollment, 0)
-  const replaced = changes && await replaceDepositRequest(db, env, { organizationId: actor.organizationId, bookingId, actorId: actor.actorId,
-    receivedMinor: 0, receipt: queries, terms: { amount: depositMinor, nonrefundable } })
-  if (!replaced) await executeBatch(db, [...queries, ...changes ? [depositRequestsClosed(actor.organizationId, bookingId)] : []], { operation: 'Set booking deposit' }).catch(depositChanged)
+  await executeBatch(db, queries, { operation: 'Set booking deposit' }).catch(depositChanged)
   const saved = await readBookingDeposit(db, actor.organizationId, bookingId)
   if ((saved?.required_minor ?? null) !== depositMinor || (saved?.deposit_nonrefundable_minor ?? null) !== nonrefundable) fail(409, 'DEPOSIT_CHANGED', 'The deposit changed before it could be read back. Reload the booking.', 'deposit_minor')
-  // The same terms saved again finish a save Stripe could not follow.
-  await settleDepositRequests(db, env, actor.organizationId, bookingId)
   // Open dashboards read again what the booking owes.
   await publishBusinessInvalidation(env, actor.organizationId)
   return saved
@@ -147,14 +148,10 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
     return { deposit, entry }
   }
   const earlier = await replay()
-  if (earlier) {
-    if (kind === 'received') {
-      await resendHostedDepositReceipt(db, env, actor.organizationId, bookingId, key)
-      await settleDepositRequests(db, env, actor.organizationId, bookingId)
-    }
-    return earlier
-  }
+  if (earlier) return earlier
   if (kind === 'returned' && booking.disputed) refuse('DEPOSIT_DISPUTED', 'Wait until the payment dispute is resolved before returning this deposit.')
+
+  if (kind === 'received') await refuseOpenRequest(db, env, actor.organizationId, bookingId)
 
   const id = crypto.randomUUID()
   const now = new Date().toISOString()
@@ -169,22 +166,15 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
         actor.organizationId, key, kind, actor.organizationId, bookingId, kind, actor.organizationId, bookingId, actor.organizationId, bookingId, amount],
     },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_recorded', entityType: 'booking', entityId: bookingId, metadata: { entry_id: id, kind, amount_minor: amount }, onlyIfPreviousChangedOneRow: true }),
-    ...(kind === 'received' ? nonrefundablePartQueries(actor.organizationId, bookingId) : []),
+    ...(kind === 'received' ? [requestClosedQuery(actor.organizationId, bookingId), ...nonrefundablePartQueries(actor.organizationId, bookingId)] : []),
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, now),
   ]
-  if (kind === 'received') await authorizedDepositReady(db, env, actor.organizationId, bookingId, rentSettings(booking.rent_settings_json).autopay, 0)
-  const replaced = kind === 'received' && await replaceDepositRequest(db, env, {
-    organizationId: actor.organizationId, bookingId, actorId: actor.actorId, receiptKey: key, receivedMinor: signed, receipt: queries,
-  })
-  if (!replaced) {
-    const [inserted] = await executeBatch(db, [...queries, ...(kind === 'received' ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Record deposit entry' }).catch(depositChanged)
-    if ((inserted?.meta.changes ?? 0) === 0) {
-      const concurrent = await replay()
-      if (concurrent) return concurrent
-      fail(409, 'DEPOSIT_INSUFFICIENT', `Only what is held can be ${kind === 'returned' ? 'returned' : 'kept'}`, 'amount_minor')
-    }
+  const [inserted] = await executeBatch(db, queries, { operation: 'Record deposit entry' }).catch(depositChanged)
+  if ((inserted?.meta.changes ?? 0) === 0) {
+    const concurrent = await replay()
+    if (concurrent) return concurrent
+    fail(409, 'DEPOSIT_INSUFFICIENT', `Only what is held can be ${kind === 'returned' ? 'returned' : 'kept'}`, 'amount_minor')
   }
-  if (kind === 'received') await settleDepositRequests(db, env, actor.organizationId, bookingId)
   const recorded = await replay()
   if (!recorded) fail(409, 'DEPOSIT_CHANGED', 'The entry was recorded but removed before it could be read back. Reload the booking.', 'entry_id')
   await publishBusinessInvalidation(env, actor.organizationId)
@@ -195,42 +185,30 @@ export async function recordDepositEntry(db: DbClient, env: CloudflareEnv, actor
 export async function deleteDepositEntry(db: DbClient, env: CloudflareEnv, actor: DepositActor, bookingId: string, entryId: string): Promise<BookingDeposit | null> {
   const booking = await depositBooking(db, actor, bookingId)
   const at = [actor.organizationId, bookingId]
-  const receiptKey = entryId
-  const eventKey = `booking.deposit_deleted:${actor.organizationId}:${entryId}`
   // What is still held must cover what was returned, kept or is on its way back without this entry.
   const removable = `method <> '${BLAWBY_PAYMENT}' AND (purpose <> 'deposit' OR amount_minor < 0 OR ${coversWhatLeft(`(${depositReceivedSql('?', '?')} - amount_minor)`, '(SELECT deposit_nonrefundable_minor FROM bookings WHERE organization_id = ? AND id = ?)')})`
   const covered = [...at, ...at, ...at, ...at, ...at, ...at]
-  const receipt = await queryFirst<{ amount_minor: number }>(db, `SELECT amount_minor FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND ${removable}`, [...at, entryId, ...covered])
+  const receipt = await queryFirst(db, "SELECT 1 FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose = 'deposit' AND amount_minor > 0 AND method <> ?", [...at, entryId, BLAWBY_PAYMENT])
+  if (receipt) await refuseOpenRequest(db, env, actor.organizationId, bookingId)
   const queries: BatchQuery[] = [
     {
       query: `DELETE FROM offline_payments WHERE organization_id = ? AND booking_id = ? AND id = ? AND purpose IN ${ENTRY_PURPOSES} AND ${removable}`,
       params: [...at, entryId, ...covered],
     },
     organizationEventQuery({ organizationId: actor.organizationId, locationId: booking.location_id, actorId: actor.actorId, eventType: 'booking.deposit_deleted', entityType: 'booking', entityId: bookingId,
-      dedupeKey: eventKey, metadata: { entry_id: entryId }, onlyIfPreviousChangedOneRow: true }),
+      dedupeKey: `booking.deposit_deleted:${actor.organizationId}:${entryId}`, metadata: { entry_id: entryId }, onlyIfPreviousChangedOneRow: true }),
     ...nonrefundablePartQueries(actor.organizationId, bookingId),
-    ...receipt ? [depositStillCoversReturns(actor.organizationId, bookingId)] : [],
+    ...receipt ? [requestClosedQuery(actor.organizationId, bookingId), depositStillCoversReturns(actor.organizationId, bookingId)] : [],
     depositTaskQuery(actor.organizationId, { sql: '?', params: [bookingId] }, new Date().toISOString()),
   ]
-  if (receipt) {
-    const deposit = await readBookingDeposit(db, actor.organizationId, bookingId)
-    const received = deposit!.entries.reduce((sum, entry) => sum + (entry.kind === 'received' ? entry.amount_minor : 0), 0)
-    await authorizedDepositReady(db, env, actor.organizationId, bookingId, rentSettings(booking.rent_settings_json).autopay, (deposit!.required_minor ?? 0) - received + receipt.amount_minor)
-  }
-  const replaced = receipt && await replaceDepositRequest(db, env, {
-    organizationId: actor.organizationId, bookingId, actorId: actor.actorId, receiptKey, receivedMinor: -receipt.amount_minor, receipt: queries,
-  })
-  const [deleted] = replaced ? [] : await executeBatch(db, [...queries, ...(receipt ? [depositRequestsClosed(actor.organizationId, bookingId)] : [])], { operation: 'Delete deposit entry' }).catch(depositChanged)
+  const [deleted] = await executeBatch(db, queries, { operation: 'Delete deposit entry' }).catch(depositChanged)
   const deposit = await readBookingDeposit(db, actor.organizationId, bookingId)
-  if (!replaced && (deleted?.meta.changes ?? 0) === 0) {
+  if ((deleted?.meta.changes ?? 0) === 0) {
     const kept = deposit?.entries.find(entry => entry.id === entryId)
     if (kept?.method === BLAWBY_PAYMENT) fail(409, 'DEPOSIT_PAID_ONLINE', 'This was paid through Blawby, so it stays on the record.', 'entry_id')
     if (kept) fail(409, 'DEPOSIT_IN_USE', 'Part of this receipt was already returned or kept. Remove those entries first.', 'entry_id')
-    // An entry already removed may have left a charge Stripe could not follow.
-    await settleDepositRequests(db, env, actor.organizationId, bookingId)
     fail(404, 'ENTRY_NOT_FOUND', 'That deposit entry is not on this booking', 'entry_id')
   }
-  if (receipt) await settleDepositRequests(db, env, actor.organizationId, bookingId)
   await publishBusinessInvalidation(env, actor.organizationId)
   return deposit
 }

@@ -163,16 +163,16 @@ export function preparePaymentPerformance(
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const previousAccounts = JSON.parse(account.previous_accounts ?? '[]') as NonNullable<EarningsPerformance['previous_accounts']>
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year, account.timezone)
-    const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'created_at' | 'currency'>
-      & { kept: number; net: number; tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).filter(payment => bookingDay(payment.created_at, account.timezone).startsWith(month))
     const recordedMonths = recordedResult!.results as Array<{ booking_id: string; product_id: string; title: string; booked_name: string | null; period_start: string | null; payment_id: string | null; paid: number }>
     const allocations = Map.groupBy(recordedMonths, row => row.payment_id)
-    for (const payment of payments) {
+    // What a payment kept of a deposit is part of what it earned. Another pane reads the same rows, so they are never changed.
+    const payments = (monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'created_at' | 'currency'>
+      & { kept: number; net: number; tax_amount: number; booking_id: string | null; product_id: string | null } & Pick<PaidFor, 'booked_name'>>).flatMap(payment => {
+      if (!bookingDay(payment.created_at, account.timezone).startsWith(month)) return []
       const allocated = (allocations.get(payment.id) ?? []).reduce((sum, row) => sum + row.paid, 0)
-      payment.kept += allocated
-      payment.net += allocated
       allocations.delete(payment.id)
-    }
+      return [{ ...payment, kept: payment.kept + allocated, net: payment.net + allocated }]
+    })
     const productIds = [...payments, ...recordedMonths].flatMap(({ product_id }) => product_id ? [product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
     const products = ownerPicturesFromRows(organizationId, 'product', productIds, productMedia!.results, false)

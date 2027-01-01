@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:fa36f8db0b708a298b47a0cfdf6b43a06d0d4cc9bff7b94d2c615358a8772faf",
-  "documentationFingerprint": "sha256:fbfa385d4dfb27e4ec1e8b61c55cc900ba31adf9d9f3d044647432a607cf40cd",
+  "fingerprint": "sha256:80222b611b3a1dd1c974d2e0864dbda04a114178c39cb9fda201bae5c6904f1f",
+  "documentationFingerprint": "sha256:e723b895d46f48d7ec3c5d0ba62e40fb7b431feefafb03e62d656e32d091f8f4",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -1394,6 +1394,73 @@
       "effects": [
         "payment",
         "access"
+      ],
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "cancel_money_request",
+      "title": "Cancel a Stripe payment request",
+      "description": "Cancel a stay’s unpaid payment request, so its amounts can change and a new one can be sent. Automatic payments the guest authorized with it stop too. Refused while the guest is paying.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "booking_id": {
+            "description": "From list_product_bookings.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "booking_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "booking_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "money_requested": {
+            "const": false
+          }
+        },
+        "required": [
+          "booking_id",
+          "money_requested"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Cancel a Stripe payment request"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "stays",
+      "effects": [
+        "payment"
       ],
       "minimumRole": "admin",
       "requiredEntitlement": null,
@@ -30711,7 +30778,7 @@
     {
       "name": "delete_booking_deposit_entry",
       "title": "Delete booking deposit entry",
-      "description": "Remove a deposit entry recorded by mistake. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed.",
+      "description": "Remove a deposit entry recorded by mistake. A receipt is refused while a payment request is open: cancel_money_request first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -30757,7 +30824,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Delete booking deposit entry"
       },
@@ -30771,7 +30838,6 @@
       ],
       "domain": "bookings",
       "effects": [
-        "send",
         "delete",
         "payment"
       ],
@@ -85697,7 +85763,7 @@
     {
       "name": "record_booking_deposit",
       "title": "Record booking deposit",
-      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Does not itself move the amount recorded; withheld becomes revenue. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed. A deposit paid through Blawby is refunded from its dashboard page.",
+      "description": "Record a deposit received, returned, or withheld (kept, with the reason in note). Moves no money; withheld becomes revenue. A receipt is refused while a payment request is open: cancel_money_request first. A deposit paid through Blawby is refunded from its dashboard page.",
       "inputSchema": {
         "additionalProperties": false,
         "allOf": [
@@ -85807,7 +85873,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Record booking deposit"
       },
@@ -85821,7 +85887,6 @@
       ],
       "domain": "bookings",
       "effects": [
-        "send",
         "payment"
       ],
       "minimumRole": "admin",
@@ -86322,7 +86387,7 @@
     {
       "name": "request_money",
       "title": "Send a Stripe payment request",
-      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent. Include the deposit to request the move-in costs in one payment due on the start date.",
+      "description": "Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent. Include the deposit to request the move-in costs in one payment due on the start date. A stay has one open request: cancel_money_request before sending another.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -89343,7 +89408,7 @@
     {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
-      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. Only if this replaces an unpaid deposit request is the guest messaged a new link or their saved payment method charged the new amount; a request with nothing left to pay is closed.",
+      "description": "Set the deposit or retainer a booking asks for, or null for none. The deposit is separate from the booking price. The nonrefundable portion becomes revenue when received. Refused while a payment request is open: cancel_money_request first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -89400,7 +89465,7 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": true,
-        "openWorldHint": true,
+        "openWorldHint": false,
         "readOnlyHint": false,
         "title": "Set booking deposit"
       },
@@ -89414,7 +89479,6 @@
       ],
       "domain": "bookings",
       "effects": [
-        "send",
         "payment"
       ],
       "minimumRole": "admin",

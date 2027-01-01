@@ -231,22 +231,21 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     const answer = await sent
     expect(answer.status(), await answer.text()).toBe(200)
     const history = `${bookingEditorPath(tenant.slug, bookingId)}/payment?${new URLSearchParams({ rent_action: 'history', back: dashboard })}`
-    const changeAmount = page.getByTestId('catalog-request-money').getByText('Change the amount', { exact: true })
+    const cancelRequest = page.getByTestId('catalog-cancel-request').getByText('Cancel request', { exact: true })
     const expectPaymentHistory = async () => {
       await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === history)
       await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible()
       await expect(page.getByText(/Awaiting payment/)).toBeVisible()
-      await expect(changeAmount).toBeVisible()
+      await expect(cancelRequest).toBeVisible()
       await expect(amount).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toHaveCount(0)
     }
     await expectPaymentHistory()
     await picture('reservation-awaiting')
-    // The open request is changed from what it asks for now.
-    await changeAmount.click()
-    await expect(amount).toHaveValue(/^15,?000(\.00)?$/)
-    await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Thank you for staying with us.')
-    await picture('sheet-change')
+    // A sent request does not change: another is sent once the host cancels it.
+    await cancelRequest.click()
+    await expect(page.getByText('Your guest can no longer pay it. If they saved a payment method for it, automatic payments stop too.', { exact: true })).toBeVisible()
+    await picture('request-cancel')
     await page.goto(`/dashboard/${tenant.slug}`)
     await expect(card).toContainText('Money requested · ')
     await picture('today-after')
@@ -325,6 +324,14 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       await page.goto(`${lease}/payment?rent_action=request`)
       await expect(page.getByRole('switch', { name: /^Security deposit/ })).toBeVisible()
       await expect(page.getByText('One-time charges', { exact: true })).toBeVisible()
+      // The host reads what the request comes to before sending it, as they type it.
+      const total = page.getByTestId('form-total')
+      const before = await total.textContent()
+      await page.getByRole('button', { name: 'Add a charge', exact: true }).click()
+      await page.getByRole('textbox', { name: 'What it’s for', exact: true }).fill('Spare key')
+      await page.getByRole('textbox', { name: /^Amount/ }).last().fill('25')
+      await expect(total).not.toHaveText(before!)
+      await expect(total).toContainText('Total')
       await captureWholePage(page, `${directory}/lease-deposit-move-in-form-${size.width}.png`)
     }
     const moveInRequest = await page.request.post(`/api/dashboard/bookings/${bookingId}/rent-link`, {
@@ -392,24 +399,6 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     })
     await picture('reservation-cancelled')
 
-    const originalDeposit = await setDeposit(upcomingId, 30000)
-    expect(originalDeposit.status(), await originalDeposit.text()).toBe(200)
-    // The authorization and dispute fixtures supply provider-owned states for the dashboard screenshots.
-    // The D1 payment tests exercise the provider events that normally produce these states.
-    const enrollment = JSON.stringify({ session_id: 'cs_evidence', stripe_account_id: seller!.id, livemode: false, period_start: firstOfMonth(4),
-      activated_at: new Date().toISOString(), requested_minor: 30000,
-      requested_covers: [{ kind: 'deposit', period_start: null, label: 'Security deposit', amount_minor: 30000 }] })
-    await localSql(baseURL!, `UPDATE bookings SET rent_settings_json=json_set(coalesce(rent_settings_json,'{}'),'$.autopay',json('${enrollment}')) WHERE id='${upcomingId}'`)
-    for (const size of sizes) {
-      await page.setViewportSize(size)
-      await page.goto(`${reservation}/deposit/required`)
-      await page.getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('400')
-      await page.getByTestId('catalog-save').click()
-      await expect(page.getByText('Stop autopay on the payment page before raising this deposit. Then request the revised move-in costs so the tenant can approve the new amount.', { exact: true })).toBeVisible()
-      await captureWholePage(page, `${directory}/lease-deposit-approve-revised-${size.width}.png`)
-    }
-    await localSql(baseURL!, `UPDATE bookings SET rent_settings_json=json_remove(rent_settings_json,'$.autopay') WHERE id='${upcomingId}'`)
-
     const moveIn = await page.request.post('/api/dashboard/bookings', { params: { org: tenant.slug }, data: {
       product_id: tenant.products['cabin-41']!.id, check_in_date: firstOfMonth(-3), check_out_date: firstOfMonth(-3).replace(/01$/, '03'),
       guest_name: 'Move-in Guest', guest_email: 'move-in@e2e.example.test', adults: 1, children: 0, infants: 0,
@@ -420,15 +409,38 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
     moveInId = moveInBooking.booking_id as string
     const terms = await setDeposit(moveInId, 30000, 15000)
     expect(terms.status(), await terms.text()).toBe(200)
-    const askMoveIn = await page.request.post(`/api/dashboard/bookings/${moveInId}/rent-link`, {
+    const requestMoveIn = () => page.request.post(`/api/dashboard/bookings/${moveInId}/rent-link`, {
       params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!),
       data: { operation: 'request_money', deposit: true, idempotency_key: crypto.randomUUID() },
     })
-    expect(askMoveIn.status(), await askMoveIn.text()).toBe(200)
-    const receipt = await page.request.post(`${depositEndpoint(moveInId)}/entries`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: {
+    const recordCash = () => page.request.post(`${depositEndpoint(moveInId)}/entries`, { params: { org: tenant.slug }, headers: authRequestHeaders(baseURL!), data: {
       kind: 'received', amount_minor: 10000, method: 'cash', paid_on: localDateAt(new Date(), tenant.timezone), idempotency_key: crypto.randomUUID(),
     } })
+    const askMoveIn = await requestMoveIn()
+    expect(askMoveIn.status(), await askMoveIn.text()).toBe(200)
+    // While the request is open, what it is made of cannot change. The host cancels it, makes the change, and sends another.
+    const refusedReceipt = await recordCash()
+    expect(refusedReceipt.status(), await refusedReceipt.text()).toBe(409)
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await page.goto(`${bookingEditorPath(tenant.slug, moveInId)}/deposit/required`)
+      await page.getByRole('textbox', { name: 'Amount (THB)', exact: true }).fill('400')
+      await page.getByTestId('catalog-save').click()
+      await expect(page.getByText('You already sent a payment request for this stay. Cancel it, make your change, then send a new one.', { exact: true })).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-request-open-${size.width}.png`)
+      await page.goto(`${bookingEditorPath(tenant.slug, moveInId)}/payment?rent_action=history`)
+      await expect(page.getByTestId('catalog-cancel-request')).toBeVisible()
+      await captureWholePage(page, `${directory}/lease-deposit-cancel-request-${size.width}.png`)
+    }
+    await page.getByTestId('catalog-cancel-request').getByText('Cancel request', { exact: true }).click()
+    const cancelAnswer = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/rent-link'))
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel request', exact: true }).click()
+    expect((await cancelAnswer).status()).toBe(200)
+    await expect(page.getByTestId('catalog-cancel-request')).toHaveCount(0)
+    const receipt = await recordCash()
     expect(receipt.status(), await receipt.text()).toBe(201)
+    const askAgain = await requestMoveIn()
+    expect(askAgain.status(), await askAgain.text()).toBe(200)
     for (const size of sizes) {
       await page.setViewportSize(size)
       await page.goto(`${dashboard}/messages/${moveInBooking.conversation_id}`)

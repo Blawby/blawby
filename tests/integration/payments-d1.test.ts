@@ -47,7 +47,7 @@ import paymentCancelRoute from '../../server/api/public/payments/[payment_id]/ca
 import paymentConfirmRoute from '../../server/api/public/payments/[payment_id]/confirm.post.ts'
 import paymentHandoffRoute from '../../server/api/public/payments/[payment_id].get.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
-import { createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, deleteStayPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deleteSessionPayment, dispatchStayCheckoutDeadlines, getStay, readHomeCalendar, recordSessionPayment, deleteStayPayment, recordStayPayment, requestStayMoney, updateStay } from '../../server/domain/stays.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import bookingReceiptRoute from '../../server/api/public/booking-requests/[conversation_id].get.ts'
 import { createReplayableReservationCancelToken, hashReservationCancelToken } from '../../server/utils/reservation-cancel-token.ts'
@@ -64,8 +64,8 @@ import { rentReviewKey, rentState, writeRentSetting } from '../../server/domain/
 import { prepareScheduledGuestMessageList, type ScheduledGuestMessageRow } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { configureRentReminders, rentReminderMessage, rentReminderPrefix, unsubscribeRentReminders } from '../../server/domain/rent-reminders.ts'
-import { inviteRentAutopay, openStayRentInvoice, readRentRequestPage, scheduleStayInstallments, refreshRentAutopay, stopRentAutopay } from '../../server/domain/payments/installments.ts'
-import { moneyRequest, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
+import { cancelMoneyRequest, inviteRentAutopay, openStayRentInvoice, readRentRequestPage, scheduleStayInstallments, stopRentAutopay } from '../../server/domain/payments/installments.ts'
+import { moneyRequest, openInvoicesQuery, readStayMoney, readUnpaid, readUnpaidRow, sessionBalance, writeExistingPaymentTasks } from '../../server/domain/unpaid.ts'
 import { createOrderCheckout, fulfillOrder, markOrderReady, quoteOrder, readOrder, saveShippingZone, type OrderRecord } from '../../server/domain/goods.ts'
 import listOrdersRoute from '../../server/api/dashboard/orders/index.get.ts'
 import fulfillOrderRoute from '../../server/api/dashboard/orders/[order_id]/fulfill.post.ts'
@@ -1889,6 +1889,7 @@ async function handEnteredLease(t: TestContext, shortStayMinor?: number) {
    }
    if (action === 'void' && invoice.void_refused) return Response.json({ error: { type: 'invalid_request_error', message: 'Stripe refused to void it' } }, { status: 400 })
    if (action === 'void') invoice.status = 'void'
+   if (init?.method === 'DELETE' && invoice.status !== 'draft') return Response.json({ error: { type: 'invalid_request_error', message: 'You can only delete draft invoices.' } }, { status: 400 })
    if (init?.method === 'DELETE') invoice.status = 'deleted'
    if (body.has('auto_advance')) invoice.auto_advance = body.get('auto_advance') === 'true'
    if (body.has('application_fee_amount')) invoice.fee = Number(body.get('application_fee_amount'))
@@ -1979,7 +1980,7 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
   await setBookingDeposit(db, env, actor, bookingId, { deposit_minor: 150000, deposit_nonrefundable_minor: 30000 })
   const sent = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges: [{ label: 'Gate remote', amount_minor: 2500, note: 'One remote' }] })
-  assert.deepEqual([sent.amount_minor, sent.deposit_minor, sent.covers.slice(1), sent.autopay_requested], [252500, 150000, ['Security deposit', 'Gate remote'], true])
+  assert.deepEqual([sent.amount_minor, sent.deposit_minor, sent.covers.length, sent.covers[0], sent.covers[2], sent.autopay_requested], [252500, 150000, 3, 'Security deposit', 'Gate remote', true])
   const page = async () => readRentRequestPage(db, env, bookingId, 'cs_1') as Promise<Exclude<Awaited<ReturnType<typeof readRentRequestPage>>, { status: 'replaced' }>>
   const opened = await page()
   assert.deepEqual([opened.status, opened.pay_url, opened.due_on, opened.total_minor, opened.lines.map(line => [line.amount_minor, line.note])],
@@ -2007,7 +2008,11 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
   assert.equal(money.paid_minor, 100000, 'the deposit and the charge pay no rent')
   const earnings = async () => {
    const plan = preparePaymentPerformance(ORG, Number(day(1).slice(0, 4)), day(1).slice(0, 7), true)
-   const month = plan.read(await executeBatch(db, plan.queries), ORG).months.find(row => row.month === day(1).slice(0, 7))!
+   // Two panes of one page read the same rows: what the month earned by listing is its total on both.
+   const rows = await executeBatch(db, plan.queries)
+   const [first, second] = [plan.read(rows, ORG), plan.read(rows, ORG)]
+   const month = first.months.find(row => row.month === day(1).slice(0, 7))!
+   for (const read of [first, second]) assert.equal(read.items.reduce((sum, item) => sum + item.paid, 0), month.paid - month.refunded)
    return [month.paid, month.refunded]
   }
   const summary = async () => { const [row] = (await paymentSummary(db, principal, `${day(0)}T00:00:00.000Z`, `${day(3)}T00:00:00.000Z`)).amounts as unknown as Record<string, number>[]; return [row!.captured_amount, row!.refunded_amount, row!.deposit_amount, row!.deposit_returned_amount] }
@@ -2054,57 +2059,6 @@ test('move-in costs are one charge on the day the stay starts, and the deposit i
  } finally { await runtime.dispose() }
 })
 
-test('move-in costs stay due on move-in and a failed finalization resumes the same invoice', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, access, refusal, waiting, pay } = await handEnteredLease(t)
- try {
-  await connectStripe()
-  const actor = { organizationId: ORG, actorId: 'host' }
-  await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
-  await setBookingDeposit(db, env, actor, bookingId, { deposit_minor: 150000 })
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
-  await authorize('cs_1')
-  const moveIn = () => [...invoices.values()].filter(invoice => !invoice.metadata.blawby_period_start && !['deleted', 'void'].includes(invoice.status)).map(invoice => [invoice.amount, invoice.status, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
-  const page = async () => { const read = await readRentRequestPage(db, env, bookingId, 'cs_1'); return read.status === 'replaced' ? null : [read.status, read.total_minor, read.due_on] }
-  assert.deepEqual(moveIn(), [[250000, 'draft', day(1)]])
-
-  // The whole deposit is handed over before the stay starts: the rent still waits for that day.
-  await recordDepositEntry(db, env, actor, bookingId, { kind: 'received', amount_minor: 150000, method: 'cash', paid_on: day(0), idempotency_key: 'cash' })
-  assert.deepEqual([moveIn(), await page()], [[[100000, 'draft', day(1)]], ['scheduled', 100000, day(1)]])
-  const entry = (await readBookingDeposit(db, ORG, bookingId))!.entries[0]!.id
-  await deleteDepositEntry(db, env, actor, bookingId, entry)
-  assert.deepEqual(moveIn(), [[250000, 'draft', day(1)]])
-
-  // The day came and the charge failed. A lower deposit is charged in its place, and the same save again makes no second charge.
-  t.mock.timers.setTime(Date.parse(`${day(1)}T10:00:00.000Z`))
-  const [charged] = [...invoices.values()].filter(invoice => invoice.amount === 250000 && invoice.status === 'draft')
-  charged!.status = 'open'
-  await processPaymentEvent(db, getStripe(env), { id: 'evt_failed', type: 'invoice.payment_failed', created: Math.floor(Date.now() / 1000), livemode: false, account: 'acct_seller', data: { object: charged } } as unknown as Stripe.Event, env)
-  refusal.finalize = true
-  await assert.rejects(setBookingDeposit(db, env, actor, bookingId, { deposit_minor: 120000 }), /Invoice finalization refused/)
-  const draft = [...invoices.values()].find(invoice => invoice.amount === 220000)!
-  assert.deepEqual([draft.status, draft.auto_advance, (await waiting()).includes(draft.id)], ['draft', false, true])
-  refusal.finalize = false
-  for (let attempt = 0; attempt < 2; attempt++) await setBookingDeposit(db, env, actor, bookingId, { deposit_minor: 120000 })
-  assert.deepEqual([moveIn(), await page()], [[[220000, 'open', null]], ['processing', 220000, day(1)]])
-  assert.equal(draft.status, 'open')
-  const secondCash = await recordDepositEntry(db, env, actor, bookingId, { kind: 'received', amount_minor: 20000, method: 'cash', paid_on: day(1), idempotency_key: 'second-cash' })
-  assert.deepEqual(moveIn(), [[200000, 'open', null]])
-  refusal.finalize = true
-  await assert.rejects(deleteDepositEntry(db, env, actor, bookingId, secondCash.entry.id), /Invoice finalization refused/)
-  // The removal is saved and its failure reported; removing it again only finishes the charge.
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 0)
-  assert.deepEqual([moveIn(), await page()], [[[220000, 'draft', null]], ['processing', 220000, day(1)]])
-  refusal.finalize = false
-  await assert.rejects(deleteDepositEntry(db, env, actor, bookingId, secondCash.entry.id), /That deposit entry is not on this booking/)
-  await assert.rejects(deleteDepositEntry(db, env, actor, bookingId, 'unknown-entry'), /That deposit entry is not on this booking/)
-  assert.deepEqual(moveIn(), [[220000, 'open', null]])
-  await pay([...invoices.values()].find(invoice => invoice.status === 'open' && invoice.amount === 220000)!.id)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 120000)
-  t.mock.timers.tick(86_400_000)
-  assert.deepEqual(await page(), ['paid', 220000, day(1)])
- } finally { await runtime.dispose() }
-})
-
 /** The database as one save uses it, with `meanwhile` committed just before the save's own batch. */
 const racing = (db: D1Database, meanwhile: () => Promise<unknown>) => {
  let ran = false
@@ -2118,111 +2072,130 @@ const racing = (db: D1Database, meanwhile: () => Promise<unknown>) => {
  } })
 }
 
-test('a one-time charge paid through another request before the move-in charge is not charged again', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, pay, access, months } = await handEnteredLease(t)
+const openIn = (invoices: Map<string, { id: string; status: string; amount: number }>) => [...invoices.values()].filter(invoice => ['open', 'draft'].includes(invoice.status)).map(invoice => [invoice.status, invoice.amount])
+const requestOpen = { status: 409, data: { code: 'MONEY_REQUEST_OPEN', field: 'booking_id' } }
+
+test('a move-in request never changes once sent: the tenant is charged exactly what they approved, and another amount is a new request', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, sessions, authorize, pay, access, waiting, messages } = await handEnteredLease(t)
  try {
   await connectStripe()
   await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 150000 })
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 150000, deposit_nonrefundable_minor: 30000 })
+  const { entry } = await recordDepositEntry(db, env, access, bookingId, { kind: 'received', amount_minor: 10000, method: 'cash', paid_on: day(0), idempotency_key: 'cash' })
   const charges = [{ label: 'Gate remote', amount_minor: 2500 }]
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges })
+  const requested = async () => (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!.money_requested?.amount_minor ?? null
+  const page = async (session: string) => { const read = await readRentRequestPage(db, env, bookingId, session); return read.status === 'replaced' ? 'replaced' : [read.status, read.total_minor, read.lines.map(line => line.amount_minor)] }
+  const changes = [
+   () => deleteDepositEntry(db, env, access, bookingId, entry.id),
+   () => recordDepositEntry(db, env, access, bookingId, { kind: 'received', amount_minor: 5000, method: 'cash', paid_on: day(0), idempotency_key: 'more-cash' }),
+   ...[{ deposit_minor: 200000 }, { deposit_minor: 130000 }, { deposit_minor: 150000, deposit_nonrefundable_minor: 20000 }, { deposit_minor: null }].map(terms => () => setBookingDeposit(db, env, access, bookingId, terms)),
+   () => recordStayPayment(db, env, access, bookingId, { idempotency_key: 'cash-rent', amount_minor: 40000, method: 'cash', paid_on: day(0), period_start: day(1) }),
+   () => requestStayMoney(db, env, access, bookingId, { idempotency_key: 'another', amount_minor: 0, deposit: true }),
+   () => requestStayMoney(db, env, access, bookingId, { idempotency_key: 'charge-only', amount_minor: 0, deposit: false, charges: [{ label: 'Gate remote', amount_minor: 2600 }] }),
+  ]
+  const ledger = async () => JSON.stringify([await readBookingDeposit(db, ORG, bookingId), (await rentState(db, ORG, bookingId))!.money.payments])
+  const before = await ledger()
+  for (const change of changes) await assert.rejects(change, requestOpen)
+  assert.deepEqual([await ledger(), await requested(), await page('cs_1'), sessions.size], [before, 242500, ['open', 242500, [140000, 100000, 2500]], 1])
+
+  // Approved on what was recorded then, it is charged that amount once, whichever change was tried before or since.
   await authorize('cs_1')
-  // The saved payment method is charged at 09:00. At 08:00 the host asks for the deposit and the charge another way, and the tenant pays at 08:30.
   t.mock.timers.setTime(Date.parse(`${day(1)}T08:00:00.000Z`))
-  const changed = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'changed', amount_minor: 0, deposit: true, charges })
-  assert.equal(changed.amount_minor, 152500)
-  const scheduled = async () => (await db.prepare(`SELECT p.amount, line.value->>'$.kind' AS kind, json_extract(p.price_snapshot_json,'$.invoice_id') AS invoice FROM payments p, json_each(p.price_snapshot_json,'$.request.covers') line
-    WHERE p.subject_id=? AND p.captured_amount=0 AND json_extract(p.price_snapshot_json,'$.autopay_session_id')='cs_1'`).bind(bookingId).all<{ amount: number; kind: string; invoice: string }>()).results
-  const [waiting] = await scheduled()
-  assert.deepEqual([waiting!.amount, waiting!.kind], [100000, 'rent'], 'the rent is still charged at 09:00 while the request waits')
-  assert.equal((await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!.money_requested?.amount_minor, 152500)
-  const hosted = [...invoices.values()].find(invoice => invoice.status === 'open')!
-  t.mock.timers.setTime(Date.parse(`${day(1)}T08:30:00.000Z`))
-  await pay(hosted.id)
-  const rows = await scheduled()
-  assert.deepEqual(rows.map(row => [row.amount, row.kind]), [[100000, 'rent']])
-  const charge = invoices.get(rows[0]!.invoice)!
-  assert.deepEqual([charge.status, charge.auto_advance, charge.amount, new Date(charge.at! * 1000).toISOString().slice(0, 10)], ['draft', true, 100000, day(1)])
-  t.mock.timers.setTime(Date.parse(`${day(1)}T10:00:00.000Z`))
-  await pay(charge.id)
-  assert.equal((await months())[0], 100000)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 150000)
-  assert.equal((await db.prepare('SELECT sum(captured_amount) AS paid FROM payments WHERE subject_id=?').bind(bookingId).first('paid')), 252500)
+  for (const change of changes) await assert.rejects(change, requestOpen)
+  const moveIn = () => openIn(new Map([...invoices].filter(([, invoice]) => !invoice.metadata.blawby_period_start)))
+  assert.deepEqual([await ledger(), await requested(), await page('cs_1'), moveIn()], [before, 242500, ['processing', 242500, [140000, 100000, 2500]], [['draft', 242500]]])
+
+  // Cancelled, nothing is left to charge; the changes are saved, and the new amount is charged only once the tenant approves it.
+  await cancelMoneyRequest(db, env, ORG, bookingId)
+  assert.deepEqual([openIn(invoices), await waiting(), await requested(), await page('cs_1')], [[], [], null, 'replaced'])
+  await assert.rejects(cancelMoneyRequest(db, env, ORG, bookingId), /already paid or cancelled/)
+  await deleteDepositEntry(db, env, access, bookingId, entry.id)
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 160000, deposit_nonrefundable_minor: 30000 })
+  // A request holds exactly the lines it was sent with, before the day's charge as after it.
+  const sent = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'deposit-only', amount_minor: 0, deposit: true })
+  assert.deepEqual([sent.amount_minor, sent.covers, openIn(invoices)], [160000, ['Security deposit'], sent.autopay_requested ? [] : [['open', 160000]]])
+  assert.equal(await requested(), 160000)
+  assert.equal((await messages()).filter(body => body.includes('Security deposit: $1,600.00')).length, 1)
+  if (sent.autopay_requested) await authorize('cs_2')
+  assert.deepEqual(moveIn(), [['open', 160000]])
+  await pay([...invoices.values()].find(invoice => invoice.status === 'open')!.id)
+  assert.equal(await db.prepare('SELECT sum(captured_amount) AS paid FROM payments WHERE subject_id=?').bind(bookingId).first('paid'), 160000)
  } finally { await runtime.dispose() }
 })
 
-test('a payment captured while the move-in charge is worked out stops that charge', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, pay, access } = await handEnteredLease(t)
+test('a stay has one open invoice for what was requested, and it stays cancellable until Stripe closes it', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, connectStripe, invoices, access, waiting, pay } = await handEnteredLease(t, 50000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 150000 })
-  const charges = [{ label: 'Gate remote', amount_minor: 2500 }]
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges })
-  await authorize('cs_1')
-  // The day came and the charge failed, so the host asks for all of it another way.
-  t.mock.timers.setTime(Date.parse(`${day(1)}T10:00:00.000Z`))
-  const failed = [...invoices.values()].find(invoice => invoice.amount === 252500)!
-  failed.status = 'open'
-  const changed = await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'changed', amount_minor: 100000, deposit: true, charges })
-  assert.deepEqual([changed.amount_minor, failed.status], [252500, 'void'])
-  const hosted = [...invoices.values()].at(-1)!
-  // The tenant pays just after the ledger the charge is worked out from was read.
-  let paid = false
-  const reading = new Proxy(db, { get(target, property) {
-   if (property === 'batch') return async (statements: D1PreparedStatement[]) => {
-    const results = await target.batch(statements)
-    if (!paid) { paid = true; await pay(hosted.id) }
-    return results
-   }
-   const value = Reflect.get(target, property)
-   return typeof value === 'function' ? value.bind(target) : value
-  } })
-  await assert.rejects(refreshRentAutopay(reading, env, ORG, bookingId, null), { status: 409 })
-  await refreshRentAutopay(db, env, ORG, bookingId, null)
-  assert.deepEqual([...invoices.values()].filter(invoice => !invoice.metadata.blawby_period_start && ['open', 'draft'].includes(invoice.status)), [])
-  assert.equal(await db.prepare('SELECT sum(captured_amount) AS paid FROM payments WHERE subject_id=?').bind(bookingId).first('paid'), 252500)
-  assert.equal((await rentState(db, ORG, bookingId))!.money.paid_minor, 100000)
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
+  const ask = (key: string, amount: number) => requestStayMoney(db, env, access, bookingId, { idempotency_key: key, amount_minor: 0, deposit: false, charges: [{ label: 'Spare key', amount_minor: amount }] })
+  const cancel = (id?: string) => cancelMoneyRequest(db, env, ORG, bookingId, id)
+  await ask('first', 50000)
+  await assert.rejects(ask('second', 60000), requestOpen)
+  assert.deepEqual(openIn(invoices), [['open', 50000]])
+  const first = invoices.get('in_1')!
+  // While the guest's payment is processing it cannot be cancelled. One Stripe will not void is still listed, and cancelling again closes it.
+  first.processing = true
+  await assert.rejects(cancel(), /payment is processing/)
+  Object.assign(first, { processing: false, void_refused: true })
+  await assert.rejects(cancel(), /refused to void/)
+  const listed = async () => (await executeBatch(db, [openInvoicesQuery(`'${ORG}'`, bookingId)]))[0]!.results.map(row => (row as { amount: number }).amount)
+  assert.deepEqual([await listed(), await waiting()], [[50000], ['in_1']])
+  first.void_refused = false
+  await cancel()
+  assert.deepEqual([first.status, await listed()], ['void', []])
+  await ask('second', 60000)
+  assert.deepEqual(openIn(invoices), [['open', 60000]])
+  // Paid as the host cancels it: the payment stands and is recorded.
+  invoices.get('in_2')!.paid_before_void = true
+  await assert.rejects(cancel(), /The guest has just paid: Spare key/)
+  await pay('in_2')
+  assert.deepEqual([openIn(invoices), await db.prepare('SELECT sum(captured_amount) AS paid FROM payments WHERE subject_id=?').bind(bookingId).first('paid')], [[], 60000])
  } finally { await runtime.dispose() }
 })
 
-test('a deposit save that is refused or that Stripe cannot follow leaves the scheduled move-in charge in place', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, access } = await handEnteredLease(t)
+test('a request sent while its amounts are being changed stops the change', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, access } = await handEnteredLease(t, 50000)
  try {
   await connectStripe()
-  await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 150000 })
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true })
-  await authorize('cs_1')
-  const scheduled = async () => {
-   const { results } = await db.prepare("SELECT json_extract(price_snapshot_json,'$.invoice_id') AS id, amount FROM payments WHERE subject_id=? AND captured_amount=0 AND json_type(price_snapshot_json,'$.request') IS NOT NULL").bind(bookingId).all<{ id: string; amount: number }>()
-   return results.map(row => [row.amount, invoices.get(row.id)!.status, invoices.get(row.id)!.auto_advance])
+  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
+  const { entry } = await recordDepositEntry(db, env, access, bookingId, { kind: 'received', amount_minor: 1000, method: 'cash', paid_on: day(0), idempotency_key: 'cash' })
+  let sent = 0
+  const send = () => requestStayMoney(db, env, access, bookingId, { idempotency_key: `request-${++sent}`, deposit: true })
+  for (const change of [
+   (raced: D1Database) => setBookingDeposit(raced, env, access, bookingId, { deposit_minor: 20000 }),
+   (raced: D1Database) => recordDepositEntry(raced, env, access, bookingId, { kind: 'received', amount_minor: 2000, method: 'cash', paid_on: day(0), idempotency_key: 'more' }),
+   (raced: D1Database) => deleteDepositEntry(raced, env, access, bookingId, entry.id),
+   (raced: D1Database) => recordStayPayment(raced, env, access, bookingId, { idempotency_key: 'rent', amount_minor: 2000, method: 'cash', paid_on: day(0) }),
+   (raced: D1Database) => requestStayMoney(raced, env, access, bookingId, { idempotency_key: 'crossed', amount_minor: 20000, deposit: false }),
+  ]) {
+   await assert.rejects(change(racing(db, send)), { status: 409 })
+   const deposit = (await readBookingDeposit(db, ORG, bookingId))!
+   assert.deepEqual([deposit.required_minor, deposit.held_minor, (await readStayMoney(db, ORG, bookingId))!.offline_payments_json, openIn(invoices)], [30000, 1000, '[]', [['open', 79000]]])
+   await cancelMoneyRequest(db, env, ORG, bookingId)
   }
-  // A colleague changes the rent settings as the terms are saved: the terms are refused and the charge stands.
-  const settings = () => db.prepare("UPDATE bookings SET rent_settings_json=json_set(rent_settings_json,'$.note',?) WHERE id=?").bind(crypto.randomUUID(), bookingId).run()
-  await assert.rejects(setBookingDeposit(racing(db, settings), env, access, bookingId, { deposit_minor: 120000 }), { status: 409 })
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 150000)
-  assert.deepEqual(await scheduled(), [[250000, 'draft', true]])
-  // The batch itself fails.
-  await assert.rejects(setBookingDeposit(racing(db, async () => { throw new Error('D1_ERROR: unavailable') }), env, access, bookingId, { deposit_minor: 120000 }), /unavailable/)
-  assert.deepEqual(await scheduled(), [[250000, 'draft', true]])
-  // Two managers save different terms at once: one is refused, and the charge is for the terms that were saved.
-  await assert.rejects(setBookingDeposit(racing(db, () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 130000 })), env, access, bookingId, { deposit_minor: 120000 }), { status: 409 })
-  const saved = (await readBookingDeposit(db, ORG, bookingId))!.required_minor!
-  assert.deepEqual(await scheduled(), [[100000 + saved, 'draft', true]])
-  // While the tenant's bank debit is under way nothing changes.
-  const charge = [...invoices.values()].find(invoice => invoice.status === 'draft' && invoice.amount === 100000 + saved)!
-  Object.assign(charge, { status: 'open', processing: true })
-  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 90000 }), /payment is processing/)
-  await assert.rejects(recordStayPayment(db, env, access, bookingId, { idempotency_key: 'cash-rent', amount_minor: 100000, method: 'cash', paid_on: day(0), period_start: day(1) }), /payment is processing/)
-  assert.deepEqual([charge.status, (await readBookingDeposit(db, ORG, bookingId))!.required_minor], ['open', saved])
-  // Stripe refuses to close the old charge: it is still the one that collects, and the same save again replaces it.
-  Object.assign(charge, { processing: false, void_refused: true })
-  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 90000 }), /refused to void/)
-  assert.deepEqual((await scheduled()).sort(), [[190000, 'draft', false], [100000 + saved, 'open', true]].sort())
-  charge.void_refused = false
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 90000 })
-  assert.deepEqual([charge.status, await scheduled()], ['void', [[190000, 'draft', true]]])
+ } finally { await runtime.dispose() }
+})
+
+test('cancelling a stay closes its payments once the cancellation is saved, and says when Stripe did not', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, day, bookingId, connectStripe, invoices, access, waiting } = await handEnteredLease(t)
+ try {
+  await connectStripe()
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
+  const open = invoices.get('in_1')!
+  const cancel = async (database = db) => cancelStay(database, env, access, bookingId, { version: (await getStay(db, access, bookingId)).version })
+  await assert.rejects(cancel(racing(db, async () => { throw new Error('D1_ERROR: unavailable') })), /unavailable/)
+  open.processing = true
+  await assert.rejects(cancel(), /payment is processing/)
+  assert.deepEqual([(await getStay(db, access, bookingId)).status, open.status], ['confirmed', 'open'])
+  Object.assign(open, { processing: false, void_refused: true })
+  await assert.rejects(cancel(), { status: 409, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
+  assert.deepEqual([(await getStay(db, access, bookingId)).status, open.status, await waiting()], ['cancelled', 'open', ['in_1']])
+  open.void_refused = false
+  const id = await db.prepare('SELECT id FROM payments WHERE subject_id=?').bind(bookingId).first<string>('id')
+  await cancelMoneyRequest(db, env, ORG, bookingId, id!)
+  assert.deepEqual([open.status, await waiting()], ['void', []])
  } finally { await runtime.dispose() }
 })
 
@@ -2234,7 +2207,7 @@ test('recording or removing a stay payment closes the tenant’s rent invoice on
   const down = async () => { throw new Error('D1_ERROR: unavailable') }
   const receipts = async () => (await db.prepare("SELECT id, amount_minor FROM offline_payments WHERE booking_id=? ORDER BY created_at").bind(bookingId).all<{ id: string; amount_minor: number }>()).results
   const links = () => db.prepare("SELECT count(*) AS n FROM payments WHERE subject_id=? AND captured_amount=0").bind(bookingId).first('n')
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'first', amount_minor: 50000 })
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
   const first = invoices.get('in_1')!
   const cash = { ...receipt, idempotency_key: 'cash', amount_minor: 20000 }
   // The batch fails, then Stripe is still processing the tenant's payment: nothing is saved and the invoice stands.
@@ -2245,16 +2218,16 @@ test('recording or removing a stay payment closes the tenant’s rent invoice on
   assert.deepEqual([first.status, await receipts()], ['open', []])
   // Stripe refuses to void it: the receipt is saved, the link is still shown as payable, and the same save again closes it.
   Object.assign(first, { processing: false, void_refused: true })
-  await assert.rejects(recordStayPayment(db, env, access, bookingId, cash), /refused to void/)
+  await assert.rejects(recordStayPayment(db, env, access, bookingId, cash), { status: 409, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
   assert.deepEqual([first.status, (await receipts()).length, await links()], ['open', 1, 1])
   first.void_refused = false
   const { payment } = await recordStayPayment(db, env, access, bookingId, cash)
   assert.deepEqual([first.status, (await receipts()).length, await links()], ['void', 1, 0])
 
   t.mock.timers.tick(60_000)
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'second', amount_minor: 50000 })
+  await openStayRentInvoice(db, env, { organizationId: ORG, bookingId, periodStart: day(-2) })
   const second = invoices.get('in_2')!
-  // The saved receipt sent again leaves a request made after it alone.
+  // The saved receipt sent again leaves a link made after it alone.
   await recordStayPayment(db, env, access, bookingId, cash)
   assert.equal(second.status, 'open')
   await assert.rejects(deleteStayPayment(racing(db, down), env, access, bookingId, payment.id), /unavailable/)
@@ -2263,7 +2236,7 @@ test('recording or removing a stay payment closes the tenant’s rent invoice on
   await assert.rejects(deleteStayPayment(db, env, access, bookingId, payment.id), /payment is processing/)
   assert.deepEqual([second.status, (await receipts()).length], ['open', 1])
   Object.assign(second, { processing: false, void_refused: true })
-  await assert.rejects(deleteStayPayment(db, env, access, bookingId, payment.id), /refused to void/)
+  await assert.rejects(deleteStayPayment(db, env, access, bookingId, payment.id), { status: 409, data: { code: 'PAYMENT_STILL_OPEN', field: 'payment_id', committed: true } })
   assert.deepEqual([second.status, await receipts(), await links()], ['open', [], 1])
   second.void_refused = false
   await deleteStayPayment(db, env, access, bookingId, payment.id)
@@ -2287,131 +2260,14 @@ test('the invoice minimum applies to the deposit and rent together', { timeout: 
  } finally { await runtime.dispose() }
 })
 
-test('increasing authorized move-in costs requires the tenant to approve the revised total', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, authorize, access } = await handEnteredLease(t)
+test('a deposit’s terms saved by a colleague meanwhile stop the save', { timeout: 120_000 }, async t => {
+ const { db, runtime, env, bookingId, access } = await handEnteredLease(t, 50000)
  try {
-  await connectStripe()
-  await db.prepare('UPDATE bookings SET starts_at=?,ends_at=?,total_minor=300000 WHERE id=?').bind(day(1), day(4), bookingId).run()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 50000 })
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'original', deposit: true })
-  await authorize('cs_1')
-  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 80000 }), /tenant can approve the new amount/)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 50000)
-  await stopRentAutopay(db, env, ORG, bookingId)
-  assert.equal(invoices.get('in_1')!.status, 'deleted')
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 80000 })
-  const beforeReplacement = invoices.size
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'revised', deposit: true })
-  const page = await readRentRequestPage(db, env, bookingId, 'cs_2')
-  assert.equal(page.status, 'open')
-  assert.equal('total_minor' in page && page.total_minor, 180000)
-  assert.deepEqual(await readRentRequestPage(db, env, bookingId, 'cs_1'), { status: 'replaced' })
-  assert.equal(invoices.size, beforeReplacement)
-  await authorize('cs_2')
-  const replacement = [...invoices.values()][beforeReplacement]!
-  assert.deepEqual([replacement.status, replacement.amount, replacement.auto_advance], ['draft', 180000, true])
- } finally { await runtime.dispose() }
-})
-
-test('a cash receipt replaces the hosted move-in link with the remaining balance in the same save', { timeout: 120_000 }, async t => {
- const { db, runtime, env, day, bookingId, connectStripe, invoices, access, messages, refusal, pay } = await handEnteredLease(t, 50000)
- try {
-  await connectStripe()
   await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges: [{ label: 'Gate remote', amount_minor: 2500 }] })
-  const cash = { kind: 'received', amount_minor: 10000, method: 'cash', paid_on: day(0), idempotency_key: 'cash' }
-  refusal.finalize = true
-  await assert.rejects(recordDepositEntry(db, env, access, bookingId, cash), /Invoice finalization refused/)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 0)
-  assert.equal(invoices.get('in_1')!.status, 'open')
-  refusal.finalize = false
-  const { entry } = await recordDepositEntry(db, env, access, bookingId, cash)
-  await recordDepositEntry(db, env, access, bookingId, cash)
-  const balance = (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!
-  assert.equal(balance.money_requested?.amount_minor, 72500)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 10000)
-  assert.equal(invoices.get('in_1')!.status, 'void')
-  await processPaymentEvent(db, getStripe(env), {
-   id: 'evt_closed_request_failure', type: 'invoice.payment_failed', created: Math.floor(Date.now() / 1000), livemode: false, account: 'acct_seller',
-   data: { object: { id: 'in_1', metadata: invoices.get('in_1')!.metadata } },
-  } as unknown as Stripe.Event, env)
-  const [replacement] = [...invoices.values()].filter(invoice => invoice.status === 'open')
-  assert.equal(replacement!.amount, 72500)
-  const sent = await messages()
-  assert.equal(sent.length, 2)
-  assert.ok(sent.some(message => message.endsWith(`Pay $725.00:\nhttps://invoice.stripe.com/i/${replacement!.id}`)))
-  await deleteDepositEntry(db, env, access, bookingId, entry.id)
-  await assert.rejects(deleteDepositEntry(db, env, access, bookingId, entry.id), /That deposit entry is not on this booking/)
-  const restored = (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!
-  assert.equal(restored.money_requested?.amount_minor, 82500)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 0)
-  assert.equal(replacement!.status, 'void')
-  const [open] = [...invoices.values()].filter(invoice => invoice.status === 'open')
-  assert.equal(open!.amount, 82500)
-  await pay(open!.id)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 30000)
-  assert.equal((await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings.length, 0)
- } finally { await runtime.dispose() }
-})
-
-test('changing deposit terms preserves the hosted rent and one-time charges', { timeout: 120_000 }, async t => {
- const { db, runtime, env, bookingId, connectStripe, invoices, access, messages } = await handEnteredLease(t, 50000)
- try {
-  await connectStripe()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
-  await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'move-in', deposit: true, charges: [{ label: 'Spare key', amount_minor: 2500 }] })
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 25000, deposit_nonrefundable_minor: 5000 })
-  const balance = (await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!
-  assert.equal(balance.money_requested?.amount_minor, 77500)
-  assert.deepEqual([...invoices.values()].map(invoice => [invoice.status, invoice.amount]), [['void', 82500], ['open', 77500]])
-  assert.ok((await messages()).some(message => message.includes('Spare key: $25.00') && message.endsWith('https://invoice.stripe.com/i/in_2')))
- } finally { await runtime.dispose() }
-})
-
-test('a deposit request sent under the old terms while they are being saved stops the save', { timeout: 120_000 }, async t => {
- const { db, runtime, env, bookingId, connectStripe, invoices, access, pay } = await handEnteredLease(t, 50000)
- try {
-  await connectStripe()
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
-  const request = (key: string) => requestStayMoney(db, env, access, bookingId, { idempotency_key: key, amount_minor: 0, deposit: true })
-  const open = async () => [(await readUnpaid(db, { organizationId: ORG, role: 'owner' })).bookings[0]!.money_requested?.amount_minor, [...invoices.values()].filter(invoice => invoice.status === 'open').map(invoice => invoice.amount)]
-  // A colleague sets the nonrefundable part while a save that does not name it is under way: theirs stays.
-  await assert.rejects(setBookingDeposit(racing(db, () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000, deposit_nonrefundable_minor: 5000 })), env, access, bookingId, { deposit_minor: 25000 }), { status: 409 })
+  const colleague = () => setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000, deposit_nonrefundable_minor: 5000 })
+  await assert.rejects(setBookingDeposit(racing(db, colleague), env, access, bookingId, { deposit_minor: 25000 }), { status: 409 })
   const kept = (await readBookingDeposit(db, ORG, bookingId))!
   assert.deepEqual([kept.required_minor, kept.deposit_nonrefundable_minor], [30000, 5000])
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000, deposit_nonrefundable_minor: null })
-  // Nothing was requested when the save began.
-  await assert.rejects(setBookingDeposit(racing(db, () => request('first')), env, access, bookingId, { deposit_minor: 20000 }), { status: 409 })
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 30000)
-  assert.deepEqual(await open(), [30000, [30000]])
-  // The request the save was closing was replaced by another for the same deposit.
-  await assert.rejects(setBookingDeposit(racing(db, () => request('second')), env, access, bookingId, { deposit_minor: null }), { status: 409 })
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, 30000)
-  assert.deepEqual(await open(), [30000, [30000]])
-  // A refused save leaves the tenant's link payable.
-  const [link] = [...invoices.values()].filter(invoice => invoice.status === 'open')
-  const edited = () => db.prepare('UPDATE bookings SET version=version+1 WHERE id=?').bind(bookingId).run()
-  await assert.rejects(setBookingDeposit(racing(db, edited), env, access, bookingId, { deposit_minor: 20000 }), { status: 409 })
-  assert.deepEqual([link!.status, (await readBookingDeposit(db, ORG, bookingId))!.required_minor, await open()], ['open', 30000, [30000, [30000]]])
-  // A saved one whose old link Stripe could not close says so, and the same save again closes it.
-  link!.void_refused = true
-  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000 }), /refused to void/)
-  assert.deepEqual(await open(), [20000, [30000, 20000]])
-  link!.void_refused = false
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000 })
-  assert.deepEqual([link!.status, await open()], ['void', [20000, [20000]]])
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: null })
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.required_minor, null)
-  assert.deepEqual(await open(), [undefined, []])
-  // The tenant pays the old link as the new request is saved: what they paid is recorded, and the new one is closed.
-  await setBookingDeposit(db, env, access, bookingId, { deposit_minor: 30000 })
-  await request('third')
-  const last = [...invoices.values()].at(-1)!
-  last.paid_before_void = true
-  await assert.rejects(setBookingDeposit(db, env, access, bookingId, { deposit_minor: 20000 }), /The guest paid the earlier request/)
-  await pay(last.id)
-  assert.equal((await readBookingDeposit(db, ORG, bookingId))!.held_minor, 30000)
-  assert.deepEqual([...invoices.values()].filter(invoice => invoice.status === 'open'), [])
  } finally { await runtime.dispose() }
 })
 
@@ -2772,14 +2628,12 @@ test('a request that is refused changes nothing the guest has, and one the datab
   assert.deepEqual(await waiting(), [], 'no closed link is left as a way to pay')
   assert.deepEqual(await owed(), [{ owed: 300000, requested: null }])
   await db.prepare('DROP TRIGGER refuse_message').run()
+  // What a month is left owing can itself be charged.
+  await assert.rejects(ask('leaves-20-cents', 99980), /up to \$999\.50, or at least \$1,000\.00/)
   await ask('again', 200000)
   assert.deepEqual(statuses(), ['void', 'void', 'void', 'open'])
   assert.deepEqual(await owed(), [{ owed: 300000, requested: 200000 }])
   assert.match((await messages()).join(), /\/in_4$/)
-
-  // What a month is left owing can itself be charged.
-  await assert.rejects(ask('leaves-20-cents', 99980), /up to \$999\.50, or at least \$1,000\.00/)
-  assert.deepEqual(statuses(), ['void', 'void', 'void', 'open'])
 
   // The request closed in Stripe's own dashboard: the reminder is refused with its reason and the wake goes on.
   invoices.get('in_4')!.status = 'void'
@@ -2790,22 +2644,17 @@ test('a request that is refused changes nothing the guest has, and one the datab
   assert.equal((await sendDueOutbox(db, env, ORG, new Date().toISOString())).failed, 1)
   assert.deepEqual(await db.prepare('SELECT status, reason FROM scheduled_guest_messages WHERE id=?').bind(reminder).first(), { status: 'failed', reason: 'Stripe closed the invoice for the money you requested. Request money again.' })
 
-  // The guest pays the open request as another is about to replace it: the new one is closed, nothing is written, and the payment is recorded.
+  await cancelMoneyRequest(db, env, ORG, bookingId)
   await ask('third', 150000)
-  invoices.get('in_5')!.paid_before_void = true
-  const rows = () => db.prepare('SELECT * FROM payments WHERE subject_id=? ORDER BY id').bind(bookingId).all().then(read => read.results)
-  const [before, said] = [await rows(), await messages()]
-  await assert.rejects(ask('fourth', 200000), /The guest has just paid: Rent for .+, Rent for .+\. No new request was sent\./)
-  assert.deepEqual(statuses().slice(4), ['paid', 'void'])
-  assert.deepEqual([await rows(), await messages()], [before, said])
   await pay('in_5')
   assert.deepEqual(await months(), [100000, 50000, 0, 0, 0])
 
-  // A request that replaced one the guest had, and did not reach them, does not read as requested on the first one's day.
-  await ask('reached', 100000)
-  assert.deepEqual(await owed(), [{ owed: 150000, requested: 100000 }])
+  // A request that did not reach the guest does not read as requested, and is still the one open request until it is cancelled.
   await assert.rejects(requestStayMoney(db, { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'Blawby <proof@example.com>', RESEND_API_KEY: '' } as CloudflareEnv, access, bookingId, { idempotency_key: 'not-reached', amount_minor: 120000 }), /could not be sent to the guest/)
   assert.deepEqual(await owed(), [{ owed: 150000, requested: null }])
+  await assert.rejects(ask('instead', 100000), requestOpen)
+  await cancelMoneyRequest(db, env, ORG, bookingId)
+  assert.deepEqual(openIn(invoices), [])
  } finally { await runtime.dispose() }
 })
 
@@ -2836,19 +2685,17 @@ for (const waiting of [false, true]) test(`authorizing later rent takes over an 
   await db.prepare('UPDATE bookings SET rent_settings_json=? WHERE id=?').bind(JSON.stringify({ collection_start: day(1), reminders_enabled_at: NOW }), bookingId).run()
   assert.match((await rentReminderMessage(db, env, ORG, bookingId, `${rentReminderPrefix(bookingId)}${day(1)}:-3`, new Date().toISOString()))!.body, /in_1/)
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'due' })
-  // All but five cents arrives outside Stripe, less than Stripe charges: it stays owed and the later months are still authorized.
-  for (const [month, amount_minor] of [[day(-2), 100000], [day(-1), 100000], [day(0), 99995]] as const) await recordStayPayment(db, env, access, bookingId, { idempotency_key: month, amount_minor, method: 'bank_transfer', paid_on: day(0), period_start: month })
   invoices.get('in_1')!.processing = waiting
   await authorize('cs_1')
   assert.ok((await rentState(db, ORG, bookingId))!.settings.autopay?.activated_at)
-  const charged = [...invoices.values()].filter(invoice => invoice.auto_advance).map(invoice => [invoice.status, invoice.amount, new Date(invoice.at! * 1000).toISOString().slice(0, 10)])
-  assert.deepEqual(charged, [...(waiting ? [] : [['draft', 100000, day(1)]]), ['draft', 100000, day(2)]])
+  const charged = [...invoices.values()].filter(invoice => invoice.auto_advance).map(invoice => [invoice.status, invoice.amount, invoice.at && new Date(invoice.at * 1000).toISOString().slice(0, 10)])
+  assert.deepEqual(charged, [['open', 300000, null], ...(waiting ? [] : [['draft', 100000, day(1)]]), ['draft', 100000, day(2)]])
   assert.equal(invoices.get('in_1')!.status, waiting ? 'open' : 'void')
   if (waiting) {
    invoices.get('in_1')!.processing = false
    await pay('in_1')
   }
-  assert.deepEqual(await months(), [100000, 100000, 99995, waiting ? 100000 : 0, 0])
+  assert.deepEqual(await months(), waiting ? [0, 0, 0, 100000, 0] : [0, 0, 0, 0, 0])
  } finally { await runtime.dispose() }
 })
 
@@ -2862,8 +2709,9 @@ test('a request the tenant has not answered does not lock the lease, and changin
   assert.equal(sessions.get('cs_1')!.status, 'expired')
   assert.deepEqual(await owed(), [{ owed: 330000, requested: null }])
 
-  // The database refuses the request that takes an invitation's place: the closed invitation is not left as the money requested.
+  // The database refuses the request sent after one was cancelled: neither is left as the money requested.
   await requestStayMoney(db, env, access, bookingId, { idempotency_key: 'replaced' })
+  await cancelMoneyRequest(db, env, ORG, bookingId)
   await db.prepare("CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'refused'); END").run()
   await assert.rejects(requestStayMoney(db, env, access, bookingId, { idempotency_key: 'refused', amount_minor: 50000 }), /refused/)
   await db.prepare('DROP TRIGGER refuse_message').run()

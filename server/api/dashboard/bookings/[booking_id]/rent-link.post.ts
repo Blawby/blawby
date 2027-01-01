@@ -3,7 +3,7 @@ import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { dashboardBookingContext } from '~/server/utils/dashboard-bookings'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { inviteRentAutopay, openStayRentInvoice, stopRentAutopay } from '~/server/domain/payments/installments'
-import { requestStayMoney } from '~/server/domain/stays'
+import { cancelStayMoneyRequest, requestStayMoney } from '~/server/domain/stays'
 import { configureRentReminders, endOngoingRent } from '~/server/domain/rent-reminders'
 import { requireFinancialBrowserOrAppRequest } from '~/server/utils/financial-browser'
 import { rentReviewKey, rentState, writeRentSetting } from '~/server/domain/rent-settings'
@@ -21,6 +21,11 @@ export default defineHandler(async event => {
   }
   await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
   if (body.operation === 'request_money') return jsonResponse(await requestStayMoney(db, env, access, bookingId, body))
+  if (body.operation === 'cancel_request') {
+    const { payment_id: paymentId } = body
+    if (paymentId !== undefined && typeof paymentId !== 'string') throw new HTTPError({ statusCode: 422, message: 'Choose the payment to cancel.' })
+    return jsonResponse(await cancelStayMoneyRequest(db, env, access, bookingId, paymentId))
+  }
   if (body.operation === 'end_ongoing_rent') return jsonResponse(await endOngoingRent(db, env, organizationId, bookingId))
   if (body.operation === 'stop_autopay') return jsonResponse(await stopRentAutopay(db, env, organizationId, bookingId))
   if (body.operation === 'collect_outside_blawby') {

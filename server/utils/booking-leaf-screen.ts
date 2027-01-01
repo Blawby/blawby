@@ -1,4 +1,4 @@
-import { moneyRequestRefusalText, paidAtCheckout } from '~/server/domain/unpaid'
+import { moneyRequestRefusalText, openInvoicesQuery, paidAtCheckout, type OpenInvoice } from '~/server/domain/unpaid'
 import { rentReviewKey, rentSettings } from '~/server/domain/rent-settings'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -78,10 +78,10 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   const added = leaf === 'extension' ? extensionRange(getQuery(event)) : null
   const nights = added ? stayExtensionNightsQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, added.from, added.to) : null
   const rent = leaf === 'payment' || leaf === 'dates' ? [{ query: `SELECT rent_settings_json FROM bookings WHERE organization_id=${BATCH_VIEWER.organization} AND id=?`, params: [bookingId] },
-    ...leaf === 'payment' ? moneyRequestQueries(bookingId) : []] : null
+    ...leaf === 'payment' ? [openInvoicesQuery(BATCH_VIEWER.organization, bookingId), ...moneyRequestQueries(bookingId)] : []] : null
   const returning = ['deposit', 'deposit-return', 'deposit-entry-returned'].includes(leaf) ? [depositPaymentsQuery({ booking: { sql: '?', params: [bookingId] }, organization: { sql: BATCH_VIEWER.organization, params: [] } })] : null
   return bookingPane(event, slug, bookingId, async ({ read, query, rows, member }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null, homes ? stayMoveOptionsFrom(rows[0]!.results) : null,
-    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(1)) : undefined, returning ? rows[0]!.results : []),
+    added && { ...added, rows }, rent ? (rows[0]?.results[0] as { rent_settings_json: string | null } | undefined)?.rent_settings_json ?? null : null, leaf === 'payment' ? await moneyRequestFrom(event, slug, bookingId, workspaceTodayBack(slug, query.get('back')) ?? bookingScreenBase(event, slug, bookingId, query.get('back')), member, rows.slice(2)) : undefined, returning ? rows[0]!.results : [], leaf === 'payment' ? rows[1]!.results as OpenInvoice[] : []),
   change ? [change.query] : homes ? [homes] : nights ?? rent ?? returning ?? [], change ? 'change' : 'document')
 }
 
@@ -125,7 +125,7 @@ function changeWindowStart(from: unknown) {
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
 async function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null, homes: StayMoveOption[] | null = null,
-  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, asking?: Awaited<ReturnType<typeof moneyRequestFrom>>, depositPayments: unknown[] = []): Promise<CatalogScreenDocument> {
+  added: { from: string; to: string; version: number; rows: D1Result[] } | null = null, rentData: string | null = null, asking?: Awaited<ReturnType<typeof moneyRequestFrom>>, depositPayments: unknown[] = [], invoices: OpenInvoice[] = []): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -297,44 +297,50 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
     const request = (id: string, label: string, body: Record<string, unknown>, options: { success_label?: string; copy_response_value?: string } = {}): CatalogRow =>
       ({ id, label, action: { kind: 'request', label, requests: [{ path: endpoint, method: 'POST', body }], ...options } })
     const future = periods?.filter(period => period.due_on > today && open(period) > 0) ?? []
-    // A request stays the one way to pay while its invoice is open, even when its message did not reach the guest.
-    const requestOpen = Boolean(asked) || (owing?.money_request_open_minor ?? null) !== null
+    // A request stays the one way to pay while it is open, even when its message did not reach the guest.
+    const requestOpen = asking?.refusal === 'requested'
+    const cancels = (id: string, label: string, row: Partial<CatalogRow> = {}, payment?: string): CatalogRow => ({ id, label, ...row, action: { kind: 'request', label: t('cancel_request'),
+      requests: [{ path: endpoint, method: 'POST', body: { operation: 'cancel_request', ...(payment ? { payment_id: payment } : {}) } }],
+      confirm: { title: t('cancel_request'), detail: t('cancel_request_help'), confirm_label: t('cancel_request'), cancel_label: t('back') }, return_to: paymentAddress({ rent_action: 'history' }) } })
+    // An invoice Stripe would not close when the stay was cancelled, or its month's receipts changed, still collects what it was made for.
+    const stale = invoices.filter(({ requested, amount, period_start: month }) => {
+      if (stay?.status === 'cancelled') return true
+      const period = periods?.find(entry => entry.period_start === month)
+      return !requested && (!period || open(period) !== amount)
+    })
     if (rentAction === 'request') {
       if (!stay || !ask) throw notFound(t('no_future_rent_to_collect'))
       // With the deposit still to be received the request is for the move-in costs: rent, the deposit and any one-time charges, as the lines of one charge.
       const moveIn = ask.deposit
       const title = t(moveIn ? 'move_in_costs' : 'request_money')
       const amountLabel = t('amount_value_1', { value_1: currency })
-      const lines = asked?.lines ?? []
-      const charges = lines.flatMap(line => line.kind === 'fee' ? [{ label: line.label, amount_minor: line.amount_minor!, note: line.note }] : [])
-      const lineMinor = (kind: RequestedCover['kind']) => lines.reduce((sum, line) => sum + (line.kind === kind ? line.amount_minor ?? 0 : 0), 0)
       const digits = currencyFractionDigits(currency)
-      const rentMinor = asked ? asked.amount_minor - lineMinor('deposit') - lineMinor('fee') : ask.due_minor
       const least = moveIn ? 0 : ask.minimum_minor
       const rentLabel = periods ? t('rent') : t('balance')
       const amountField: CatalogField = { key: 'amount_minor', ...(moveIn ? { label: rentLabel, hint: ask.due.map(due => due.label).join(', ') }
         : { section_heading: t('how_much_would_you_like_to_request_from_value_1', { value_1: guest }), hide_label: true as const, label: amountLabel }), placeholder: amountLabel,
-      kind: 'money', prefix: currencySymbol(currency), minor_digits: digits, value: minorAmountToMajor(rentMinor, currency),
+      kind: 'money', prefix: currencySymbol(currency), minor_digits: digits, value: minorAmountToMajor(ask.due_minor, currency),
       min: least, max: ask.owed_minor, // Less owed than the minimum charge leaves no amount that can be sent: the refusal names the minimum, not the amount owed.
       invalid_label: !moveIn && ask.owed_minor < ask.minimum_minor ? t('request_money_minimum_help', { value_1: formatMinorAmount(ask.minimum_minor, currency, locale) }) : t('request_money_amount_help', { value_1: formatMinorAmount(ask.owed_minor, currency, locale) }),
       ...(ask.step_minor > 1 ? { amount_step: { minor: ask.step_minor, label: t('request_money_multiple_of', { value_1: formatMinorAmount(ask.step_minor, currency, locale) }) } } : {}),
       excluded_ranges: ask.gaps.map(({ from, to, below, above }) => { const from_above = formatMinorAmount(above, currency, locale); return { from, to,
         label: below ? t('request_money_up_to_or_at_least', { value_1: formatMinorAmount(below, currency, locale), value_2: from_above }) : t('request_money_at_least', { value_1: from_above }) } }) }
-      const noteField: CatalogField = { key: 'note', label: t('note'), hint: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: asked ? owing!.money_request_note ?? '' : '', rows: 5, max_length: 1000,
+      const noteField: CatalogField = { key: 'note', label: t('note'), hint: t('let_value_1_know_why_youre_requesting_money', { value_1: guest }), kind: 'textarea', value: '', rows: 5, max_length: 1000,
         character_count: { label: t('value_1_characters_available', { value_1: '{remaining}' }), locale }, trim: true, optional: true, omit_empty: true }
-      const commit = { kind: 'submit_request' as const, path: endpoint, method: 'POST' as const, base: { operation: 'request_money', ...(!moveIn && charges.length ? { charges } : {}) }, idempotency_key: 'idempotency_key', return_to: paymentAddress({ rent_action: 'history' }) }
+      const commit = { kind: 'submit_request' as const, path: endpoint, method: 'POST' as const, base: { operation: 'request_money' }, idempotency_key: 'idempotency_key', return_to: paymentAddress({ rent_action: 'history' }) }
       if (moveIn) return form(title, [
-        { key: 'deposit', label: `${moveIn.label} · ${formatMinorAmount(moveIn.owed_minor, currency, locale)}`, kind: 'toggle', inline_toggle: true, value: String(!asked || lineMinor('deposit') > 0),
+        { key: 'deposit', label: `${moveIn.label} · ${formatMinorAmount(moveIn.owed_minor, currency, locale)}`, kind: 'toggle', inline_toggle: true, value: 'true',
           hint: t('move_in_deposit_due_on', { date: formatCalendarDate(moveIn.due_on, locale, { month: 'short', day: 'numeric', year: 'numeric' }) }) },
         ...(ask.owed_minor ? [amountField] : []),
         { key: 'charges', label: t('one_time_charges'), kind: 'records', optional: true,
-          value: JSON.stringify(charges.map(charge => ({ ...charge, amount_minor: minorAmountToMajor(charge.amount_minor, currency), note: charge.note ?? '' }))),
+          value: '[]',
           records: { item_label: t('charge_value_1'), remove_label: t('remove_value_1'), add_label: t('add_a_charge'), columns: [
             { key: 'label', label: t('what_it_s_for'), kind: 'text' }, { key: 'amount_minor', label: t('amount'), kind: 'money', minor_digits: digits, suffix: currency },
             { key: 'note', label: t('note'), kind: 'text', optional: true, hint: t('optional') },
           ] } },
         noteField,
-      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom })
+      ], commit, { save_label: t('send'), cancel_label: t('back'), intro: requestFrom, form_total: { label: t('total'), currency, locale, parts: [
+        { field: 'deposit', amount_minor: moveIn.owed_minor }, ...(ask.owed_minor ? [{ field: 'amount_minor' }] : []), { field: 'charges', column: 'amount_minor' }] } })
       return form(title, [amountField, noteField], commit,
       { save_label: t('send'), cancel_label: t('back'), back_step_label: t('back'), intro: requestFrom, steps: [
         { id: 'request', title, progress: '', fields: ['amount_minor', 'note'], next_label: t('next') },
@@ -394,7 +400,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
         ...(credit ? [{ id: 'credit', label: t('rent_review_credit'), value: amount(credit) }] : []),
       ] })
     }
-    const actions: CatalogRow[] = []
+    const actions: CatalogRow[] = stale.map(invoice => cancels(`open-invoice-${invoice.id}`, t('payment_still_open'), { value: formatMinorAmount(invoice.amount, invoice.currency, locale),
+      summary: invoice.period_start ? formatCalendarDate(invoice.period_start, locale, { month: 'long', year: 'numeric' }) : undefined }, invoice.id))
     if (stay && owing) {
       // Show the open request and its action before the payments that answered earlier requests.
       const day = (at: string) => formatCalendarDate(localDateAt(new Date(at), timezone), locale, { month: 'short', day: 'numeric' })
@@ -406,7 +413,8 @@ async function bookingLeafDocument(event: H3Event, slug: string, bookingId: stri
       if (asked && owing.conversation_id) actions.push(requested('money-request', asked.amount_minor, `/dashboard/${org}/messages/${encodeURIComponent(owing.conversation_id)}`, asked.lines,
         { note: asked.state === 'failed' ? { label: t('payment_failed'), status: 'warning' } : asked.state === 'scheduled' ? { label: t('charged_on_value_1', { value_1: formatCalendarDate(asked.due_on, locale, { month: 'short', day: 'numeric' }) }), status: 'neutral' }
           : { label: t('awaiting_payment_since_value_1', { value_1: day(asked.sent_at) }), status: 'warning' } }))
-      if (asking?.action) actions.push(asking.action)
+      if (requestOpen) actions.push(cancels('cancel-request', t('cancel_request')))
+      else if (asking?.action) actions.push(asking.action)
       for (const paid of stay.online_payments?.filter(payment => payment.requested) ?? []) actions.push(requested(paid.payment_id, paid.captured_minor, `/dashboard/${org}/bookings/payment/${encodeURIComponent(paid.payment_id)}`, paid.covers ?? [],
         { value_detail: t('paid_on_value_1', { value_1: day(paid.created_at) }) }))
     }

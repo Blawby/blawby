@@ -117,7 +117,7 @@ export const moneyRequestQueries = (bookingId: string): BatchQuery[] => [
 ]
 
 /**
- * Whether this booking's guest can be asked for money, and the row the reservation ends in: Request money, Change the amount of one waiting, or the
+ * Whether this booking's guest can be asked for money, and the row the reservation ends in: Request money, the request already waiting, or the
  * one thing it waits for. No row when nothing the host does makes it possible.
  */
 export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: string, base: string, { env, db, organization }: BookingDraw['member'], [owes, seller]: D1Result[]) {
@@ -133,7 +133,8 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
     const scope = today ? { ...query, back: today } : query
     return { to: childAddress(booking, leaf, scope), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, scope) } }
   }
-  const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
+  const action: CatalogRow | null = refusal === 'requested' ? { id: 'request-money', label: platformText(locale, 'cms.payment_request'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'history' }) }
+    : ask ? { id: 'request-money', label: platformText(locale, ask.deposit ? 'cms.request_move_in_costs' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
       : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, today ? 'today' : openerOf(slug, base)) } : null
   return { row, ask, asked, refusal, action }

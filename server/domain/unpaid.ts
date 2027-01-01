@@ -440,11 +440,17 @@ export const MONEY_REQUEST_MESSAGE = 'money-request:'
 const bookingPaymentsSql = (organization: string, bookings: string | undefined, ledgerOnly: boolean) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${ledgerOnly ? onlineLedgerPaymentsSql : onlinePaymentsSql('paid')} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
         MAX(CASE WHEN request_open THEN amount END) AS money_request_open_minor, MAX(CASE WHEN request_open THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key,
         MAX(CASE WHEN request_open THEN json_object('covers', json_extract(price_snapshot_json, '$.request.covers'), 'failed_at', json_extract(price_snapshot_json, '$.request_failed_at'), 'authorized', json_extract(price_snapshot_json, '$.autopay_session_id') IS NOT NULL) END) AS money_request_state_json
-      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AND row_number() OVER (PARTITION BY subject_id, captured_amount = 0 AND ${MONEY_REQUEST_SQL} ORDER BY json_extract(price_snapshot_json, '$.autopay_session_id') IS NOT NULL, created_at DESC, id DESC) = 1 AS request_open,
+      FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS request_open,
           ${ledgerOnly ? `json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END AS requested, ${rentPaidSql('payments')} AS rent_paid, ${rentRefundedSql('payments')} AS rent_refunded,` : ''}
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1 THEN json_extract(price_snapshot_json, '$.installments') END AS installments_json
         FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' ${bookings ? `AND subject_id IN (${bookings})` : ''} ORDER BY subject_id, created_at, id) paid
       GROUP BY subject_id)`
+
+/** A booking's rent and request invoices the guest or Stripe can still pay, as stored: one a change could not close at Stripe is cancelled from the stay's payments. */
+export const openInvoicesQuery = (organization: string, bookingId: string): BatchQuery => ({
+  query: `SELECT id, amount, currency, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, ${MONEY_REQUEST_SQL} AS requested FROM payments
+    WHERE organization_id = ${organization} AND subject_type = 'booking' AND subject_id = ? AND captured_amount = 0 AND json_extract(price_snapshot_json, '$.rent_link') = 1 ORDER BY created_at, id`, params: [bookingId] })
+export interface OpenInvoice { id: string; amount: number; currency: CurrencyCode; period_start: string | null; requested: number }
 
 /** One unpaid-candidate booking as `unpaidQuery` reads it. */
 export type UnpaidRow = DueBooking & StayMoneyRow & {
@@ -526,10 +532,10 @@ export const rentChargedAt = (dueOn: string, timezone: string) => localDateTimeT
 
 /**
  * Why money cannot be requested: the booking is not a confirmed stay the business entered (`stay`), it is paid through its own checkout, nothing is
- * left to pay, Stripe already charges the rest, payments are not set up, the guest has nowhere to receive the request, or the deposit alone is owed and
+ * left to pay, a request is already open (`requested`), Stripe already charges the rest, payments are not set up, the guest has nowhere to receive the request, or the deposit alone is owed and
  * can be paid only once the stay starts (`start`).
  */
-export type MoneyRequestRefusal = 'stay' | 'checkout' | 'paid' | 'autopay' | 'payments' | 'guest_email' | 'start'
+export type MoneyRequestRefusal = 'stay' | 'requested' | 'checkout' | 'paid' | 'autopay' | 'payments' | 'guest_email' | 'start'
 
 /** The day move-in costs are due and can first be paid: the day the stay starts, or today once it has. */
 export const moveInDueOn = (start: string, today: string) => start > today ? start : today
@@ -545,6 +551,7 @@ export const moneyRequestRefusalText = (refusal: MoneyRequestRefusal, locale: st
  */
 export function moneyRequest(row: UnpaidRow | null | undefined, payments: boolean, env: EmailDeliveryEnv, now = new Date(), unpaid?: Due[]): { ask: RequestableMoney; refusal: null } | { ask: null; refusal: MoneyRequestRefusal } {
   if (!row) return { ask: null, refusal: 'stay' }
+  if (moneyRequestOpen(row, now)) return { ask: null, refusal: 'requested' }
   const ask = requestableMoney(row, now, unpaid ?? bookingDues(row, row, now))
   if (typeof ask === 'string') return { ask: null, refusal: ask }
   if (!payments) return { ask: null, refusal: 'payments' }
@@ -606,20 +613,25 @@ export interface MoneyRequested {
   state: 'sent' | 'scheduled' | 'failed'
 }
 
-/** The request the guest has not paid yet. Stripe's page for authorizing later rent closes a day after it is sent. */
+/**
+ * Whether a request waits to be paid: its invoice is open, or its page to save a payment method is. Stripe closes that page a day after it is sent.
+ * One whose message did not reach the guest is open all the same.
+ */
+export function moneyRequestOpen(row: UnpaidRow, now = new Date()): boolean {
+  if (row.money_request_open_minor !== null) return true
+  const { autopay } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
+  return Boolean(autopay?.requested_minor && !autopay.activated_at && (!row.money_request_sent_at || now.getTime() - Date.parse(row.money_request_sent_at) < 86_400_000))
+}
+
+/** The request the guest was sent and has not paid yet. */
 export function moneyRequested(row: UnpaidRow, now = new Date()): MoneyRequested | null {
   const sent = row.money_request_sent_at
-  if (!sent) return null
+  if (!sent || !moneyRequestOpen(row, now)) return null
   const { autopay } = JSON.parse(row.rent_settings_json ?? '{}') as RequestSettings
   const open = row.money_request_state_json ? JSON.parse(row.money_request_state_json) as { covers: RequestedCover[]; failed_at: string | null; authorized: number } : null
-  const waits = autopay?.requested_minor && !autopay.activated_at && now.getTime() - Date.parse(sent) < 86_400_000
-  const amount = row.money_request_open_minor ?? (waits ? autopay.requested_minor! : null)
-  if (amount === null) return null
   const lines = open?.covers ?? autopay?.requested_covers ?? []
-  // What is left of move-in costs once their deposit was received another way is still charged when the stay starts.
-  const movesIn = [...lines, ...(open?.authorized && autopay?.requested_covers || [])].some(line => line.kind === 'deposit')
   const sentOn = localDateAt(new Date(sent), row.timezone)
-  return { amount_minor: amount, sent_at: sent, lines, due_on: movesIn ? moveInDueOn(bookingDay(row.starts_at, row.timezone), sentOn) : sentOn,
+  return { amount_minor: row.money_request_open_minor ?? autopay!.requested_minor!, sent_at: sent, lines, due_on: lines.some(line => line.kind === 'deposit') ? moveInDueOn(bookingDay(row.starts_at, row.timezone), sentOn) : sentOn,
     state: open?.failed_at ? 'failed' : open?.authorized ? 'scheduled' : 'sent' }
 }
 

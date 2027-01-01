@@ -524,9 +524,10 @@ export interface GuestReviewRow {
   subdomain: string | null
 }
 
-export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string }, booking: string | BatchQuery | Date): BatchQuery {
+/** `userId` is the member who reviews; null where the statement's caller has already decided who that is (the staff reservation's access row). */
+export function guestReviewQuery(organization: BatchQuery, userId: string | { sql: string } | null, booking: string | BatchQuery | Date): BatchQuery {
   const opportunities = booking instanceof Date
-  const user = typeof userId === 'string' ? '?' : userId.sql
+  const user = typeof userId === 'string' ? '?' : userId?.sql
   const target = opportunities ? {
     query: guestReviewOpenSql('b', '?'),
     params: [booking.toISOString()],
@@ -549,11 +550,11 @@ export function guestReviewQuery(organization: BatchQuery, userId: string | { sq
     WHERE b.organization_id = ${organization.query} AND ${opportunities ? '' : 'b.id = '}${target.query}
       AND b.provider = 'channex' AND b.channel = 'airbnb'
       AND (b.guest_review_submitted_at IS NOT NULL
-        OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))
+        OR (b.channex_review_id IS NOT NULL AND b.status = 'confirmed' AND c.blocked_at IS NULL AND m.property_id IS NOT NULL))${user === undefined ? '' : `
       AND EXISTS (SELECT 1 FROM member reviewer WHERE reviewer.organizationId = b.organization_id
         AND reviewer.userId = ${user}
         AND ${reviewerSql('reviewer')})
-      AND ${conversationMemberSql('c', user, 'booking')}`,
+      AND ${conversationMemberSql('c', user, 'booking')}`}`,
     params: [...(organization.params ?? []), ...target.params, ...(typeof userId === 'string' ? [userId, userId] : [])],
   }
 }

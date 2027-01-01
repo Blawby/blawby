@@ -637,22 +637,23 @@ export function conversationProductSql(conversation: string, kind?: 'booking' | 
  * is the conversation's guest, when the statement has already read it.
  */
 export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`), kind?: 'booking' | 'session'): string {
-  const product = conversationProductSql(conversation, kind)
   const booked = `EXISTS (SELECT 1 FROM bookings b WHERE b.id = ${conversation}.booking_id AND b.organization_id = ${conversation}.organization_id
     AND ${bookingAssignedMemberSql('b')} = ${member}.id)`
   const offering = `EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
-    AND cfg.product_id = ${product} AND cfg.assigned_member_id = ${member}.id)`
+    AND cfg.product_id = listing.product_id AND cfg.assigned_member_id = ${member}.id)`
   const session = `COALESCE((SELECT MAX(b.assigned_member_id IS ${member}.id) FROM bookings b
       WHERE b.organization_id = ${conversation}.organization_id AND b.product_session_id = ${conversation}.product_session_id
         AND ${conversation}.kind = 'session' AND b.status IN ('pending', 'confirmed')), ${offering})`
   const assigned = kind === 'booking' ? booked : kind === 'session' ? session : `(CASE
     WHEN ${conversation}.kind = 'booking' AND ${conversation}.booking_id IS NOT NULL THEN ${booked}
     ELSE ${session} END)`
+  // The listing is read once, as a table with no FROM of its own: D1 plans an expression again everywhere it is written.
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
     AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}
-      OR (${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND ${assigned})
-      OR ${listingGrantSql(`${conversation}.organization_id`, product, `${member}.id`, 'reply', `${member}.role`)}))`
+      OR EXISTS (SELECT 1 FROM (SELECT ${conversationProductSql(conversation, kind)} AS product_id) listing
+        WHERE (${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND ${assigned})
+          OR ${listingGrantSql(`${conversation}.organization_id`, 'listing.product_id', `${member}.id`, 'reply', `${member}.role`)})))`
 }
 
 /** Workspace access for a trusted SQL expression naming the authenticated user. `kind` is the conversation's, when the statement reads only that kind. */

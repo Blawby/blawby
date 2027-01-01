@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 // TextInput is read for the field that has the keyboard, never drawn.
 // eslint-disable-next-line no-restricted-imports
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
@@ -129,6 +129,13 @@ export function FieldScroll({ ref, onLayout, onScroll, onContentSizeChange, ...p
     }
   }, [])
   const follow = useCallback((next: Editing | null) => { editing.current = next; if (next) show() }, [show])
+  // An iPhone animates the scroll shorter after reporting its new height, and holds an offset asked for meanwhile to the room it still has: once
+  // the keyboard is up, look again.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return
+    const shown = Keyboard.addListener('keyboardDidShow', show)
+    return () => shown.remove()
+  }, [show])
   if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} onContentSizeChange={onContentSizeChange} {...props} />
   return <FollowCaret.Provider value={follow}><ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
     onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; moved?.forEach(measure => measure()); onScroll?.(event) }}

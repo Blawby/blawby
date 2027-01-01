@@ -152,7 +152,8 @@ function pickedImages(result: ImagePicker.ImagePickerResult, limit: UploadLimit)
   const files = [], refused = []
   for (const asset of result.assets) {
     const file = pickedFile({ uri: asset.uri, name: asset.fileName, type: asset.mimeType })
-    if ((asset.fileSize ?? file.part.size) > limit.max_bytes) refused.push(asset.fileName ? `${asset.fileName}: ${limit.too_large_label}` : limit.too_large_label)
+    // The picker can report the library file's size even when it exports a compressed copy.
+    if (file.part.size > limit.max_bytes) refused.push(asset.fileName ? `${asset.fileName}: ${limit.too_large_label}` : limit.too_large_label)
     else files.push(file)
   }
   return { files, refused }
@@ -178,8 +179,7 @@ export const platform: Platform = {
   async pick(kind, limit, count = 1, unreadable) {
     if (kind === 'image') {
       const result = await ImagePicker.launchImageLibraryAsync({
-        // Android's compressed export re-encodes AVIF and GIF as JPEG while retaining the source metadata.
-        mediaTypes: ['images'], quality: System.OS === 'android' ? 1 : 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
+        mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
         ...(unreadable && System.OS === 'ios' && { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
       })
       return pickedImages(result, limit)

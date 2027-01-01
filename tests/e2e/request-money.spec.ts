@@ -400,8 +400,9 @@ test('a host requests money for a stay, the guest pays through Stripe, and the h
       await expect(page.getByTestId('catalog-return')).toHaveCount(0)
       await captureWholePage(page, `${directory}/lease-deposit-disputed-${size.width}.png`)
       await page.goto(`${depositPath}/return`)
-      await expect(page.getByText('Wait until the payment dispute is resolved before returning this deposit.', { exact: true })).toBeVisible()
-      await expect(page.getByTestId('catalog-save')).toHaveCount(0)
+      const returnPane = page.locator('#dashboard-panel-booking-deposit-return')
+      await expect(returnPane.getByText('Wait until the payment dispute is resolved before returning this deposit.', { exact: true })).toBeVisible()
+      await expect(returnPane.getByTestId('catalog-save')).toHaveCount(0)
       await captureWholePage(page, `${directory}/lease-deposit-return-paused-${size.width}.png`)
     }
   } finally {

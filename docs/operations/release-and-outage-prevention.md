@@ -230,6 +230,7 @@ is lost, read the secret from the `x-channex-webhook-secret` header of
 production's webhook in Channex production. `GET /webhooks` returns each
 webhook's `headers`. Issue a new API key in Channex production's web app.
 Never choose a new secret during the cutover: Channex does not retry a 401.
+The route copy also identifies the inquiries and prepared imports to reconcile.
 
 Set up a Bash shell once. Keep the operator's route copy in a private
 `route.json`. `chall` lists paginated Channex collections with the Worker's
@@ -265,8 +266,10 @@ node -e 'const z = require("node:zlib"); const r = JSON.parse(require("node:fs")
 ### 1. Read the destination account
 
 ```sh
-for kind in property:properties room_type:room_types rate_plan:rate_plans channel:channels; do
+for kind in property:properties room_type:room_types rate_plan:rate_plans; do
   chall "/${kind#*:}" "${kind%%:*}" | jq -c 'map(.id)' > "app-${kind#*:}.json"; done
+chall /channels channel | jq -c 'map({id, group_id: .relationships.group.data.id})' > app-channel-groups.json
+jq -c 'map(.id)' app-channel-groups.json > app-channels.json
 ch /groups | jq -ce '.data | map({id, properties: (.relationships.properties.data | map(.id))})' > app-group-properties.json
 jq -c 'map(.id)' app-group-properties.json > app-groups.json
 chall /webhooks webhook | jq '[.[] | {id, callback: .attributes.callback_url, global: .attributes.is_global, active: .attributes.is_active}]'
@@ -301,6 +304,10 @@ jq -n --slurpfile g d1-groups.json --slurpfile a app-groups.json '$g[0] | map(se
 jq -n --slurpfile c d1-connections.json --slurpfile l d1-listings.json --slurpfile a app-channels.json --slurpfile p app-properties.json \
   '{connections: ($c[0] | map(select((.channel_id != null and (.channel_id | IN($a[0][]) | not)) or (.setup_property_id != null and (.setup_property_id | IN($p[0][]) | not))))),
     listings: ($l[0] | map(select(.channel_id | IN($a[0][]) | not)))}' > missing-channels.json
+jq -n --slurpfile c d1-connections.json --slurpfile g d1-groups.json --slurpfile a app-channel-groups.json '
+  [$c[0][] | select(.status == "connected") as $connection
+    | select(any($g[0][]; .organization_id == $connection.organization_id
+        and (.group_id | IN($a[0][] | select(.id == $connection.channel_id) | .group_id))) | not)]' > mismatched-channel-groups.json
 ```
 
 - An enabled row in `missing-mappings.json` stops the cutover. That home's
@@ -316,6 +323,8 @@ jq -n --slurpfile c d1-connections.json --slurpfile l d1-listings.json --slurpfi
   staging, and step 3 deletes it. Its admin starts the sign-in again. An
   enabled listing there stops the cutover too. A disabled one is released
   with its home.
+- A row in `mismatched-channel-groups.json` stops the cutover. Blawby checks
+  the channel's actual Channex group on status, import and disconnect.
 
 Each business needs a group of its own. Use the [groups collection](https://docs.channex.io/api-v.1-documentation/groups-collection)
 membership to list every property in each group that the group's own business
@@ -339,17 +348,33 @@ jq -n --slurpfile g d1-groups.json --slurpfile a app-group-properties.json \
 
 ### 3. Repair production data (writes, by hand)
 
+Finish in-flight Airbnb imports and disconnects, including any prepared import
+you intend to keep, while the old route serves them. Leave connected homes
+enabled. Stop if a disabled home still has an active channel mapping.
+
+The old Worker can still create new Channex staging inventory while its
+replacement is being staged. Before continuing, enforce a pause on all
+Channex connection, import, disconnect and deletion entry points, including
+MCP and the OAuth completion route. Use [Cloudflare custom rules](https://developers.cloudflare.com/waf/custom-rules/)
+for HTTP entry points and the existing [queue delivery pause](https://developers.cloudflare.com/queues/configuration/pause-purge/)
+for `blawby-airbnb-sync`. Verify that affected mutations are blocked and no
+queue delivery is in flight. Keep receiving the production Channex webhooks.
+Stop if the pause cannot be verified. Maintain it until the new Worker serves
+all production traffic.
+
 A business whose group holds another business's homes gets a new group in
 Channex production. Create it (`POST /groups` titled `Blawby <organization id>`),
-move that business's properties into it in Channex's web app, and update
-`channex_groups.group_id`. Run this listing again afterwards.
+move that business's properties into it in Channex's web app, and confirm
+the retained channel belongs to that same group. If the channel still names
+the old group, have Channex move it before changing `channex_groups.group_id`.
+Repeat the group and channel comparisons afterwards.
 
 A prepared import whose listing has no `product_airbnb_listings` row must not
 stay in the group. The released code adopts an unrecorded property only when
 its title and every detail match what the import sends. One with other details
-stays beside the new property as a duplicate. Finish that listing's import
-before step 4, while the route still serves it, or delete the prepared property
-in Channex production (`DELETE /properties/<id>?force=true`).
+stays beside the new property as a duplicate. If the listing was left
+unimported before the pause, delete the prepared property in Channex
+production (`DELETE /properties/<id>?force=true`).
 
 Each statement is one `d1 "<statement>"` call. Read the row back after each one.
 
@@ -390,8 +415,8 @@ d1 "SELECT external_thread_id, conversation_id, moved_from_thread_id, external_b
   it, so skip it.
 - Exactly one destination thread and no row for it: run the statement below.
 - No destination thread: Airbnb has not reopened that conversation in Channex
-  production. List it for the owner. A reply from it fails with Channex's 404
-  until it does.
+  production. Stop before staging the secrets. A reply from it fails with
+  Channex's 404 until the destination exists.
 - A row already exists for the destination: there are two conversations for
   one Airbnb thread. List it for the owner, who keeps both timelines.
   Nothing merges them automatically.
@@ -404,9 +429,10 @@ UPDATE channel_threads SET external_thread_id = '<destination>', moved_from_thre
 
 Read the row back with the `SELECT` above. It must show the destination
 address, `moved_from_thread_id` set to the source and the same
-`conversation_id`. Then run steps 1 and 2 again. All three `missing-*` files
-must hold only the rows listed for the owner, and no group may list an
-unrecorded property.
+`conversation_id`. Then run steps 1 and 2 again. Resolve the missing inventory,
+channel and group rows as directed above. No group may be shared or list an
+unrecorded property, every retained channel must match its business's group,
+and every open inquiry must have a verified destination before staging the secrets.
 
 Rollback: the Worker that is still running reads these rows the same way.
 A released home is reconnected by its host. A deleted group is created again in
@@ -445,7 +471,8 @@ Merge `staging` into `main` as for any release. "Require the staged Channex
 account" passes and the deploy uploads this code on the staged secrets.
 `wrangler.toml` sets `CHANNEX_BASE_URL` with the same version. Read back the
 deployed version's bindings: `CHANNEX_BASE_URL` is `https://app.channex.io/api/v1`
-and there is no `CHANNEX_PRODUCTION_ROUTE`.
+and there is no `CHANNEX_PRODUCTION_ROUTE`. Confirm the new version serves
+100% of traffic before lifting the HTTP pause and resuming queue delivery.
 
 Rollback: `corepack yarn wrangler rollback <noted version id>`. A version carries
 its own secrets ([rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)),
@@ -476,7 +503,8 @@ For the business with connected homes, use an explicitly authorized canary
 for checks that write or send a message:
 
 - Channex production's webhook log shows 200 responses.
-- The booking revision feed (`ch /booking_revisions/feed`) empties.
+- The connected home's new booking revision leaves the feed after Blawby
+  acknowledges it. Check `ch '/booking_revisions/feed?filter[property_id]=<property_id>'`.
 - A new Airbnb booking or change lands on its home's calendar.
 - A host reply in an open inquiry and in a reservation reaches Airbnb.
 - A calendar change appears on the Airbnb listing.

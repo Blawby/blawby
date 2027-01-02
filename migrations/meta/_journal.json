@@ -246,6 +246,55 @@
       "when": 1798607450361,
       "tag": "0034_address_automatic_team_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798665906097,
+      "tag": "0035_meta_automatic_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798682104263,
+      "tag": "0036_booked_member",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798708150995,
+      "tag": "0037_airbnb_guest_review_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798719936881,
+      "tag": "0039_seasonal_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798724339392,
+      "tag": "0041_payments_account_agreements",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1798726712496,
+      "tag": "0042_failed_messages_on_the_message",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1798772922544,
+      "tag": "0043_public_revision_index",
+      "breakpoints": true
     }
   ]
 }

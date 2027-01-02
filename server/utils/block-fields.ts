@@ -44,6 +44,7 @@ export function richTextLabels(locale: string) {
 
 export interface EditorBlock {
   id?: string
+  parent_block_id?: string | null
   type: string
   level?: number | null
   data: Record<string, unknown>
@@ -111,7 +112,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
     }
     // A video's date is a day on the calendar and its length is written as a clock, whatever form each was stored in. Their descriptions name the stored formats for assistants, not the host.
     if (name === 'upload_date') {
-      return [{ key: key(name), label: field.label, kind: 'date', value: String(stored ?? '').trim().slice(0, 10), keep_stored: true, optional, today: options.today, ...omitWhenUnset(stored), hint: t('authoring_add_the_upload_date_so_search_engines_can_show_this_video'), ...visible }]
+      return [{ key: key(name), label: field.label, kind: 'date', value: String(stored ?? '').trim().slice(0, 10), keep_stored: true, optional, today: options.today, ...omitWhenUnset(stored), ...visible }]
     }
     if (name === 'duration') {
       return [{ key: key(name), label: field.label, kind: 'text', value: videoClock(stored), placeholder: '12:30', optional, trim: true, ...omitWhenUnset(stored), ...visible }]

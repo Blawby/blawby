@@ -28,7 +28,7 @@ export async function readPlatformAccountsScreen(event: H3Event, slug: string, o
   if (userId && !focused) throw new HTTPError({ statusCode: 404, message: t('this_account_no_longer_exists') })
   const person = (user: { id: string; name?: string | null; email: string; role?: string | null; banned?: boolean | null }, group: string, organizationId?: string): CatalogRow => ({
     id: `${group}:${user.id}`, label: user.name || user.email, group,
-    summary: [user.email, user.role && user.role !== 'user' ? user.role : null, user.banned ? t('banned') : null].filter(Boolean).join(' · '),
+    summary: [user.name && user.name !== user.email ? user.email : null, user.role && user.role !== 'user' ? user.role : null, user.banned ? t('banned') : null].filter(Boolean).join(' · '),
     // A person cannot act as themselves: their row has no action.
     ...(user.id === session.user.id ? {} : { action: { kind: 'impersonate_user' as const, label: organizationId ? t('impersonate_and_open_their_business') : t('impersonate'), user_id: user.id, ...(organizationId ? { organization_id: organizationId } : {}) } }),
   })
@@ -38,7 +38,6 @@ export async function readPlatformAccountsScreen(event: H3Event, slug: string, o
   const targetOrganization = typeof event.url.searchParams.get('organization') === 'string' ? event.url.searchParams.get('organization') ?? undefined : undefined
   return {
     title: t('platform_accounts'), presentation: dashboardPresentation, fields: [],
-    lead: t('every_account_on_the_platform_impersonating_opens_that_person_s_dashboard_exactly'),
     groups: [{ id: 'focused', label: '' }, { id: 'accounts', label: '' }, { id: 'pages', label: '' }],
     rows: [
       ...focused ? [person(focused, 'focused', targetOrganization)] : [],

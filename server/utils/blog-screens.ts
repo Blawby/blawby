@@ -1,3 +1,4 @@
+import { publicationWallTime, type PublicationSchedule } from '~/server/domain/scheduled-publications'
 import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
@@ -22,13 +23,15 @@ import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 /** An article's settings sheet, the check before it is published, and the editor each of their rows opens: `article_field` by the path each is at. */
-const ARTICLE_SETTINGS = ['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords'] as const
+const ARTICLE_SETTINGS = ['settings', 'publish', 'cover', 'visibility', 'slug', 'author', 'category', 'excerpt', 'seo-keywords', 'published-at'] as const
 type ArticleSetting = typeof ARTICLE_SETTINGS[number]
 type CategoryTrees = Record<string, ReturnType<typeof readArticleCategories>>
 type Author = { id: string; name: string }
 
-type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown>
-type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
+type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Record<string, unknown> & {
+  id: string; status: 'draft' | 'scheduled' | 'published'; published_at: string | null; publication_schedule: PublicationSchedule | null
+}
+type ListedPost = { id: string; title: string; status: 'draft' | 'published' | 'scheduled'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
   category?: { name: string } | null; author_name?: string | null; cover?: Parameters<typeof mediaStillUrl>[0] }
 
 /**
@@ -43,7 +46,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   if (leaf === 'blog') {
     const filter = one('filter')
     const collection = isArticleCollection(filter) ? filter : null
-    const status = filter === 'draft' || filter === 'published' ? filter : null
+    const status = filter === 'draft' || filter === 'published' || filter === 'scheduled' ? filter : null
     const cursor = one('cursor')
     const resource = { resource: `blog-posts:${slug}:${filter ?? ''}` }
     const list = prepareBlogList(websiteEditorOrganization, status, mcpPageWindow({ ...collection ? { limit: 100 } : {}, ...cursor ? { cursor } : {} }, resource), collection)
@@ -91,14 +94,14 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
   const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
   const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
   const screen = (extra: Record<string, string>) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'blog', extra) })
-  const filters = [['all', t('all')], ['draft', t('drafts')], ['published', t('live')], ...platform ? ARTICLE_COLLECTION_SLUGS.map(value => [value, ARTICLE_COLLECTIONS[value].label]) : []]
+  const filters = [['all', t('all')], ['draft', t('drafts')], ['published', t('live')], ['scheduled', t('scheduled')], ...platform ? ARTICLE_COLLECTION_SLUGS.map(value => [value, ARTICLE_COLLECTIONS[value].label]) : []]
     .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
   const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
   const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
   // Categories sit beside Add in the header; each article is its cover, its title and state, who wrote it and where it is filed, then when it was published and last updated.
   return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }], image_size: 64,
     filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
-    empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
+    empty_title: t(filter === 'scheduled' ? 'no_scheduled_publications' : 'no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
     header_actions: [{ id: 'categories', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
       document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
       { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
@@ -110,7 +113,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
           summary: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '',
             post.category?.name ?? t('no_category')].filter(Boolean).join(' · '),
           // Its state leads the line: a draft says so, a live article says whether it is listed.
-          lines: [[t(post.status === 'draft' ? 'draft' : post.visibility === 'unlisted' ? 'unlisted' : 'listed'), ...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) })].join(' · ')],
+          lines: [[t(post.status !== 'published' ? post.status : post.visibility === 'unlisted' ? 'unlisted' : 'listed'), ...post.published_at ? [post.status === 'published' ? t('published_value_1', { value_1: date(post.published_at) }) : date(post.published_at)] : [], t('updated_value_1', { value_1: date(post.updated_at) })].join(' · ')],
           ...article(post.id) }
       }),
       ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,
@@ -177,7 +180,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields, rows: [],
     editor_bar: { path: here, kind_label: t('article'), untitled_label: t('untitled_post'), insert_label: t('add_a_block'), undo_label: t('undo'), redo_label: t('redo'),
       settings: { label: t('article_settings'), to: `${here}/settings` },
-      ...published ? {} : { publish: { label: t('publish'), to: `${here}/publish` } },
+      ...published ? {} : { publish: { label: t(post?.status === 'scheduled' ? 'scheduled' : 'publish'), to: `${here}/publish` } },
       ...view ? { preview: { label: t('preview'), to: here + PREVIEW } } : {} },
     save_in_header: true, require_valid_save: true, save_label: published ? t('save') : t('save_draft'),
     save_status: { saving: t('saving'), failed: t('save_failed'), conflict: t('article_someone_else_changed'), unsaved: post ? t('unsaved_changes') : t('draft_not_saved'), saved: post ? t('saved') : t('draft_not_saved'), changed: t('article_changed_by_someone_else'), refused: t('article_could_not_be_saved'),
@@ -193,7 +196,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 }
 
 /** The rows an article's settings and the check before it is published share, each opening its editor and coming back to where it was opened. */
-function articleRows(locale: string, slug: string, post: Post, collection: ArticleCollection, from: 'settings' | 'publish') {
+function articleRows(locale: string, slug: string, post: Post, collection: ArticleCollection, from: 'settings' | 'publish', timezone: string) {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const row = (setting: Exclude<ArticleSetting, 'settings'>, label: string, value: string, extra: Partial<CatalogRow> = {}): CatalogRow => {
     const back: Record<string, string> = from === 'publish' ? { from } : {}
@@ -201,6 +204,7 @@ function articleRows(locale: string, slug: string, post: Post, collection: Artic
       document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: post.id, ...back, article_field: setting }) }, ...extra }
   }
   return { row,
+    publishedAt: row('published-at', t('publication_date'), post.published_at ? formatTimestamp(post.published_at, locale, timezone) : t('not_set')),
     visibility: row('visibility', t('visibility'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')),
     slug: row('slug', t('url_slug'), String(post.slug ?? '')),
     collection: row('category', t('collection'), t(collection === 'blog' ? 'blog' : 'documentation'), { id: 'setting-collection' }),
@@ -212,7 +216,7 @@ function articleSettingsDocument(event: H3Event, slug: string, organization: Das
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const here = `${articleBase(slug)}/${encodeURIComponent(post.id)}`
-  const { row, ...rows } = articleRows(locale, slug, post, collection, 'settings')
+  const { row, ...rows } = articleRows(locale, slug, post, collection, 'settings', organization.timezone)
   const cover = post.cover ? mediaStillUrl(post.cover) ?? null : null
   const others = languages.filter(language => !language.is_source)
   const source = languages.find(language => language.is_source)
@@ -220,8 +224,8 @@ function articleSettingsDocument(event: H3Event, slug: string, organization: Das
   const sourceName = new Intl.DisplayNames([locale], { type: 'language' }).of(source.locale)!
   return { title: t('article'), presentation: dashboardPresentation, fields: [], row_style: 'values', groups: [{ id: 'main', label: '' }], rows: [
     row('cover', t('cover_photo'), t(cover ? 'change' : 'add_photo'), { image: cover }),
-    post.status === 'published' ? { id: 'status', group: 'main', label: t('status'), value: t('published') } : row('publish', t('status'), t('draft'), { id: 'status' }),
-    rows.visibility,
+    post.status === 'published' ? { id: 'status', group: 'main', label: t('status'), value: t('published') } : row('publish', t('status'), t(post.publication_schedule?.status === 'failed' ? 'failed' : post.status), { id: 'status' }),
+    rows.publishedAt, rows.visibility,
     ...articleView(organization, post, env) ? [{ id: 'preview', group: 'main', label: t('preview'), value: t('open'), to: here + PREVIEW }] : [],
     rows.slug,
     row('author', t('authoring_author'), typeof post.author_name === 'string' && post.author_name ? post.author_name : t('no_author')),
@@ -242,10 +246,21 @@ function articlePublishDocument(event: H3Event, slug: string, organization: Dash
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const here = `${articleBase(slug)}/${encodeURIComponent(post.id)}`
   if (post.status === 'published') return { title: t('article'), presentation: dashboardPresentation, fields: [], rows: [], redirect_to: here }
-  const rows = articleRows(locale, slug, post, collection, 'publish')
+  const rows = articleRows(locale, slug, post, collection, 'publish', organization.timezone)
+  const schedule = post.publication_schedule as PublicationSchedule | null
+  if (post.status === 'scheduled') return { title: t('scheduled'), presentation: dashboardPresentation, fields: [],
+    groups: [{ id: 'main', label: '' }], row_style: 'values', rows: [rows.publishedAt,
+      { id: 'publish-now', group: 'main', label: t('publish_now'),
+        action: { kind: 'request', label: t('publish_now'), return_to: here,
+          requests: [{ path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at } }] } },
+      { id: 'cancel-schedule', group: 'main', label: t('cancel_publication_schedule'),
+        action: { kind: 'request', label: t('cancel_publication_schedule'), return_to: here,
+          requests: [{ path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', body: { updated_at: post.updated_at, cancel: true } }] } }],
+  }
   const blocked = !post.category ? 'choose_a_category_before_publishing' : !hasArticleBody(articleBlocksOf(post)) ? 'article_needs_words_before_publishing' : undefined
   return { title: t('ready_to_publish'), presentation: dashboardPresentation, fields: [], row_style: 'values', fit_sheet: true, groups: [{ id: 'main', label: '' }],
-    rows: [rows.visibility, rows.collection, rows.category, rows.slug],
+    rows: [rows.visibility, rows.collection, rows.category, rows.slug, rows.publishedAt,
+      ...schedule?.status === 'failed' ? (schedule.outcomes ?? []).map((item, index): CatalogRow => ({ id: `failure-${index}`, group: 'main', label: t('failed'), summary: item.message })) : []],
     save_label: t('publish'), cancel_label: t('cancel'), allow_unchanged: true, ...blocked ? { save_blocked: t(blocked) } : {}, error_messages: { ARTICLE_CHANGED: t('article_changed_by_someone_else') },
     commit: { kind: 'submit_request', path: `${articleApi(organization)}/${encodeURIComponent(post.id)}/publish`, method: 'POST', base: { updated_at: post.updated_at }, return_to: here, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
 }
@@ -256,7 +271,7 @@ function articleSettingDocument(event: H3Event, slug: string, organization: Dash
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const back = `${articleBase(slug)}/${encodeURIComponent(post.id)}/${from}`
-  const title = { cover: 'cover_photo', visibility: 'visibility', slug: 'url_slug', author: 'authoring_author', category: 'category', excerpt: 'excerpt', 'seo-keywords': 'seo_keywords' }[setting]
+  const title = { cover: 'cover_photo', visibility: 'visibility', slug: 'url_slug', author: 'authoring_author', category: 'category', excerpt: 'excerpt', 'seo-keywords': 'seo_keywords', 'published-at': 'publication_date' }[setting]
   return { title: t(title), presentation: dashboardPresentation, back_to: back, fields: settingFields(locale, slug, organization, post, setting, collection, trees, authors), rows: [],
     save_label: t('save'), cancel_label: t('cancel'), error_messages: { SLUG_IN_USE: t('custom_link_taken'), ARTICLE_CHANGED: t('article_changed_by_someone_else') }, desktop_cancel: true, require_valid_save: true,
     commit: { kind: 'submit_request', path: `${articleApi(organization)}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at }, return_to: back, refresh_on_refusal: ['ARTICLE_CHANGED'] } }
@@ -264,6 +279,9 @@ function articleSettingDocument(event: H3Event, slug: string, organization: Dash
 
 function settingFields(locale: string, slug: string, organization: DashboardOrganizationRow, post: Post, setting: Exclude<ArticleSetting, 'settings' | 'publish'>, collection: ArticleCollection, trees: CategoryTrees, authors: Author[]): CatalogField[] {
   const t = (key: string) => platformText(locale, `cms.${key}`)
+  if (setting === 'published-at') return [{ key: 'published_at', kind: 'datetime', label: t('publication_date'),
+    value: publicationWallTime(post.published_at, organization.timezone), today: localDateAt(new Date(), organization.timezone),
+    optional: post.status !== 'published' && post.status !== 'scheduled', empty_as_null: true }]
   if (setting === 'category') {
     const tree = Object.values(trees).flat()
     const byId = new Map(tree.map(category => [category.id, category]))

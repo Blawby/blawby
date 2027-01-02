@@ -1,3 +1,4 @@
+import { CalendarDate, getDayOfWeek } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -12,7 +13,7 @@ import { sharedLocationLine } from '~/server/utils/locations-screen'
 import { AIRBNB_DISCOUNT_WINDOWS, prepareStayHomeCore, prepareStayHomeCores, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_PRICING_RULE_TYPES, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, type StayPricingRule, type StayPricingRuleType } from '~/shared/bookings'
+import { STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_WEEKEND_ADJUSTMENT_MIN, type StayPricingRule, type StayPricingRuleType, type StayRestrictedWeekdays } from '~/shared/bookings'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { changeNightPrice, formatMinorAmount, minorAmountToMajor, stayWeekendPrice } from '~/shared/prices'
@@ -21,6 +22,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint } from '~/shared/catalog-routes'
+import { addLocalDays, formatCalendarDate } from '~/utils/timezone'
 
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
@@ -113,7 +115,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     ({ id: task, label: tasks[task].label, summary, icon: tasks[task].icon, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
   if (screen === 'checkout-instructions') {
     const room = access.manage && instructions.length < Object.keys(tasks).length
-    return { title: t('checkout_instructions'), presentation: dashboardPresentation, fields: [], back_to: base, lead: t('explain_what_s_essential_for_guests_to_do_before_they_leave'),
+    return { title: t('checkout_instructions'), presentation: dashboardPresentation, fields: [], back_to: base,
       ...(instructions.length ? {} : { empty_title: t('no_checkout_instructions_added_yet_6ad9f6'), empty_illustration: '/images/empty-states/tasks.webp' }),
       rows: [...instructions.map(entry => taskRow(entry.task, entry.details ?? '', `${checkout}/${entry.task}`)),
         ...(room ? [{ id: 'add', label: t('add_instructions'), summary: '', icon: 'i-lucide-plus', to: `${checkout}/add`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, 'checkout-instructions/add') } }] : [])] }
@@ -163,9 +165,8 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text', { boxed: 'alone' }), text('wifi_password', t('wifi_password'), 'text', { boxed: 'alone' })], shared)
-    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea', { placeholder: t('house_manual_placeholder') })], shared)
-    case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea',
-      { placeholder: t('let_guests_know_how_to_get_to_your_place_include_any_tips_for_parking') })], shared)
+    case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea')], shared)
+    case 'directions': return form(t('directions'), base, [text('directions', t('directions'), 'textarea')], shared)
     // Airbnb's method sheet: how guests get inside.
     case 'check-in-method/method':
       // An imported home may have no method yet: its instructions and photos still save, and the method stays empty until one is chosen.
@@ -174,7 +175,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     // Airbnb 135: the instructions are their own sheet, the words and the photos that go with them.
     case 'check-in-method/instructions':
       return form(t('check_in_instructions'), checkIn, [text('check_in_instructions', t('check_in_instructions'), 'textarea',
-        { hide_label: true, placeholder: t('add_the_details_guests_need_to_get_inside') }),
+        { hide_label: true }),
       // Airbnb's Add a photo beside the words: a picture of a hard-to-find door or lockbox, private to the guests who can read the instructions.
       { key: 'check_in_photo_ids', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, values: privatePhotos.photos.map(photo => photo.id), max_items: MAX_ORDERED_MEDIA_ASSETS,
         display_urls: Object.fromEntries(privatePhotos.photos.map(photo => [photo.id, photo.url])),
@@ -189,7 +190,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       return { title: t('check_in_method'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows: [
         { id: 'check-in-method-choice', label: method?.label ?? t('how_will_guests_get_inside'), outlined: true, image: null, image_size: 56, icon: method?.icon ?? 'i-lucide-key-round',
           ...method ? { summary: method.description } : access.manage ? { summary: t('add') } : {}, ...open('method') },
-        { id: 'check-in-instructions', label: t('check_in_instructions'), outlined: true, summary: instructions ?? t('add_the_details_guests_need_to_get_inside'),
+        { id: 'check-in-instructions', label: t('check_in_instructions'), outlined: true, summary: instructions ?? undefined,
           ...count ? { lines: [t(count === 1 ? 'value_1_photo' : 'value_1_photos', { value_1: count })] } : {},
           ...open('instructions') },
       ] }
@@ -208,11 +209,27 @@ export function stayHomeForm(slug: string, productId: string, access: StayAccess
   })
 }
 
+/** The weekdays guests cannot check in or out on, as chips in the locale's own week order. */
+export function restrictedWeekdayFields(saved: StayRestrictedWeekdays, locale: string, t: (key: string) => string): CatalogField[] {
+  const sunday = new CalendarDate(2024, 1, 7)
+  const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
+  return ([
+    { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help' },
+    { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help' },
+  ] as const).map(({ key, label, help }) => ({
+    key, label: t(label), section_heading: t(label), hide_label: true, hint: t(help),
+    kind: 'tags', choice_style: 'chips', optional: true, value: '',
+    values: weekdays.filter(day => saved[key].includes(day)).map(String),
+    choices: weekdays.map(day => ({ value: String(day), label: formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: 'long' }) })),
+    submit: { key, format: 'integer_list' },
+  }))
+}
+
 const DISCOUNT_WINDOWS = {
-  BOOKED_WITHIN_AT_MOST_X_DAYS: { window: 'stay_setup_discount_days', lead: 'discount_last_minute_lead' },
-  BOOKED_BEYOND_AT_LEAST_X_DAYS: { window: 'early_bird_arrival_window', lead: 'discount_early_bird_lead' },
-  STAYED_AT_LEAST_X_DAYS: { window: 'stay_setup_discount_nights', lead: 'discount_length_of_stay_lead' },
-} satisfies Record<StayPricingRuleType, { window: string; lead: string }>
+  BOOKED_WITHIN_AT_MOST_X_DAYS: 'stay_setup_discount_days',
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: 'early_bird_arrival_window',
+  STAYED_AT_LEAST_X_DAYS: 'stay_setup_discount_nights',
+} satisfies Record<StayPricingRuleType, string>
 
 /** Airbnb's weekly and monthly discounts: a length-of-stay rule at exactly 7 or 28 nights. */
 export const DURATION_DISCOUNTS = [
@@ -234,17 +251,14 @@ export function stayPriceHelp(t: PriceText, title: string, topic: 'nightly' | 'w
 }
 
 export function stayDiscountRows(type: StayPricingRuleType, rules: StayPricingRule[], locale: string, text: PriceText, customLengthOnly = false) {
-  const { window, lead } = DISCOUNT_WINDOWS[type]
+  const window = DISCOUNT_WINDOWS[type]
   const number = new Intl.NumberFormat(locale)
   const percent = new Intl.NumberFormat(locale, { style: 'percent' })
-  return {
-    lead: text(lead),
-    entries: rules.flatMap((rule, index) => rule.rule_type === type && (!customLengthOnly || !DURATION_DISCOUNT_NIGHTS.includes(rule.threshold_one)) ? [{
-      index,
-      percent: percent.format(rule.price_change / 100),
-      window: text(window, { value_1: number.format(rule.threshold_one / STAY_PRICING_RULE_TYPES[type].step) }),
-    }] : []),
-  }
+  return rules.flatMap((rule, index) => rule.rule_type === type && (!customLengthOnly || !DURATION_DISCOUNT_NIGHTS.includes(rule.threshold_one)) ? [{
+    index,
+    percent: percent.format(rule.price_change / 100),
+    window: text(window, { value_1: number.format(rule.threshold_one / STAY_PRICING_RULE_TYPES[type].step) }),
+  }] : [])
 }
 
 export function stayWeekendSummary(price: { base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; currency: StayHomeRead['currency'] }, locale: string, text: PriceText) {
@@ -313,8 +327,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       }),
       { id: 'more-discounts', label: t('stay_price_more_discounts'), heading: true },
       ...sections.map(({ id, type, title }) => {
-        const { entries } = stayDiscountRows(type, discounts, locale, t, type === length)
-        const [first, ...more] = entries
+        const [first, ...more] = stayDiscountRows(type, discounts, locale, t, type === length)
         const number = new Intl.NumberFormat(locale)
         const summary = first ? `${first.percent} · ${t(`stay_price_summary_${id.replaceAll('-', '_')}`, {
           value_1: number.format(discounts[first.index]!.threshold_one / STAY_PRICING_RULE_TYPES[type].step),
@@ -343,9 +356,9 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     }], return_to: list })
     const nightly = t('stay_price_discount_preview', { amount: '{amount}' })
     if (section && !path?.[2]) {
-      const { lead, entries } = stayDiscountRows(type, discounts, locale, t, type === length)
+      const entries = stayDiscountRows(type, discounts, locale, t, type === length)
       return {
-        title, lead, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
+        title, fields: [], presentation: dashboardPresentation, back_to: calendar?.back ?? index,
         rows: [...entries.map(({ index: at, percent, window }) => ({
           ...row(`rule-${at}`, t('discount_percentage_off', { value_1: percent }), window, `${section.id}/${at}`),
           ...(price.base_price_minor !== null && !calendar ? { lines: [nightly.replace('{amount}', format(changeNightPrice(price.base_price_minor, -discounts[at]!.price_change)))] } : {}),

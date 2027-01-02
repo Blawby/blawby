@@ -5,10 +5,10 @@ import type { GoogleReviewMetadata } from '~/shared/google-review'
 import type { PublicLocationDisclosure } from '~/types/public-location'
 import { projectPublicLocation, type PublicLocationPrivacySource } from '~/shared/location-sharing'
 import { projectPublicLocationReview, publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
-import { executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
-import { publicReviewAggregateQuery, readPublicReviewAggregate, type PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
+import { combineReadRows, executeBatch, queryFirst, withCte, type DbClient } from '~/server/db'
+import { readPublicReviewAggregate, type PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { readPublicBookingSessions } from '~/server/utils/public-session-booking'
-import { hydrateProductMedia, listCollections, listLocationProducts, listOrganizationProducts, publicProduct } from '~/server/utils/product-management'
+import { prepareCollectionList, preparePublicProducts, publicProduct } from '~/server/utils/product-management'
 import { assertProductKind } from '~/shared/product-details'
 import type { Collection, ProductBookingConfig, ProductPresentation, ProductSurface, PublicProduct, SiteProductSurface, StaffAssignment } from '~/server/types/products'
 import { hasSiteProductPage, presentationForProduct, productSurfaceOf, resolveProductPresentation, presentationForSurface } from '~/utils/product-presentation'
@@ -30,6 +30,8 @@ import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages
 import type { LodgingConfirmationMode } from '~/shared/lodging-booking'
 import { readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
 import type { CloudflareEnv } from '~/server/utils/auth'
+
+const PRODUCT_PAGE_REVIEWS = 50
 
 interface PublicProductOrganizationRow {
   id: string
@@ -155,93 +157,94 @@ export interface PublicProductReview {
   created_at: string
 }
 
-// The site's signed preview authorization also lets the owner read saved
-// Products before their site or offering is ready for guests.
-async function loadProductOrganization(db: DbClient, organizationId: string, routeKind: ProductSurface, previewAuthorized: boolean) {
-  const organization = await queryFirst<PublicProductOrganizationRow>(db, `
-    SELECT id, name, vertical, theme_id, default_currency
-      FROM organization
-     WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)}
-       AND name IS NOT NULL AND trim(name) <> ''
-     LIMIT 1
-  `, [organizationId])
-  if (!organization) return null
-  // Supported sites can carry dishes, experiences, practice areas and consultations, and homes.
-  const verticalPresentation = resolveProductPresentation(organization.vertical)
-  if (!verticalPresentation) return null
-  const presentation = presentationForSurface(organization.vertical, routeKind)
-  if (presentation.locationCollectionSegment !== routeKind) return null
-  if (!isCurrencyCode(organization.default_currency)) throw new Error(`Unsupported organization currency: ${organization.default_currency}`)
-  return { organization, presentation, currency: organization.default_currency }
-}
-
 type CollectionTarget = { slug: string } | { id: string }
+
+/** The offerings a public catalog lists: a site's or one location's of one kind, or a page's own offering with those that share a collection with it. */
+export function preparePublicProductCollection(organizationId: string, routeKind: ProductSurface, options: { previewAuthorized?: boolean; locationSlug?: string | null; target?: CollectionTarget } = {}) {
+  const { previewAuthorized = false, locationSlug, target } = options
+  const kind = routeKind === 'experiences' ? 'experience' : routeKind === 'menu' ? 'dish' : routeKind === 'stays' ? 'stay' : undefined
+  const targetId = target && ('id' in target ? target.id : target.slug)
+  const targetSql = `SELECT id FROM products WHERE organization_id = ? AND ${target && 'id' in target ? 'id' : 'slug'} = ?`
+  // Guests only see published, ready offerings. A signed site preview reads
+  // the same saved catalog before publication and booking setup are complete.
+  const catalog = preparePublicProducts({
+    organizationId, kind, publishedOnly: !previewAuthorized,
+    ...locationSlug ? { publishedAtLocation: !previewAuthorized, locationId: {
+      sql: "(SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND status = 'active')", params: [organizationId, locationSlug],
+    } } : {},
+    ...target ? { productIds: {
+      query: `${targetSql} UNION SELECT sibling.product_id FROM collection_products own
+        JOIN collection_products sibling ON sibling.organization_id = own.organization_id AND sibling.collection_id = own.collection_id
+        WHERE own.organization_id = ? AND own.product_id IN (${targetSql})`,
+      params: [organizationId, targetId, organizationId, organizationId, targetId],
+    } } : {},
+  })
+  const sections = prepareCollectionList({ organizationId, includeImages: !target })
+  return {
+    queries: [
+      // The site's signed preview authorization also lets the owner read saved
+      // Products before their site or offering is ready for guests.
+      { query: `SELECT id, name, vertical, theme_id, default_currency
+        FROM organization
+       WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)}
+         AND name IS NOT NULL AND trim(name) <> ''
+       LIMIT 1`, params: [organizationId] },
+      { query: `SELECT bl.id, bl.slug, bl.title, bl.timezone, bl.address, bl.phone, bl.maps_url, bl.latitude, bl.longitude, bl.pickup_enabled, ${publicLocationPrivacySql('bl')}
+        FROM business_locations bl
+       WHERE bl.organization_id = ? AND bl.status = 'active'
+         ${locationSlug ? 'AND bl.slug = ?' : ''}
+       ORDER BY bl.title, bl.id`, params: [organizationId, ...(locationSlug ? [locationSlug] : [])] },
+      ...sections.queries, ...catalog.queries,
+    ],
+    async read([organizations, locationRows, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, localizations?: readonly ExactPublicLocalization[]): Promise<PublicProductCollection | null> {
+      const organization = organizations!.results[0] as PublicProductOrganizationRow | undefined
+      // Supported sites can carry dishes, experiences, practice areas and consultations, and homes.
+      if (!organization || !resolveProductPresentation(organization.vertical)) return null
+      const presentation = presentationForSurface(organization.vertical, routeKind)
+      if (presentation.locationCollectionSegment !== routeKind) return null
+      if (!isCurrencyCode(organization.default_currency)) throw new Error(`Unsupported organization currency: ${organization.default_currency}`)
+      const locations = publicProductLocations(locationRows!.results as unknown as PublicProductLocationRow[], localizations)
+      if (locationSlug && locations.length !== 1) return null
+      const allCollections = sections.read(rows.slice(0, sections.queries.length))
+      const { products: saved, ready } = await catalog.read(rows.slice(sections.queries.length), db, env)
+      // Hydrated products already include their location publication flags. Reuse
+      // that one catalog rather than hydrating and checking it again per branch.
+      const perLocation = locationSlug || previewAuthorized ? [ready] : locations.map(location =>
+        ready.filter(product => product.locations.some(entry => entry.location_id === location.id && entry.published)))
+      // Offered with no place: held online, booked elsewhere, or a membership joined from anywhere.
+      const onlineProducts = locationSlug ? [] : ready.filter(product => Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length))
+      // A published page shows its own offering whether or not it can be booked yet; booking appears only where it is offered.
+      const pageProduct = target && 'id' in target ? saved.filter(product => product.id === target.id) : []
+      const seen = new Set<string>()
+      const bookable = new Set(ready.map(product => product.id))
+      // Collections and detail routes use the same explicit product kind.
+      const products = [...perLocation.flat(), ...onlineProducts, ...pageProduct].filter((product) => {
+        if (seen.has(product.id)) return false
+        seen.add(product.id)
+        return productSurfaceOf(organization.vertical, product) === routeKind
+      // A page's own offering that is not ready to book is shown without its booking; the page's own buttons stand in.
+      }).map(publicProduct).map(product => bookable.has(product.id) ? product : { ...product, booking: null })
+      const collections = [
+        ...allCollections.filter(collection => collection.location_id === null),
+        ...locations.flatMap(location => allCollections.filter(collection => collection.location_id === location.id)),
+      ]
+      return { organization, presentation, currency: organization.default_currency, locations, products, collections }
+    },
+  }
+}
 
 async function loadPublicProductCollection(
   db: DbClient,
   organizationId: string,
   routeKind: ProductSurface,
   previewAuthorized: boolean,
-  locationSlug?: string | null,
-  env?: CloudflareEnv,
+  locationSlug: string | null | undefined,
+  env: CloudflareEnv,
   localizations?: readonly ExactPublicLocalization[],
   target?: CollectionTarget,
 ): Promise<PublicProductCollection | null> {
-  const [resolved, locations, scopedProducts] = await Promise.all([
-    loadProductOrganization(db, organizationId, routeKind, previewAuthorized),
-    queryAll<PublicProductLocationRow>(db, `
-      SELECT bl.id, bl.slug, bl.title, bl.timezone, bl.address, bl.phone, bl.maps_url, bl.latitude, bl.longitude, bl.pickup_enabled, ${publicLocationPrivacySql('bl')}
-        FROM business_locations bl
-       WHERE bl.organization_id = ? AND bl.status = 'active'
-         ${locationSlug ? 'AND bl.slug = ?' : ''}
-       ORDER BY bl.title, bl.id
-    `, [organizationId, ...(locationSlug ? [locationSlug] : [])]).then(rows => publicProductLocations(rows, localizations)),
-    target ? queryAll<{ id: string }>(db, `
-      WITH selected AS (SELECT id FROM products WHERE organization_id = ? AND ${'id' in target ? 'id' : 'slug'} = ?)
-      SELECT id FROM selected UNION
-      SELECT sibling.product_id FROM collection_products own
-      JOIN collection_products sibling ON sibling.organization_id = own.organization_id AND sibling.collection_id = own.collection_id
-      WHERE own.organization_id = ? AND own.product_id IN (SELECT id FROM selected)
-    `, [organizationId, 'id' in target ? target.id : target.slug, organizationId]) : undefined,
-  ])
-  if (!resolved || (locationSlug && locations.length !== 1) || scopedProducts?.length === 0) return null
-  const productIds = scopedProducts?.map(row => row.id)
-  const kind = routeKind === 'experiences' ? 'experience' : routeKind === 'menu' ? 'dish' : routeKind === 'stays' ? 'stay' : undefined
-  let setup: ReturnType<typeof readStripeCheckoutSetup> | undefined
-  const paymentSetup = () => {
-    if (!env) throw new Error('The organization environment is required to assess paid booking readiness')
-    return setup ??= readStripeCheckoutSetup(db, organizationId, env)
-  }
-  // Guests only see published, ready offerings. A signed site preview reads
-  // the same saved catalog before publication and booking setup are complete.
-  const [catalogProducts, allCollections, pageProduct] = await Promise.all([
-    locationSlug
-      ? listLocationProducts(db, { organizationId, locationId: locations[0]!.id, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup })
-      : listOrganizationProducts(db, { organizationId, kind, productIds, publishedOnly: !previewAuthorized, env, paymentSetup }),
-    listCollections(db, { organizationId }),
-    // A published page shows its own offering whether or not it can be booked yet; booking appears only where it is offered.
-    target && 'id' in target ? listOrganizationProducts(db, { organizationId, kind, productIds: [target.id], publishedOnly: !previewAuthorized, ready: false }) : [],
-  ])
-  // Hydrated products already include their location publication flags. Reuse
-  // that one catalog rather than hydrating and checking it again per branch.
-  const perLocation = locationSlug || previewAuthorized ? [catalogProducts] : locations.map(location =>
-    catalogProducts.filter(product => product.locations.some(entry => entry.location_id === location.id && entry.published)))
-  // Offered with no place: held online, booked elsewhere, or a membership joined from anywhere.
-  const onlineProducts = locationSlug ? [] : catalogProducts.filter(product => Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length))
-  const seen = new Set<string>()
-  const ready = new Set(catalogProducts.map(product => product.id))
-  // Collections and detail routes use the same explicit product kind.
-  const products = (await hydrateProductMedia(db, organizationId, [...perLocation.flat(), ...onlineProducts, ...pageProduct].filter((product) => {
-    if (seen.has(product.id)) return false
-    seen.add(product.id)
-    return productSurfaceOf(resolved.organization.vertical, product) === routeKind
-  // A page's own offering that is not ready to book is shown without its booking; the page's own buttons stand in.
-  }))).map(publicProduct).map(product => ready.has(product.id) ? product : { ...product, booking: null })
-  const collections = [
-    ...allCollections.filter(collection => collection.location_id === null),
-    ...locations.flatMap(location => allCollections.filter(collection => collection.location_id === location.id)),
-  ]
-  return { ...resolved, locations, products, collections }
+  const plan = preparePublicProductCollection(organizationId, routeKind, { previewAuthorized, locationSlug, target })
+  return plan.read(await executeBatch(db, plan.queries, { operation: 'Read a public product collection' }), db, env, localizations)
 }
 
 export async function loadPublicProductDetail(
@@ -257,17 +260,13 @@ export async function loadPublicProductDetail(
   const source = await getSourceLocale(db, organizationId)
   const language = locale ?? source
   const localizations = language === source ? undefined : await loadExactPublicLocalizations(env, db, organizationId, language)
-  // A location's page in another language is its translation, at the same slug.
-  if (localizations) {
-    const location = await queryFirst<{ id: string }>(db, "SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND status = 'active'", [organizationId, locationSlug])
-    if (!location || !localizations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) return null
-  }
-  const sourceLocation = { slug: locationSlug }
-  const collection = await loadPublicProductCollection(db, organizationId, routeKind, previewAuthorized, sourceLocation.slug, env, localizations, { slug: productSlug })
+  const collection = await loadPublicProductCollection(db, organizationId, routeKind, previewAuthorized, locationSlug, env, localizations, { slug: productSlug })
   const location = collection?.locations[0]
+  // A location's page in another language is its translation, at the same slug.
+  if (location && localizations && !localizations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) return null
   const found = collection?.products.find(product => product.slug === productSlug)
   if (!collection || !location || !found || !found.locations.some(entry => entry.location_id === location.id && (previewAuthorized || entry.published))) return null
-  const detail = await projectPublicOffering(env, db, collection, found, sourceLocation.slug, previewAuthorized, localizations, location.id)
+  const detail = await projectPublicOffering(env, db, collection, found, locationSlug, previewAuthorized, localizations, location.id)
   return detail ? { ...detail, location } : null
 }
 
@@ -293,6 +292,9 @@ export async function loadPublicSiteProductDetail(
   return projectPublicOffering(env, db, collection, found, '', previewAuthorized, localizations, requestedScope)
 }
 
+export const productKindQuery = (organizationId: string, productId: string) =>
+  ({ query: 'SELECT kind FROM products WHERE organization_id = ? AND id = ?', params: [organizationId, productId] })
+
 /** An authored page binds its offer by product ID, independent of the theme. */
 export async function loadPublicPageProductDetail(
   env: CloudflareEnv,
@@ -313,7 +315,8 @@ export async function loadPublicPageProductDetail(
   if (!page?.product_id) return null
   // Only the kind selects the public surface; the canonical catalog below
   // hydrates and checks the offering once, including its publication/readiness.
-  const product = await queryFirst<{ kind: string }>(db, 'SELECT kind FROM products WHERE organization_id = ? AND id = ?', [organizationId, page.product_id])
+  const kind = productKindQuery(organizationId, page.product_id)
+  const product = await queryFirst<{ kind: string }>(db, kind.query, kind.params)
   if (!product) throw new HTTPError({ statusCode: 404, statusMessage: 'Product not found' })
   const localizations = locale === sourceLocale ? undefined : await loadExactPublicLocalizations(env, db, organizationId, locale)
   const surface = productSurfaceOf(null, { kind: assertProductKind(product.kind) })
@@ -391,6 +394,9 @@ export async function publicProductDetailPayload(db: DbClient, env: CloudflareEn
   }
 }
 
+export const publicVerticalQuery = (organizationId: string, previewAuthorized = false) =>
+  ({ query: `SELECT vertical FROM organization WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)} LIMIT 1`, params: [organizationId] })
+
 export async function loadPublicProductApiCollection(
   env: CloudflareEnv,
   db: DbClient,
@@ -399,7 +405,8 @@ export async function loadPublicProductApiCollection(
   locationSlug?: string | null,
   locale?: string,
 ): Promise<PublicProductCollection | null> {
-  const organization = await queryFirst<{ vertical: string }>(db, `SELECT vertical FROM organization WHERE id = ? AND ${publicTenantVisibilitySql('organization', previewAuthorized)} LIMIT 1`, [organizationId])
+  const vertical = publicVerticalQuery(organizationId, previewAuthorized)
+  const organization = await queryFirst<{ vertical: string }>(db, vertical.query, vertical.params)
   const presentation = organization ? resolveProductPresentation(organization.vertical) : null
   if (!presentation) return null
   const localizations = !locale || locale === await getSourceLocale(db, organizationId) ? undefined : await loadExactPublicLocalizations(env, db, organizationId, locale)
@@ -455,6 +462,26 @@ export async function loadPublicProductSessions(
   return (await readPublicBookingSessions(db, detail.organization.id, detail.product, env, { location_id: locationId ?? 'online' })).sessions.filter(session => !session.is_full)
 }
 
+/** What a product's page reads of its reviews: the ones naming it, and its places' Google reviews, by location. */
+export function preparePublicProductReviews(organizationId: string, productId: string) {
+  const scope = `organization_id = ? AND (product_id = ? OR (product_id IS NULL AND source = 'google_places'
+      AND (location_id IS NULL OR location_id IN (SELECT location_id FROM product_locations WHERE organization_id = ? AND product_id = ?))))
+    AND author_name IS NOT NULL AND trim(author_name) <> ''`
+  const columns = `id, author_name, rating, title, content, source, original_reference, google_review_metadata,
+    original_review_date, created_at, location_id, product_id`
+  const newest = 'COALESCE(original_review_date, created_at) DESC, id DESC'
+  const parts = combineReadRows([{ query: `
+    SELECT ${columns}
+    FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY location_id, product_id ORDER BY ${newest}) AS review_rank FROM product_reviews)
+    WHERE review_rank <= ${PRODUCT_PAGE_REVIEWS}
+    ORDER BY ${newest}
+  ` }, { query: `SELECT location_id, product_id, rating, COUNT(*) AS count FROM product_reviews GROUP BY location_id, product_id, rating` }])
+  return { ...parts, query: withCte('product_reviews', {
+    query: `SELECT ${columns} FROM reviews WHERE status = 'approved' AND ${scope}`,
+    params: [organizationId, productId, organizationId, productId],
+  }, parts.query, true) }
+}
+
 /**
  * Approved reviews of this product at the location the page is for: the ones
  * written about the product (a booking review names its product), and the
@@ -467,24 +494,19 @@ export async function loadPublicProductReviews(
   db: DbClient,
   detail: PublicProductDetail,
 ): Promise<{ reviews: PublicProductReview[]; aggregate: PublicReviewAggregate | null }> {
+  const plan = preparePublicProductReviews(detail.organization.id, detail.product.id)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read public product reviews' })
+  const [rows, ratings] = plan.read(result!)
+  const locationId = detail.location?.id ?? null
   // A home's own page may have no selected visit location. Its reviews still name the home.
   const homePage = detail.product.kind === 'stay' && detail.location === null
-  const scope = `organization_id = ? AND ${homePage ? 'product_id = ?' : `location_id IS ?
-       AND (product_id = ? OR (? != 'item' AND product_id IS NULL AND source = 'google_places'))`}
-       AND author_name IS NOT NULL AND trim(author_name) <> ''`
-  const params = [detail.organization.id, ...(homePage ? [detail.product.id] : [detail.location?.id ?? null, detail.product.id, detail.product.kind])]
-  const [rows, ratings] = await executeBatch(db, [{ query: `
-    SELECT id, author_name, rating, title, content, source, original_reference, google_review_metadata,
-           original_review_date, created_at
-     FROM reviews
-     WHERE status = 'approved' AND ${scope}
-     ORDER BY COALESCE(original_review_date, created_at) DESC, id DESC
-     LIMIT 50
-  `, params }, publicReviewAggregateQuery(scope, params)], { operation: 'Read public product reviews' })
+  const shown = (row: { location_id: string | null; product_id: string | null }) => homePage ? row.product_id !== null
+    : row.location_id === locationId && (row.product_id !== null || detail.product.kind !== 'item')
   const protectedLocation = detail.organization.vertical === 'lodging' || (detail.location !== null && detail.location.stay_map_sharing !== null)
   return {
-    reviews: (rows!.results as Array<Omit<PublicProductReview, 'google_review_metadata'> & { google_review_metadata: string | null }>)
-      .map(row => projectPublicLocationReview(row, protectedLocation)),
-    aggregate: readPublicReviewAggregate(ratings!.results as Record<string, unknown>[]),
+    reviews: (rows!.results as Array<Omit<PublicProductReview, 'google_review_metadata'> & { google_review_metadata: string | null; location_id: string | null; product_id: string | null }>)
+      .filter(shown).slice(0, PRODUCT_PAGE_REVIEWS)
+      .map(({ location_id: _location, product_id: _product, ...row }) => projectPublicLocationReview(row, protectedLocation)),
+    aggregate: readPublicReviewAggregate((ratings!.results as Array<{ location_id: string | null; product_id: string | null }>).filter(shown)),
   }
 }

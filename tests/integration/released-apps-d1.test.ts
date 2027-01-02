@@ -779,7 +779,7 @@ test('Swift Today: the rent card opens its payment setup, guest email and money 
     return response.json()
   }
   // The rent card asks a business that takes no payments to set them up, and one that does for the guest's email, then to request the money.
-  const payments = await open(await card(`${base}/billing/payments?from=today`))
+  const payments = await open(await card(`${base}/billing/payments?${new URLSearchParams({ from: 'today', back: base })}`))
   assert.equal(payments.redirect_to, undefined)
   assert.equal(payments.pinned_action?.to, `${base}/billing/upgrade?service=payments&from=today`)
   env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = 'pk_test_released_apps'
@@ -788,8 +788,11 @@ test('Swift Today: the rent card opens its payment setup, guest email and money 
   const guest = await open(await card(`${base}/bookings/${stay.id}/guest?${new URLSearchParams({ back: base })}`))
   assert.ok(guest.fields.some((field: { key: string }) => field.key === 'guest_email'))
   await updateStay(db, env, manager, stay.id, { version: lease.version, guest_email: 'dylan@proof.example' }, 'en')
-  const request = await card(`${base}/bookings/${stay.id}/payment?rent_action=request`)
-  assert.equal(new URL(request, 'https://proof.example').searchParams.get('rent_action'), 'request')
+  const paymentPath = `${base}/bookings/${stay.id}/payment`
+  const request = await card(`${paymentPath}?${new URLSearchParams({ rent_action: 'request', back: base })}`)
+  const requestDocument = await open(request)
+  assert.equal(requestDocument.back_to, base)
+  assert.equal(requestDocument.commit.return_to, `${paymentPath}?${new URLSearchParams({ rent_action: 'history', back: base })}`)
   // The amount is refused above what is owed; owing less than the minimum charge, it is refused with the minimum, since no amount can be sent.
   const amount = async () => (await open(request)).fields.find((field: { key: string }) => field.key === 'amount_minor') as { max: number; invalid_label: string }
   const owed = await amount()

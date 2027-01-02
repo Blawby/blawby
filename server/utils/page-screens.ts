@@ -77,10 +77,10 @@ function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): Memb
       groups: [{ id: 'tasks', label: '', empty_label: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }], back_to: base }
     // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: the page's own photo, its title on up to two
     // lines, whether visitors see it, and how many sections it has and when it was last edited.
-    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
+    return { title: t('pages'), presentation: dashboardPresentation, fields: [], rows: [],
       ...tasks.length ? { intro: { rows: [{ id: 'page-tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }), summary: tasks.slice(0, 2).map(task => task.label).join(' · '),
         status: 'warning' as const, to: `${base}/tasks` }] } } : {},
-      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp', empty_detail: t('create_your_first_page_to_start_customizing_your_storefront'),
+      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
       empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
@@ -174,6 +174,15 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
   return url.toString()
 }
 
+/** Words typed into a page are saved or given up before the reader is taken from them, as an article's are: a preview draws only what is saved. */
+function saveStatus(t: (key: string) => string, editor: Editor): NonNullable<CatalogScreenDocument['save_status']> {
+  return { saving: t('saving'), failed: t('save_failed'), conflict: t('page_someone_else_changed'), unsaved: t('unsaved_changes'), saved: t('saved'),
+    changed: t('save_failed'), refused: t('save_failed'), conflict_detail: t('article_keep_or_load'), keep: t('keep_my_version'), load: t('load_the_latest'),
+    leave_title: t('article_save_before_leaving'), leave_detail: t('page_has_unsaved_changes'), discard: t('discard'),
+    // While the site is published a saved page is what visitors see.
+    ...editor.organization.status === 'active' ? { leave_save: t('save_and_publish') } : {} }
+}
+
 /** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
 function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary' | 'photo'): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -201,16 +210,17 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     const media = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
     return { title: t('photo'), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
       fields: [{ key: 'asset_id', label: t('photo'), kind: 'upload', value: editor.cover?.asset_id ?? '', display_url: editor.cover?.public_url ?? null,
-        optional: true, empty_as_null: true, upload: { ...upload(organization.id, locale), replace_label: t('change_photo') } }],
+        optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' },
+        upload: { ...upload(organization.id, locale), replace_label: t('change_photo') } }],
       save_label: t('save'), allow_unchanged: false,
       commit: { kind: 'submit_request', path: `${media}/placements`, method: 'PUT',
-        base: { placement: { owner_type: 'content_document', owner_id: page.id, slot: 'cover' } }, return_to: pageRoute } }
+        base: { placement: { owner_type: 'content_document', owner_id: page.id, slot: 'cover' }, asset_ids: [] }, return_to: pageRoute } }
   }
   if (field) return {
     title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
     fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {}, max_length: field === 'title' ? 200 : undefined },
       ...field === 'title' && page.id === page.page_id && page.path !== '/' && page.page_type !== 'system' ? [{ ...pathField, value: page.path }] : []],
-    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
   }
   const registry = tenantPageBlockRegistry(locale)
@@ -237,7 +247,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
       ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus', to: `${sectionBase}/new` }] : []],
     fields: [],
     groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections'), empty_label: t('no_sections_yet') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
-    rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
+    rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [],
       ...(['title', 'summary'] as const).map(id => ({ id, label: t(id), summary: page[id] || t('nothing_written_yet'), to: `${pageRoute}/${id}`,
         group: 'metadata', summary_lines: 2 })),
@@ -331,15 +341,16 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   }
   const preview = creating ? null : previewOf(editor, page)
   return { title: definition.label, presentation: dashboardPresentation, back_to: base, fields,
-    ...block.type === 'divider' ? { lead: t('this_section_draws_a_line_between_the_sections_around_it_reorder_or') } : {},
+    ...creating && block.type === 'divider' ? { lead: t('this_section_draws_a_line_between_the_sections_around_it_reorder_or') } : {},
     ...creating ? {} : { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) },
     groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'view', label: '' }, { id: 'order', label: '' }],
     rows: [...recordRows, ...move(-1), ...move(1),
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: `${recordBase}?editMode=preview&previewViewport=desktop` }] : [],
       ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: base,
         confirm: { title: t('remove'), detail: tenantPageBlockLabel(block.type, locale), confirm_label: t('remove'), cancel_label: t('cancel') },
-        requests: [patch(blocks.filter(candidate => candidate.id !== block.id))] } }]],
-    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true,
+        requests: [patch(blocks.filter(candidate => candidate.id !== block.id).map(candidate =>
+          candidate.parent_block_id === block.id ? { ...candidate, parent_block_id: block.parent_block_id ?? null } : candidate))] } }]],
+    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: body(sent),
       ...insert ? { section_insert: { index, revision: page.document.updated_at, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, failed: t('block_not_placed') } } : {}, ...creating ? { return_to: `${base}/sections/${encodeURIComponent(block.id)}` } : {} } }
 }
@@ -382,6 +393,6 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],
-    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true,
+    save_label: creating ? t('add') : t('save'), creates_record: creating, allow_unchanged: creating, require_valid_save: true, save_status: saveStatus(t, editor),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: pageBody(page, blocks.map((block, position) => position === index ? sent : block)), return_to: section } }
 }

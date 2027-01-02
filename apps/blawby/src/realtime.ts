@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { uuid } from 'expo'
 import { Platform } from 'react-native'
-import { changeDocuments } from '@blawby/dashboard/host'
+import { changeDocuments, type DashboardHost } from '@blawby/dashboard/host'
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../shared/dashboard-invalidations'
 import { CONVERSATION_LEVEL_ID } from '../../../shared/dashboard-route'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
@@ -369,8 +369,8 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
   })
   return {
     saved() { echoes = new Set(announced.splice(0)) },
-    /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. An inbox and its open conversation (`messages`) also read again on every message, read position and change of access. */
-    subscribeRefresh(fn: (reason?: { home: string }) => void, messages = false) {
+    /** Reads a screen again when what it shows may have changed: the business did, the connection came back, or the reader did. A message list (`messages`) also reads again on every message, read position and change of access. */
+    subscribeRefresh(fn: Parameters<DashboardHost['subscribeRefresh']>[0], messages = false) {
       let listening = true
       const stop = realtime.subscribe((signal) => {
         // What happened while the connection was down was never announced.
@@ -378,18 +378,25 @@ export function createLive(realtime: Realtime, returned: (listener: () => void) 
         if (signal.kind !== 'event') return
         const event = signal.event
         if (!businessChanged(event) && !(messages && ('conversation_id' in event || event.type === 'access.changed'))) return
-        heard(event.event_id, () => { if (listening) fn(event.type === 'stay.changed' || event.type === 'nights.changed' ? { home: event.product_id } : undefined) })
+        heard(event.event_id, () => {
+          if (!listening) return
+          if (event.type === 'nights.changed' || event.type === 'stay.changed' && event.booking_id !== null) {
+            fn({ home: event.product_id })
+          } else if (event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') {
+            fn('message')
+          } else fn()
+        })
       })
       const stay = returned(() => fn())
       return () => { listening = false; stop(); stay() }
     },
-    // The thread already handles reconnects through subscribeRefresh.
+    // The thread hears reconnects and the messages that also changed the business through subscribeRefresh: each event reads it once.
     subscribeConversation(conversationId: string, fn: () => void) {
       return realtime.subscribe((signal) => {
         if (signal.kind !== 'event') return
         const event = signal.event
         if (event.type === 'access.changed') fn()
-        else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId) heard(event.event_id, fn)
+        else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !businessChanged(event) && event.conversation_id === conversationId) heard(event.event_id, fn)
       })
     },
     /** Keeps the connection in the workspace on screen. The conversation the reader has just left closes for its list. */

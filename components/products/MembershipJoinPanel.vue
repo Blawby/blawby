@@ -36,14 +36,14 @@ import { isRecord, publicApiMutation } from '~/utils/api-clients'
 import { getErrorMessage } from '~/utils/errors'
 
 const props = defineProps<{ product: PublicProduct; locationId: string | null; currency: string }>()
-const { t } = useI18n()
+const { locale, t } = useI18n()
 
 const sellable = computed(() => props.product.variants.filter(variant => variant.active))
 const variantId = ref(sellable.value[0]?.id ?? null)
 const variant = computed(() => sellable.value.find(entry => entry.id === variantId.value) ?? null)
 const terms = computed(() => {
   const offer = variant.value ? membershipPrice(variant.value.prices, { currency: props.currency as Parameters<typeof membershipPrice>[1]['currency'], location_id: props.locationId }) : null
-  return formatProductMoney(offer)
+  return formatProductMoney(offer, locale.value)
 })
 const guest = reactive({ name: '', email: '', phone: '' })
 const ready = computed(() => Boolean(terms.value && guest.name.trim() && isEmailAddress(guest.email.trim())))

@@ -8,12 +8,11 @@ function sourceMatchesSql(proposal: string, owner: string): string {
   const recorded = ['recordKind', 'sessionId', 'recordId', 'status', 'partySize', 'startsAt', 'endsAt', 'timezone', 'locationId', 'productId', 'partySizeIsMinimum', 'guest.name', 'guest.email', 'guest.phone']
     .map(field => `json_extract(${proposal}.payload_json,'$.before.${field}')`).join(',')
   const guest = ['guest.name', 'guest.email', 'guest.phone'].map(field => `json_extract(${owner}.payload_json,'$.${field}')`).join(',')
-  return `(EXISTS (SELECT 1 FROM bookings b
-      WHERE b.id=${owner}.booking_id AND b.organization_id=${owner}.organization_id AND ${owner}.kind='booking' AND b.product_session_id IS NOT NULL
+  return `(b.id IS NOT NULL AND ${owner}.kind='booking' AND b.product_session_id IS NOT NULL
         AND CASE WHEN json_type(${proposal}.payload_json, '$.version') = 'integer'
           THEN b.version = json_extract(${proposal}.payload_json, '$.version')
           ELSE b.updated_at = json_extract(${proposal}.payload_json, '$.updated_at') END
-        AND json_array('booking',b.product_session_id,b.id,b.status,b.party_size,b.starts_at,b.ends_at,b.timezone,b.location_id,b.product_id,b.party_size_is_minimum,${guest})=json_array(${recorded})))`
+        AND json_array('booking',b.product_session_id,b.id,b.status,b.party_size,b.starts_at,b.ends_at,b.timezone,b.location_id,b.product_id,b.party_size_is_minimum,${guest})=json_array(${recorded})) IS TRUE`
 }
 
 /**
@@ -21,29 +20,32 @@ function sourceMatchesSql(proposal: string, owner: string): string {
  * staleness. A stay's change is its guest's request on their channel, which
  * answers and expires it there, so until answered it is pending.
  */
-function statusSql(proposal: string, owner: string, decision: string, now: string): string {
+function statusSql(proposal: string, owner: string, decision: string, now: string, latest = false): string {
   return `(CASE
     WHEN ${decision}.event_name='booking_change.accepted' THEN 'accepted'
     WHEN ${decision}.event_name='booking_change.declined' THEN 'declined'
     WHEN ${decision}.event_name='booking_change.withdrawn' THEN 'withdrawn'
     WHEN ${decision}.id IS NOT NULL THEN json('Invalid booking change decision')
-    WHEN EXISTS (SELECT 1 FROM bookings b WHERE b.id=${owner}.booking_id AND b.organization_id=${owner}.organization_id AND b.product_session_id IS NULL) THEN 'pending'
-    WHEN julianday(${proposal}.occurred_at)+7<=julianday(${now})
-      OR EXISTS (SELECT 1 FROM bookings b WHERE b.id=${owner}.booking_id AND b.organization_id=${owner}.organization_id AND b.ends_at<=${now}) THEN 'expired'
-    WHEN ${proposal}.id IS NOT (SELECT latest.id FROM messages latest WHERE latest.conversation_id=${owner}.id AND latest.event_name='booking_change.requested' ORDER BY latest.sequence DESC LIMIT 1)
-      OR NOT ${sourceMatchesSql(proposal, owner)} THEN 'stale'
+    WHEN b.id IS NOT NULL AND b.product_session_id IS NULL THEN 'pending'
+    WHEN julianday(${proposal}.occurred_at)+7<=julianday(${now}) OR b.ends_at<=${now} THEN 'expired'
+    WHEN ${latest ? '' : `${proposal}.id IS NOT (SELECT latest.id FROM messages latest WHERE latest.conversation_id=${owner}.id AND latest.event_name='booking_change.requested' ORDER BY latest.sequence DESC LIMIT 1) OR `}
+      NOT ${sourceMatchesSql(proposal, owner)} THEN 'stale'
     ELSE 'pending' END)`
 }
 
+const CHANGE_JOINS = `JOIN conversations owner ON owner.id=proposal.conversation_id
+  LEFT JOIN bookings b ON b.id=owner.booking_id AND b.organization_id=owner.organization_id
+  LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id`
+
 /**
- * A conversation's latest change proposal, with `columns` of `proposal` and its conversation `owner`, and its state as `change_status`.
- * `conversation` is SQL for the conversation's id; the app-clock instant is bound, so the statement's text is the same on every read.
+ * A conversation's latest change proposal, with `columns` of `proposal` and its conversation `owner`, and its state at `now` as `change_status`.
+ * `conversation` is SQL for the conversation's id; the app-clock instant is bound, so the statement's text is the
+ * same on every read.
  */
-export function latestBookingChangeQuery(conversation: string, columns: string, now = new Date().toISOString()): BatchQuery {
-  return { query: `SELECT ${columns}, ${statusSql('proposal', 'owner', 'decision', '?')} AS change_status
-    FROM messages proposal JOIN conversations owner ON owner.id=proposal.conversation_id
-    LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id
-    WHERE proposal.conversation_id=${conversation} AND proposal.event_name='booking_change.requested' ORDER BY proposal.sequence DESC LIMIT 1`, params: [new Date(now).toISOString(), new Date(now).toISOString()] }
+export function latestBookingChangeQuery(conversation: string, columns: string, now: string): BatchQuery {
+  return { query: `SELECT ${columns}, ${statusSql('proposal', 'owner', 'decision', '?', true)} AS change_status
+    FROM messages proposal ${CHANGE_JOINS}
+    WHERE proposal.conversation_id=${conversation} AND proposal.event_name='booking_change.requested' ORDER BY proposal.sequence DESC LIMIT 1`, params: [now, now] }
 }
 
 /** One app-clock instant is shared by all expressions in a read. The ISO value is generated here. */
@@ -58,8 +60,7 @@ export async function bookingChangeStates(db: DbClient, proposalIds: string[], n
   const states = new Map<string, BookingChangeState>()
   if (!proposalIds.length) return states
   const rows = await queryAll<{ id: string; status: BookingChangeStatus; decision_id: string | null }>(db, `SELECT proposal.id,decision.id decision_id,${statusSql('proposal', 'owner', 'decision', clockSql(now))} status
-    FROM messages proposal JOIN conversations owner ON owner.id=proposal.conversation_id
-    LEFT JOIN messages decision ON decision.conversation_id=proposal.conversation_id AND decision.dedupe_key='booking-change-decision:'||proposal.id
+    FROM messages proposal ${CHANGE_JOINS}
     WHERE proposal.event_name='booking_change.requested' AND proposal.id IN (SELECT value FROM json_each(?))`, [JSON.stringify(proposalIds)])
   for (const row of rows) states.set(row.id, { status: row.status, decisionId: row.decision_id, ...(['stale', 'expired'].includes(row.status) ? { message: messages[row.status as 'stale' | 'expired'] } : {}) })
   return states

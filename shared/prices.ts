@@ -299,18 +299,17 @@ export function changeNightPrice(priceMinor: number, percent: number): number {
 // One formatter per locale, currency and precision: building one loads ICU's locale data on every amount otherwise. The locale is the caller's spelling, so at most 500 are kept.
 const amountFormats = new Map<string, Intl.NumberFormat>()
 
-export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', precision?: number | 'compact' | 'spoken' | 'omit_whole_fraction'): string {
+export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', precision?: number | 'spoken' | 'omit_whole_fraction'): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)
   const fractionDigits = typeof precision === 'number' ? precision : precision === 'omit_whole_fraction' && unitAmount % (10 ** digits) === 0 ? 0 : digits
-  const currencyDisplay = precision === 'compact' || precision === 'omit_whole_fraction' ? 'narrowSymbol' : precision === 'spoken' ? 'name' : 'symbol'
-  const minimumFractionDigits = precision === 'compact' ? 0 : fractionDigits
-  const key = `${locale} ${currency} ${currencyDisplay} ${minimumFractionDigits} ${fractionDigits}`
+  const currencyDisplay = precision === 'omit_whole_fraction' ? 'narrowSymbol' : precision === 'spoken' ? 'name' : 'symbol'
+  const key = `${locale} ${currency} ${currencyDisplay} ${fractionDigits}`
   let format = amountFormats.get(key)
   if (!format) {
     if (amountFormats.size >= 500) amountFormats.clear()
     amountFormats.set(key, format = new Intl.NumberFormat(locale, {
-      style: 'currency', currency, currencyDisplay, minimumFractionDigits, maximumFractionDigits: fractionDigits,
+      style: 'currency', currency, currencyDisplay, minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
     }))
   }
   return format.format(unitAmount / (10 ** digits))

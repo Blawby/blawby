@@ -1,15 +1,15 @@
-import React, { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Figure, Text, TextInput } from './Typography'
 import { Modal } from './Dialog'
-import { useAnchor } from './KeyboardSpace'
+import { useAnchor, useCaretFollow } from './KeyboardSpace'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Plus, Search, X } from './Glyphs'
 import { Picture } from './Picture'
 import { Minus } from './ScreenGlyphs'
 import { menuWidth } from './MenuPopover'
-import { chipStyle } from './Chips'
+import { filterChipStyle } from '../../../shared/dashboard-layout-presentation'
 import { SheetHeader } from './SheetHeader'
 import { CloseLabel, useLink } from './catalog/link'
 
@@ -64,7 +64,6 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
   const web = Platform.OS === 'web'
   // A unit's frame is drawn around the input and the unit, so the input itself has no edge.
   const framed = Boolean(prefix || suffix)
-  const borderHeight = framed ? 0 : variant === 'plain' ? focused || problem ? 2 : 0 : 2 * fieldFrame(ink).borderWidth
   const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   // Android lays a placeholder out on the font's own line, 24 for Poppins at 16, whatever the line height, so a single line is that high there: a lower one cuts it.
@@ -73,8 +72,12 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
     borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
     ...(web && { boxShadow: 'none', outlineStyle: 'solid' as const, outlineWidth: 0 }),
   }
+  // A caller can remove the focused underline. Adding a border the field doesn't draw grows it on every iOS layout.
+  const box: TextStyle | null | undefined = grow ? StyleSheet.flatten([framed ? { borderWidth: 0 } : fieldFrame(ink), !framed && plain, style]) : undefined
+  const borderHeight = (box?.borderTopWidth ?? box?.borderWidth ?? 0) + (box?.borderBottomWidth ?? box?.borderWidth ?? 0)
   const minimum = rows * 20 + 24
-  // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted.
+  // A box of several lines is as tall as its text, so all of it is read without an inner scroll, and shrinks again as text is deleted. iOS and
+  // Android measure it from its text as they lay it out.
   // The browser's text area is measured itself before it is painted: let its height go, read the height its text needs, and keep that.
   const area = useRef<HTMLTextAreaElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -89,18 +92,27 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
     node.style.height = `${node.scrollHeight + borderHeight}px`
     for (const [scroller, top] of kept) scroller.scrollTop = top
   }, [grow, web, props.value, width, borderHeight])
-  // iOS and Android report the content size with its padding (RCTUITextView's contentSize includes textContainerInset; Android's watcher adds the
-  // compound padding). Android's padding holds the border as well (Fabric sets it from the layout's content insets); iOS's text view sits inside it.
-  const [contentHeight, setContentHeight] = useState(0)
-  const nativeHeight = grow && !web && contentHeight ? { height: Math.max(Number(StyleSheet.flatten(style)?.minHeight ?? minimum), contentHeight + (Platform.OS === 'ios' ? borderHeight : 0)) } : null
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow ? false : props.scrollEnabled}
+  // In the apps the field's own scroll keeps a caret above the keyboard and the foot's bar: the text up to the caret, laid out unseen in the field's
+  // type and width, is as tall as the caret is low.
+  const follow = useCaretFollow()
+  const mirrored = grow && !web
+  const [caretEnd, setCaretEnd] = useState<number>()
+  const [caretBottom, setCaretBottom] = useState(0)
+  useEffect(() => {
+    const view = area.current as unknown as React.ComponentRef<typeof View> | null
+    if (mirrored && focused && caretBottom && view) follow?.({ view, caret: { top: caretBottom - 24, bottom: caretBottom } })
+  }, [mirrored, focused, caretBottom, caretEnd, follow])
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} {...grow && web && rows === 1 && { rows }} scrollEnabled={grow && Platform.OS !== 'ios' ? false : props.scrollEnabled}
     ref={node => { area.current = node as unknown as HTMLTextAreaElement | null }}
+    onSelectionChange={event => { if (mirrored) setCaretEnd(event.nativeEvent.selection.end); props.onSelectionChange?.(event) }}
     onLayout={event => { setWidth(event.nativeEvent.layout.width); onLayout?.(event) }}
-    onContentSizeChange={event => { if (grow && !web) setContentHeight(event.nativeEvent.contentSize.height); props.onContentSizeChange?.(event) }} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
-    onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); trackFocus?.(false); onBlur?.(event) }}
-    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style, nativeHeight]
-      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style, nativeHeight, formatted && { color: 'transparent' }]} />
-  return framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
+    placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+    onFocus={event => { setFocused(true); trackFocus?.(true); onFocus?.(event) }} onBlur={event => { setFocused(false); if (mirrored) follow?.(null); trackFocus?.(false); onBlur?.(event) }}
+    style={framed ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42, ...prefix && { paddingLeft: 0 } }, line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, web && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
+      : [inputStyle(ink), line, grow && { minHeight: minimum, textAlignVertical: 'top', overflow: 'hidden' }, ...frame, plain, style,
+        // Android reads a colour with no alpha as no colour and draws the value black under the figure, so the hidden value is one step above that.
+        formatted && { color: '#00000001' }]} />
+  const field = framed ? <View style={[{ flexDirection: 'row', alignItems: grow ? 'flex-start' : 'center', gap: 8, paddingRight: 12, ...prefix && { paddingLeft: 12 } }, fieldFrame(ink), ...frame]}>
     {prefix ? <Text aria-hidden style={{ color: props.editable === false ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20 }}>{prefix}</Text> : null}
     {input}{suffix ? <Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20, ...grow && { paddingTop: 11 } }}>{suffix}</Text> : null}</View>
     : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
@@ -111,6 +123,13 @@ export function TextField({ ink, style, multiline, rows = 3, problem, prefix, su
         {props.editable === false ? null : display.mark}
       </View> : null}
     </View> : input
+  if (!mirrored) return field
+  const typed = StyleSheet.flatten([inputStyle(ink), style])
+  return <View>
+    <Text aria-hidden importantForAccessibility="no-hide-descendants" onLayout={event => setCaretBottom(event.nativeEvent.layout.height)}
+      style={[typed, { position: 'absolute', left: 0, right: 0, height: undefined, minHeight: 0, opacity: 0, pointerEvents: 'none' }]}>{String(props.value ?? '').slice(0, caretEnd) + '\u200b'}</Text>
+    {field}
+  </View>
 }
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
@@ -137,7 +156,8 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
   const atMinimum = known && min !== undefined && number <= min
   const step = (by: number) => {
     if (by < 0 && atMinimum && optional) { setValue(''); return }
-    let next = known ? number + by * stepSize : min ?? by * stepSize
+    // A blank count steps from nothing: one step each way, never to a bound.
+    let next = (known ? number : 0) + by * stepSize
     while (excluded?.includes(next)) next += by * stepSize
     setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next))))
   }
@@ -146,10 +166,12 @@ export function NumberStepper({ label, value, setValue, min, max, excluded, opti
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   // A figure stepper takes its container's width and its number gives way, so both circles stay whole on a phone.
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, ...(figure ? { alignSelf: 'stretch' as const, justifyContent: 'center' as const, maxWidth: '100%' as const } : {}) }}>
-    {button(-1, !known || atMinimum && !optional)}
+    {button(-1, known ? atMinimum && !optional : (min ?? 0) >= 0)}
     <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
       onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
-      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+      style={[{ width: figure ? display || placeholder ? 208 : 132 : placeholder && placeholder.length > 3 ? 128 : 64, flexShrink: figure ? 1 : 0, minWidth: figure ? 0 : undefined,
+        // A figure's field is one figure high whether blank or typed: iOS keeps the blank one's height as the type grows, cutting the figure.
+        minHeight: figure ? StyleSheet.flatten(figure)?.lineHeight : 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
         textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18, lineHeight: 26 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}
@@ -238,13 +260,13 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: frame ? 36 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)),
-        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { ...chipStyle(ink, false).box, borderWidth: 0, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+        ...frame && { borderWidth: 0, paddingHorizontal: 0 }, ...boxed && { ...boxFrame(boxed), paddingVertical: 9 }, ...pill && { ...filterChipStyle(ink, false).box, borderWidth: 0, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
       {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : chosen?.icon ? <Picture name={chosen.icon} required size={20} color={ink.text} /> : null}
       {boxed ? <View style={{ flex: 1, gap: 1 }}>
         {chosen ? <Text style={{ ...boxName, color: disabled ? ink.disabled : ink.secondary }}>{label}</Text> : null}
         <Text style={{ fontSize: 16, lineHeight: 20, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? label}{chosen || !required ? null : <Text style={{ color: ink.accent }}>&#8201;*</Text>}</Text>
       </View>
-        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && chipStyle(ink, false).label, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
+        : <Text numberOfLines={pill ? undefined : 1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, ...pill && filterChipStyle(ink, false).label, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>}
       <Picture name="i-lucide-chevron-down" required size={pill ? 16 : 20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={listWidth} ink={ink}>

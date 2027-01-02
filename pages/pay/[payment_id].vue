@@ -11,7 +11,11 @@
   <main class="platform-theme min-h-screen bg-white px-5 py-10 lg:py-14 text-default dark:bg-default [--site-action:var(--ui-primary)] [--site-on-action:var(--ui-bg)]">
     <div class="mx-auto max-w-5xl">
       <!-- Anything but the open form is the whole screen: loading, confirming, paid, stopped. -->
-      <CheckoutState v-if="screen" v-bind="screen" :business="organization?.name ?? null" />
+      <CheckoutState v-if="screen" id="checkout-screen" v-bind="screen" :business="organization?.name ?? null" />
+      <!-- Shown by the document itself when the page's own script does not load, as nothing else is running to say so. -->
+      <div v-if="!mounted" id="checkout-load-failed" hidden>
+        <CheckoutState state="not_completed" :business="organization?.name ?? null" :title="t('checkout_state.load_failed')" :action="{ label: t('checkout_state.try_again') }" />
+      </div>
       <!-- Hidden, not removed, while a state shows: Stripe's form keeps the method the buyer entered for Try again. -->
       <div v-show="!screen">
       <div class="mb-8 flex items-center gap-4 lg:-ml-14">
@@ -66,8 +70,8 @@
           <div v-else-if="handoff.starts_at && handoff.ends_at && handoff.timezone" class="flex items-start justify-between gap-4 border-t border-default pt-5" data-payment-time>
             <div>
               <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.date') }}</h3>
-              <p class="mt-1 text-sm text-default">{{ formatTimestamp(handoff.starts_at, locale, handoff.timezone, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) }}</p>
-              <p class="text-sm text-default">{{ formatTimestamp(handoff.starts_at, locale, handoff.timezone, { hour: 'numeric', minute: '2-digit' }) }} – {{ formatTimestamp(handoff.ends_at, locale, handoff.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) }}</p>
+              <p class="mt-1 text-sm text-default">{{ appointment?.date }}</p>
+              <p class="whitespace-pre-line text-sm text-default">{{ appointment?.time }}</p>
             </div>
             <UButton v-if="offeringPath" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
           </div>
@@ -110,6 +114,7 @@
             <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
             <div class="flex justify-between gap-4 font-semibold"><dt>{{ t('payment.booking_total') }}</dt><dd class="tabular-nums">{{ money(handoff.deposit.total_minor) }}</dd></div>
           </dl>
+          <DepositTerms v-if="handoff.deposit_minor && handoff.kind" :kind="handoff.kind as ProductKind" :amount="money(handoff.deposit_minor)" class="border-t border-default pt-5" />
           <!-- A long stay paid monthly: each later month on its date, and what the stay costs in all. -->
           <div v-if="laterPayments.length" class="border-t border-default pt-5 space-y-2" data-payment-schedule>
             <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.later_payments') }}</h3>
@@ -160,23 +165,37 @@
 <script setup lang="ts">
 import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
-import { loadStripe, type Stripe, type StripeElements, type StripePaymentElement } from '@stripe/stripe-js'
+import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
+import { stripeClient } from '~/utils/stripe-client'
+import { stripeCheckoutLinks } from '~/composables/usePayPagePreload'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
 import type { ProductKind } from '~/shared/product-details'
 import { paymentMoney } from '~/shared/payment-display'
-import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
+import { ROBOTS_DIRECTIVES } from '~/shared/robots-directive'
+import { formatCalendarDate, formatTimestampWithZone } from '~/utils/timezone'
+import { appointmentTime } from '~/utils/booking-receipt'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isRecord, normalizeApiError, publicApiMutation, publicApiRequest } from '~/utils/api-clients'
-import { usePaidBookingReceipt } from '~/composables/useBookingHandoff'
+import { readGuestTimezone, usePaidBookingReceipt } from '~/composables/useBookingHandoff'
 import { guestAccountUrl } from '~/shared/guest-account'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
 import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } from '~/server/domain/payments/intent'
 
-definePageMeta({ layout: 'standalone' })
+definePageMeta({ layout: 'standalone', public_site_chrome: false })
 useResponseHeader('cache-control').value = 'private, no-store'
-useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: 'noindex, nofollow' }] })
 const { t, locale, localePath } = useI18n()
+const loadFailureScript = `addEventListener('error',e=>{if(!(e.target instanceof HTMLScriptElement)||!e.target.src.startsWith(location.origin+'/_nuxt/'))return;
+const show=()=>{const failed=document.getElementById('checkout-load-failed');if(!failed)return;document.getElementById('checkout-screen').remove();failed.hidden=false;failed.querySelector('[data-checkout-action]').addEventListener('click',()=>location.reload())};
+document.readyState==='loading'?addEventListener('DOMContentLoaded',show):show()},true)`
+useHead({
+  title: () => t('payment.title'),
+  meta: [{ name: 'referrer', content: 'no-referrer' }, { name: 'robots', content: ROBOTS_DIRECTIVES.private }],
+  // On staging a load whose scripts all failed stayed on "Reviewing payment details" for good (1 January 2027).
+  script: import.meta.server ? [{ innerHTML: loadFailureScript }] : [],
+  link: stripeCheckoutLinks,
+})
 const route = useRoute()
 const { organization } = useTenantOrganization()
 const paidReceipt = usePaidBookingReceipt()
@@ -189,10 +208,13 @@ const receiptContext = useState<string | null>(`payment-return-document:${paymen
 // Otherwise the claim the checkout handed this browser is in the fragment: no server, log or referrer sees it.
 const claim = computed(() => typeof route.query.claim === 'string' ? route.query.claim : route.hash.slice(1))
 
+// Stripe's own frames load beside the handoff, which mounts the form on this same account.
+if (import.meta.client && claim.value && !returned && organization?.payments) void stripeClient(organization.payments)
+
 type Handoff = Awaited<ReturnType<typeof paymentHandoff>>
 type Review = Awaited<ReturnType<typeof reviewPayment>>
 type Confirmation = Awaited<ReturnType<typeof confirmPayment>>
-const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && Number.isSafeInteger(value.subtotal) && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && Array.isArray(value.payment_method_types) && value.payment_method_types.every(type => typeof type === 'string') && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
+const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && Number.isSafeInteger(value.subtotal) && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && typeof value.payment_method_configuration === 'string' && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
@@ -205,8 +227,6 @@ const isReturn = (value: unknown): value is PaymentReturn => isRecord(value) && 
 const { data: handoff, status, error, execute: loadHandoff } = await useAsyncData(`payment-handoff:${paymentId}`, () => publicApiRequest<Handoff>(`/api/public/payments/${encodeURIComponent(paymentId)}`, { query: { claim: claim.value }, validate: isHandoff }), { server: false, immediate: Boolean(claim.value) && !returned })
 // The fragment never reaches the server, so a missing claim is known only once mounted.
 const mounted = useMounted()
-const loadError = computed(() => !claim.value ? t('payment.unavailable') : error.value ? getErrorMessage(error.value, t('payment.unavailable')) : '')
-useSocialMetadata(() => ({ path: route.path, title: t('payment.title'), description: t('payment.title'), socialImage: null, discoverability: 'private' }))
 
 const mount = ref<HTMLElement | null>(null)
 const ready = ref(false)
@@ -225,7 +245,9 @@ const screen = computed<InstanceType<typeof CheckoutState>['$props'] | null>(() 
   if (status.value === 'pending' || (status.value === 'idle' && !(mounted.value && !claim.value)) || (completing.value && !confirmed.value)) {
     return { state: 'reviewing', live: true, title: t('checkout_state.reviewing'), help: t('checkout_state.keep_open') }
   }
-  if (loadError.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
+  // A link this site refuses says so; anything else is a load that failed, with the server's reason when it gave one.
+  if (error.value && ![400, 404].includes(error.value.statusCode ?? 0)) return { state: 'not_completed', title: t('checkout_state.load_failed'), help: error.value.statusCode === 409 ? getErrorMessage(error.value, '') : null, action: { label: t('checkout_state.try_again'), onClick: () => loadHandoff() } }
+  if (!claim.value || error.value) return { state: 'unavailable', title: t('payment.unavailable'), help: t('checkout_state.unavailable_help'), action: { label: t('checkout_state.back_to', { business: organization?.name ?? '' }), to: localePath('/'), quiet: true } }
   if (!value) return null
   const again = offeringPath.value ? { label: t('checkout_state.start_again'), to: offeringPath.value } : null
   if (confirmed.value) {
@@ -289,11 +311,15 @@ function confirmedPicture(kind: string | null) {
     default: return null
   }
 }
-// When a timed booking was made for, in its own clock.
-const bookedWhen = computed(() => {
+// A timed booking at a place is read on its clock; online, on the guest's own first. The handoff loads only in the browser.
+const guestTimezone = computed(() => handoff.value && !handoff.value.location_slug ? readGuestTimezone() : null)
+const appointment = computed(() => {
   const value = handoff.value
-  return value?.starts_at && value.timezone ? formatTimestamp(value.starts_at, locale.value, value.timezone, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  return value?.starts_at && value.ends_at && value.timezone
+    ? appointmentTime({ startsAt: value.starts_at, endsAt: value.ends_at, timezone: value.timezone, guestTimezone: guestTimezone.value, locale: locale.value, businessName: organization?.name ?? '' })
+    : null
 })
+const bookedWhen = computed(() => appointment.value ? `${appointment.value.date}\n${appointment.value.time}` : '')
 const stayRange = computed(() => {
   const stay = handoff.value?.stay
   return stay ? `${formatCalendarDate(stay.check_in_date, locale.value, { month: 'short', day: 'numeric' })} – ${formatCalendarDate(stay.check_out_date, locale.value, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''
@@ -315,7 +341,7 @@ const policySummary = computed(() => {
   if (stayPolicy.value) return stayPolicy.value.terms[0]
   if (!value?.starts_at || !value.timezone) return ''
   return value.free_cancellation_until
-    ? t('payment.free_cancellation_until', { time: formatTimestamp(value.free_cancellation_until, locale.value, value.timezone, { dateStyle: 'medium', timeStyle: 'short' }) })
+    ? t('payment.free_cancellation_until', { time: formatTimestampWithZone(value.free_cancellation_until, locale.value, guestTimezone.value ?? value.timezone, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
     : t('payment.non_refundable')
 })
 // The offering's own page: where what was picked can be changed.
@@ -373,11 +399,13 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
   if (!value || value.state !== 'open' || !container || mounting || import.meta.server) return
   mounting = true
   try {
-    stripe = await loadStripe(value.publishable_key, { stripeAccount: value.stripe_account_id })
+    stripe = await stripeClient(value)
     if (!stripe) throw new Error('Stripe could not be loaded')
     elements = stripe.elements({
       mode: 'payment', amount: value.subtotal, currency: value.currency.toLowerCase(),
-      paymentMethodTypes: value.payment_method_types,
+      // The configuration and future use the PaymentIntent was opened with, so Stripe offers the methods it accepts.
+      paymentMethodConfiguration: value.payment_method_configuration,
+      ...(value.stay?.installments ? { setupFutureUsage: 'off_session' as const } : {}),
       // The method is created here and attached by the server, which prices it before anything is confirmed.
       paymentMethodCreation: 'manual',
       ...(value.customer_session_client_secret ? { customerSessionClientSecret: value.customer_session_client_secret } : {}),
@@ -392,15 +420,22 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
       ...(value.billing_details ? { defaultValues: { billingDetails: value.billing_details } } : {}),
     })
     paymentElement.on('ready', () => { ready.value = true })
+    paymentElement.on('loaderror', ({ error: cause }) => formFailed(cause))
     paymentElement.on('change', () => { if (review.value) review.value = null })
     paymentElement.mount(container)
   } catch (cause) {
-    stripe = null
-    elements = null
-    mounting = false
-    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
+    formFailed(cause)
   }
 }, { immediate: true })
+
+/** Stripe's form did not load, and Stripe has removed it: say why, and let Try again mount a new one. */
+function formFailed(cause: unknown) {
+  stripe = null
+  elements = null
+  mounting = false
+  ready.value = false
+  actionError.value = getErrorMessage(cause, t('checkout_state.load_failed'))
+}
 
 /**
  * Airbnb's one button. The method is priced first; when tax and surcharge add
@@ -418,6 +453,8 @@ async function reviewMethod() {
   actionError.value = ''
   try {
     const submitted = await elements.submit()
+    // Stripe shows a field it refuses beside the field, such as Link's mobile number, so the buyer corrects it in the form.
+    if (submitted.error?.type === 'validation_error') return
     if (submitted.error) throw new Error(submitted.error.message ?? t('payment.unavailable'))
     // Stripe can hide contact fields for cards. Include the booking contact when creating the method so Radar receives it before authorization.
     // The contact only: the billing address is what the buyer gave the Payment Element, which started from the shipping country.

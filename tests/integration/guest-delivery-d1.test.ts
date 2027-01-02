@@ -39,7 +39,7 @@ async function guestUnread(db: Parameters<typeof readGuestInbox>[0], userId: str
 }
 
 
-test('a guest-thread email is sent once per event: replays send nothing, a failed send goes again, and a late reply never moves the thread', async () => {
+test('a guest-thread email sends once, a failed reply requires an explicit resend, and a late reply never moves the thread', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'guest-delivery-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -93,6 +93,7 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       toInstant: localDateTimeToInstant(addLocalDays(firstFullDay, 7), '00:00', 'Asia/Bangkok').toISOString(),
     })
     assert.equal(seating && formatTimestamp(seating.starts_at, 'en', 'Asia/Bangkok', { weekday: 'long', hour: 'numeric', minute: '2-digit' }), 'Monday 4:00 PM')
+    await db.prepare('UPDATE product_booking_configs SET deposit_minor=50000 WHERE product_id=?').bind(tables.id).run()
     const tablePolicy = JSON.stringify({ advance_notice_minutes: null, party_size_min: null, party_size_max: null, minimum_guest_age: null, accessibility_contact_required: false, payment: null })
     const { bookingId: createdBookingId } = await claimSessionCapacity(db, { websiteSource: null, env, organizationId: 'org-proof', productId: tables.id, sessionId: seating!.id, productVariantId: tables.variants[0]!.id, partySize: 1, userId: 'guest-proof', policyJson: tablePolicy,
       following: bookingId => requestInsertQueries({ id: 'change-proof', kind: 'booking', organization_id: 'org-proof', location_id: 'booking-location', booking_id: bookingId,
@@ -103,6 +104,7 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
       startsAt: seating!.starts_at, timezone: 'Asia/Bangkok', partySize: 1, partySizeIsMinimum: false, answers: [] })
     const createdEmail=await db.prepare("SELECT d.status,d.email_json FROM guest_thread_deliveries d JOIN messages e ON e.id = d.message_id WHERE e.conversation_id='change-proof' AND d.purpose='guest_acknowledgement'").first<{status:string;email_json:string}>()
     assert.equal(createdEmail?.status,'sent')
+    assert.match(JSON.parse(createdEmail!.email_json).message.html,/>Security deposit · \$500\.00</u)
     assert.match(JSON.parse(createdEmail!.email_json).message.html,/href="https:\/\/proof\.example\/dashboard\/account\/messages\/change-proof\/reservation"/)
     assert.equal(await buildBuyerRequestActivityUrl(env,db,{organizationId:'another-tenant',threadId:'change-proof'}),null,'another tenant cannot mint an account management link for this request')
     const propose = async (key: string, partySize: number) => {
@@ -222,8 +224,8 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     await appendMessage(db, { id: 'entry-proof', conversationId: 'contact-proof', authorKind: 'guest', authorUserId: 'guest-proof', channel: 'email', dedupeKey: 'proof', body: 'Thanks', occurredAt: '2026-09-05T00:00:00.000Z' })
 
 
-    const reply = (body: string, idempotencyKey: string) => sendGuestThreadReply(db, {
-      threadId: 'contact-proof', organizationId: 'org-proof', actorUserId: 'user-proof', body, idempotencyKey, env })
+    const reply = (body: string, idempotencyKey: string, retryMessageId?: string) => sendGuestThreadReply(db, {
+      threadId: 'contact-proof', organizationId: 'org-proof', actorUserId: 'user-proof', body, idempotencyKey, retryMessageId, env })
     const deliveryRow = (id: string) => db.prepare('SELECT status, provider_message_id, email_json, email_message_id FROM guest_thread_deliveries WHERE id = ?').bind(id).first<{ status: string; provider_message_id: string | null; email_json: string | null; email_message_id: string | null }>()
 
     // A reply is sent, and its receipt carries the provider's message id.
@@ -280,7 +282,7 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     const [inboxRow] = await listConversations(db, 'org-proof', { userId: 'user-proof', unreadOnly: true, conversationIds: ['contact-proof'] })
     assert.equal(inboxRow?.preview, 'A newer guest reply')
 
-    // A failed send shows on the thread, and replaying the reply sends it again.
+    // A failed reply keeps the recorded refusal until a person asks to send it again.
     const failedOperationKey = 'failed-reply-proof'
     const failedEntry = await appendMessage(db, {
       conversationId: 'contact-proof',
@@ -300,7 +302,8 @@ test('a guest-thread email is sent once per event: replays send nothing, a faile
     })
     await recordDeliveryOutcome(db, { deliveryId: failedReceipt.id, status: 'failed', error: 'provider rejected request' })
     assert.deepEqual(await db.prepare('SELECT status, error FROM guest_thread_deliveries WHERE id = ?').bind(failedReceipt.id).first(), { status: 'failed', error: 'provider rejected request' })
-    assert.equal((await reply('A failed reply', failedOperationKey)).ok, true)
+    assert.partialDeepStrictEqual(await reply('A failed reply', failedOperationKey), { ok: false, code: 'DELIVERY_FAILED', message: 'provider rejected request' })
+    assert.equal((await reply('A failed reply', failedOperationKey, failedEntry.id)).ok, true)
     const resent = await getDeliveryById(db, failedReceipt.id)
     assert.deepEqual({ status: resent?.status, error: resent?.error }, { status: 'sent', error: null })
 
@@ -587,7 +590,7 @@ test('a booking move into a full session leaves the original booking exactly as 
       "INSERT INTO business_locations (id,organization_id,slug,title,timezone) VALUES ('loc-move','org-move','move','Move','Asia/Bangkok')",
       "INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES ('experience', 'prod-move','org-move','Class','class','user-move','user-move')",
       "INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('var-move','org-move','prod-move','Adult','user-move','user-move')",
-      "INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, created_by, updated_by) VALUES ('prod-move','org-move', 'slot',60,4,'business','user-move','user-move')",
+      "INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, assigned_member_id, created_by, updated_by) VALUES ('prod-move','org-move', 'slot',60,4,'business','member-move','user-move','user-move')",
       // The branch offers it: a session at a location only takes seats while
       // that location is still selling the product.
       "INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_by, updated_by) VALUES ('org-move','prod-move','loc-move',1,1,'user-move','user-move')",

@@ -1,3 +1,4 @@
+import { requestNow } from '~/server/utils/request-scope'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
@@ -12,7 +13,7 @@ export default defineHandler(async event => {
   if (range !== 'today' && range !== 'upcoming') {
     throw new HTTPError({ statusCode: 400, message: 'range must be today or upcoming', data: { code: 'INVALID_TODAY_QUERY', field: 'range' } })
   }
-  const today = await readAccountPane(event, accountTodayPane(applicationLocale(event), range, document === 'true'))
+  const today = await readAccountPane(event, accountTodayPane(applicationLocale(event), range, document === 'true', requestNow(event)))
   return jsonResponse(finalizeRequestMetrics(event, 'account-today', today), {
     headers: { 'cache-control': 'private, no-store' },
   })

@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-default text-default">
-    <slot name="scope">
+    <slot v-if="!inquiriesOnly" name="scope">
       <BookingScopeSelect :locations="locations ?? []" :online-available="onlineAvailable" :selected-location-id="location?.id ?? null" :scope-required="scopeRequired" />
     </slot>
     <AppBreadcrumb :crumbs="breadcrumbs" />
@@ -9,21 +9,23 @@
          resolve the same booking, so the page never shows two of them. -->
     <div
       v-if="canBook || canOrderExternally || canEnquire"
+      ref="bookingBar"
       class="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-4 border-t border-default bg-default/95 px-5 py-4 shadow-lg backdrop-blur-sm" :class="isStay ? 'md:hidden' : 'lg:hidden'"
     >
       <div v-if="priceLabel" class="min-w-0 text-left">
-        <StayPriceSummary v-if="isStay && (stayBooking.quote.value || stayBooking.quotePending.value)" :controller="stayBooking" />
+        <StayPriceSummary v-if="stayBookingDisplay?.showQuote" :controller="stayBooking" />
         <template v-else>
           <p v-if="!isStay && compareAtLabel" class="text-xs text-muted line-through">{{ compareAtLabel }}</p>
-          <p class="font-semibold leading-tight text-default">{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : priceLabel }}</p>
+          <p class="font-semibold leading-tight text-default">{{ bookingPriceLabel }}</p>
+          <p v-if="priceUnit" class="text-xs text-muted">{{ priceUnit }}</p>
         </template>
-        <button v-if="isStay" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value || t('stay.add_dates') }}</button>
+        <button v-if="stayBookingDisplay?.showQuote" type="button" :disabled="!bookingInteractive" :aria-label="t('stay.select_dates')" class="block text-xs text-muted underline underline-offset-4" @click="stayBooking.openBooking(1)">{{ stayBooking.rangeLabel.value }}</button>
       </div>
       <TenantButton v-if="canOrderExternally" class="shrink-0" :href="product.order_url!" target="_blank" rel="noopener noreferrer" @click="recordExternalOrderClick">{{ externalActionLabel }}</TenantButton>
       <TenantButton v-else-if="canEnquire" class="shrink-0" :to="enquiryPath">
         {{ t('site.experience_detail.enquire') }}
       </TenantButton>
-      <TenantButton v-else class="shrink-0" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
+      <TenantButton v-else class="shrink-0" :disabled="stayActionDisabled" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" @click="openBooking">
         {{ bookingLabel }}
       </TenantButton>
     </div>
@@ -120,7 +122,7 @@
           </div>
 
           <!-- Key highlights for Stays -->
-          <div v-if="isStay" class="border-t border-default py-6 space-y-4">
+          <div v-if="isStay" class="border-t border-default py-6 grid gap-4">
             <div v-if="product.stay?.check_in_time || product.stay?.check_out_time" class="flex items-start gap-4">
               <TenantIcon name="clock" class="size-5 text-default shrink-0 mt-0.5" />
               <div>
@@ -134,6 +136,10 @@
                 <p class="font-medium text-default text-sm">{{ t('stay.cancellation_policy') }}</p>
                 <p class="text-xs text-muted">{{ stayCancellationTerms?.summary ?? t('stay.add_dates_for_policy') }}</p>
               </div>
+            </div>
+            <div v-if="depositAmount" class="flex items-start gap-4 md:hidden">
+              <UIcon name="i-lucide-shield-check" class="size-5 text-default shrink-0 mt-0.5" aria-hidden="true" />
+              <DepositTerms :kind="product.kind" :amount="depositAmount" class="min-w-0 flex-1" />
             </div>
           </div>
 
@@ -203,7 +209,7 @@
                the booking card instead, as Airbnb's do. -->
           <section v-if="privateExperiencePreview && upcomingSessions.length" class="border-t border-default pt-8">
             <h2 class="tenant-display text-2xl text-default sm:text-3xl">{{ t('site.experience_detail.upcoming_availability') }}</h2>
-            <p v-if="priceLabel" class="mt-2 text-muted lg:hidden">{{ priceLabel }} {{ t('site.experience_detail.per_person') }}</p>
+            <p v-if="bookingPriceLabel" class="mt-2 text-muted lg:hidden">{{ [bookingPriceLabel, priceUnit].filter(Boolean).join(' ') }}</p>
             <UpcomingSessions class="mt-5 grid gap-3 space-y-0! sm:grid-cols-2" :sessions="upcomingSessions" :day-label="sessionDayLabel" :time-label="sessionTimeLabel" show-remaining />
           </section>
           <section v-else-if="canBook && !enquiryOnly && !isStay" class="border-t border-default pt-8 lg:hidden">
@@ -219,6 +225,8 @@
             <p v-else-if="sessionsPending" class="mt-4 text-sm text-muted">{{ t('site.experience_detail.processing') }}</p>
             <p v-else class="mt-4 text-sm text-muted">{{ t('site.experience_detail.no_availability', { count: AVAILABILITY_PAGE_DAYS }) }}</p>
           </section>
+          <!-- Where the card is hidden, booked by time or by enquiry. -->
+          <DepositTerms v-if="!isStay && depositAmount && (canBook || canEnquire)" :kind="product.kind" :amount="depositAmount" class="mt-5 lg:hidden" />
 
           <section v-if="includedItems.length || whatToBring.length" class="mt-10 grid gap-8 border-t border-default pt-10 sm:grid-cols-2">
             <div v-if="includedItems.length">
@@ -312,18 +320,13 @@
           <div class="space-y-5 rounded-2xl border border-default bg-elevated p-6 shadow-xl">
             <div v-if="priceLabel" class="flex items-center justify-between gap-4">
               <div>
-                <StayPriceSummary v-if="isStay && (stayBooking.quote.value || stayBooking.quotePending.value)" :controller="stayBooking" large />
-                <template v-else-if="isStay && canBook && (!stayBooking.checkIn.value || !stayBooking.checkOut.value)">
-                  <span class="tenant-display text-2xl font-bold text-default">
-                    {{ t('stay.add_dates_for_prices') }}
-                  </span>
-                </template>
+                <StayPriceSummary v-if="stayBookingDisplay?.showQuote" :controller="stayBooking" large />
                 <template v-else>
                   <span class="tenant-display text-2xl font-bold tabular-nums text-default">
-                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ isStay ? t('stay.price_per_night', { price: priceLabel }) : enquiryOnly || (product.kind !== 'experience' && sellableVariants.length === 1) ? priceLabel : t('site.experience_detail.from_price', { price: priceLabel }) }}
+                    <span v-if="!isStay && compareAtLabel" class="mr-2 text-base text-muted line-through">{{ compareAtLabel }}</span>{{ bookingPriceLabel }}
                   </span>
                 </template>
-                <p v-if="!enquiryOnly && product.kind === 'experience'" class="mt-1 text-sm text-muted">{{ t('site.experience_detail.per_person') }}</p>
+                <p v-if="priceUnit" class="mt-1 text-sm text-muted">{{ priceUnit }}</p>
               </div>
               <div v-if="isStay && averageRating" class="flex items-center gap-1 text-xs font-semibold text-default">
                 <TenantIcon name="star" solid class="size-3.5" />
@@ -364,12 +367,12 @@
               <TenantButton v-else-if="canEnquire" block :to="enquiryPath">
                 {{ t('site.experience_detail.enquire') }}
               </TenantButton>
-              <TenantButton v-else-if="canBook" block size="lg" :disabled="isStay && (!bookingInteractive || (!!stayBooking.checkIn.value && !!stayBooking.checkOut.value && !stayBooking.quote.value))" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
+              <TenantButton v-else-if="canBook" block size="lg" :disabled="stayActionDisabled" :to="stayEnquiryTo" :control-id="isStay ? undefined : 'product-booking-toggle'" class="w-full font-semibold" @click="openBooking">
                 {{ bookingLabel }}
               </TenantButton>
             </div>
 
-            <p v-if="depositLabel && (canBook || canEnquire)" class="text-center text-xs text-muted" data-testid="product-deposit">{{ t(vertical === 'service' ? 'booking.retainer_in_trust' : 'booking.refundable_deposit', { amount: depositLabel }) }}</p>
+            <DepositTerms v-if="depositAmount && (canBook || canEnquire)" :kind="product.kind" :amount="depositAmount" />
             <p v-if="isStay && canBook" class="text-center text-xs text-muted">{{ stayBooking.needsApproval.value ? t('stay.pay_after_approval') : stayCheckoutAvailable ? 'You won\'t be charged yet' : t('stay.enquiry_note') }}</p>
 
             <!-- Airbnb's dates under the price: the next sessions, each one press from booking. -->
@@ -384,7 +387,7 @@
               </TenantButton>
             </template>
 
-            <p v-if="vertical === 'service' && !isStay && !product.order_url" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
+            <p v-if="vertical === 'service' && !isStay && canBook" class="text-sm text-muted">{{ booking?.confirmation_mode === 'review' ? t('booking.review_notice') : t('booking.instant_notice') }}</p>
             <p v-if="!privateExperiencePreview && !canBook && !canEnquire && !canOrderExternally" class="rounded-lg bg-default px-4 py-3 text-center text-sm font-semibold text-muted">
               {{ scopeRequired ? t('booking.choose_location') : vertical === 'service' && !offer ? t('booking.price_unavailable') : t('site.common.temporarily_unavailable') }}
             </p>
@@ -456,7 +459,7 @@
               </div>
               <p class="mt-3 font-medium leading-snug">{{ sibling.name }}</p>
               <p v-if="sibling.price" class="mt-0.5 text-sm text-muted">
-                {{ isStay ? t('stay.price_per_night', { price: formatProductMoney(sibling.price, locale) }) : t('site.experience_detail.from_price', { price: formatProductMoney(sibling.price, locale) }) }}
+                {{ isStay ? t('stay.price_per_night', { price: formatProductMoney(sibling.price, locale) }) : sibling.price.unit_amount === 0 ? formatProductMoney(sibling.price, locale) : t('site.experience_detail.from_price', { price: formatProductMoney(sibling.price, locale) }) }}
               </p>
             </NuxtLink>
           </li>
@@ -466,7 +469,7 @@
       <!-- One booking surface, mounted outside the card so the mobile sheet and
            the desktop button open the same thing. -->
       <BookingModal
-        v-if="booking && !product.order_url"
+        v-if="!isStay && booking && !product.order_url && !inquiriesOnly"
         v-model="bookingOpen"
         target-id="product-booking"
         :title="displayTitle"
@@ -509,9 +512,10 @@
 
 <script setup lang="ts">
 import ProductBuyPanel from '~/components/products/ProductBuyPanel.vue'
-import { useMounted } from '@vueuse/core'
+import { useElementSize, useMounted } from '@vueuse/core'
 import { formatPhone } from '~/utils/phone'
 import WhoYouMeet from '~/components/booking/WhoYouMeet.vue'
+import DepositTerms from '~/components/booking/DepositTerms.vue'
 import HostedBy from '~/components/booking/HostedBy.vue'
 import ShareButton from '~/components/tenant/ShareButton.vue'
 import UpcomingSessions from '~/components/booking/UpcomingSessions.vue'
@@ -521,6 +525,7 @@ import type { Accommodation, PropertyValue } from 'nuxt-schema-org/schema'
 import { useSchemaOrg } from '#imports'
 import { stayAmenities, stayAmenityGroups as stayAmenityGroupsRegistry, stayListingTypes, stayPropertySizeUnits, stayPropertyTypes } from '~/shared/stay-listing'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { depositTermsKey } from '~/shared/deposits'
 import { freeCancellationNoticeMinutes, noticeDuration } from '~/shared/availability-settings'
 import { stayPhotoRoomName, stayPhotoTourReady } from '~/shared/stay-photos'
 import { stayRoomAccessibilityDefinitions, stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
@@ -562,6 +567,9 @@ import { isMembershipProduct } from '~/shared/memberships'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 const { locale: registryLocale } = useI18n()
+const bookingBar = useTemplateRef<HTMLElement>('bookingBar')
+const { height: bookingBarHeight } = useElementSize(bookingBar, undefined, { box: 'border-box' })
+useHead(() => ({ htmlAttrs: { style: { '--booking-bar-height': `${bookingBarHeight.value}px` } } }))
 
 
 const props = defineProps<{
@@ -597,6 +605,9 @@ const props = defineProps<{
 }>()
 const { localePath, t, locale } = useI18n()
 const verticalCopy = computed(() => getVerticalCopy(props.vertical, locale.value))
+const shell = useOrganizationShellState()
+// "Inquiries only" turns a practice area's booking into a request through the contact form.
+const inquiriesOnly = computed(() => props.product.kind === 'service' && shell.inquiriesOnly.value)
 
 const displayTitle = computed(() => props.product.name)
 const { previewAuthorized } = useTenantOrganization()
@@ -607,19 +618,30 @@ const privateExperiencePreview = computed(() => previewAuthorized && props.produ
 /** A place to stay is booked by its nights, paid in full; its booking is not a session's. */
 const isStay = computed(() => props.product.kind === 'stay')
 // The refundable deposit each booking asks for (#1908), stated before booking as Vrbo states a damage deposit; it is paid to the business, not here.
-const depositLabel = computed(() => {
+const depositAmount = computed(() => {
   const minor = isStay.value ? props.product.stay?.deposit_minor : props.booking?.deposit_minor
-  return minor ? formatProductMoney({ unit_amount: minor, currency: props.currency }) : null
+  return minor ? formatProductMoney({ unit_amount: minor, currency: props.currency }, locale.value) : null
 })
 // Bought for a recurring price with no session to book (#1907).
 const isMembership = computed(() => isMembershipProduct({ ...props.product, booking: props.booking ?? null }))
 const bookingInteractive = useMounted()
 const stayBooking = useStayBooking(() => ({ product: props.product, location: props.location, checkout: props.stayCheckoutAvailable, confirmationMode: props.stayConfirmationMode }))
-const bookingLabel = computed(() => isStay.value
-  ? stayBooking.checkIn.value && stayBooking.checkOut.value ? stayBooking.actionLabel.value : t('stay.check_availability')
-  : props.vertical === 'service'
-    ? verticalCopy.value.reservationRequestButton
-    : t('site.experience_detail.book_now'))
+const stayBookingDisplay = computed(() => {
+  if (!isStay.value || !canBook.value) return null
+  if (stayBooking.quote.value || stayBooking.quotePending.value) {
+    return { showQuote: true, priceLabel: null, actionLabel: stayBooking.actionLabel.value }
+  }
+  const hasDates = stayBooking.checkIn.value && stayBooking.checkOut.value
+  return {
+    showQuote: false,
+    priceLabel: hasDates ? stayBooking.bookingError.value : t('stay.add_dates_for_prices'),
+    actionLabel: t(hasDates ? 'stay.select_dates' : 'stay.add_dates'),
+  }
+})
+const stayActionDisabled = computed(() => isStay.value && (!bookingInteractive.value || stayBooking.quotePending.value))
+const bookingLabel = computed(() => stayBookingDisplay.value?.actionLabel ?? (props.vertical === 'service'
+  ? verticalCopy.value.reservationRequestButton
+  : t('site.experience_detail.book_now')))
 const bookingSubmitLabel = computed(() => props.vertical === 'service'
   ? verticalCopy.value.reservationRequestButton
   : props.booking?.confirmation_mode === 'review' ? t('booking.request_appointment') : t('site.experience_detail.confirm_booking'))
@@ -701,14 +723,18 @@ const offer = computed<Price | null>(() => {
   const offers = (chosen ? [chosen] : sellableVariants.value).flatMap(variant => selectPrice(variant.prices, selection) ?? [])
   return offers.reduce<Price | null>((lowest, candidate) => (!lowest || candidate.unit_amount < lowest.unit_amount ? candidate : lowest), null)
 })
+const free = computed(() => offer.value?.unit_amount === 0)
+/** What an experience's price is charged for, as its booking stores it. A free one charges nothing. */
+const priceUnit = computed(() => props.product.kind === 'experience' && props.booking && offer.value && !free.value
+  ? t(props.booking.payment_basis === 'per_booking' ? 'site.experience_detail.per_booking' : 'site.experience_detail.per_person')
+  : null)
 /**
- * The amount, or the merchant's own words when the product is priced in words
- * instead. Neither one means this page shows no price — never a zero, a
- * "Free", or a "Market price" nobody wrote.
+ * The amount (a stored zero reads as free), or the merchant's own words when the
+ * product is priced in words instead. Neither one means this page shows no price,
+ * never a "Market price" nobody wrote.
  */
 const priceLabel = computed(() => {
-  if (props.vertical === 'service' && sellableVariants.value.length === 1 && offer.value?.unit_amount === 0) return 'Free'
-  const amount = formatProductMoney(offer.value)
+  const amount = formatProductMoney(offer.value, locale.value)
   if (amount) return amount
   const note = props.product.details[PRICING_NOTE_HANDLE]
   return typeof note === 'string' && note.trim() ? note : null
@@ -720,12 +746,20 @@ const priceLabel = computed(() => {
  * rule the old experience surface called inquiry_only.
  */
 const enquiryOnly = computed(() => offer.value === null && priceLabel.value !== null)
+const bookingPriceLabel = computed(() => {
+  if (stayBookingDisplay.value) return stayBookingDisplay.value.priceLabel
+  const price = priceLabel.value
+  if (!price) return null
+  if (isStay.value) return t('stay.price_per_night', { price })
+  if (enquiryOnly.value || free.value || (props.product.kind !== 'experience' && sellableVariants.value.length === 1)) return price
+  return t('site.experience_detail.from_price', { price })
+})
 const enquiryPath = computed(() => `${localePath('/contact')}?about=${encodeURIComponent(props.product.name)}`)
 
 const compareAtLabel = computed(() => {
   const price = offer.value
   if (!price || price.compare_at_unit_amount === null) return null
-  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount })
+  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount }, locale.value)
 })
 
 /**
@@ -758,12 +792,12 @@ const canBuy = computed(() => isAvailable.value && !props.product.order_url && (
   || (props.product.kind === 'dish' && props.location?.pickup_enabled && props.product.publications.some(entry => entry.organization_id === props.organizationId && entry.published)
     && props.product.locations.some(entry => entry.location_id === props.location?.id && entry.published)
     && sellableVariants.value.some(variant => selectPrice(variant.prices, { currency: props.currency, location_id: props.location!.id })))))
-const canOrderExternally = computed(() => isAvailable.value && Boolean(props.product.order_url))
+const canOrderExternally = computed(() => !inquiriesOnly.value && isAvailable.value && Boolean(props.product.order_url))
 const externalActionLabel = computed(() => props.product.kind === 'experience' || props.product.kind === 'service' || props.product.kind === 'stay' ? t('site.experience_detail.book_now') : t('site.cta.order_now'))
-const canEnquire = computed(() => props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value)
+const canEnquire = computed(() => inquiriesOnly.value || (props.product.kind !== 'experience' && props.product.kind !== 'item' && isAvailable.value && !props.product.order_url && enquiryOnly.value))
 const canBook = computed(() => !privateExperiencePreview.value && (isStay.value
   ? !props.scopeRequired && isAvailable.value && offer.value !== null
-  : !props.scopeRequired && Boolean(props.booking) && isAvailable.value && !props.product.order_url && !enquiryOnly.value && (props.vertical !== 'service' || offer.value !== null)))
+  : !inquiriesOnly.value && !props.scopeRequired && Boolean(props.booking) && isAvailable.value && !props.product.order_url && !enquiryOnly.value && (props.vertical !== 'service' || offer.value !== null)))
 
 
 
@@ -870,7 +904,7 @@ const factChips = computed(() => {
   const chips: Array<{ icon: 'clock' | 'user-group' | 'video-camera' | 'check-circle'; label: string }> = []
   const config = props.product.booking
   if (!config) return []
-  if (props.vertical === 'service' && !props.location && !props.product.order_url) chips.push({ icon: 'video-camera', label: 'Online' })
+  if (props.vertical === 'service' && !inquiriesOnly.value && !props.location && !props.product.order_url) chips.push({ icon: 'video-camera', label: 'Online' })
   if (config.duration_minutes) {
     const minutes = config.duration_minutes
     const hours = Math.floor(minutes / 60)
@@ -887,7 +921,7 @@ const factChips = computed(() => {
   if (config.default_capacity && props.vertical !== 'service') {
     chips.push({ icon: 'user-group', label: t('site.experience_detail.capacity', { count: config.default_capacity }) })
   }
-  if (props.vertical === 'service' && !props.product.order_url) chips.push({ icon: 'check-circle', label: config.confirmation_mode === 'review' ? 'Staff review' : 'Instant confirmation' })
+  if (props.vertical === 'service' && !inquiriesOnly.value && !props.product.order_url) chips.push({ icon: 'check-circle', label: config.confirmation_mode === 'review' ? 'Staff review' : 'Instant confirmation' })
   return chips
 })
 
@@ -907,7 +941,7 @@ const visibleDetails = computed(() => productDetailFields(props.product.kind, re
 }))
 
 const { data: initialSessions, error: initialSessionsError } = await useAsyncData(`product-detail-sessions:${props.organizationId}:${props.product.id}:${props.location?.id ?? 'online'}`, async () => {
-  if (!props.booking || props.product.order_url || props.scopeRequired) return []
+  if (!props.booking || props.product.order_url || props.scopeRequired || inquiriesOnly.value) return []
   if (props.sessions !== undefined) return props.sessions
   if (import.meta.server) {
     const event = useRequestEvent()!
@@ -1168,6 +1202,7 @@ const stayStructuredData = computed(() => {
       ...(stay.total_floors !== null ? [{ '@type': 'PropertyValue' as const, name: 'totalFloors', value: stay.total_floors }] : []),
       ...(stay.listing_floor !== null ? [{ '@type': 'PropertyValue' as const, name: 'listingFloor', value: stay.listing_floor }] : []),
       ...(stay.year_built !== null ? [{ '@type': 'PropertyValue' as const, name: 'yearBuilt', value: stay.year_built }] : []),
+      ...(stay.deposit_minor !== null ? [{ '@type': 'PropertyValue' as const, name: 'refundableSecurityDeposit', value: minorAmountToMajor(stay.deposit_minor, props.currency), unitText: props.currency, description: t(depositTermsKey('stay')) }] : []),
     ] satisfies PropertyValue[],
     ...(price ? { offers: {
       '@type': 'Offer',

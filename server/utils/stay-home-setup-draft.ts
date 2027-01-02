@@ -66,7 +66,7 @@ export function stayHomeSetupSteps(locale = 'en') {
     })) },
     { id: 'pin', title: t('stay_setup_pin'), detail: t('stay_setup_pin_detail'), action: t('next') },
     { id: 'visibility', title: t('stay_setup_visibility'), action: t('next') },
-    { id: 'rooms', title: t('stay_setup_rooms'), detail: t('stay_setup_rooms_detail'), action: t('next'), counts: [
+    { id: 'rooms', title: t('stay_setup_rooms'), action: t('next'), counts: [
       { key: 'max_guests', label: t('guests'), min: 1, max: 99, step: 1 },
       { key: 'bedrooms', label: t('bedrooms'), min: 0, max: 50, step: 1 },
       { key: 'beds', label: t('beds'), min: 0, max: Number.MAX_SAFE_INTEGER, step: 1 },
@@ -77,15 +77,15 @@ export function stayHomeSetupSteps(locale = 'en') {
         label: group.label, choices: group.amenities.map(value => ({ value, label: stayAmenities(locale)[value].label, icon: stayAmenities(locale)[value].icon, symbol: stayAmenities(locale)[value].symbol })),
       })) },
     { id: 'photos', title: t('stay_setup_photos'), detail: t('stay_setup_photos_detail', { count: STAY_SETUP_MIN_PHOTOS }), action: t('next'), min_photos: STAY_SETUP_MIN_PHOTOS, max_photos: MAX_ORDERED_MEDIA_ASSETS },
-    { id: 'title', title: t('stay_setup_title'), detail: t('stay_setup_title_detail'), action: t('next'), name_label: t('listing_title'), max_length: STAY_SETUP_TITLE_LIMIT },
+    { id: 'title', title: t('stay_setup_title'), action: t('next'), name_label: t('listing_title'), max_length: STAY_SETUP_TITLE_LIMIT },
     { id: 'highlights', title: t('stay_setup_highlights'), detail: t('stay_setup_highlights_detail'), action: t('next'),
       choices: highlightChoices.map(({ value, icon }) => ({ value, label: t(`stay_setup_highlight_${value}`), icon })), max_selections: 2 },
-    { id: 'description', title: t('stay_setup_description'), detail: t('stay_setup_description_detail'), action: t('next'), name_label: t('listing_description'), max_length: STAY_SETUP_DESCRIPTION_LIMIT },
+    { id: 'description', title: t('stay_setup_description'), action: t('next'), name_label: t('listing_description'), max_length: STAY_SETUP_DESCRIPTION_LIMIT },
     // How guests book is chosen beside the minimum stay, as Airbnb's booking settings: approving each request, or Instant Book.
-    { id: 'booking', title: t('minimum_nights'), detail: t('stay_setup_booking_detail'), action: t('next'),
+    { id: 'booking', title: t('minimum_nights'), action: t('next'),
       counts: [{ key: 'min_nights', label: t('minimum_nights'), min: 1, max: MAX_STAY_NIGHTS, step: 1 }],
       choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, icon, detail: description })) },
-    { id: 'pricing', title: t('stay_setup_pricing'), detail: t('stay_setup_pricing_detail'), action: t('next'), fields: priceFields, counts: [weekendCount] },
+    { id: 'pricing', title: t('stay_setup_pricing'), action: t('next'), fields: priceFields, counts: [weekendCount] },
     { id: 'discounts', title: t('stay_setup_discounts'), detail: t('stay_setup_discounts_detail'), action: t('next'),
       choices: Object.entries(SETUP_DISCOUNTS).map(([value, { label, threshold_one }]) => ({ value, label: t(label), detail: t(value === 'last_minute_percent' ? 'stay_setup_discount_days' : 'stay_setup_discount_nights', { value_1: threshold_one }), icon: 'i-lucide-percent', suggested_percent: suggestedDiscounts[value as keyof typeof suggestedDiscounts] })),
       counts: Object.keys(SETUP_DISCOUNTS).map(key => ({ key, label: '%', min: 1, max: 99, step: 1 })) },

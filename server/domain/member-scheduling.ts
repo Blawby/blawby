@@ -12,6 +12,7 @@ import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { CalendarError, google } from '~/server/utils/google-calendar'
 import { BusinessWakeFailure, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { timingSafeEqual } from 'node:crypto'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 
 export interface SchedulingActor { env: CloudflareEnv; userId: string; organizationId: string }
 export interface MemberScheduling {
@@ -129,14 +130,14 @@ export function prepareMemberCalendarConflicts(organizationId: string, memberId:
  const member = typeof memberId === 'string' ? { query: '?', params: [memberId] } : memberId
  const now = Date.now()
  const span = { from: new Date(now).toISOString(), until: new Date(now + BUSY_HORIZON_MS).toISOString() }
+ const assigned = bookingAssignedMemberSql('b', 'c.assigned_member_id')
  const query = {query:`
-  SELECT s.id session_id,s.starts_at,s.ends_at,count(b.id) booking_count
-  FROM bookings b JOIN product_sessions s ON s.id=b.product_session_id AND s.organization_id=b.organization_id
-   JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id
-  WHERE b.organization_id=? AND c.assigned_member_id=${member.query} AND b.status IN ('pending','confirmed')
-   AND s.ends_at>? AND s.starts_at<?
-   AND EXISTS (SELECT 1 FROM member_busy_times t WHERE t.member_id=c.assigned_member_id AND t.starts_at<s.ends_at AND t.ends_at>s.starts_at)
-  GROUP BY s.id,s.starts_at,s.ends_at ORDER BY s.starts_at,s.id`, params: [organizationId, ...member.params ?? [], span.from, span.until]}
+  SELECT b.product_session_id AS session_id,b.starts_at,b.ends_at,count(*) AS booking_count
+  FROM bookings b LEFT JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id
+  WHERE b.organization_id=? AND ${assigned}=${member.query} AND b.status IN ('pending','confirmed') AND b.product_session_id IS NOT NULL
+   AND b.ends_at>? AND b.starts_at<?
+   AND EXISTS (SELECT 1 FROM member_busy_times t WHERE t.member_id=${assigned} AND t.starts_at<b.ends_at AND t.ends_at>b.starts_at)
+  GROUP BY b.product_session_id,b.starts_at,b.ends_at ORDER BY b.starts_at,b.product_session_id`, params: [organizationId, ...member.params ?? [], span.from, span.until]}
  return { query, read(saved: MemberSchedulingSettings, result: D1Result) {
   const conflicts = saved.calendar_status === 'ready' ? result.results as MemberCalendarConflict[] : []
   return { calendar_conflict_count: conflicts.length, calendar_conflicts: conflicts.slice(0, 25) }

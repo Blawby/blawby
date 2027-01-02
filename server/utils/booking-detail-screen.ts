@@ -1,7 +1,8 @@
 import { moneyRequest, moneyRequested, paidAtCheckout, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import { checkoutSellerFromRows, checkoutSellerQuery } from '~/server/utils/billing-access'
 import { paymentsNextStep, readStripeCheckoutSetup } from '~/server/utils/stripe-connect'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
+import { keepsBookedMember } from '~/server/utils/provider-allocation'
 import { offersPayments } from '~/shared/offers'
 import { cancellationReasonText } from '~/server/domain/bookings'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -17,22 +18,22 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { dashboardBookingDetailsFrom, prepareDashboardBookingRead, type BookingHome, type StaffStayDetail, type TurnoverBookingHome } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { childAddress } from '~/shared/dashboard-route'
+import { workspaceTodayBack, childAddress } from '~/shared/dashboard-route'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { agreementLabel, agreementStatusLine } from '~/shared/agreements'
 import { depositLabel, depositStatusLine } from '~/shared/deposits'
 import { isChannelManagedStay, stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
-import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
+import { STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
 import { stayCheckInMethods } from '~/shared/stay-listing'
-import type { pendingStayChanges } from '~/server/domain/guest-threads/stay-change-requests'
+import type { pendingStayChangesFromRows } from '~/server/domain/guest-threads/stay-change-requests'
 import type { DashboardBookingDetails } from '~/server/utils/dashboard-booking-details'
 import type { StayDetail, StayReservationHome, StayTurnover } from '~/server/domain/stays'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentRows } from '~/shared/payment-display'
-import { bookingGuestReviewFrom, bookingGuestReviewQuery, guestReviewTitle } from '~/server/utils/guest-review-screen'
+import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
+import { bookingGuestReviewFrom, guestReviewTitle } from '~/server/utils/guest-review-screen'
 import { requestNow } from '~/server/utils/request-scope'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -44,7 +45,7 @@ import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shar
 import { bookingScreenEndpoint, purchaseScreenEndpoint } from '~/shared/catalog-routes'
 
 type NightBooking<T> = Omit<T, 'id'> & { booking_id: string; unit: 'nights' }
-type StayChange = Awaited<ReturnType<typeof pendingStayChanges>>[number]
+type StayChange = ReturnType<typeof pendingStayChangesFromRows>[number]
 type DashboardBooking =
   | { booking: NightBooking<StaffStayDetail> & { available_actions: string[]; pending_changes: StayChange[] }; manage: true; can_message_guest: boolean; can_open_guest_conversation: boolean; home: BookingHome }
   | { booking: NightBooking<StayTurnover> & Pick<StayDetail, 'readiness'>; manage: false; home: TurnoverBookingHome }
@@ -64,10 +65,17 @@ export function bookingColumns(row: Omit<CatalogRow, 'label'> & { columns: NonNu
   return { ...row, label: row.columns.map(column => `${column.label}: ${column.value.replaceAll('\n', ', ')}`).join(' · ') }
 }
 
+/** An itinerary's money: the amount paid, and where some was refunded, the refund and the net after it. */
+function itineraryMoney(money: Array<{ currency: string; paid: number; refunded: number }>): Pick<CatalogItinerary, 'paid' | 'refunded' | 'net'> {
+  const refunded = money.filter(entry => entry.refunded > 0)
+  return { paid: money.map(({ currency, paid }) => ({ currency, amount: paid })),
+    ...refunded.length && { refunded: refunded.map(entry => ({ currency: entry.currency, amount: entry.refunded })), net: refunded.map(entry => ({ currency: entry.currency, amount: entry.paid - entry.refunded })) } }
+}
+
 /** What a confirmed stay prints on its travel itinerary. */
-export function stayItinerary(stay: { check_in_date: string; check_out_date: string; adults: number; children: number; infants: number; paid_minor: number; currency: string }, home: Pick<StayReservationHome, 'name' | 'organization_name' | 'location' | 'photo_urls' | 'host' | 'check_in_time' | 'check_out_time' | 'arrival_guide' | 'house_rules'>, code: string): CatalogItinerary {
+export function stayItinerary(stay: { check_in_date: string; check_out_date: string; adults: number; children: number; infants: number; paid_minor: number; refunded_minor: number; currency: string }, home: Pick<StayReservationHome, 'name' | 'organization_name' | 'location' | 'photo_urls' | 'host' | 'check_in_time' | 'check_out_time' | 'arrival_guide' | 'house_rules'>, code: string): CatalogItinerary {
   return { title: home.name, organization_name: home.organization_name, address: home.location?.address ? formatPostalAddress(home.location.address) : null, photo_url: home.photo_urls[0] ?? null,
-    host_name: home.host?.name ?? null, party_size: stay.adults + stay.children, confirmation_code: code, paid: [{ amount: stay.paid_minor, currency: stay.currency }],
+    host_name: home.host?.name ?? null, party_size: stay.adults + stay.children, confirmation_code: code, ...itineraryMoney([{ currency: stay.currency, paid: stay.paid_minor + stay.refunded_minor, refunded: stay.refunded_minor }]),
     schedule: { unit: 'nights', check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, check_in_time: home.check_in_time, check_out_time: home.check_out_time },
     house_manual: home.arrival_guide?.house_manual ?? null, house_rules: home.house_rules }
 }
@@ -75,12 +83,14 @@ export function stayItinerary(stay: { check_in_date: string; check_out_date: str
 /** What a confirmed booking of something a person travels to prints on its itinerary. */
 export function timedItinerary(record: DashboardBookingDetails, code: string): CatalogItinerary | null {
   if (record.type !== 'booking' || record.status !== 'confirmed' || !record.starts_at || !record.ends_at || record.party_size === null) return null
-  const paid = new Map<string, number>()
+  const money = new Map<string, { currency: string; paid: number; refunded: number }>()
   for (const { payment } of record.payments ?? []) {
-    if (payment.captured_amount > 0) paid.set(payment.currency, (paid.get(payment.currency) ?? 0) + payment.captured_amount - payment.refunded_amount)
+    if (payment.captured_amount <= 0) continue
+    const sum = money.get(payment.currency) ?? { currency: payment.currency, paid: 0, refunded: 0 }
+    money.set(payment.currency, { currency: sum.currency, paid: sum.paid + payment.captured_amount, refunded: sum.refunded + payment.refunded_amount })
   }
   return { title: record.product_kind === 'table' ? record.location_title : record.name, organization_name: record.organization_name, address: record.location_address, photo_url: record.resource_photo_urls[0] ?? null,
-    host_name: record.host?.name ?? null, party_size: record.party_size, confirmation_code: code, paid: Array.from(paid, ([currency, amount]) => ({ amount, currency })),
+    host_name: record.host?.name ?? null, party_size: record.party_size, confirmation_code: code, ...itineraryMoney([...money.values()]),
     schedule: { unit: 'slot', starts_at: record.starts_at, ends_at: record.ends_at, timezone: record.timezone } }
 }
 
@@ -97,12 +107,12 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
 /** A reservation screen's address as `?from=` names the screen a sheet stands over: its path under the business's dashboard, `today` for Today. */
 const openerOf = (slug: string, base: string) => base === `/dashboard/${encodeURIComponent(slug)}` ? 'today' : base.slice(`/dashboard/${encodeURIComponent(slug)}/`.length)
 
-/** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
-export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
+/** What a screen of a reservation draws from: the staff read of the booking, its Airbnb guest review for whoever writes it, the query of the document path it is drawn at and its own rows. */
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; guestReview?: D1Result; query: URLSearchParams; rows: D1Result[]; member: Omit<MemberResources, 'rows'> }
 
 /** What requesting money for a booking is decided from, read in the page's batch: what it owes, and whether the business takes payments. */
-export const moneyRequestQueries = (booking: string | BatchQuery): BatchQuery[] => [
-  unpaidQuery({ sql: BATCH_VIEWER.organization }, typeof booking === 'string' ? { sql: '?', params: [booking] } : { sql: booking.query, params: booking.params }),
+export const moneyRequestQueries = (bookingId: string): BatchQuery[] => [
+  unpaidQuery({ sql: BATCH_VIEWER.organization }, { sql: '?', params: [bookingId] }),
   checkoutSellerQuery({ query: BATCH_VIEWER.organization, params: [] }),
 ]
 
@@ -117,50 +127,57 @@ export async function moneyRequestFrom(event: H3Event, slug: string, bookingId: 
   const { ask, refusal } = moneyRequest(row, setup.missing.length === 0, env, requestNow(event))
   const asked = row ? moneyRequested(row, requestNow(event)) : null
   const offer = refusal === 'payments' && offersPayments(normalizeVertical(organization.vertical) as OrganizationVertical)
-  const opens = (leaf: string, query: Record<string, string> = {}) => ({ to: childAddress(base, leaf, query), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
+  const today = workspaceTodayBack(slug, base)
+  const booking = today ? bookingEditorPath(slug, bookingId) : base
+  const opens = (leaf: string, query: Record<string, string> = {}) => {
+    const scope = today ? { ...query, back: today } : query
+    return { to: childAddress(booking, leaf, scope), document: { kind: 'catalog_screen' as const, endpoint: bookingScreenEndpoint(slug, bookingId, leaf, scope) } }
+  }
   const action: CatalogRow | null = ask ? { id: 'request-money', label: platformText(locale, asked ? 'cms.change_the_amount' : 'cms.request_money'), icon: 'i-lucide-hand-coins', ...opens('payment', { rent_action: 'request' }) }
     : refusal === 'guest_email' ? { id: 'add-guest-email', label: platformText(locale, 'cms.add_guest_email'), icon: 'i-lucide-mail', ...opens('guest') }
-      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, openerOf(slug, base)) } : null
+      : offer ? { id: 'set-up-payments', icon: 'i-lucide-credit-card', ...paymentsNextStep(setup, locale, slug, today ? 'today' : openerOf(slug, base)) } : null
   return { row, ask, asked, refusal, action }
 }
 
 /**
- * A screen of one reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch, and `statements`
+ * A screen of one reservation as a pane of the business's page; `statements`
  * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
  * and both draw from one staff read of those rows.
  */
-export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], timedOnly = false): MemberPane<T> {
-  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString(), timedOnly)
+export function bookingPane<T>(event: H3Event, slug: string, bookingId: string, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], surface: 'document' | 'change' = 'document'): MemberPane<T> {
+  const plan = prepareDashboardBookingRead(bookingId, requestNow(event).toISOString(), surface)
   return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
     const own = rows.slice(0, plan.queries.length)
     let read = staffReads.get(own[0]!)
     if (!read) {
       const results = plan.read(own)
-      const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
-      if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results, 'document').then(details => ({ bookingId, details }))
+      const viewer = results.access.results[0] as { can_open_conversation: number; manages: number; assigned: number; operates: number } | undefined
+      if (!viewer) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      // Whoever may change the booking and open its conversation reviews its guest, as guestReviewQuery decides for the review's own screen.
+      const guestReview = viewer.can_open_conversation && (viewer.manages || viewer.assigned || viewer.operates) ? results.guestReview : undefined
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ details, guestReview }))
       staffReads.set(own[0]!, read)
     }
-    const { bookingId, details } = await read
+    const { details, guestReview } = await read
     // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
     const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
       : new URL(at, 'https://dashboard.local').searchParams
-    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length), member })
+    return draw({ read: details, guestReview, query, rows: rows.slice(plan.queries.length), member })
   } }
 }
-const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
+const staffReads = new WeakMap<D1Result, Promise<{ details: BookingDraw['read']; guestReview?: D1Result }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
-export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, async ({ read, bookingId, query, rows, member }) => {
+export const bookingDetailPane = (event: H3Event, slug: string, bookingId: string, timedOnly = false, view: 'record' | 'manage' = 'record'): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, bookingId, async ({ read, guestReview, query, rows, member }) => {
     const back = query.get('back') ?? undefined
     const request = view === 'manage' ? await moneyRequestFrom(event, slug, bookingId, bookingScreenBase(event, slug, bookingId, back), member, rows) : undefined
-    const guestReview = view === 'record' ? bookingGuestReviewFrom(event, rows[0]) : undefined
-    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, guestReview, request?.action)
-  }, view === 'manage' ? moneyRequestQueries(booking) : timedOnly ? [] : [bookingGuestReviewQuery(booking)], timedOnly)
+    const reassigns = await roleAllows({ organizationId: member.organization.id, role: member.organization.role, permissions: { operations: ['update'] } })
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, back, view, view === 'record' ? bookingGuestReviewFrom(event, guestReview) : undefined, request?.action, reassigns)
+  }, view === 'manage' ? moneyRequestQueries(bookingId) : [], timedOnly ? 'change' : 'document')
 
 /** The reservation as the business reads it, or (`manage`) the one destination its changes and cancellation open from, as Airbnb's Manage reservation. */
-function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null): CatalogScreenDocument {
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back, view: 'record' | 'manage' = 'record', guestReview?: ReturnType<typeof bookingGuestReviewFrom>, requestMoney?: CatalogRow | null, reassigns = false): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -275,7 +292,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'stay-home', group: 'summary', label: when, summary: title, ...cover ? { image: cover, image_size: 56 } : {},
       ...listing ? { external_url: new URL(STAY_PRESENTATION.productPath('', listing.slug), tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '', subdomain: listing.subdomain, canonicalDomain: listing.canonical_domain })).href } : {} })
   }
-  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.guest_review_claimed_at || guestReview.days_left !== null)) add({ id: 'guest-review', group: 'actions', label: guestReviewTitle(locale, guestReview), ...(!guestReview.guest_review_submitted_at && guestReview.guest_review_claimed_at ? { summary: t('airbnb_guest_review_in_progress') } : {}), ...link('guest-review') })
+  if (guestReview && (guestReview.guest_review_submitted_at || guestReview.days_left !== null)) add({ id: 'guest-review', group: 'actions', label: guestReview.guest_review_submitted_at ? guestReviewTitle(locale, guestReview) : t('review_guest'), ...link('guest-review') })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   // A direct stay's conversation is useful even when the guest has no reply destination.
@@ -298,11 +315,13 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   ]
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = timed?.host
-  if (host) add({ id: 'host', group: 'host', label: host.name, avatar: true, image: host.photo_url })
+  // A booking manager gives an upcoming consultation or experience to someone else from its person.
+  const handsOver = Boolean(reassigns && timed?.product_kind && keepsBookedMember(timed.product_kind) && actions.includes('move'))
+  if (host || handsOver) add({ id: 'host', group: 'host', label: host?.name ?? t('unassigned'), avatar: true, image: host?.photo_url ?? null, ...(handsOver ? link('person') : {}) })
   // The guest's circle carries the channel the stay was booked through on its corner and the rest of the party beside it, as Vue's reservation.
   const others = partySize && partySize > 1 ? partySize - 1 : 0
   if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true,
-    ...(managed ? { avatar_mark: { url: `/images/channels/${managed.channel}.png`, label: t('booked_through_value_1', { value_1: managed.channel === 'direct' ? 'Blawby' : STAY_CHANNEL_LABELS[managed.channel] }) } } : {}),
+    ...(managed ? { avatar_mark: { url: stayChannelBadge(managed.channel), label: t('booked_through_value_1', { value_1: managed.channel === 'direct' ? 'Blawby' : STAY_CHANNEL_LABELS[managed.channel] }) } } : {}),
     ...(others ? { avatar_more: { text: `+${others}`, label: legal ? bookingWords!.formatCount(others) : t('count_more_guest_count_more_guests', { count: others }) } } : {}) })
 
   // A request waiting on the business, and a change a guest or the business proposed.
@@ -390,7 +409,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const agreement = 'agreement' in record ? record.agreement : undefined
   const signers = 'agreement_signers' in record ? record.agreement_signers : undefined
   const kind = timed?.product_kind ?? 'stay'
-  if (conversation && agreement !== undefined && (agreement || signers)) {
+  // A free table reservation has a contract only where its offering has the business's own agreement; other bookings offer one to prepare.
+  const freeTable = timed?.product_kind === 'table' && timed.free_of_charge && !('agreement_template' in record && record.agreement_template)
+  if (conversation && agreement !== undefined && (agreement || (signers && !freeTable))) {
     add({ id: 'agreement', group: 'details', label: agreement?.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text',
       value: agreement ? agreementStatusLine(agreement, locale) : t('not_sent'), ...(agreement ? link('agreement') : { to: childAddress(base, 'agreement/prepare') }) })
   }
@@ -421,13 +442,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     // The amount leads to where it is changed, with the dates and guests it is priced on.
     const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
     if (withPayments.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(withPayments.monthly_rate_minor), ...priceLink })
-    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [t(PAYMENT_STATUS_KEYS[withPayments.payment_status])] }) })
+    if (!ongoing) add({ id: 'total', group: 'payments', label: tx('cms_metadata.stay.total_for_nights', { count: nights }), value: money(withPayments.total_minor), ...priceLink, ...(channelManaged || !withPayments.payment_status ? {} : { lines: [refundedBookingLabel(withPayments, locale) ?? t(PAYMENT_STATUS_KEYS[withPayments.payment_status])] }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(withPayments.channel_booking_url ? { external_url: withPayments.channel_booking_url } : {}) })
     else {
       // Rent with no last month has no total to say it.
       const split = ongoing || paidInPart(withPayments)
-      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(withPayments.paid_minor) })
-      if (withPayments.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(withPayments.refunded_minor) })
+      if (split || withPayments.refunded_minor > 0) for (const row of bookingPaidRows(withPayments, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(withPayments.balance_minor) })
       for (const period of withPayments.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
         lines: [`${t('due_value_1', { value_1: day(period.due_on) })} · ${t(period.status)}`], value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor) })
@@ -436,7 +456,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
         action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(payment.id)}?org=${org}`, method: 'DELETE' }],
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
       for (const online of withPayments.online_payments) {
-        add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor - online.refunded_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
+        add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), ...(online.refunded_minor > 0 ? { lines: [paymentStateLabel({ captured_amount: online.captured_minor, refunded_amount: online.refunded_minor }, locale)] } : {}), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
         if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
           to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
       }
@@ -450,9 +470,9 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (timed?.balance && isCurrencyCode(timed.balance.currency)) {
     const balance = timed.balance
     const labels = stayPaymentMethodLabels(locale)
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor), lines: [t(PAYMENT_STATUS_KEYS[balance.owed_minor <= 0 ? 'paid' : balance.paid_minor > 0 ? 'partial' : 'unpaid'])] })
-    if (paidInPart(balance)) {
-      add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor), ...(balance.payment_status ? { lines: [refundedBookingLabel(balance, locale) ?? t(PAYMENT_STATUS_KEYS[balance.payment_status])] } : {}) })
+    if (paidInPart(balance) || balance.refunded_minor > 0) {
+      for (const row of bookingPaidRows(balance, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(balance.owed_minor) })
     }
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${labels[receipt.method as StayPaymentMethod]}`,
@@ -471,12 +491,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   const labels: Record<string, string> = { summary: '', changes: tx('booking.change_review'), when: '', notes: '', actions: '', details: legal ? bookingWords!.label : t('reservation_details'), getting_there: t('getting_there'),
-    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? legal ? t('booking_attorney') : t('hosted_by_value_1', { value_1: host.name }) : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
+    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: legal && (host || handsOver) ? t('booking_attorney') : host ? t('hosted_by_value_1', { value_1: host.name }) : handsOver ? platformText(locale, 'vertical.host') : '', party: legal ? bookingWords!.partyLabel : t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   const contact = rows.filter(row => row.group === 'contact')
   return { title: legal ? bookingWords!.label : t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     read_ahead: [...new Set(rows.flatMap(row => row.to && (row.to === dates || row.id === 'manage') ? [row.to] : []))],
-    ...(guestReview?.guest_review_claimed_at && !guestReview.guest_review_submitted_at ? { refresh_interval_seconds: 15 } : {}),
+    ...(guestReview?.expiresAt && guestReview.days_left !== null ? { stale_at: new Date(guestReview.expiresAt.getTime() - (guestReview.days_left - 1) * 86_400_000).toISOString() } : {}),
     ...(contact.length ? { header_actions: contact.map(row => ({ ...row, wide_only: true as const })) } : {}),
     ...(!managed && photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),

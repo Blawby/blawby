@@ -3,7 +3,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { prepareConversationPage } from '~/server/domain/conversation-history'
 import type { BatchQuery } from '~/server/db'
 import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER } from '~/server/utils/member-access'
+import { BATCH_VIEWER, bookingOperationsScope } from '~/server/utils/member-access'
 import { messageBatch } from '~/server/utils/conversation-request'
 import { applicationLocale } from '~/server/utils/localization'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -38,15 +38,16 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
  */
 export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
-  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, organizationId: { query: BATCH_VIEWER.organization }, locale }, THREAD_WINDOW)
-  return { slug, statements: page.queries, read: async ({ db, env, rows, userId }) => {
+  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, organizationId: { query: BATCH_VIEWER.organization }, locale }, THREAD_WINDOW, undefined, query.get('message_id') ?? undefined)
+  return { slug, statements: page.queries, read: async ({ db, env, rows, userId, organization }) => {
     const read = await page.read(db, env, rows, userId)
     if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')
-    return threadDocument(locale, query, read, userId)
+    const canReadScheduled = read.viewer_role === 'member' && read.conversation.kind !== 'team' && await bookingOperationsScope(organization) !== null
+    return threadDocument(locale, query, read, userId, canReadScheduled)
   } }
 }
 
-function threadDocument(locale: string, query: URLSearchParams, page: ConversationPage, viewerUserId: string): CatalogScreenDocument {
+function threadDocument(locale: string, query: URLSearchParams, page: ConversationPage, viewerUserId: string, canReadScheduled = false): CatalogScreenDocument {
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   const labels = Object.fromEntries(THREAD_LABEL_KEYS.map(key => {
@@ -74,10 +75,11 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   const conversation = page.conversation
   // A guest's conversation is headed by the guest, as its inbox row is; a team's and Airbnb Support's keep their own title.
   const title = conversation.customer_name ?? conversation.title
-  const scheduled = !personal && conversation.kind !== 'team' ? path + '/scheduled' : undefined
+  const messageId = !personal ? query.get('message_id') : null
+  const scheduled = !personal && canReadScheduled ? path + '/scheduled' : undefined
   return {
     title, rows: [], fields: [], presentation: dashboardPresentation,
     read_ahead: [reservation, scheduled].filter((to): to is string => Boolean(to)),
-    thread: { conversation_id: conversationId, path, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
+    thread: { conversation_id: conversationId, path, ...(messageId ? { message_id: messageId } : {}), api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, { conversationId, ...mailbox && { mailbox } }).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

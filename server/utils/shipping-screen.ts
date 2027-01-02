@@ -64,7 +64,7 @@ async function shippingScreen(event: H3Event, slug: string, leaf: ShippingLeaf, 
     const path = `/api/dashboard/shipping/zones${creating ? '' : `/${encodeURIComponent(id)}`}?${new URLSearchParams({ org: slug })}`
     return { title: creating ? t('cms.add_zone') : zone!.name, lead: t('cms.buyers_choose_one_rate_at_checkout_weight_is_the_order_s_packed'), presentation: dashboardPresentation,
       fields: [
-        { key: 'name', label: t('cms.zone_name'), hint: t('cms.your_name_for_these_countries_such_as_southeast_asia'), kind: 'text', value: zone?.name ?? '', max_length: 100 },
+        { key: 'name', label: t('cms.zone_name'), kind: 'text', value: zone?.name ?? '', max_length: 100 },
         { key: 'countries', label: t('cms.countries'), hint: t('cms.two_letter_codes_separated_by_commas_such_as_la_vn_kh'), kind: 'tags', value: '', values: zone?.countries ?? [], max_length: 2, max_items: 250 },
         { key: 'rates', label: t('cms.rates'), kind: 'records', value: JSON.stringify(rates), optional: true, records: { item_label: t('cms.rate_value_1'), remove_label: t('cms.remove_value_1'), add_label: t('cms.add_rate'), columns } },
       ],

@@ -30,15 +30,13 @@ import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isRecord } from '~/server/utils/type-guards'
-import { personalWorkspace } from '~/server/utils/workspace-description'
+import { readPersonalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError } from 'nitro'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { bookingAccessPane } from '~/server/utils/dashboard-bookings'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
-import { withViewer } from '~/server/utils/member-access'
-import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
 import { viewerTimeZone } from '~/server/utils/request-scope'
 
 type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
@@ -144,7 +142,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       at = next
     }
     const paint: DashboardFirstPaint = {
-      url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
+      url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: await readPersonalWorkspace(event),
       documents, ...accountShell && { account_shell: accountShell },
     }
     return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), levels, context }
@@ -165,26 +163,28 @@ function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardL
     const bookingId = /\/reservation\/([^/]+)/.exec(level.path)?.[1]
     if (bookingId) return bookingAccessPane(event, level.org, decodeURIComponent(bookingId))
   }
-  const target = new URL(level.documentPath, event.url.origin)
+  // The detail beside Change shares its timed booking read. Staying on the detail itself still reads either kind.
+  return memberDocumentPane(event, level.org, level.documentPath, level.id === 'booking-details' && opened?.id === 'booking-change' && opened.path === `${level.path}/change`)
+}
+
+/** The pane that answers a workspace document's path, whose statements a batch of several documents can carry. */
+export function memberDocumentPane(event: H3Event, org: string, path: string, timedBookingDetail = false): MemberPane | undefined {
+  const target = new URL(path, event.url.origin)
   const query = Object.fromEntries(target.searchParams)
   if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(event, query)
   const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
-  if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
+  if (conversation) return threadScreenPane(event, org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org, query.pagination === 'grid')
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'settings' && query.path) return calendarSettingsPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/menu' && query.view === 'screen') {
-    const menu = dashboardMenuPane(event, level.org, query.native === '1')
+    const menu = dashboardMenuPane(event, org, query.native === '1')
     return { ...menu, read: async resources => (await menu.read(resources)).screen }
   }
-  if (target.pathname === '/api/dashboard/today' && query.view === 'tasks') return tasksListPane(event, level.org, query)
-  if (target.pathname === '/api/dashboard/catalog') {
-    // The detail beside Change shares its timed booking read. Staying on the detail itself still reads either kind.
-    const timedBookingDetail = level.id === 'booking-details' && opened?.id === 'booking-change' && opened.path === `${level.path}/change`
-    return catalogDocumentPane(event, level.org, query, websiteCatalogPane, 'page', timedBookingDetail)
-  }
-  if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
-  if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)
-  if (target.pathname.startsWith('/api/dashboard/insights/')) return insightsPane(level.org, cloudflareEnv(event).DB, applicationLocale(event), target.pathname, target.searchParams)
+  if (target.pathname === '/api/dashboard/today' && query.view === 'tasks') return tasksListPane(event, org, query)
+  if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, org, query, websiteCatalogPane, 'page', timedBookingDetail)
+  if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, org, query)
+  if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, org, query)
+  if (target.pathname.startsWith('/api/dashboard/insights/')) return insightsPane(org, cloudflareEnv(event).DB, applicationLocale(event), target.pathname, target.searchParams)
   // A form that names no offering is refused by its own read, in its pane, not by the page around it.
   if (target.pathname === '/api/dashboard/sessions/form') return query.product_id ? sessionScreenPane(event, query) : undefined
   return undefined
@@ -230,9 +230,11 @@ export function prepareDashboardPanes(event: H3Event, slug: string, address: str
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
   const first = visible[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
+  const menu = levels.find(level => level.id === 'catalog-menu')
   const today = visible.find(level => level.org === slug && level.screen === 'today')
   return {
     today: today && new URL(today.documentPath, event.url.origin).searchParams,
+    menu: menu && Object.fromEntries(new URL(menu.documentPath, event.url.origin).searchParams),
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     accountStatements: accounts.flatMap(({ plan }) => plan.queries),
@@ -296,19 +298,15 @@ function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | und
 
 /**
  * What an account page's shell reads beside its documents, which a business's context carries for its own pages: the reader's workspaces and
- * which mailboxes have something unread, by the plans `/api/account/organizations` and `/api/messages?view=unread` read.
+ * which mailboxes have something unread, by the plan `/api/account/organizations` reads.
  */
 function accountShellPane(event: H3Event): AccountPane<NonNullable<DashboardFirstPaint['account_shell']>> {
   return { anonymous: true, refuse: () => new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } }),
     prepare(user) {
-      const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false })
-      const unread = prepareUnreadMailboxes()
-      const member = typeof user === 'string' ? { query: '?', params: [user] } : user
-      const unreadQueries = unread.queries.map(query => withViewer({ query: `SELECT (${member.query}) AS user_id`, params: member.params }, query))
-      return { queries: [...workspaces.queries, ...unreadQueries], async read(session, rows) {
-        const { organizations } = await workspaces.read(rows.slice(0, workspaces.queries.length))
-        return { user_id: session.user.id, workspaces: organizations.map(({ id, name, slug, image_url, has_today_work, workspace }) => ({ id, name, slug, image_url, has_today_work, workspace })),
-          unread: unread.read(rows.slice(workspaces.queries.length)) }
+      const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false, unread: true })
+      return { queries: workspaces.queries, async read(session, rows) {
+        const { organizations, unread } = await workspaces.read(rows)
+        return { user_id: session.user.id, workspaces: organizations.map(({ id, name, slug, image_url, has_today_work, workspace }) => ({ id, name, slug, image_url, has_today_work, workspace })), unread: unread! }
       } }
     } }
 }

@@ -2,6 +2,7 @@
 export const THREAD_LABEL_KEYS = [
   'cms.today',
   'cms_metadata.messages.yesterday',
+  'cms_metadata.messages.not_delivered',
   'booking.change_request_help',
   'booking.change_request_sent',
   'booking.request_change',

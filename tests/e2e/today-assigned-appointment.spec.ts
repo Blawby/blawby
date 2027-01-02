@@ -55,7 +55,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
   const consultationMode = async () => (await body<{ settings: { consultation_mode: string } }>(
     await page.request.get('/api/dashboard/settings', { params: { org: SLUG } }), 200)).settings.consultation_mode
   const previousMode = await consultationMode()
+  // A weekday at least two days out, inside the practice area attorney's Monday-to-Friday hours, so the consultation can be handed to them.
   const dayDate = new Date(Date.now() + 2 * 86_400_000)
+  while (dayDate.getUTCDay() === 0 || dayDate.getUTCDay() === 6) dayDate.setUTCDate(dayDate.getUTCDate() + 1)
   const day = dayDate.toISOString().slice(0, 10)
   const guestName = `Maya Chen${Date.now()}`
   const guestFirstName = guestName.split(' ')[0]!
@@ -74,13 +76,45 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await body(await page.request.put(`${EDITOR}/products/${product.id}/publication`, { data: { published: true } }), 200)
     await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: 'native' } }), 200)
     const headers = seededSiteHeaders('legal')
+    const availabilityPath = `/api/public/products/${product.slug}/availability`
+    const availabilityParams = { location_id: 'online', from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) }
     const availability = await body<{ sessions: Array<{ id: string; starts_at: string; ends_at: string; timezone: string }> }>(
-      await request.get(`/api/public/products/${product.slug}/availability`, { headers, params: { location_id: 'online', from: day, to: new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) } }), 200)
+      await request.get(availabilityPath, { headers, params: availabilityParams }), 200)
     const session = availability.sessions.find(slot => slot.starts_at === `${day}T14:00:00.000Z`)
     expect(session, 'The saved provider hours expose an actual bookable future consultation').toBeTruthy()
     if (!session) throw new Error('The provider appointment is not bookable')
-    // The client requests the consultation on the practice area's own public page.
     expect(product.page, 'the consultation has its bound public page').toBeTruthy()
+    const practiceAreaURL = new URL(product.page!.path, baseURL!)
+    const scheduleURL = new URL('/schedule', baseURL!)
+    const inquiryPage = await clientContext.newPage()
+    await openTenantPage(inquiryPage, scheduleURL.href, headers)
+    const consultations = inquiryPage.getByRole('region', { name: 'Choose your consultation' })
+    const listedConsultation = consultations.locator('article').filter({ has: inquiryPage.getByRole('heading', { name: product.name, exact: true }) })
+    await expect(listedConsultation.getByText('1 client max', { exact: true })).toBeVisible()
+    await listedConsultation.screenshot({ path: testInfo.outputPath('legal-walk-schedule-capacity.png') })
+    await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: 'native_disabled' } }), 200)
+    expect(await consultationMode()).toBe('native_disabled')
+    expect(await body(await request.get(availabilityPath, { headers, params: availabilityParams }), 200)).toMatchObject({ sessions: [] })
+    expect(await body(await request.get(`/api/public/products/${product.slug}/quote`, {
+      headers, params: { product_session_id: session.id, party_size: 1 },
+    }), 409)).toMatchObject({ message: 'Contact the office to request a consultation.' })
+    const publicBookingPath = `/api/public/products/${product.slug}/book`
+    expect(await body(await request.post(publicBookingPath, { headers, data: {
+      product_session_id: session.id, party_size: 1, guest_name: guestName,
+      guest_email: `inquiries-only-${Date.now()}@playwright.example`, idempotency_key: `inquiries-only-${session.id}`,
+    } }), 409)).toEqual({ error: 'Contact the office to request a consultation.' })
+    await inquiryPage.reload()
+    await expect(consultations).toHaveCount(0)
+    practiceAreaURL.searchParams.set('book', '1')
+    await inquiryPage.goto(practiceAreaURL.href)
+    await expect(inquiryPage.getByRole('heading', { name: product.name, exact: true, level: 1 })).toBeVisible()
+    await expect(inquiryPage.getByRole('link', { name: 'Enquire', exact: true }).filter({ visible: true })).toBeVisible()
+    await expect(inquiryPage.locator('label[for="product-booking-toggle"]')).toHaveCount(0)
+    await expect(inquiryPage.getByRole('dialog')).toHaveCount(0)
+    await captureWholePage(inquiryPage, testInfo.outputPath('legal-walk-inquiries-only.png'))
+    await inquiryPage.close()
+    await body(await page.request.put(`${EDITOR}/consultation`, { data: { mode: 'native' } }), 200)
+    // The client requests the consultation on the practice area's own public page.
     const client = await clientContext.newPage()
     await openTenantPage(client, new URL(product.page!.path, baseURL!).href, headers)
     await expect(client.getByRole('heading', { name: product.name, exact: true, level: 1 })).toBeVisible()
@@ -91,9 +125,11 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const requestDialog = client.getByRole('dialog', { name: product.name, exact: true })
     await requestDialog.getByRole('button', { name: '2:00 PM Available', exact: true }).first().click()
     await requestDialog.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(requestDialog.getByLabel('Phone number (Optional)', { exact: true })).toHaveValue('')
+    await requestDialog.screenshot({ path: testInfo.outputPath('legal-walk-optional-phone.png') })
     await requestDialog.getByLabel('Full name', { exact: true }).fill(guestName)
     await requestDialog.getByLabel('Email address', { exact: true }).fill(`today-assigned-${Date.now()}@playwright.example`)
-    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === `/api/public/products/${product!.slug}/book` && response.request().method() === 'POST')
+    const submitted = client.waitForResponse(response => new URL(response.url()).pathname === publicBookingPath && response.request().method() === 'POST')
     await requestDialog.getByRole('button', { name: 'Request Consultation', exact: true }).click()
     const submission = await submitted
     expect(submission.request().postDataJSON()).toMatchObject({ product_session_id: session.id, guest_name: guestName })
@@ -120,6 +156,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(deniedAnalytics.status(), await deniedAnalytics.text()).toBe(404)
     const officeIndex = await body(await memberContext.request.get('/api/dashboard/locations', { params: { org: SLUG, organization: 'true', status: 'all' } }), 200)
     expect(officeIndex).toMatchObject({ title: 'Offices', can_create: false, locations: [] })
+    const ownerOffices = await body<{ locations: Array<{ id: string }> }>(await page.request.get('/api/dashboard/locations', { params: { org: SLUG, organization: 'true', status: 'all' } }), 200)
+    expect(ownerOffices.locations).toContainEqual(expect.objectContaining({ id: seededTenant('legal').locations.raleigh!.id }))
     const assignedRead = await body<{ booking: DashboardBookingDetails }>(
       await memberContext.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(assignedRead.booking).toMatchObject({ conversation_id: requestId, assigned_member_id: actor.id })
@@ -152,8 +190,13 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
     const offices = memberPage.locator('#dashboard-panel-locations')
     await expect(offices.getByRole('heading', { name: 'Offices', exact: true })).toBeVisible()
-    await expect(offices.getByText('No offices yet', { exact: true })).toBeVisible()
+    await expect(offices.getByText('No offices assigned', { exact: true })).toBeVisible()
     await expect(offices.getByRole('link', { name: /^Add (office|your first office)$/ })).toHaveCount(0)
+    await captureWholePage(memberPage, testInfo.outputPath('legal-walk-offices-staff.png'))
+    expect((await memberPage.goto(`${DASHBOARD}/tasks`))?.status()).toBe(200)
+    await expect(memberPage.getByTestId('task-kind-all')).toBeVisible()
+    for (const kind of ['turnover', 'maintenance', 'order_fulfillment']) await expect(memberPage.getByTestId(`task-kind-${kind}`)).toHaveCount(0)
+    await memberPage.getByTestId('task-kinds').screenshot({ path: testInfo.outputPath('legal-walk-tasks-staff.png') })
     const productPath = `${DASHBOARD}/products/${product.id}`
     expect((await memberPage.goto(new URL(`${productPath}/description`, baseURL!).toString()))?.status()).toBe(200)
     const legalCards = memberPage.locator('#dashboard-panel-product')
@@ -182,7 +225,8 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     // Server-rendered editors return the access decision in the document response.
     expect((await memberPage.goto(new URL(`${productPath}/page`, baseURL!).toString()))?.status()).toBe(404)
     await expect(memberPage.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
-    await expect(memberPage.getByRole('link', { name: 'Edit page content', exact: true })).toHaveCount(0)
+    await expect(memberPage.locator('#dashboard-panel-product-page')).toHaveCount(0)
+    await expect(memberPage.locator(`a[href="${DASHBOARD}/website/pages/${product.page!.id}"]`)).toHaveCount(0)
     expect((await memberPage.goto(new URL(`${productPath}/description?editMode=preview&previewViewport=desktop`, baseURL!).toString()))?.status()).toBe(200)
     await expect(memberPage.getByRole('dialog', { name: 'Legal Services preview', exact: true }).getByText('Your role does not have access to website previews.', { exact: true })).toBeVisible()
     await expect(memberPage.getByTestId('content-preview-frame')).toHaveCount(0)
@@ -192,10 +236,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(ownerCalendarResponse.status()).toBe(200)
     const ownerCalendarDay = await embeddedDashboardDocument(page, await ownerCalendarResponse.text(), calendarPath, 'calendar-day')
     expect(ownerCalendarDay.rows.filter(row => row.id === `booking:${requestId}`)).toHaveLength(1)
-    const isWeekend = [0, 6].includes(dayDate.getUTCDay())
-    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject(isWeekend
-      ? { title: 'Blocked', detail: 'Closed in your regular hours.' }
-      : { title: 'Available', detail: 'This date is open in your calendar.' })
+    expect(ownerCalendarDay.business_calendar?.availability).toMatchObject({ title: 'Available', detail: 'This date is open in your calendar.' })
 
     // The assigned member can open the consultation from its day.
     await memberPage.setViewportSize({ width: 1280, height: 900 })
@@ -281,11 +322,12 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const reservation = await embeddedDashboardDocument(page, await documentResponse?.text(), bookingPath, 'booking-details')
     expect(reservation.title).toBe('Consultation')
     await expect(page).toHaveURL(new URL(bookingPath, baseURL!).toString())
-    // The attorney is the practice area's: the owner reads who handles it and changes it on the practice area.
+    // The owner reads the booking's attorney from the consultation record.
     const ownerDetail = page.locator('#dashboard-panel-booking-details')
     await expect(ownerDetail.getByRole('heading', { name: 'Attorney', exact: true })).toBeVisible()
     await expect(ownerDetail.getByText('Assigned attorney', { exact: true })).toBeVisible()
-    await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveCount(0)
+    // The owner manages bookings, so the attorney row opens the choice of who the consultation is with.
+    await expect(ownerDetail.getByRole('link', { name: 'Assigned attorney', exact: true })).toHaveAttribute('href', `${bookingPath}/person`)
     expect(initialReservationReads).toEqual([])
     page.off('request', watchInitialRead)
     // Changes open from the record's one Manage destination, as Airbnb's Manage reservation.
@@ -340,7 +382,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await noteEditor.getByRole('button', { name: 'Save', exact: true }).click()
     const noteResponse = await saved
     expect(noteResponse.status()).toBe(200)
-    expect(await noteResponse.json()).toEqual({ booking: { booking_id: bookingId, private_notes: privateNote, version: expect.any(Number) } })
+    expect(await noteResponse.json()).toEqual({ booking: { booking_id: bookingId, private_notes: privateNote, assigned_member_id: actor.id, version: expect.any(Number) } })
     await expect(privateNoteLink.getByText(privateNote, { exact: true })).toBeVisible()
     expect(await body(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).toMatchObject({
       booking: { booking_id: bookingId, private_notes: privateNote, status: 'confirmed' },
@@ -383,10 +425,53 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
 
     await body(await page.request.put(`${EDITOR}/products/${product.id}/booking`, { data: { assigned_member_id: owner.id } }), 200)
     responsibleMemberId = owner.id
-    const reassigned = await body<{ booking: DashboardBookingDetails }>(
+    const original = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
-    expect(reassigned.booking.assigned_member_id).toBe(owner.id)
-    expect(await body(await memberContext.request.get(changeDocumentPath), 404)).not.toHaveProperty('fields')
+    expect(original.booking.assigned_member_id).toBe(actor.id)
+    const originalChange = catalogScreenDocumentSchema.parse(await body(await memberContext.request.get(changeDocumentPath), 200))
+    const timeField = originalChange.fields?.find(field => field.key === 'product_session_id')
+    expect(timeField?.kind).toBe('radio')
+    expect(timeField?.choices).toHaveLength(5)
+    expect(timeField).toEqual(paintedChange.fields?.find(field => field.key === 'product_session_id'))
+    await page.goto(bookingPath)
+    const bookedAttorney = ownerDetail.getByText('Assigned attorney', { exact: true })
+    await expect(bookedAttorney).toBeVisible()
+    await bookedAttorney.scrollIntoViewIfNeeded()
+    await ownerDetail.screenshot({ path: testInfo.outputPath('booking-keeps-attorney.png'),
+      mask: [ownerDetail.getByText(guestName, { exact: true }), ownerDetail.getByText(/@playwright\.example/)], maskColor: '#e5e7eb' })
+    await memberPage.goto(changePath)
+    await expect(times).toHaveCount(5)
+    await times.first().scrollIntoViewIfNeeded()
+    await change.screenshot({ path: testInfo.outputPath('booking-keeps-attorney-hours.png'),
+      mask: [change.getByText(guestName, { exact: true })], maskColor: '#e5e7eb' })
+
+    // The owner gives this one consultation to the practice area's attorney from its Attorney row, then gives it back.
+    await page.goto(`${bookingPath}/person`)
+    const person = page.locator('#dashboard-panel-booking-person')
+    await expect(person.getByRole('radio', { name: 'Assigned attorney', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await person.getByRole('radio', { name: 'Dana Brooks, Esq.', exact: true }).click()
+    await person.screenshot({ path: testInfo.outputPath('booking-reassign-attorney.png') })
+    const reassigned = page.waitForResponse(response => new URL(response.url()).pathname === `/api/dashboard/bookings/${bookingId}` && response.request().method() === 'PATCH')
+    await person.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await reassigned).status()).toBe(200)
+    const handedOver = await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
+    expect(handedOver.booking.assigned_member_id).toBe(owner.id)
+    await body(await page.request.patch(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG }, data: { version: handedOver.booking.version, assigned_member_id: actor.id } }), 200)
+    expect((await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)).booking.assigned_member_id).toBe(actor.id)
+
+    // Removing the attorney opens one form: their upcoming bookings and the offerings they run move, to the practice area's attorney by default or to whoever is chosen.
+    await page.goto(`${DASHBOARD}/team`)
+    await page.getByRole('button', { name: 'Options for Assigned attorney', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Remove member', exact: true }).click()
+    await expect(page).toHaveURL(new URL(`${DASHBOARD}/team/${actor.id}/remove`, baseURL!).toString())
+    const removal = page.locator('#dashboard-panel-team-member-remove')
+    await expect(removal.getByRole('heading', { name: 'Remove Assigned attorney?', exact: true })).toBeVisible()
+    const moveTo = removal.getByRole('radiogroup', { name: 'Their upcoming bookings and the offerings they run move to', exact: true })
+    await expect(moveTo.getByRole('radio', { name: 'Dana Brooks, Esq.', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await removal.screenshot({ path: testInfo.outputPath('member-removal-moves-bookings.png') })
+    await removal.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page).not.toHaveURL(/\/remove$/)
+    expect((await body<{ members: Array<{ id: string }> }>(await page.request.get('/api/dashboard/members', { params: { org: SLUG } }), 200)).members.some(member => member.id === actor.id)).toBe(true)
 
     // A client writes to the office that its door sticks. The owner makes a maintenance job of that message, prefilled with the office,
     // for this member, who now does maintenance; their Today has the job, and Done with a note closes it in the job's conversation.
@@ -422,6 +507,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const { task: repair } = await body<{ task: TaskView }>(await creating, 201)
     expect(repair).toMatchObject({ kind: 'maintenance', status: 'open', title: repairTitle, place: office.title, assignee: { id: actor.id } })
     await expect(sheet).toBeHidden()
+    await memberPage.goto(`${DASHBOARD}/tasks`)
+    await memberPage.getByTestId('task-kind-other').click()
+    await expect(memberPage.getByText(repairTitle, { exact: true })).toBeVisible()
     // The job is posted in the office's conversation; the member's Today card opens it and closes from its strip.
     const repairCard = async () => (await body<BusinessToday>(await memberContext.request.get('/api/dashboard/today', { params: { org: SLUG } }), 200)).cards.find(card => card.id === `task:${repair.id}`)
     await expect.poll(async () => (await repairCard())?.to ?? null).toMatch(new RegExp(`^${DASHBOARD}/messages/`))
@@ -458,7 +546,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
           expect(archived.product).toMatchObject({ active: false, booking: { held_online: true, scheduling_mode: 'provider', assigned_member_id: responsibleMemberId } })
           expect(archived.product.publications).toContainEqual({ organization_id: ORGANIZATION, published: false })
           const history = await body<{ booking: DashboardBookingDetails }>(await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
-          expect(history.booking).toMatchObject({ conversation_id: requestId, status: 'cancelled', assigned_member_id: responsibleMemberId })
+          expect(history.booking).toMatchObject({ conversation_id: requestId, status: 'cancelled', assigned_member_id: actor.id })
         } else await body(await page.request.delete(`${EDITOR}/products/${product.id}`), 200)
       }
     } catch (error) { failures.push(error) }

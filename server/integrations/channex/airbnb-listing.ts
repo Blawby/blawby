@@ -5,7 +5,7 @@ import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
 import { DETAIL_FIELDS, type DetailField } from '~/shared/airbnb-import'
 import { AIRBNB_CANCELLATION_CATEGORIES, AIRBNB_LONG_TERM_CANCELLATION_IDS, type StayCancellationPolicy, type StayLongTermCancellationPolicy } from '~/shared/stay-listing'
-import { channexAccount, channexRequest, type ChannexEnv } from './client'
+import { channexRequest, type ChannexEnv } from './client'
 import { ChannexDataError, integer, nullableString, object, received, string, type JsonRecord } from './data'
 
 /**
@@ -18,20 +18,6 @@ import { ChannexDataError, integer, nullableString, object, received, string, ty
  * host to supply; nothing is filled in for them.
  */
 
-/**
- * Airbnb's `property_type_category` (as Channex's `listing_details` returns it;
- * "house" and "townhouse" read live on 2026-10-25) to Channex's `property_type`,
- * whose vacation-rental values Channex documents as apartment, boat, chalet,
- * country_house, farm_stay, holiday_home, homestay and villa (Properties API).
- * Airbnb's apartments group is an apartment; its stand-alone or terraced house
- * is a holiday home. Aliases translate the two provider vocabularies; Channex validates other codes.
- */
-const AIRBNB_PROPERTY_TYPES: Readonly<Record<string, string>> = {
-  apartment: 'apartment', condominium: 'apartment', serviced_apartment: 'apartment', loft: 'apartment',
-  house: 'holiday_home', townhouse: 'holiday_home', vacation_home: 'holiday_home', villa: 'villa', chalet: 'chalet',
-  cabin: 'chalet', guest_suite: 'apartment', boutique_hotel: 'hotel', aparthotel: 'apart_hotel',
-}
-
 export interface ListingDetails {
   id: string
   title: string
@@ -43,7 +29,7 @@ export interface ListingDetails {
   /** Airbnb's actual listing default, independent of dated calendar exceptions. */
   minimum_nights: number
   calendar_rules: StayCalendarRules | null
-  fields: Partial<Record<DetailField | 'propertyType', string>>
+  fields: Partial<Record<DetailField, string>>
   missing_fields: DetailField[]
   /**
    * Airbnb's check-in window and checkout (`booking_settings.check_in_time_start`,
@@ -133,7 +119,7 @@ function coordinateTimezone(lat: unknown, lng: unknown): string | null {
 
 /** Channex's `listing_details` action: the listing record as Airbnb reports it, or a ChannexDataError. */
 async function readListingRecord(env: ChannexEnv, channelId: string, listingId: string): Promise<JsonRecord> {
-  const raw = await channexRequest(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}/action/listing_details?${new URLSearchParams({ listing_id: listingId })}`)
+  const raw = await channexRequest(env, `/channels/${encodeURIComponent(channelId)}/action/listing_details?${new URLSearchParams({ listing_id: listingId })}`)
   const record = object(object(raw.data, 'Listing details').listing, 'Airbnb listing')
   if (record.id !== listingId) throw new ChannexDataError('Airbnb returned a different listing')
   return record
@@ -257,7 +243,7 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
   const listing = await listingRecord(env, channelId, listingId)
   return provided(() => {
     const pricing = object(listing.pricing_settings, 'Listing pricing')
-    const fields: Partial<Record<DetailField | 'propertyType', string>> = {}
+    const fields: Partial<Record<DetailField, string>> = {}
     const sources: ReadonlyArray<readonly [DetailField, string]> = [
       ['country', 'country_code'], ['state', 'state'], ['city', 'city'], ['address', 'street'], ['zipCode', 'zipcode'],
     ]
@@ -272,10 +258,6 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
     if (contact.email) fields.email = contact.email
     if (contact.phone) fields.phone = contact.phone
     const booking = listing.booking_settings === undefined || listing.booking_settings === null ? {} : object(listing.booking_settings, 'Booking settings')
-    if (listing.property_type_category !== undefined && listing.property_type_category !== null) {
-      const category = string(listing.property_type_category, 'Airbnb property type')
-      fields.propertyType = AIRBNB_PROPERTY_TYPES[category] ?? category
-    }
     const cancellation = booking.cancellation_policy_settings === undefined || booking.cancellation_policy_settings === null ? {} : object(booking.cancellation_policy_settings, 'Cancellation policy settings')
     return {
       id: listingId, title: string(listing.name, 'Listing name'), currency: string(pricing.listing_currency, 'Currency'),
@@ -479,7 +461,7 @@ function localToday(timezone: string): string {
 export async function listingCalendar(env: ChannexEnv, channelId: string, listingId: string, timezone: string): Promise<ListingNight[]> {
   const from = localToday(timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS - 1)
-  const raw = await channexRequest(channexAccount(env, channelId), `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
+  const raw = await channexRequest(env, `/channels/${encodeURIComponent(channelId)}/action/get_listing_calendar?${new URLSearchParams({ listing_id: listingId, date_from: from, date_to: to })}`)
   return provided(() => {
     const calendar = object(object(raw.data, 'Calendar response').calendar, 'Listing calendar')
     if (calendar.listing_id !== listingId || calendar.start_date !== from || calendar.end_date !== to || !Array.isArray(calendar.days) || calendar.days.length !== STAY_CALENDAR_DAYS) {

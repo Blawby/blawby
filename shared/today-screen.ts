@@ -3,7 +3,7 @@ import './zod'
 import { dashboardLayoutNodeSchema, layoutScreenSchema } from './dashboard-layout'
 import { deviceNotificationStatesSchema } from './device-notifications'
 
-export const agendaScreenSchema = z.extend(z.required(layoutScreenSchema, { refresh_interval_seconds: true }), {
+export const agendaScreenSchema = z.extend(layoutScreenSchema, {
   sheet: z.optional(z.object({
     id: z.literal('notification-offer'),
     role: z.literal('dialog'),

@@ -144,14 +144,17 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
   const fingerprint = await hashIdentifier(JSON.stringify([access.organizationId, input.csv, input.columns, input.date_format, input.decimal_format, input.homes, input.blocks, input.account_id]))
   const present = (preview: Awaited<ReturnType<typeof previewStayMigration>>) => {
     const needsAttention = preview.listings.some(listing => listing.stays.some(stay => stay.state === 'needs_attention'))
-    const rows: CatalogRow[] = preview.listings.flatMap(listing => [
+    const seasons = preview.seasonal_rules.map((rule): CatalogRow => ({ id: `season-${rule.source_id}`, label: rule.name, ...rule.partial && { summary: t('hostaway_season_not_moved') } }))
+    const rows: CatalogRow[] = [...seasons.length ? [{ id: 'seasons', heading: true as const, label: t('seasonal_rules') }, ...seasons] : [],
+      ...preview.listings.flatMap((listing): CatalogRow[] => [
       { id: listing.listing_id, heading: true, label: homeChoices.find(home => home.value === listing.product_id)?.label ?? listing.name },
       ...listing.stays.map(stay => ({
         id: stay.source_id, label: stay.guest_name || stay.source_id, lines: [formatCalendarRange(stay.check_in_date, stay.check_out_date, locale, today)],
         summary: stay.issue ?? t(stay.state === 'existing' ? 'hostaway_existing' : stay.state === 'ready' ? 'hostaway_ready' : 'hostaway_stay_issue'),
       })),
+      ...listing.seasons.map(season => ({ id: `${listing.listing_id}-season-${season.source_id}-${season.from}`, label: season.name, summary: formatCalendarRange(season.from, addLocalDays(season.to, -1), locale, today) })),
       ...listing.blocks.map(block => ({ id: `${listing.listing_id}-${block.from}`, label: t('hostaway_blocks'), summary: formatCalendarRange(block.from, addLocalDays(block.to, -1), locale, today) })),
-    ])
+    ])]
     by('review').instructions = [t(needsAttention ? 'hostaway_correct_export' : 'hostaway_review_detail')]
     by('review').rows = rows
     by('review').base = { fingerprint }

@@ -10,7 +10,7 @@ import { renderMarkdownToHtml, sanitizeHtmlForSsr } from '../../utils/markdown.t
 
 const tool: McpToolDefinition = {
   name: 'read_example', title: 'Read example', description: 'Read the selected record.', domain: 'examples',
-  minimumRole: 'member', annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  minimumRole: 'member', effects: [], annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   securitySchemes: [{ type: 'oauth2', scopes: ['tenant'] }],
   inputSchema: { type: 'object', properties: {
     record_id: { type: 'string', description: 'The selected record.' },
@@ -21,7 +21,7 @@ const tool: McpToolDefinition = {
   } }, required: ['value'] },
 }
 
-test('documentation fingerprints ignore serialization order and detect permission and schema changes', () => {
+test('documentation fingerprints ignore serialization order and detect permission, effect and schema changes', () => {
   const hash = mcpDocumentationFingerprint([tool])
   const reordered = { ...tool, inputSchema: { additionalProperties: false, required: ['record_id'],
     properties: { mode: { default: 'brief', enum: ['brief', 'full'], type: 'string' },
@@ -30,6 +30,7 @@ test('documentation fingerprints ignore serialization order and detect permissio
   for (const change of [
     { minimumRole: 'admin' as const }, { requiredEntitlement: 'payments' },
     { annotations: { ...tool.annotations, openWorldHint: true } },
+    { effects: ['send'] as const },
     { inputSchema: { ...tool.inputSchema, required: ['record_id', 'mode'] } },
   ]) assert.notEqual(mcpDocumentationFingerprint([{ ...tool, ...change }]), hash)
   const second = { ...tool, name: 'read_other' }

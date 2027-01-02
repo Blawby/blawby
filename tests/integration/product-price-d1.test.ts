@@ -23,15 +23,17 @@ import {
   updateProduct,
   updateMenu,
 } from '../../server/utils/product-management.ts'
-import { executeBatch } from '../../server/db/index.ts'
+import { executeBatch, withCte } from '../../server/db/index.ts'
 import { AmbiguousPriceError } from '../../shared/prices.ts'
 import { groupProductsByCollection } from '../../utils/product-presentation.ts'
 import { CapacityUnavailableError, claimSessionCapacity, getScheduleSession, sessionMoveQuery, setProductBookingConfig } from '../../server/utils/availability.ts'
 import { loadPublicSiteProductDetail, loadPublicProductDetail, loadPublicProductSessions } from '../../server/utils/public-products.ts'
 import { readPublicProductAvailability } from '../../server/utils/public-session-booking.ts'
+import { preparePublicCollectionRows } from '../../server/utils/public-shell-query.ts'
 import { listSocialCardOwners } from '../../server/utils/social-card.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { applySchema } from './support/schema.ts'
+import { createTables } from './support/table-product.ts'
 
 const ORG = 'org'
 const ACTOR = { actorId: 'actor' }
@@ -88,8 +90,9 @@ test('public experiences require a configured booking flow and retain full or te
     assert.deepEqual(await visible(), [])
     // The dashboard's cards and the assistants' list read the one status.
     const statuses = async () => {
-      const cards = prepareCatalogOfferings({ organizationId: ORG })
-      const { listing } = cards.read(await executeBatch(db, cards.queries))
+      const cards = prepareCatalogOfferings({ organizationId: { sql: 'viewer.organization_id' } })
+      const viewer = { query: 'SELECT ? AS organization_id', params: [ORG] }
+      const { listing } = cards.read(await executeBatch(db, cards.queries.map(query => withCte('viewer', viewer, query, true))))
       const read = await listing(db, env, ORG)
       assert.deepEqual((await listOrganizationProducts(db, { organizationId: ORG, withCounts: true, env })).listing, read)
       return Object.fromEntries([...read].map(([id, status]) => [id, [status.status, status.tone]]))
@@ -275,6 +278,27 @@ test('merchant activation, organization publication, and location publication ar
     assert.equal((await listOrganizationProducts(db, { organizationId: ORG, publishedOnly: true })).length, 0)
     assert.equal((await listOrganizationProducts(db, { organizationId: ORG })).length, 1, 'the organization still carries it, withheld')
     assert.equal((await listLocationProducts(db, { organizationId: ORG, locationId: 'loc-a', publishedOnly: true })).length, 0, 'a withheld product is not public at the location that offers it')
+  } finally { await runtime.dispose() }
+})
+
+test('a published table stops appearing in the reservations collection when bookings are paused', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const table = await createTables(db, env, {
+      organizationId: ORG, locationId: 'loc-a', actorId: ACTOR.actorId, memberId: 'actor-member',
+      name: 'Dining room', durationMinutes: 60, seats: 8, open: '11:00', lastSeating: '19:00', currency: 'THB',
+    })
+    const collection = async () => {
+      const plan = preparePublicCollectionRows(ORG, 'table', false)
+      return plan.read(await executeBatch(db, plan.queries)).products.map(product => product.id)
+    }
+    assert.deepEqual(await collection(), [table.id])
+
+    await updateProduct(db, { organizationId: ORG, productId: table.id, patch: { active: false }, actor: ACTOR, env })
+
+    assert.equal((await getProduct(db, ORG, table.id)).publications[0]?.published, true)
+    assert.deepEqual(await collection(), [])
+    await assert.rejects(readPublicProductAvailability(db, ORG, table.slug, env, { location_id: 'loc-a' }), { statusCode: 404 })
   } finally { await runtime.dispose() }
 })
 

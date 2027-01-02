@@ -66,6 +66,24 @@ export function readHostawayCredentials(value: unknown): HostawayCredentials {
   return { account_id: account, client_secret: secret }
 }
 
+type Weekday = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday'
+const WEEKDAYS: readonly Weekday[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+/** Its weekday lists arrive as text such as "['Monday']", and its price rules in a form Hostaway does not document. */
+export type HostawaySeasonalRule = { id: number; title: string; closedForCheckin: string | null; closedForCheckout: string | null; minNightsUnspecified: number | null; maxNightsUnspecified: number | null; pricingRules: string | null }
+  & Record<`minNights${Weekday}` | `maxNights${Weekday}`, number | null>
+export interface HostawaySeason { from: string; to: string; seasonalRule: { id: number } }
+
+/** A Hostaway seasonal rule as Blawby's, and whether it holds a price or maximums by day that do not carry over. */
+export function hostawaySeasonalRule(rule: HostawaySeasonalRule) {
+  const closed = (days: string | null) => WEEKDAYS.flatMap((day, index) => days?.includes(day) ? [(index + 1) % 7] : [])
+  const byDay = WEEKDAYS.map(day => rule[`minNights${day}`] || -1)
+  const input = { name: rule.title.trim().slice(0, 100), min_nights: rule.minNightsUnspecified || null, day_of_week_min_nights: byDay.some(nights => nights !== -1) ? byDay : null, max_nights: rule.maxNightsUnspecified || null,
+    restricted_checkin_weekdays: closed(rule.closedForCheckin), restricted_checkout_weekdays: closed(rule.closedForCheckout) }
+  const priced = Boolean(rule.pricingRules && !/^[[\]{}\s]*$/.test(rule.pricingRules))
+  return { id: rule.id, input, partial: priced || WEEKDAYS.some(day => rule[`maxNights${day}`]),
+    holds: input.min_nights !== null || input.day_of_week_min_nights !== null || input.max_nights !== null || input.restricted_checkin_weekdays.length > 0 || input.restricted_checkout_weekdays.length > 0 }
+}
+
 async function token(credentials: HostawayCredentials): Promise<string> {
   const response = await fetch(`${BASE}/accessTokens`, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -103,6 +121,19 @@ export async function hostawayAccount(credentials: HostawayCredentials) {
   }
   return {
     paced,
+    async seasonalRules(): Promise<HostawaySeasonalRule[]> {
+      const all: HostawaySeasonalRule[] = []
+      for (let offset = 0; ; offset += 100) {
+        const page = await get<HostawaySeasonalRule[]>(`/seasonalRules?limit=100&offset=${offset}`)
+        all.push(...page)
+        if (page.length < 100) break
+      }
+      return all
+    },
+    /** The dates a listing's seasonal rules are on, each run naming its rule. */
+    async seasons(listingId: number, from: string, to: string): Promise<HostawaySeason[]> {
+      return get<HostawaySeason[]>(`/seasonalRules/intervals?listingMapId=${listingId}&startDate=${from}&endDate=${to}`)
+    },
     async listings(): Promise<HostawayListing[]> {
       const all: HostawayListing[] = []
       for (let offset = 0; ; offset += 100) {

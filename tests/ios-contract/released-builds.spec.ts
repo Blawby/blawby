@@ -1,23 +1,22 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, request, test } from '@playwright/test'
 import { E2E_ADMIN_ID, E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
-import { compareAppVersions, parseAppVersion } from '../../server/utils/app-version'
 import { ALL_VERTICALS, getVerticalLabel } from '../../utils/vertical-copy'
 import { testBaseUrl } from '../e2e/test-env'
+import { readDashboardSource } from './dashboard-source'
+import type { ContractBuild } from './run'
 
 // Every iOS build people have installed reads this server. Each one is built
 // from its own released source. The app's loaders read the seeded workspaces
 // on the local Worker or the canary's workspaces on a deployed server.
 
-const repository = process.env.IOS_APP_REPOSITORY ?? 'https://github.com/Blawby/blawby-ios-app.git'
-const dashboardRepository = 'https://github.com/Blawby/blawby.git'
 const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
-// The app repository is read with the developer's own GitHub login. The project's .env, which
-// Playwright loads, carries a token for other work that has no access to it.
-const { GITHUB_TOKEN: _projectToken, GH_TOKEN: _projectCliToken, ...developer } = process.env
+const preparedBuilds = process.env.IOS_CONTRACT_BUILDS
+if (!preparedBuilds) throw new Error('Run yarn ios:contract to prepare the released sources')
+const builds = JSON.parse(preparedBuilds) as ContractBuild[]
 
 function contractLogin() {
   if (!deployed) return { email: findE2eAuthFixture(E2E_ADMIN_ID).email, password: E2E_PASSWORD }
@@ -28,63 +27,30 @@ function contractLogin() {
   return { email, password }
 }
 
-interface Build { label: string; sha: string }
-
-/** `contract/<version>-<build>` tags mark the builds uploaded to Apple; `main` is the one being prepared. */
-function supportedBuilds(): Build[] {
-  const minimum = /^IOS_MINIMUM_VERSION = "(.*)"$/m.exec(readFileSync('wrangler.toml', 'utf8'))?.[1]
-  if (minimum === undefined) throw new Error('wrangler.toml has no production IOS_MINIMUM_VERSION')
-  const refs = execFileSync('git', ['ls-remote', '--refs', repository, 'refs/tags/contract/*', 'refs/heads/main'], { encoding: 'utf8', env: developer })
-  const builds: Build[] = []
-  for (const line of refs.trim().split('\n')) {
-    const [sha, ref] = line.split('\t') as [string, string]
-    if (ref === 'refs/heads/main') { builds.push({ label: 'main', sha }); continue }
-    const tag = /^refs\/tags\/contract\/(\d+(?:\.\d+)*)-(\d+)$/.exec(ref)
-    if (!tag) throw new Error(`${ref} is not contract/<version>-<build>`)
-    const label = `${tag[1]} (${tag[2]})`
-    if (!minimum || compareAppVersions(parseAppVersion(label)!, parseAppVersion(minimum)!) >= 0) builds.push({ label, sha })
-  }
-  if (!builds.some(build => build.label !== 'main')) throw new Error(`${repository} has no contract/<version>-<build> tag for a released build`)
-  return builds
-}
-
 const run = promisify(execFile)
 const preparedDashboards = new Map<string, Promise<string>>()
 
-async function checkout(directory: string, remote: string, sha: string) {
-  mkdirSync(directory, { recursive: true })
-  await run('git', ['init', '--quiet'], { cwd: directory })
-  await run('git', ['fetch', '--quiet', '--depth', '1', remote, sha], { cwd: directory, env: developer })
-  await run('git', ['checkout', '--quiet', 'FETCH_HEAD'], { cwd: directory })
-}
-
-async function source(sha: string) {
-  const directory = `.wrangler/ios-contract/${sha}`
-  if (!existsSync(`${directory}/ios/project.yml`)) {
-    await checkout(directory, repository, sha)
-  }
-  return directory
-}
-
 async function buildDashboard(directory: string, revision: string, artifact: string) {
   const platform = mkdtempSync(resolve('.wrangler/ios-contract', `dashboard-${revision}-`))
+  const checkout = resolve(platform, 'platform')
   const options = { maxBuffer: 64 * 1024 * 1024 }
   try {
-    await checkout(platform, dashboardRepository, revision)
-    await run('corepack', ['yarn', 'install', '--immutable'], { ...options, cwd: platform })
-    await run('ios/prepare-dashboard.sh', [resolve(platform, 'apps/dashboard')], { ...options, cwd: directory })
-    return artifact
+    // The native build script verifies the dashboard checkout's HEAD.
+    await run('git', ['worktree', 'add', '--detach', checkout, revision], { env: { ...process.env, GIT_ALLOW_PROTOCOL: '' } })
+    try {
+      await run('corepack', ['yarn', 'install', '--immutable'], { ...options, cwd: checkout })
+      await run('ios/prepare-dashboard.sh', [resolve(checkout, 'apps/dashboard')], { ...options, cwd: directory })
+      return artifact
+    } finally {
+      await run('git', ['worktree', 'remove', '--force', checkout])
+    }
   } finally {
     rmSync(platform, { recursive: true, force: true })
   }
 }
 
-async function prepareDashboard(directory: string) {
-  const pin = `${directory}/ios/dashboard-revision`
-  // Released revisions before Today used Expo have no dashboard artifact to prepare.
-  if (!existsSync(pin)) return
-  const revision = readFileSync(pin, 'utf8').trim()
-  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error(`Invalid dashboard source revision in ${pin}`)
+async function prepareDashboard({ directory, revision }: ContractBuild) {
+  if (!revision) return
   const artifact = resolve(directory, 'ios/Generated/BlawbyDashboardArtifacts-release')
   const key = revision + '\n' + readFileSync(`${directory}/ios/prepare-dashboard.sh`, 'utf8')
   let stash = preparedDashboards.get(key)
@@ -132,33 +98,35 @@ if (!deployed) {
  * night window and booking search, and its renderer has every icon Today asks it to draw: it throws on one it does not know. Each document is
  * read as the build asks for it, naming its version. A deployed server is read as the canary login, a local one as the seed's administrator.
  */
-const BUNDLED_TODAY = ['/api/account/today?document=true&range=today', ...['today', 'upcoming'].map(range => `/api/dashboard/today?document=true&range=${range}`)]
+const BUNDLED_TODAY = ['today', 'upcoming'].flatMap(range => [`/api/account/today?document=true&range=${range}`, `/api/dashboard/today?document=true&range=${range}`])
 
-async function bundledDashboards() {
-  const bundled: Array<{ label: string; version: string; revision: string }> = []
-  for (const build of supportedBuilds()) {
-    const directory = await source(build.sha), pin = `${directory}/ios/dashboard-revision`
-    if (!existsSync(pin)) continue
+// The Expo app in the App Store is built from this repository, not tagged in the native one: the production commit each upload was built from.
+const EXPO_BUILDS = [{ label: '2.0.0 (83)', version: '2.0.0 (83)', revision: '6c338f3fcfc73a49876b75a9aa184bbdf555d923' }]
+
+function bundledDashboards() {
+  const bundled = [...EXPO_BUILDS]
+  for (const { label, directory, revision } of builds) {
+    if (!revision) continue
     const project = readFileSync(`${directory}/ios/project.yml`, 'utf8')
     // XcodeGen takes a build setting quoted or bare: build 78 writes `CURRENT_PROJECT_VERSION: 78`.
     const setting = (name: string) => {
       const value = new RegExp(`^ +${name}: "?([^"\\s]+)"?$`, 'm').exec(project)?.[1]
-      if (!value) throw new Error(`iOS ${build.label} ios/project.yml has no ${name}`)
+      if (!value) throw new Error(`iOS ${label} ios/project.yml has no ${name}`)
       return value
     }
-    bundled.push({ label: build.label, version: `${setting('MARKETING_VERSION')} (${setting('CURRENT_PROJECT_VERSION')})`, revision: readFileSync(pin, 'utf8').trim() })
+    bundled.push({ label, version: `${setting('MARKETING_VERSION')} (${setting('CURRENT_PROJECT_VERSION')})`, revision })
   }
   return bundled
 }
 
-async function bundledSchemas(revision: string) {
-  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
-  if (!existsSync(`${directory}/shared/today-screen.ts`)) await checkout(directory, dashboardRepository, revision)
+async function bundledSchemas(directory: string) {
   const [today, form, viewport, capabilities] = await Promise.all(['today-screen', 'task-form', 'home-calendar-viewport', 'calendar-capabilities'].map(name => import(`${directory}/shared/${name}.ts`)))
   // A renderer keeps the icons it draws keyed by the names a document sends: in its layout, or in the files later ones moved them to.
   const icons = new Set(['Layout.tsx', 'icons.ts', 'pictures.ts'].map(name => `${directory}/apps/dashboard/src/${name}`).filter(existsSync)
     .flatMap(path => [...readFileSync(path, 'utf8').matchAll(/'(i-lucide-[^']+)':/g)].map(match => match[1]!)))
-  const schemas = { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
+  // The Expo app has no schema of its own for a dialog's form: it reads one as any catalog screen.
+  const dialog = form.taskFormSchema ?? (await import(`${directory}/shared/catalog-screen.ts`)).catalogScreenDocumentSchema
+  const schemas = { today: today.todayScreenResponseSchema, form: dialog, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
     search: viewport.homeCalendarBookingSearchSchema, capabilities: capabilities.calendarCapabilitiesSchema } as Record<string, { safeParse(value: unknown): { success: boolean; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }>
   return { schemas, icons }
 }
@@ -192,14 +160,14 @@ test.describe('bundled dashboards', () => {
       expect((await api.post('/api/auth/sign-in/email', { data: contractLogin() })).status()).toBe(200)
       const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
       const get = async (path: string, version: string) => {
-        const response = await api.get(path, { headers: { 'x-blawby-app-version': version } })
+        const response = await api.get(path, { headers: { 'x-blawby-app-platform': 'ios', 'x-blawby-app-version': version } })
         expect(response.status(), path).toBe(200)
         return response.json() as Promise<unknown>
       }
       const rejected: string[] = []
       const decoded = new Set<string>()
-      for (const { label, version, revision } of await bundledDashboards()) {
-        const { schemas, icons } = await bundledSchemas(revision)
+      for (const { label, version, revision } of bundledDashboards()) {
+        const { schemas, icons } = await readDashboardSource(revision, bundledSchemas)
         // Today and Upcoming link back to the same agendas. Decode every link against this build’s response.
         const responses = new Map<string, Promise<unknown>>()
         const read = (path: string) => {
@@ -213,7 +181,7 @@ test.describe('bundled dashboards', () => {
           if (!parsed.success) rejected.push(`iOS ${label} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
           return parsed.success
         }
-        const todays = [BUNDLED_TODAY[0]!, ...organizations.flatMap(({ slug }) => BUNDLED_TODAY.slice(1).map(path => `${path}&org=${encodeURIComponent(slug)}`))]
+        const todays = BUNDLED_TODAY.flatMap(path => path.startsWith('/api/account/') ? [path] : organizations.map(({ slug }) => `${path}&org=${encodeURIComponent(slug)}`))
         for (const path of todays) {
           const document = await read(path)
           if (!await decode('today', path, document)) continue
@@ -241,11 +209,11 @@ test.describe('bundled dashboards', () => {
   })
 })
 
-for (const build of supportedBuilds()) {
+for (const build of builds) {
   test(`iOS ${build.label} reads every screen of every workspace`, async () => {
     const { email, password } = contractLogin()
-    const directory = await source(build.sha)
-    await prepareDashboard(directory)
+    const { directory } = build
+    await prepareDashboard(build)
     const result = await run('xcodebuild', [
       'test', '-project', 'ios/Blawby.xcodeproj', '-scheme', 'Blawby', '-destination', `id=${await simulator()}`,
       '-derivedDataPath', '.derived', `BLAWBY_IDENTITY_URL=${testBaseUrl()}`,

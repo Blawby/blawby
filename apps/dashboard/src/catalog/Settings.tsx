@@ -39,11 +39,9 @@ export function Settings({ doc, host, ink, saved, closed, render }: { doc: Catal
   }
   return render(<View style={{ gap: doc.presentation.gap }}>
     <View accessibilityRole="radiogroup" accessibilityLabel={doc.selection_label} style={{ gap: doc.presentation.gap }}>
-      {doc.selection_label ? <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.selection_label}</Text> : null}
       {appearance.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} aria-checked={choice === option.value}
-        onPress={() => setChoice(option.value)} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderColor: choice === option.value ? ink.text : ink.border, gap: 2 }}>
+        onPress={() => setChoice(option.value)} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderColor: choice === option.value ? ink.text : ink.border }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{option.label}</Text>
-        {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}
       </Pressable>)}
     </View>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

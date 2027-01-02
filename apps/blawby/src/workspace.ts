@@ -4,13 +4,14 @@ import { api } from './api'
 import { authClient } from './auth'
 import { reportExpoError } from './error-report'
 import { readDashboardPage } from './page'
+import type { UnreadMailboxes } from '../../../shared/unread-mailboxes'
 import { dashboardPageWorkspaces } from '../../../shared/dashboard-first-paint'
 
-interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; has_today_work: boolean; workspace: ShellWorkspace }> }
+interface Workspaces { personal_workspace: ShellWorkspace; organizations: Array<{ id: string; slug: string; has_today_work: boolean; workspace: ShellWorkspace }>; unread?: UnreadMailboxes }
 interface Held { workspaces?: Workspaces; failure?: { cause: unknown } }
 
-export function requestWorkspaces(signal?: AbortSignal): Promise<Workspaces> {
-  return api('/api/account/organizations', 'GET', undefined, signal) as Promise<Workspaces>
+export function requestWorkspaces(signal?: AbortSignal, unread = false): Promise<Workspaces> {
+  return api('/api/account/organizations' + (unread ? '?unread=true' : ''), 'GET', undefined, signal) as Promise<Workspaces>
 }
 
 // The one read of the signed-in person's businesses, whoever draws it. It belongs to one session: another person's sign-in starts its own.
@@ -32,10 +33,11 @@ function hold(next: Held) {
  * Read the businesses again. What is on screen stays until the answer, and a newer read replaces this one. A failure is only reported, unless the
  * next screen needs the newly joined business: then that screen says it could not load and offers to try again.
  */
-export async function readWorkspaces(reason?: 'joined'): Promise<void> {
+export async function readWorkspaces(reason?: 'joined' | 'opened'): Promise<void> {
   // Better Auth activates the new membership. Read past the old session cookie before loading the updated list.
   if (reason === 'joined') await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
-  const reading = pending = requestWorkspaces()
+  // The shell a first read opens draws its Messages dot from it.
+  const reading = pending = requestWorkspaces(undefined, reason === 'opened')
   try {
     const workspaces = await reading
     if (pending === reading) hold({ workspaces })
@@ -57,7 +59,7 @@ export function readTodayWork(organizationId: string, work: boolean) {
 
 function load() {
   if (held.failure) hold({})
-  void readWorkspaces()
+  void readWorkspaces('opened')
 }
 
 /**
@@ -75,5 +77,5 @@ export function useWorkspace(org: string | null, session: { id: string; activeOr
   }, [id])
   const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === session?.activeOrganizationId)
   const workspace = business ? business.workspace : org === null ? workspaces?.personal_workspace : undefined
-  return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), failure, chrome: workspaces?.personal_workspace.chrome, load }
+  return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), mailboxes: workspaces?.unread, failure, chrome: workspaces?.personal_workspace.chrome, load }
 }

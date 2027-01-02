@@ -1,3 +1,4 @@
+import { publicationInstant } from '~/server/domain/scheduled-publications'
 import { jsonResponse } from "~/server/utils/api-response";
 import { requireWebsiteAccess, websiteEditorOrganization } from "~/server/utils/tenant-pages-api";
 import { prepareBlogPost, updateBlogPost, type PlatformBlogUpdateInput } from "~/server/utils/content/publishing";
@@ -23,9 +24,11 @@ export default defineHandler(async (event) => {
   }
 
   const article = prepareBlogPost(postId, websiteEditorOrganization);
-  const { env, db, userId, rows } = await requireWebsiteAccess(event, organizationId, article.queries);
+  const { env, db, userId, rows, organization } = await requireWebsiteAccess(event, organizationId, article.queries);
 
-  const result = await updateBlogPost(db, postId, body as PlatformBlogUpdateInput, organizationId, userId, env, article.snapshot(rows));
+  const input = body as PlatformBlogUpdateInput
+  if (input.published_at != null) input.published_at = publicationInstant(input.published_at, organization.timezone)
+  const result = await updateBlogPost(db, postId, input, organizationId, userId, env, article.snapshot(rows));
 
   const payload = { success: true, changed: result.changed, post: result.post };
   return jsonResponse(payload);

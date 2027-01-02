@@ -3,21 +3,24 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { register } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 
 register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
-const LISTED_BYTES_LIMIT = 240_000
+// Claude's 250 KB limit includes the directory listing text. Reserve 10 KB for it.
+const LIST_RESPONSE_BYTES_LIMIT = 240_000
 const CODEX_NOTES_LIMIT = 5_000
 
 const [
-  { catalogFingerprint },
-  { listedMcpTools },
+  { mcpToolsListResult },
+  { mcpServerIdentity },
   { MCP_PUBLIC_TOOLS, MCP_TOOLS },
   { MCP_PROMPTS, renderMcpPrompt, referencedMcpTools },
-  { mcpDocumentationToolContract, mcpDocumentationFingerprint },
+  { mcpDisclosure, mcpDocumentationToolContract, mcpDocumentationFingerprint },
 ] = await Promise.all([
-  import('../server/utils/mcp-catalog.ts'),
   import('../server/utils/mcp-listing.ts'),
+  import('../server/utils/mcp-discovery.ts'),
   import('../server/utils/mcp-tools/index.ts'),
   import('../server/utils/mcp-prompts.ts'),
   import('../server/utils/mcp-documentation.ts'),
@@ -57,14 +60,49 @@ export function promptSnapshots(tools, previousTools = []) {
   })
 }
 
-export function catalogSnapshot(tools, previous) {
+function catalogSnapshot(tools, fingerprint, previous) {
   return {
     surface: 'tenant',
-    fingerprint: catalogFingerprint(listedMcpTools(tools)),
+    fingerprint,
     documentationFingerprint: mcpDocumentationFingerprint(tools),
     tools: tools.map(mcpDocumentationToolContract).sort((a, b) => a.name.localeCompare(b.name)),
     prompts: promptSnapshots(tools, previous?.tools),
   }
+}
+
+async function listResponseBytes(result) {
+  const handler = createMcpHandler(() => {
+    const server = new McpServer(mcpServerIdentity({}), { capabilities: { tools: {} } })
+    server.server.setRequestHandler('tools/list', () => result)
+    return server
+  }, { responseMode: 'json' })
+  const client = new Client({ name: 'catalog-check', version: '1.0.0' }, {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+  })
+  let bytes
+  const transport = new StreamableHTTPClientTransport(new URL('http://localhost/api/mcp'), {
+    fetch: async (input, init) => {
+      const request = new Request(input, init)
+      const response = await handler.fetch(request)
+      if (request.headers.get('mcp-method') === 'tools/list') bytes = (await response.clone().arrayBuffer()).byteLength
+      return response
+    },
+  })
+  try {
+    await client.connect(transport)
+    const { tools } = await client.listTools()
+    if (tools.length !== result.tools.length) throw new Error('The client did not receive the complete tool list')
+    for (const tool of tools) {
+      if (!tool.title?.trim() || tool.annotations?.title !== tool.title) throw new Error(`${tool.name} needs matching titles in tools/list`)
+      for (const key of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
+        if (typeof tool.annotations[key] !== 'boolean') throw new Error(`${tool.name} is missing ${key} in tools/list`)
+      }
+    }
+  } finally {
+    await client.close()
+  }
+  if (bytes === undefined) throw new Error('The MCP client received no tools/list response')
+  return bytes
 }
 
 async function main() {
@@ -86,12 +124,36 @@ async function main() {
     })
   }
 
-  const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, previous)
-  if (generated.fingerprint !== catalogFingerprint(listedMcpTools([...MCP_PUBLIC_TOOLS].reverse()))) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
+  const result = mcpToolsListResult(MCP_PUBLIC_TOOLS)
+  const reversed = mcpToolsListResult(MCP_PUBLIC_TOOLS.toReversed())
+  const fingerprint = result._meta['blawby/catalogFingerprint']
+  if (fingerprint !== reversed._meta['blawby/catalogFingerprint']) failures.push('tenant: catalog fingerprint is not deterministic across tool order')
+
+  let largestTool = 0
+  for (const tool of result.tools) {
+    const bytes = Buffer.byteLength(JSON.stringify(tool))
+    largestTool = Math.max(largestTool, bytes)
+    if (bytes > 100_000) failures.push(`${tool.name} is ${bytes} bytes, over Claude’s 100 KB per-tool budget`)
+  }
+  const responseBytes = await listResponseBytes(result)
+  if (responseBytes > LIST_RESPONSE_BYTES_LIMIT) failures.push(`tenant: tools/list response is ${responseBytes} bytes, over the ${LIST_RESPONSE_BYTES_LIMIT} byte budget for Claude's directory`)
+  // Codex drops every note on oversized input schemas. Tool descriptions carry those notes instead.
+  const unnoted = result.tools.filter(tool => Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
+  if (unnoted.length) failures.push(`tenant: MCP tool inputs over ${CODEX_NOTES_LIMIT} bytes lose every note in Codex: ${unnoted.join(', ')}`)
+
+  const readmeFile = path.join(root, 'README.md')
+  const readme = readFileSync(readmeFile, 'utf8')
+  const section = /<!-- mcp-disclosure -->[\s\S]*?<!-- \/mcp-disclosure -->/
+  if (!section.test(readme)) failures.push('README.md needs the MCP disclosure markers')
+  const updated = readme.replace(section, () => `<!-- mcp-disclosure -->\n${mcpDisclosure(MCP_PUBLIC_TOOLS)}\n<!-- /mcp-disclosure -->`)
+  if (mode === '--check' && updated !== readme) failures.push('README.md disclosure drifted (run yarn mcp:catalog:write)')
+
+  const generated = catalogSnapshot(MCP_PUBLIC_TOOLS, fingerprint, previous)
 
   if (mode === '--write') {
     if (!failures.length) {
       mkdirSync(path.dirname(snapshotFile), { recursive: true })
+      if (updated !== readme) writeFileSync(readmeFile, updated)
       writeFileSync(snapshotFile, json(generated))
       console.log('Wrote MCP catalog snapshot.')
     }
@@ -102,14 +164,7 @@ async function main() {
   }
 
   if (failures.length) throw new Error(`MCP tool catalog check failed:\n${failures.map(failure => `- ${failure}`).join('\n')}`)
-  const listed = listedMcpTools(MCP_PUBLIC_TOOLS)
-  const listBytes = Buffer.byteLength(JSON.stringify(listed))
-  // Claude's directory takes 250 KB for the tool list and the listing text together.
-  if (listBytes > LISTED_BYTES_LIMIT) throw new Error(`MCP tool list is ${listBytes} bytes, over ${LISTED_BYTES_LIMIT}; Claude's directory takes 250 KB with the listing text.`)
-  // Codex deletes every note of a tool whose inputs are longer; the list writes a longer tool's inputs into its description instead.
-  const unnoted = listed.filter(tool => Buffer.byteLength(JSON.stringify(tool.inputSchema)) > CODEX_NOTES_LIMIT).map(tool => tool.name)
-  if (unnoted.length) throw new Error(`MCP tool inputs over ${CODEX_NOTES_LIMIT} bytes lose every note in Codex: ${unnoted.join(', ')}`)
-  console.log(`MCP tool catalog check passed. ${MCP_PUBLIC_TOOLS.length} tools, ${Math.round(listBytes / 1000)} KB listed.`)
+  console.log(`MCP tool catalog check passed. ${result.tools.length} tools, ${responseBytes} bytes in tools/list, largest tool ${largestTool} bytes.`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

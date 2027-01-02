@@ -10,7 +10,7 @@ import { paintedLevels, resolveDashboardLevels, resolveDashboardRoute } from '..
 import { calendarFrameVisible, dashboardFrameId } from '../../../shared/dashboard-frame'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
-import { api, send } from './api'
+import { afterReads, api, send } from './api'
 import { authClient } from './auth.web'
 import { reportExpoError } from './error-report'
 import type { Picked, PickedFile, Platform } from './host'
@@ -233,8 +233,7 @@ export const platform: Platform = {
   }),
   // A full load: nothing of the signed-out account's screens, sockets or push subscription stays in the page.
   async ended(destination) {
-    await device.forget()
-    window.location.assign(destination)
+    try { await device.forget() } finally { window.location.assign(destination) }
   },
   // The server reads the page again for the session that now holds it.
   async land(to) { window.location.assign(to) },
@@ -269,16 +268,16 @@ export const platform: Platform = {
     useEffect(() => { void device.resume() }, [sessionId])
     useEffect(() => { services.setUserId(userId ?? null) }, [userId])
     // Billing resumes signed in: honor the analytics choice made while signed out.
-    useEffect(() => { void reconcileAnalyticsConsent() }, [])
+    useEffect(() => { void reconcileAnalyticsConsent().catch(error => reportExpoError(error, 'Dashboard background refresh')) }, [])
     // On a phone a paired reservation is addressed before the reader actually opens it.
     const level = paintedLevels(levels, widthNow('lg')).at(-1)
     const tab = new URLSearchParams(url.split('?')[1]).get('tab')
     const section = level && level.org !== null && business ? `${level.id}${tab ? `:${tab}` : ''}` : null
     useEffect(() => {
-      if (section && business) void services.trackDashboardVisited(section, business)
+      if (section && business) afterReads(() => void services.trackDashboardVisited(section, business))
     }, [section, business])
     const shownUnread = useSyncExternalStore(unread.subscribe, unread.value)
     const colorScheme = useSyncExternalStore(services.followAppearance, services.colorScheme)
-    return { unread: shownUnread, colorScheme, initialDocuments: arrive(url, sessionId), loaded: document => unread.loaded(document.has_unread) }
+    return { unread: shownUnread, colorScheme, initialDocuments: arrive(url, sessionId), answered: document => unread.answered(document.has_unread) }
   },
 }

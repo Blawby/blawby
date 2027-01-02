@@ -1,8 +1,10 @@
 import { HTTPError } from 'nitro'
 import type Stripe from 'stripe'
-import { execute, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { readCheckoutSeller } from '~/server/utils/billing-access'
+import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { isPaymentsFeeMode, PAYMENTS_FEE_TERMS_VERSION, planMeters, type PaymentsFeeMode } from '~/shared/billing-model'
@@ -334,11 +336,11 @@ export async function reserveStripeConnectedAccount(
   const now = new Date()
   const claim = await execute(db, `
     INSERT INTO stripe_connected_accounts
-      (id, organization_id, livemode, country, fee_mode, fee_terms_version, fee_terms_accepted_by, status, requirements_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'creating', '[]', ?, ?)
+      (id, organization_id, livemode, country, fee_mode, fee_terms_version, fee_terms_accepted_by, fee_terms_accepted_at, status, requirements_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'creating', '[]', ?, ?)
     ON CONFLICT(organization_id) DO UPDATE SET status = 'creating', last_error = NULL, updated_at = excluded.updated_at
     WHERE stripe_account_id IS NULL AND livemode = excluded.livemode AND (fee_mode = excluded.fee_mode OR ? IS NULL) AND (status = 'creation_failed' OR updated_at < ?)
-  `, [crypto.randomUUID(), input.organizationId, input.livemode ? 1 : 0, input.country ?? null, input.feeMode ?? 'standard', input.acceptedBy ? PAYMENTS_FEE_TERMS_VERSION : null, input.acceptedBy ?? null, now.toISOString(), now.toISOString(), input.feeMode ?? null, new Date(now.getTime() - CONNECT_CREATION_CLAIM_MS).toISOString()])
+  `, [crypto.randomUUID(), input.organizationId, input.livemode ? 1 : 0, input.country ?? null, input.feeMode ?? 'standard', input.acceptedBy ? PAYMENTS_FEE_TERMS_VERSION : null, input.acceptedBy ?? null, input.acceptedBy ? now.toISOString() : null, now.toISOString(), now.toISOString(), input.feeMode ?? null, new Date(now.getTime() - CONNECT_CREATION_CLAIM_MS).toISOString()])
   const row = await getStripeConnectedAccount(db, input.organizationId)
   if (!row) throw new Error('Stripe Connect account reservation was not persisted')
   if (row.livemode !== input.livemode) {
@@ -389,7 +391,8 @@ export async function projectStripeConnectedAccount(
   input: StripeConnectProjection,
 ): Promise<StripeConnectedAccount> {
   const status = input.financialContractSupported === false ? 'restricted' : deriveStripeConnectStatus(input)
-  const updated = await queryFirst<StripeConnectedAccountRow>(db, `
+  // Whether a paid offering can be bought is on the site's pages.
+  const [written] = await executeBatch(db, [{ query: `
     UPDATE stripe_connected_accounts
     SET stripe_account_id = ?, country = ?, status = ?, card_payments_status = ?,
         requirements_json = ?, stripe_refreshed_at = ?, last_error = NULL,
@@ -397,7 +400,7 @@ export async function projectStripeConnectedAccount(
     WHERE id = ? AND organization_id = ? AND livemode = ?
       AND (stripe_account_id IS NULL OR stripe_account_id = ?)
     RETURNING ${CONNECTED_ACCOUNT_COLUMNS}
-  `, [
+  `, params: [
     input.stripeAccountId,
     input.country,
     status,
@@ -409,7 +412,8 @@ export async function projectStripeConnectedAccount(
     input.organizationId,
     input.livemode ? 1 : 0,
     input.stripeAccountId,
-  ])
+  ] }, publicResourceCacheInvalidationQuery(input.organizationId, 'payments-account', { query: 'changes() = 1', params: [] })], { operation: 'Save the connected Stripe account' })
+  const updated = written!.results[0] as StripeConnectedAccountRow | undefined
   if (!updated) throw new Error('Stripe Connect account projection did not match its reservation')
   return mapConnectedAccount(updated)
 }
@@ -425,12 +429,14 @@ function normalizeAccountRequirements(account: Stripe.V2.Core.Account): StripeCo
   }))
 }
 
+export const CONNECT_ORGANIZATION_KEY = 'blawby_organization_id'
+
 const CONNECT_ACCOUNT_CONTRACT = {
   standard: { dashboard: 'full', feesCollector: 'stripe' },
   separate: { dashboard: 'express', feesCollector: 'application' },
 } as const
 
-function accountProjection(
+export function accountProjection(
   reservation: StripeConnectedAccount,
   account: Stripe.V2.Core.Account,
   refreshedAt = new Date().toISOString(),
@@ -455,7 +461,7 @@ function accountProjection(
   }
 }
 
-const STRIPE_CONNECT_ACCOUNT_INCLUDE: Stripe.V2.Core.AccountRetrieveParams.Include[] = [
+export const STRIPE_CONNECT_ACCOUNT_INCLUDE: Stripe.V2.Core.AccountRetrieveParams.Include[] = [
   'configuration.merchant',
   'defaults',
   'identity',
@@ -513,25 +519,30 @@ async function checkoutReadiness(db: DbClient, env: CloudflareEnv, organizationI
 }
 
 /** The configured native Stripe account and methods must accept a paid booking before it is offered. */
-export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>) {
+export async function requireStripeCheckoutAcceptance(db: DbClient, env: CloudflareEnv, organizationId: string, seller?: Awaited<ReturnType<typeof readCheckoutSeller>>, buyer?: ConnectedBuyer | string | null) {
   const readiness = await checkoutReadiness(db, env, organizationId, seller)
   if (!readiness.ready) throw new HTTPError({ statusCode: readiness.statusCode, statusMessage: readiness.statusMessage, data: readiness.handoff })
   const { stripe, connected, handoff } = readiness
   const stripeAccount = connected.stripe_account_id
-  // Which methods the business offers is its Stripe payment method configuration's to decide.
-  const methods = await connectedMethodConfiguration(stripe, stripeAccount, readiness.parent)
-  if ('problem' in methods) throw new HTTPError({ statusCode: 409, statusMessage: methods.problem, data: handoff })
   // Stripe Tax rejects sellers outside its business locations. For supported
   // sellers, only an active registration enables it; provider failures surface.
-  let automaticTax = false
-  if (connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)) {
-    const [taxSettings, registrations] = await Promise.all([
-      stripe.tax.settings.retrieve({}, { stripeAccount }),
-      stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
-    ])
-    automaticTax = taxSettings.status === 'active' && registrations.data.length > 0
-  }
-  return { connected, stripe, methodConfigurationId: methods.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points) }
+  const [methods, tax, customer] = await Promise.allSettled([
+    connectedMethodConfiguration(stripe, stripeAccount, readiness.parent),
+    connected.country && STRIPE_TAX_BUSINESS_COUNTRIES.has(connected.country)
+      ? Promise.all([
+        stripe.tax.settings.retrieve({}, { stripeAccount }),
+        stripe.tax.registrations.list({ status: 'active', limit: 1 }, { stripeAccount }),
+      ])
+      : null,
+    buyer ? connectedBuyerCustomer(db, stripe, buyer, stripeAccount, connected.livemode) : null,
+  ])
+  // A seller with an inactive payment configuration needs the setup action even if Stripe Tax also fails.
+  if (methods.status === 'rejected') throw methods.reason
+  if ('problem' in methods.value) throw new HTTPError({ statusCode: 409, statusMessage: methods.value.problem, data: handoff })
+  if (tax.status === 'rejected') throw tax.reason
+  if (customer.status === 'rejected') throw customer.reason
+  const automaticTax = tax.value !== null && tax.value[0].status === 'active' && tax.value[1].data.length > 0
+  return { connected, stripe, methodConfigurationId: methods.value.configuration.id, automaticTax, surchargeBasisPoints: validatedSurchargeBasisPoints(connected.surcharge_basis_points), customer: customer.value }
 }
 
 export async function refreshStripeConnectedAccount(
@@ -545,6 +556,24 @@ export async function refreshStripeConnectedAccount(
     include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
   }, stripeContext === undefined ? {} : { stripeContext })
   return await projectStripeConnectedAccount(db, accountProjection(connected, account))
+}
+
+/** A business's Stripe account under one fee method. Stripe fixes who collects fees when the account is configured. */
+export function connectedAccountParams(input: { organizationId: string; organizationName: string; contactEmail: string; country: string | null; feeMode: PaymentsFeeMode }): Stripe.V2.Core.AccountCreateParams {
+  const contract = CONNECT_ACCOUNT_CONTRACT[input.feeMode]
+  return {
+    contact_email: input.contactEmail,
+    display_name: input.organizationName,
+    dashboard: contract.dashboard,
+    // Stripe requires the country for a merchant account and says so when it is missing or unsupported.
+    ...(input.country ? { identity: { country: input.country } } : {}),
+    configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+    defaults: {
+      responsibilities: { fees_collector: contract.feesCollector, losses_collector: 'stripe' },
+    },
+    metadata: { [CONNECT_ORGANIZATION_KEY]: input.organizationId },
+    include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
+  }
 }
 
 export async function ensureStripeConnectedAccount(
@@ -564,25 +593,12 @@ export async function ensureStripeConnectedAccount(
     throw new HTTPError({ statusCode: 422, statusMessage: 'Online payment setup is not available in this business country.', data: { code: 'STRIPE_COUNTRY_UNSUPPORTED', field: 'country' } })
   }
   const reservation = await reserveStripeConnectedAccount(db, input)
-  const contract = CONNECT_ACCOUNT_CONTRACT[reservation.fee_mode]
   if (reservation.stripe_account_id) return await refreshStripeConnectedAccount(db, stripe, reservation)
 
   const country = reservation.country ?? input.country
   let account: Stripe.V2.Core.Account
   try {
-    account = await stripe.v2.core.accounts.create({
-      contact_email: input.contactEmail,
-      display_name: input.organizationName,
-      dashboard: contract.dashboard,
-      // Stripe requires the country for a merchant account and says so when it is missing or unsupported.
-      ...(country ? { identity: { country } } : {}),
-      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
-      defaults: {
-        responsibilities: { fees_collector: contract.feesCollector, losses_collector: 'stripe' },
-      },
-      metadata: { blawby_organization_id: input.organizationId },
-      include: STRIPE_CONNECT_ACCOUNT_INCLUDE,
-    }, { idempotencyKey: `krabiclaw-connect-account:${reservation.fee_mode === 'separate' ? 'express-managed-risk' : 'standard'}:${input.organizationId}` })
+    account = await stripe.v2.core.accounts.create(connectedAccountParams({ ...input, country, feeMode: reservation.fee_mode }), { idempotencyKey: `krabiclaw-connect-account:${reservation.fee_mode === 'separate' ? 'express-managed-risk' : 'standard'}:${input.organizationId}` })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Stripe account creation failed'
     await markStripeConnectedAccountCreationFailed(db, reservation.id, message)
@@ -590,6 +606,52 @@ export async function ensureStripeConnectedAccount(
   }
   const connected = await recordStripeConnectedAccountId(db, reservation, account.id)
   return await projectStripeConnectedAccount(db, accountProjection(connected, account))
+}
+
+/** Separate fee billing's two usage prices on the business's one subscription, checked before its account takes payments. */
+export async function enrollSeparateBilling(db: DbClient, env: CloudflareEnv, account: Pick<StripeConnectedAccount, 'organization_id' | 'livemode' | 'fee_terms_version'>): Promise<void> {
+  if (!env.STRIPE_SECRET_KEY || account.livemode !== platformLivemode(env)) return
+  const seller = await readCheckoutSeller(db, account.organization_id)
+  const id = seller?.subscription?.stripeSubscriptionId
+  if (!id || !getPlanEntitlements(seller.plan).payments) return
+  const billingStripe = createStripeClient(env.STRIPE_SECRET_KEY)
+  const subscription = await billingStripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] })
+  if (subscription.customer !== seller.stripeCustomerId || subscription.livemode !== account.livemode || !['active', 'trialing'].includes(subscription.status)) {
+    throw new Error('Stripe subscription does not match the business payment contract')
+  }
+  paymentUsagePricing(account.fee_terms_version ? await attachPaymentMeterPrices(billingStripe, env, subscription) : subscription)
+}
+
+export type ServicedStripeAccount = Pick<StripeConnectedAccountRow, 'fee_mode' | 'fee_terms_version' | 'livemode'> & { stripe_account_id: string; retained_at: string | null }
+
+/** The Stripe accounts a business has payments on: the one taking new payments, then those kept for what they already took, latest first. `organization` is its ID, or SQL naming it for a caller's batch. */
+export function servicedStripeAccountsQuery(organization: string | { sql: string }): BatchQuery {
+  const [org, params] = typeof organization === 'string' ? ['?', [organization, organization]] : [organization.sql, []]
+  return { query: `SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, NULL AS retained_at FROM stripe_connected_accounts
+      WHERE organization_id = ${org} AND stripe_account_id IS NOT NULL
+    UNION ALL SELECT stripe_account_id, fee_mode, fee_terms_version, livemode, retained_at FROM payment_servicing_tenants WHERE organization_id = ${org}
+    ORDER BY retained_at DESC NULLS FIRST`, params }
+}
+
+/** One of those accounts, with the agreement its payments are taken under. */
+export async function servicedStripeAccount(db: DbClient, organizationId: string, stripeAccountId: string) {
+  const accounts = servicedStripeAccountsQuery(organizationId)
+  const row = await queryFirst<ServicedStripeAccount>(db, `SELECT * FROM (${accounts.query}) WHERE stripe_account_id = ?`, [...accounts.params!, stripeAccountId])
+  if (!row) throw new HTTPError({ statusCode: 404, message: 'That payments account was not found for this business.', data: { code: 'CONNECT_ACCOUNT_NOT_FOUND', field: 'stripe_account_id' } })
+  return row
+}
+
+/** An object Stripe holds on one of those accounts, with the client and account that found it. Its ID does not say which, so each is asked in turn; null when none has it. */
+export async function findOnStripeAccounts<T>(env: CloudflareEnv, accounts: ServicedStripeAccount[], read: (stripe: Stripe, options: { stripeAccount: string }) => Promise<T>) {
+  for (const account of accounts) {
+    const stripe = paymentsStripe(env, Boolean(account.livemode)), options = { stripeAccount: account.stripe_account_id }
+    const found = await read(stripe, options).catch((error: unknown) => {
+      if (error instanceof stripe.errors.StripeInvalidRequestError && error.code === 'resource_missing') return null
+      throw error
+    })
+    if (found) return { found, stripe, options }
+  }
+  return null
 }
 
 /**
@@ -615,18 +677,7 @@ export async function startStripeConnectOnboarding(
       acceptedBy: input.acceptedBy,
     })
     if (!account.stripe_account_id) throw new Error('Stripe connected account ID is missing after creation')
-    if (env.STRIPE_SECRET_KEY && account.fee_mode === 'separate' && livemode === platformLivemode(env)) {
-      const seller = await readCheckoutSeller(db, input.organization.id)
-      const id = seller?.subscription?.stripeSubscriptionId
-      if (id && getPlanEntitlements(seller.plan).payments) {
-        const billingStripe = createStripeClient(env.STRIPE_SECRET_KEY)
-        const subscription = await billingStripe.subscriptions.retrieve(id, { expand: ['items.data.price.product'] })
-        if (subscription.customer !== seller.stripeCustomerId || subscription.livemode !== livemode || !['active', 'trialing'].includes(subscription.status)) {
-          throw new Error('Stripe subscription does not match the business payment contract')
-        }
-        paymentUsagePricing(account.fee_terms_version ? await attachPaymentMeterPrices(billingStripe, env, subscription) : subscription)
-      }
-    }
+    if (account.fee_mode === 'separate') await enrollSeparateBilling(db, env, account)
     const url = await createStripeConnectOnboardingLink(stripe, { stripeAccountId: account.stripe_account_id, ...input.urls })
     return { account, url }
   } catch (error) {

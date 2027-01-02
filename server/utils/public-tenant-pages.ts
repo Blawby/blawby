@@ -1,10 +1,10 @@
 import { parseCookie } from 'cookie-es'
 import type { ProductKind } from '~/shared/product-details'
 import { HTTPError, type H3Event } from 'nitro'
-import { executeBatch, MERGED_SET, mergeStatements, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, combineReadsOverSet, executeBatch, MERGED_SET, mergeStatements, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { faqBlockSource, faqItems, qaListQuery, type QaDocument } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
-import { prepareTenantPageAtPath, publicTenantPageSql, type TenantPageDto } from '~/server/utils/content/pages'
+import { prepareTenantPageAtPath, publicTenantPageSql, type PublicPageIdentity, type TenantPageDto } from '~/server/utils/content/pages'
 import { normalizeTenantPagePath, validateContentBlockData, type TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { productPhotosFromPlacements, type MediaPlacementItem } from '~/server/utils/media-placement'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, type CoverMedia } from '~/server/utils/content/cover'
@@ -13,7 +13,6 @@ import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media
 import { assertExactCanonicalLocale, assertPublicOrganizationLanguage, getPersistedSourceLocale, readPublicOrganizationLanguage, readPublicSourceLocale } from '~/server/utils/localization'
 import {
   indexStoredPublicLocalizations,
-  preloadedPublicLocalizations,
   publicLocalizationsQuery,
   type StoredPublicLocalizationRow,
   projectExactLocalizedCollection,
@@ -26,15 +25,16 @@ import { preparePublicPostBlocks, type PublicSocialPost } from '~/server/utils/p
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { hasPublicLocationPages, isLegalPracticeSite, PLATFORM_SITE, resolvePublicSite } from '~/utils/site-routing'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
-import { hasSiteProductPage, presentationForProduct, publicLocationPath } from '~/utils/product-presentation'
+import { hasSiteProductPage, presentationForProduct, productSurfaceOf, publicLocationPath } from '~/utils/product-presentation'
+import type { ProductSurface } from '~/server/types/products'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { projectPublicLocation, type PublicLocationPrivacySource } from '~/shared/location-sharing'
 import { publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
-import { formatMinorAmount, selectPrice } from '~/shared/prices'
+import { selectPrice } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { preparePublishedOfferingGrid, publicProduct } from '~/server/utils/product-management'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
-import { summarizeProductPrices } from '~/utils/product-money'
+import { summarizeProductPrices, formatProductMoney } from '~/utils/product-money'
 import { isMembershipProduct } from '~/shared/memberships'
 import { cartLinesSchema, purchasableQuantity } from '~/shared/goods'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
@@ -80,6 +80,7 @@ export interface PublicTenantPageProductRow {
   slug: string
   description: string
   kind: ProductKind
+  listing_surface: ProductSurface | null
   featured: boolean
   /**
    * Site-wide offerings use their canonical product route. Location-scoped
@@ -95,7 +96,7 @@ export interface PublicTenantPageProductRow {
   media: MediaPlacementItem[]
 }
 
-type AuthoredPageSite = { theme_id: string | null; vertical: string | null; default_currency: string | null; address_visibility: string | null }
+export type AuthoredPageSite = { theme_id: string | null; vertical: string | null; default_currency: string | null; address_visibility: string | null }
 
 type AuthoredArticleRow = { id: string; title: string; slug: string; excerpt: string | null;
   cover_asset_id: string | null; cover_public_url: string | null; cover_thumbnail_url: string | null;
@@ -119,26 +120,34 @@ function prepareAuthoredBlockReferences(organization: { sql: string }, document:
         WHERE b.document_id = ${document.sql} AND b.type = 'page_grid')
     ORDER BY root.sort_order, root.title` }
   const reviews = prepareOrganizationReviews(blockScope('testimonial_grid'), { publishedOnly: true })
-  return {
-    queries: [pages,
-      qaListQuery(blockScope('faq', 'organization_qa'), null, locale, true),
-      qaListQuery(blockScope('faq', 'page_qa'), null, locale, true, { sql: '(SELECT path FROM page_scope)' }),
+  const qa = qaListQuery(organization, null, locale, true, { paths: { query: `SELECT DISTINCT CASE json_extract(b.data_json, '$.source')
+      WHEN 'page_qa' THEN (SELECT path FROM page_scope) END AS path
+    FROM content_blocks b WHERE b.document_id = ${document.sql} AND b.type = 'faq'
+      AND (json_extract(b.data_json, '$.source') = 'organization_qa'
+        OR (json_extract(b.data_json, '$.source') = 'page_qa' AND COALESCE(json_array_length(b.data_json, '$.items'), 0) = 0))` } })
+  const links = combineReadRows([pages,
+      qa,
       { query: `SELECT p.id, p.title, root.slug, p.summary AS excerpt, ${COVER_SELECT}
         FROM content_documents root JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ${locale.sql}
         ${coverJoinSql('p')}
         WHERE root.kind = 'article' AND root.row_role = 'root' AND p.organization_id = ${blockScope('feature_grid', 'organization_posts').sql}
           AND root.status = 'published' AND root.visibility = 'listed'
+          AND (root.metadata_json ->> '$.collection') = 'blog'
         ORDER BY root.published_at IS NULL, root.published_at DESC, p.id DESC` },
-      ...reviews.queries,
-    ],
-    read([pages, siteQa, pageQa, articles, ...reviewsRows]: D1Result[], organizationId: string) {
+  ])
+  const testimonials = combineReadRows(reviews.queries)
+  return {
+    queries: [links.query, testimonials.query],
+    read([linksRows, testimonialRows]: D1Result[], organizationId: string) {
+      const [pages, qaRows, articles] = links.read(linksRows!)
+      const qa = qaRows!.results as QaDocument[]
       return {
         sourcePages: (pages!.results as Parameters<typeof attachCoverMedia>[0][]).map((row) => {
           const { cover, ...page } = attachCoverMedia(row) as Omit<PublicTenantPageReferenceRow, 'media'> & { cover: CoverMedia | null }
           return { ...page, media: cover ? [{ ...cover, slot: 'cover' as const }] : [] }
         }),
-        qaItemsBySource: { organization_qa: faqItems(siteQa!.results as QaDocument[]), page_qa: faqItems(pageQa!.results as QaDocument[]) },
-        reviewRows: reviews.read(reviewsRows, organizationId),
+        qaItemsBySource: { organization_qa: faqItems(qa.filter(row => row.page_path === null)), page_qa: faqItems(qa.filter(row => row.page_path !== null)) },
+        reviewRows: reviews.read(testimonials.read(testimonialRows!), organizationId),
         postRows: articles!.results as AuthoredArticleRow[],
       }
     },
@@ -158,29 +167,30 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
   // The homepage default comes first: it decides most products before the per-product block and collection lookups.
   const offerings = preparePublishedOfferingGrid(organization, predicate ?? `
     ${home ? `((SELECT o.theme_id FROM organization o WHERE o.id = ${org}) <> '${PLATFORM_SITE.themeId}' AND (
-      p.kind IN ('experience','stay') OR json_extract(p.details_json, '$.featured') = 1
+      p.kind = 'experience' OR json_extract(p.details_json, '$.featured') = 1
+      OR (p.kind = 'stay' AND (SELECT o.vertical FROM organization o WHERE o.id = ${org}) = 'lodging')
       OR (p.kind='dish' AND EXISTS (SELECT 1 FROM (${sections})
         WHERE COALESCE(json_array_length(data_json, '$.product_ids'), 0)=0
           AND NULLIF(TRIM(json_extract(data_json, '$.collection_id')), '') IS NULL))))
     OR ` : ''}
     p.id IN (SELECT selected.value FROM (${sections}) grid, json_each(grid.data_json, '$.product_ids') selected)
     OR p.id IN (SELECT json_extract(data_json, '$.booking_product_id') FROM (${block}) form WHERE form.type='contact_form')
-    OR EXISTS (SELECT 1 FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id
-      AND cp.collection_id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections})))
+    OR p.id IN (SELECT cp.product_id FROM (${sections}) grid
+      CROSS JOIN collection_products cp ON cp.organization_id = ${org} AND cp.collection_id = json_extract(grid.data_json, '$.collection_id'))
     OR (p.kind='service' AND (SELECT path FROM page_scope)='/services' AND (SELECT COUNT(*) FROM (${block}))=1
       AND EXISTS (SELECT 1 FROM (${block}) hero WHERE hero.type='hero'))
-  `)
+  `, Boolean(predicate))
   const collections = { query: `SELECT id, location_id FROM collections
     WHERE organization_id = ${org} AND id IN (SELECT json_extract(data_json, '$.collection_id') FROM (${sections}))` }
-  // A card shows the product's cover, else its first gallery photo, and a recently viewed variant its own picture.
+  // A card shows the product's cover, else its first gallery photo. Only Recently Viewed names a variant.
   // Each part starts from the page's offerings: joined the other way the planner walks every product photo on the platform.
   const covers = `SELECT g.id FROM ${MERGED_SET} owner CROSS JOIN media_placements g ON g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'image'
     UNION ALL SELECT (SELECT g.id FROM media_placements g
         JOIN media_assets ga ON ga.id = g.asset_id AND ga.organization_id = g.organization_id AND ga.status = 'active'
         WHERE g.owner_type = 'product' AND g.owner_id = owner.id AND g.slot = 'gallery' AND g.status = 'active'
         ORDER BY g.sort_order LIMIT 1) FROM ${MERGED_SET} owner
-    UNION ALL SELECT g.id FROM ${MERGED_SET} owner CROSS JOIN product_variants v ON v.organization_id = ${org} AND v.product_id = owner.id
-      CROSS JOIN media_placements g ON g.organization_id = v.organization_id AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id`
+    ${predicate ? `UNION ALL SELECT g.id FROM ${MERGED_SET} owner CROSS JOIN product_variants v ON v.organization_id = ${org} AND v.product_id = owner.id
+      CROSS JOIN media_placements g ON g.organization_id = v.organization_id AND g.owner_type = 'product' AND g.owner_id = v.product_id AND g.asset_id = v.media_asset_id` : ''}`
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
     owners: { placementIds: covers }, slot: ['image', 'gallery'] })
   // From the page's own product pages to their translation: joined the other way production's planner walks every translation on the platform.
@@ -188,26 +198,31 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
     FROM content_documents root CROSS JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
     WHERE root.organization_id=${org} AND root.kind='page' AND root.row_role='root'
       AND root.product_id IN (SELECT id FROM ${MERGED_SET}) AND ${publicTenantPageSql('root')}`, params: locale.params }
-  // One statement selects the page's offerings once; every part reads that set.
-  const catalog = mergeStatements(offerings.ids, [...offerings.queries, collections, media, paths])
   return {
-    queries: [catalog.query],
-    async read(rows: D1Result[], context: { db: DbClient; env: CloudflareEnv; organizationId: string; locale: string; site: AuthoredPageSite; locations: Array<{ id: string; slug: string }>; localizations: readonly ExactPublicLocalization[] | null }) {
-      const { db, env, organizationId, locale, site, locations, localizations } = context
-      const parts = catalog.read(rows[0]!)
-      const products = (await offerings.read(parts.slice(0, offerings.queries.length), db, env, organizationId, site.default_currency as CurrencyCode | null)).map(publicProduct)
+    ids: offerings.ids, parts: [...offerings.queries, collections, media, paths],
+    async read(parts: D1Result[], context: { db: DbClient; env: CloudflareEnv; organizationId: string; locale: string; site: AuthoredPageSite; locations: CatalogLocation[] }) {
+      const { db, env, organizationId, locale, site, locations } = context
+      const ready = await offerings.read(parts.slice(0, offerings.queries.length), db, env, organizationId, site.default_currency as CurrencyCode | null)
+      const products = ready.map(publicProduct)
       return {
-        products: localizations ? projectExactLocalizedCollection('product', products, localizations) : products,
-        collections: parts.at(-3)!.results as Array<{ id: string; location_id: string | null }>,
-        locations: localizations ? projectExactLocalizedCollection('business_location', locations, localizations) : locations,
-        media: groupMediaPlacements(parts.at(-2)!.results), locale, localizations,
+        experiences: ready.filter(product => product.kind === 'experience'),
+        products, collections: parts.at(-3)!.results as Array<{ id: string; location_id: string | null }>,
+        locations, media: groupMediaPlacements(parts.at(-2)!.results), locale,
         pageRepresentations: parts.at(-1)!.results as { product_id: string; path: string }[],
       }
     },
   }
 }
 
-type AuthoredPageCatalog = Awaited<ReturnType<ReturnType<typeof prepareTenantPageCatalog>['read']>>
+type SourcePageCatalog = Awaited<ReturnType<ReturnType<typeof prepareTenantPageCatalog>['read']>>
+type AuthoredPageCatalog = SourcePageCatalog & { localizations: readonly ExactPublicLocalization[] | null }
+
+function localizePageCatalog(source: SourcePageCatalog, localizations: AuthoredPageCatalog['localizations']): AuthoredPageCatalog {
+  return localizations ? { ...source, localizations,
+    products: projectExactLocalizedCollection('product', source.products, localizations),
+    locations: projectExactLocalizedCollection('business_location', source.locations, localizations),
+  } : { ...source, localizations }
+}
 
 function tenantPageProductRows(
   source: AuthoredPageCatalog,
@@ -228,7 +243,8 @@ function tenantPageProductRows(
     const selectedLocation = selection.locationId ?? collection?.location_id
     if (selectedLocation && !offered.some(location => location.location_id === selectedLocation)) return []
     // A membership offered at no location is joined from anywhere, as an online offering is booked.
-    const online = Boolean(product.booking?.held_online || product.order_url) || (isMembershipProduct(product) && !product.locations.length)
+    const membership = isMembershipProduct(product)
+    const online = Boolean(product.booking?.held_online || product.order_url) || (membership && !product.locations.length)
     if (!offered.length && !online) return []
     const locationId = product.kind === 'item' ? null : selectedLocation ?? (offered.length === 1 && !online ? offered[0]!.location_id : null)
     const scopes = product.kind === 'item' ? [null] : locationId ? [locationId] : [...offered.map(location => location.location_id), ...(online ? [null] : [])]
@@ -245,7 +261,11 @@ function tenantPageProductRows(
       else publicPath = sourcePath ? `/${source.locale}${sourcePath}` : null
     }
     const note = product.details[PRICING_NOTE_HANDLE]
+    const publiclyOffered = product.kind === 'stay' || online || offered.some(binding => locations.get(binding.location_id)?.published_location === 1)
+    // An experience-kind membership is sold from its own page and has no membership index.
+    const listingSurface = publiclyOffered && !(product.kind === 'experience' && membership) ? productSurfaceOf(null, product) : null
     return [{ id: product.id, name: product.name, slug: product.slug, description: product.description, kind: product.kind, featured: product.details.featured === true,
+      listing_surface: listingSurface,
       public_path: publicPath,
       available: product.active && (locationId ? offered.some(location => location.location_id === locationId && location.active) : online || offered.some(location => location.active)),
       pricing_note: typeof note === 'string' ? note : null,
@@ -260,6 +280,7 @@ function tenantPageProductRows(
 }
 
 export function tenantProductGridItem(product: PublicTenantPageProductRow, locale: string) {
+  const money = (unit_amount: number) => formatProductMoney({ unit_amount, currency: product.currency as CurrencyCode }, locale)!
   return {
     id: product.id,
     title: product.name,
@@ -272,11 +293,11 @@ export function tenantProductGridItem(product: PublicTenantPageProductRow, local
     value: product.unit_amount === null || !product.currency
       ? product.pricing_note ?? undefined
       : product.max_unit_amount !== null && product.max_unit_amount !== product.unit_amount
-        ? `${formatMinorAmount(product.unit_amount, product.currency as CurrencyCode, locale)} – ${formatMinorAmount(product.max_unit_amount, product.currency as CurrencyCode, locale)}`
-        : formatMinorAmount(product.unit_amount, product.currency as CurrencyCode, locale),
+        ? `${money(product.unit_amount)} – ${money(product.max_unit_amount)}`
+        : money(product.unit_amount),
     compare_at: product.compare_at_unit_amount === null || !product.currency
       ? undefined
-      : formatMinorAmount(product.compare_at_unit_amount, product.currency as CurrencyCode, locale),
+      : money(product.compare_at_unit_amount),
     labelKey: 'site.posts.cta_default',
     // The product's cover, or its first gallery item when there is no cover.
     media: product.media.filter(item => item.slot === 'image').length
@@ -476,6 +497,8 @@ function projectBlocks(
           : homepageMenu ? defaultMenuProducts : []
       if (!selected) throw new HTTPError({ statusCode: 500, statusMessage: 'Tenant page collection reference is unavailable' })
       data.items = selected.map(product => tenantProductGridItem(product, locale))
+      const surface = selected[0]?.listing_surface
+      data.listing_surface = surface && selected.every(product => product.listing_surface === surface) ? surface : null
     }
     if (block.type === 'location_grid' && Array.isArray(data.location_ids)) {
       data.items = data.location_ids.flatMap((id) => {
@@ -559,27 +582,29 @@ type AuthoredPageLocation = PublicLocationPrivacySource & {
   description: string | null; short_description: string | null; asset_id: string | null; public_url: string | null;
   thumbnail_url: string | null; kind: string | null; alt_text: string | null;
 }
+type CatalogLocation = Pick<AuthoredPageLocation, 'id' | 'slug' | 'title' | 'published_location'>
 
 export function preparePublicAuthoredPage(
   organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false,
+  identity: PublicPageIdentity | BatchQuery | null = null, fromHomeBatch = false,
 ) {
-  const page = prepareTenantPageAtPath(organization, path, locale, preview)
+  const page = prepareTenantPageAtPath(organization, path, locale, preview, identity)
   const scoped = { sql: '(SELECT organization_id FROM page_scope)' }
   const document = { sql: '(SELECT id FROM page_scope)' }
   const language = { sql: '(SELECT locale FROM page_scope)' }
   const home = path === '/'
-  const media = mediaPlacementsQuery({
+  const media = fromHomeBatch ? [] : [mediaPlacementsQuery({
     organizationId: scoped, ownerType: home ? 'organization' : 'content_document',
     owners: { sql: `SELECT ${home ? 'organization_id' : 'id'} FROM page_scope` }, includeOrganizationFallback: !home,
-  })
+  })]
   // An offering's page shares the offering's photos (content/cover.ts); its product section reads them itself.
-  const offeringPhotos = mediaPlacementsQuery({ organizationId: scoped, ownerType: 'product',
-    owners: { sql: 'SELECT product_id FROM page_scope WHERE product_id IS NOT NULL' }, slot: ['image', 'gallery'] })
+  const offeringPhotos = home ? [] : [mediaPlacementsQuery({ organizationId: scoped, ownerType: 'product',
+    owners: { sql: 'SELECT product_id FROM page_scope WHERE product_id IS NOT NULL' }, slot: ['image', 'gallery'] })]
   const alternates = publicDocumentLocaleQuery(scoped, { sql: '(SELECT page_id FROM page_scope)' })
-  const site: BatchQuery = {
+  const site = fromHomeBatch ? [] : [{
     query: `SELECT theme_id, vertical, default_currency, json_extract(settings_json, '$.compliance.address_visibility') AS address_visibility
               FROM organization WHERE id = ${scoped.sql}`,
-  }
+  }]
   const catalog = prepareTenantPageCatalog(scoped, document, language, home)
   const location: BatchQuery = {
     query: `SELECT bl.id, bl.title, bl.slug, bl.address, bl.latitude, bl.longitude, ${publicLocationPrivacySql('bl')},
@@ -597,40 +622,53 @@ export function preparePublicAuthoredPage(
   }
   const feeds = preparePublicPostBlocks(scoped, document, language)
   const blockReferences = prepareAuthoredBlockReferences(scoped, document, language)
-  const feedOffset = catalog.queries.length
+  const catalogRead = combineReadsOverSet(catalog.ids, catalog.parts)
+  const pageFacts = combineReadRows([...media, ...offeringPhotos, alternates, ...site, location])
+  const feedOffset = catalogRead.queries.length
   const referenceOffset = feedOffset + feeds.queries.length
-  const related: BatchQuery[] = [media, offeringPhotos, alternates, site, location, ...catalog.queries, ...feeds.queries, ...blockReferences.queries]
+  const related = [pageFacts.query, ...catalogRead.queries, ...feeds.queries, ...blockReferences.queries]
   return {
-    queries: [...page.queries, ...related.map(statement => {
-      const sql = statement.query.trimStart()
-      return {
-        query: `WITH page_scope AS (${page.statement.query})${sql.startsWith('WITH ') ? `, ${sql.slice(5)}` : ` ${sql}`}`,
-        params: [...page.statement.params ?? [], ...statement.params ?? []],
-      }
-    })],
-    read(rows: D1Result[]) {
+    queries: [...page.queries, ...related.map(statement => withCte('page_scope', page.statement, statement, true))],
+    read(rows: D1Result[], home?: { site: AuthoredPageSite; social_image: SocialImageSource | null }) {
       const record = page.read(rows)
       if (!record) return null
-      const [placements, offeringRows, candidates, configuration, locationRows, ...offerings] = rows.slice(page.queries.length)
-      const site = configuration!.results[0] as AuthoredPageSite | undefined
-      if (!site || !record.row.source_path) throw new Error('Tenant page is missing its site or source path')
-      const grouped = groupMediaPlacements(placements!.results)
+      const [facts, ...offerings] = rows.slice(page.queries.length)
+      const metadata = pageFacts.read(facts!)
+      let at = 0
+      const placements = media.length ? metadata[at++]!.results : []
+      const offeringRows = offeringPhotos.length ? metadata[at++]!.results : []
+      const candidates = metadata[at++]!
+      const configuration = home?.site ?? metadata[at++]!.results[0] as AuthoredPageSite | undefined
+      const locationRows = metadata[at]!
+      if (!configuration || !record.row.source_path) throw new Error('Tenant page is missing its site or source path')
+      const { page: documentPage } = record
+      const grouped = groupMediaPlacements(placements)
       const brand = grouped.get(record.page.organization_id) ?? []
-      const photos = record.row.product_id ? productPhotosFromPlacements(groupMediaPlacements(offeringRows!.results)).get(record.row.product_id) ?? [] : []
-      const picture = home ? publicSocialMediaFromPlacements('organization', brand, brand)
-        : photos.length ? publicSocialMediaFromPlacements('product', photos, brand)
-          : publicSocialMediaFromPlacements('content_document', grouped.get(record.page.id) ?? [], brand)
+      const photos = record.row.product_id ? productPhotosFromPlacements(groupMediaPlacements(offeringRows)).get(record.row.product_id) ?? [] : []
+      const picture = home ? { media: [], social_image: home.social_image }
+        : path === '/' ? publicSocialMediaFromPlacements('organization', brand, brand)
+          : photos.length ? publicSocialMediaFromPlacements('product', photos, brand)
+            : publicSocialMediaFromPlacements('content_document', grouped.get(record.page.id) ?? [], brand)
       const locations = locationRows!.results as AuthoredPageLocation[]
-      return { page: record.page, sourcePath: record.row.source_path, site, locations,
-        catalog: (context: { db: DbClient; env: CloudflareEnv; localizations: readonly ExactPublicLocalization[] | null }) =>
-          catalog.read(offerings.slice(0, catalog.queries.length), { ...context, site, locations, organizationId: record.page.organization_id, locale: record.page.locale }),
+      let sourceCatalog: ReturnType<typeof catalog.read> | undefined
+      const readCatalog = async ({ db, env, localizations }: {
+        db: DbClient; env: CloudflareEnv; localizations: readonly ExactPublicLocalization[] | null
+      }) => {
+        const source = await (sourceCatalog ??= catalog.read(catalogRead.read(offerings.slice(0, feedOffset)), { db, env, locations,
+          organizationId: documentPage.organization_id, locale: documentPage.locale, site: configuration }))
+        return localizePageCatalog(source, localizations)
+      }
+      return { page: record.page, sourcePath: record.row.source_path, site: configuration, locations,
+        catalog: readCatalog,
         feeds: (context: Parameters<typeof feeds.read>[1]) => feeds.read(offerings.slice(feedOffset, referenceOffset), context),
         blockReferences: blockReferences.read(offerings.slice(referenceOffset), record.page.organization_id),
-        social: home ? { media: [], social_image: picture.social_image } : picture,
+        social: path === '/' ? { media: [], social_image: picture.social_image } : picture,
         candidates: candidates!.results as LocalizedRouteCandidate[] }
     },
   }
 }
+
+export type PublicAuthoredPageRecord = NonNullable<ReturnType<ReturnType<typeof preparePublicAuthoredPage>['read']>>
 
 export async function getPublicTenantPageForPath(
   env: CloudflareEnv,
@@ -646,20 +684,20 @@ export async function getPublicTenantPageForPath(
   const translated = locale !== source.locale
   if (translated) await (event ? readPublicOrganizationLanguage(event, db, organizationId, locale, source)
     : assertPublicOrganizationLanguage(db, organizationId, locale, source))
-  const preloaded = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string;
-    exists: boolean; plan: ReturnType<typeof preparePublicAuthoredPage>; rows: D1Result[] } | undefined
-  const reuse = !preview && preloaded?.organizationId === organizationId && preloaded.locale === locale && preloaded.path === path
-  if (reuse && preloaded.exists === false) return null
-  const stored = translated && !options.localizations && event ? preloadedPublicLocalizations(event, organizationId, locale) : undefined
-  const plan = reuse ? preloaded.plan : preparePublicAuthoredPage(organizationId, path, locale, preview)
-  const localizationRead = translated && !options.localizations && !stored ? publicLocalizationsQuery(organizationId, locale) : null
-  const rows = reuse && !localizationRead ? preloaded.rows
-    : await executeBatch(db, [...plan.queries, ...localizationRead ? [localizationRead] : []], { operation: 'Read authored public page' })
-  const record = plan.read(rows)
+  const read = event?.context.publicAuthoredPage as { organizationId: string; locale: string; path: string; identity: PublicPageIdentity | null } | undefined
+  const known = !preview && read?.organizationId === organizationId && read.locale === locale && read.path === path ? read : null
+  if (known && !known.identity) return null
+  const home = event?.context.publicHomePage as PublicAuthoredPageRecord | undefined
+  const prepared = !preview && path === '/' && home?.page.organization_id === organizationId && home.page.locale === locale ? home : null
+  const plan = prepared ? null : preparePublicAuthoredPage(organizationId, path, locale, preview, known?.identity)
+  const localizationRead = translated && !options.localizations ? publicLocalizationsQuery(organizationId, locale) : null
+  const queries = [...plan?.queries ?? [], ...localizationRead ? [localizationRead] : []]
+  const rows = queries.length ? await executeBatch(db, queries, { operation: 'Read authored public page' }) : []
+  const record = prepared ?? plan!.read(rows)
+  const localizations = translated ? options.localizations ?? indexStoredPublicLocalizations(
+    rows.at(-1)!.results as StoredPublicLocalizationRow[]) : null
   if (!record) return null
   const { page, site, social, sourcePath, candidates } = record
-  const localizations = translated ? options.localizations ?? indexStoredPublicLocalizations(
-    stored ?? rows.at(-1)!.results as StoredPublicLocalizationRow[]) : null
   const [blocks, locale_representations] = await Promise.all([
     record.catalog({ db, env, localizations }).then(catalog =>
       projectBlocks(page.path, page.locale, page.blocks, site, catalog, record.locations,
@@ -727,12 +765,15 @@ export function prepareRecentlyViewedProducts(
   const organization = { sql: '(SELECT organization_id FROM personalization_scope)' }
   const catalog = prepareTenantPageCatalog(organization, { sql: 'NULL' }, { sql: '?', params: [locale] }, false,
     'p.id IN (SELECT product_id FROM candidates) AND p.active=1')
-  const locations: BatchQuery = { query: `SELECT id, title, slug FROM business_locations WHERE organization_id=${organization.sql} AND status='active'` }
+  // A visitor's recent products are few, so they are selected once and read as one row.
+  const offerings = mergeStatements(catalog.ids, catalog.parts)
+  const locations: BatchQuery = { query: `SELECT bl.id, bl.title, bl.slug, (${publicLocationSql('bl')}) AS published_location
+    FROM business_locations bl WHERE bl.organization_id=${organization.sql} AND bl.status='active'` }
   const localized = publicLocalizationsQuery(organization, locale)
   const queries: BatchQuery[] = [
     { query: 'SELECT * FROM personalization_scope' },
     { query: 'SELECT * FROM candidates ORDER BY priority, position DESC, viewed_at DESC, product_id' },
-    locations, ...catalog.queries, localized,
+    locations, offerings.query, localized,
   ]
   return {
     queries: queries.map(statement => {
@@ -751,9 +792,9 @@ export function prepareRecentlyViewedProducts(
       const organizationId = site.organization_id
       if (!isCurrencyCode(site.default_currency)) throw new Error('The public catalog requires a supported currency')
       const localizations = site.source_locale === locale ? null : indexStoredPublicLocalizations(rows.at(-1)!.results as StoredPublicLocalizationRow[])
-      const source = await catalog.read(rows.slice(3, -1), {
-        db, env, organizationId, locale, site, locations: rows[2]!.results as Array<{ id: string; title: string; slug: string }>, localizations,
-      })
+      const source = localizePageCatalog(await catalog.read(offerings.read(rows[3]!), {
+        db, env, organizationId, locale, site, locations: rows[2]!.results as CatalogLocation[],
+      }), localizations)
       const products = new Map(source.products.map(product => [product.id, product]))
       const seen = new Set<string>()
       const items = []

@@ -1,11 +1,13 @@
-import { publicTenantRedirectQuery, type PublicTenantRedirect } from '~/server/utils/public-redirects'
+import { articlePathWithoutCategory, platformRedirectQuery, publicTenantRedirectQuery, retiredProductQuery, type PublicTenantRedirect } from '~/server/utils/public-redirects'
 import { defineHandler, HTTPError, type H3Event } from 'nitro';
 import {    redirect } from 'nitro/h3';
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
+import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { markTranscriptMiddlewareComplete } from '~/server/utils/request-metrics'
-import { TENANT_TYPES } from '~/server/utils/tenant-routing'
+import { normalizedPath, TENANT_TYPES } from '~/server/utils/tenant-routing'
 import { presentationForProduct } from '~/utils/product-presentation'
+import { isDashboardPath } from '~/utils/dashboard-path'
 
 const platformRedirects: Record<string, string> = {
   '/mcp': '/plugin',
@@ -38,22 +40,6 @@ const redirects: Record<string, string> = {
   '/docs/advanced': '/docs',
 }
 
-/**
- * Blawby's own articles used to carry their category between the prefix and
- * the slug — /blog/{category}/{slug}, /docs/{category}/{slug}, and the same
- * shape for both markdown mirrors. They are addressed by slug now, so any URL
- * published under the old shape keeps working by dropping the segment that
- * stopped meaning anything. Listing the moved articles instead would go stale
- * the first time one is renamed. `/{blog,docs}/category/{slug}` is a category's
- * own page now, and no old category was named "category", so it is not one.
- */
-const ARTICLE_CATEGORY_PATH = /^\/(blog|docs|blog-md|docs-md)\/(?!category\/)[^/]+\/([^/]+)$/
-
-function articlePathWithoutCategory(pathname: string): string | null {
-  const match = ARTICLE_CATEGORY_PATH.exec(pathname)
-  return match ? `/${match[1]}/${match[2]}` : null
-}
-
 // Platform-domain-only paths Google Search Console
 // keeps recrawling with no current or planned replacement (see issue #317).
 // A plain 404 lets Google keep retrying indefinitely; 410 Gone is a stronger,
@@ -77,27 +63,12 @@ async function resolveRetiredSiteProductPath(event: H3Event, path: string) {
   // reads both is the same page under its own name.
   if (path === '/experiences/cancel') return '/bookings/cancel'
 
-  const moved = /^\/locations\/[^/]+\/(?:products|menu)\/([^/]+)$/.exec(path)
-  if (!moved) return null
-  // A stale link can carry anything; a pathname the URL parser kept but
-  // percent-decoding rejects is simply not a slug we ever issued.
-  let slug: string
-  try {
-    slug = decodeURIComponent(moved[1]!)
-  } catch {
-    return null
-  }
   const db = cloudflareEnv(event).db
   const organizationId = event.context.organizationId as string | null | undefined
   if (!db || !organizationId) return null
-  // Product kind owns the route. A service can take bookings while retaining
-  // its branch's product URL.
-  const product = await queryFirst<{ slug: string; kind: 'experience' | 'stay' | 'item' } | null>(db, `
-    SELECT p.slug, p.kind FROM products p
-      JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = ? AND pp.published = 1
-     WHERE p.slug = ? AND p.active = 1 AND p.kind IN ('experience', 'stay', 'item')
-     LIMIT 1
-  `, [organizationId, slug])
+  const [retired] = retiredProductQuery(organizationId, path)
+  if (!retired) return null
+  const product = await queryFirst<{ slug: string; kind: 'experience' | 'stay' | 'item' } | null>(db, retired.query, retired.params)
   if (!product) return null
   return presentationForProduct(product).productPath('', product.slug)
 }
@@ -112,17 +83,13 @@ async function resolveTenantRedirectForRequest(event: H3Event) {
   const path = url.pathname === '/' ? '/' : url.pathname.replace(/\/$/, '')
   const { readPublicSourceLocale } = await import('~/server/utils/localization')
   await readPublicSourceLocale(event, db, organizationId)
-  if (event.context.tenantRedirect !== undefined) return event.context.tenantRedirect as PublicTenantRedirect | null
   const { query, params } = publicTenantRedirectQuery(organizationId, path)
   return queryFirst<PublicTenantRedirect>(db, query, params)
 }
 
-export default defineHandler(async (event) => {
+export default defineHandler((event) => {
   const url = event.url
-  const normalizedPathname = url.pathname === '/' ? '/' : url.pathname.replace(/\/$/, '')
-  if (event.context.tenantType === TENANT_TYPES.PLATFORM && normalizedPathname === '/features') {
-    return redirect(`/products${url.search}`, 301)
-  }
+  const path = normalizedPath(url.pathname)
 
   // The MCP connector URL is meant for ChatGPT's "Connect" flow, but people
   // tap it directly from emails/WhatsApp messages instead of copying it.
@@ -130,7 +97,7 @@ export default defineHandler(async (event) => {
   // URL is for; leave POST and non-browser GET clients (MCP probes) alone so
   // they still reach server/api/mcp.ts.
   if (
-    normalizedPathname === '/api/mcp' &&
+    path === '/api/mcp' &&
     event.req.method === 'GET' &&
     ((event.req.headers.get('accept')) ?? '').includes('text/html') &&
     url.origin === cloudflareEnv(event).BETTER_AUTH_URL?.replace(/\/$/, '')
@@ -140,9 +107,18 @@ export default defineHandler(async (event) => {
 
   // A site page can be localized, renamed, or retired. API handlers own their
   // paths and use the tenant already resolved from the request's host.
-  if (normalizedPathname === '/api' || normalizedPathname.startsWith('/api/')) {
+  if (path === '/api' || path.startsWith('/api/') || event.context.tenantType === TENANT_TYPES.PLATFORM && isDashboardPath(path)) {
     markTranscriptMiddlewareComplete(event)
     return
+  }
+
+  return resolveSiteRedirect(event, path)
+})
+
+async function resolveSiteRedirect(event: H3Event, normalizedPathname: string) {
+  const url = event.url
+  if (event.context.tenantType === TENANT_TYPES.PLATFORM && normalizedPathname === '/features') {
+    return redirect(`/products${url.search}`, 301)
   }
 
   // Review invitations sent before every kind of visit shared one review
@@ -166,20 +142,18 @@ export default defineHandler(async (event) => {
     return redirect(targetWithParams, 301)
   }
 
-  if (event.context.tenantType === TENANT_TYPES.PLATFORM
-    && (normalizedPathname === '/dashboard' || normalizedPathname.startsWith('/dashboard/'))) {
-    markTranscriptMiddlewareComplete(event)
-    return
-  }
-
   if (event.context.tenantType === TENANT_TYPES.TENANT) {
     const tenantRedirect = await resolveTenantRedirectForRequest(event)
     if (tenantRedirect?.behavior === 'gone') {
       throw new HTTPError({ statusCode: 410, statusMessage: 'Gone' })
     }
     if (tenantRedirect?.behavior === 'redirect') {
-      const isLocalTarget = Boolean(tenantRedirect.toPath && /^\/(?![/\\])/.test(tenantRedirect.toPath))
-      if (!isLocalTarget) {
+      const env = cloudflareEnv(event)
+      // A target is a path on this site, or a file on our media host: a moved
+      // site's old document addresses (`/files/x.pdf`) point at the copy there.
+      const isAllowedTarget = Boolean(tenantRedirect.toPath
+        && (/^\/(?![/\\])/.test(tenantRedirect.toPath) || getR2KeyFromPublicUrl(env, tenantRedirect.toPath) !== null))
+      if (!isAllowedTarget) {
         throw new HTTPError({ statusCode: 500, statusMessage: 'Invalid tenant redirect target' })
       }
       const statusCode = [301, 302, 307, 308].includes(tenantRedirect.statusCode ?? 0)
@@ -197,15 +171,10 @@ export default defineHandler(async (event) => {
     const articlePath = articlePathWithoutCategory(normalizedPathname)
     const db = cloudflareEnv(event).db
     if (db && platformOrganizationId) {
-      const redirected = await queryFirst<{ to_path: string } | null>(db, `
-        SELECT to_path FROM organization_redirects
-         WHERE organization_id = ? AND locale = (SELECT locale FROM organization_locales WHERE organization_id = ? AND is_source = 1) AND from_path = ? AND behavior = 'redirect' LIMIT 1
-      `, [platformOrganizationId, platformOrganizationId, articlePath ?? normalizedPathname])
+      const { query, params } = platformRedirectQuery(platformOrganizationId, normalizedPathname)
+      const redirected = await queryFirst<{ to_path: string } | null>(db, query, params)
       if (redirected) return redirect(`${redirected.to_path}${url.search}${url.hash}`, 301)
     }
     if (articlePath) return redirect(`${articlePath}${url.search}${url.hash}`, 301)
   }
-
-  // Nuxt's remaining middleware and lazy API handler import run after this point.
-  markTranscriptMiddlewareComplete(event)
-})
+}

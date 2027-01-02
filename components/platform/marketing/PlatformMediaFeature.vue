@@ -4,7 +4,10 @@
     shows them on the right, in one dark card. The badges name the assistants
     a Blawby site is edited from.
   -->
-  <PlatformProductStory v-if="page.recipe === 'products'" :block="block" :page="page" />
+  <TenantMediaTextBlock v-if="block.data.layout === 'wide_image'" :block="block" :page="page">
+    <template v-if="$slots['media-after']" #media-after><slot name="media-after" /></template>
+  </TenantMediaTextBlock>
+  <PlatformProductStory v-else-if="page.recipe === 'products'" :block="block" :page="page" />
   <section v-else-if="page.path === '/pricing'" class="kc-pricing-benefit" :class="{ 'kc-pricing-benefit--reverse': benefitIndex % 2 === 1 }" data-parity-section="media-feature">
     <div class="kc-pricing-benefit__inner">
       <div><h2>{{ title }}</h2><p v-if="body">{{ body }}</p></div>
@@ -62,6 +65,7 @@
 
 <script setup lang="ts">
 import PlatformProductStory from '~/components/platform/marketing/PlatformProductStory.vue'
+import TenantMediaTextBlock from '~/components/tenant/TenantMediaTextBlock.vue'
 import MediaPreview from '~/components/MediaPreview.vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import type { PublicTenantPage } from '~/server/utils/public-tenant-pages'

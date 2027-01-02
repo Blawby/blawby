@@ -162,10 +162,9 @@ export function rolesAllowing(permissions: OrganizationPermissions): Organizatio
     organizationRoles[role].authorize(permissions).success)
 }
 
-/** SQL expressions and role names here come only from application code. */
+/** SQL expressions and role names here come only from application code. The held roles are the table and the allowed ones the constant, which keeps the test one operator deep. */
 export function roleMatchesSql(expression: string, roles: readonly OrganizationRole[]): string {
-  return `EXISTS (SELECT 1 FROM json_each('${JSON.stringify(roles)}') allowed
-    WHERE instr(',' || replace(${expression}, ' ', '') || ',', ',' || allowed.value || ',') > 0)`
+  return `EXISTS (SELECT 1 FROM json_each('[",' || replace(replace(${expression}, ' ', ''), ',', ',",",') || ',"]') WHERE instr(',${roles.join(',')},', value))`
 }
 
 export function isOrganizationWideRole(role: string): boolean {

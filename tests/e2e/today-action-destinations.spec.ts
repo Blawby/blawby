@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Request } from '@playwright/test'
 import { dismissPreviewToolbar, openTenantPage, saveDashboardFixesEvidence } from './helpers'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -182,6 +182,9 @@ test('a new article saves its composed body as a draft, then publishes and retri
       await expect(visitor.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible()
       await expect(visitor.locator('main')).toContainText(body)
       await expect(visitor.getByText(body, { exact: true })).toBeVisible()
+      await visitor.setViewportSize({ width: 375, height: 812 })
+      await visitor.getByText(body, { exact: true }).scrollIntoViewIfNeeded()
+      await visitor.screenshot({ path: testInfo.outputPath('website-published-article-375.png') })
       // Its translated page follows the order its sections are moved into.
       const call = async <T>(toolName: string, args: Record<string, unknown>) => {
         const answer = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName, args: { organization_id: organizationId, ...args } })
@@ -205,6 +208,32 @@ test('a new article saves its composed body as a draft, then publishes and retri
       await openTenantPage(visitor, translated, seededSiteHeaders('restaurant'))
       await expect(visitor.locator('main')).toContainText(/ส่วนที่สอง[\s\S]*ส่วนแรก/)
     } finally { await anonymous.close() }
+
+    const blog = `/dashboard/${orgSlug}/website/blog`
+    const deletedArticle = articleId
+    await page.getByTestId('editor-settings').click()
+    await expect(page).toHaveURL(`${blog}/${deletedArticle}/settings`)
+    await page.locator('#dashboard-panel-blog-article-settings').getByTestId('catalog-delete').click()
+    const deletePath = `${editor}/blog/${deletedArticle}`
+    const removed = page.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname === deletePath)
+    let deleting = false
+    const revisits: string[] = []
+    const track = (request: Request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'DELETE' && url.pathname === deletePath) deleting = true
+      if (deleting && request.method() === 'GET' && url.pathname === '/api/dashboard/catalog' && url.searchParams.get('post_id') === deletedArticle) revisits.push(url.pathname)
+    }
+    page.on('request', track)
+    try {
+      await page.getByRole('dialog', { name: 'Delete article', exact: true }).getByTestId('catalog-confirm').click()
+      expect((await removed).status()).toBe(200)
+      articleId = null
+      await expect(page).toHaveURL(blog)
+      await expect(page.locator('#dashboard-panel-organization-blog')).toBeVisible()
+      await expect(page.getByText(title, { exact: true })).toHaveCount(0)
+      expect(revisits).toEqual([])
+    } finally { page.off('request', track) }
+    expect((await page.request.get(resolveDashboardRoute(`${blog}/${deletedArticle}`)!.documentPath)).status()).toBe(404)
   } finally {
     await page.unroute(interceptPublish)
     if (articleId) {

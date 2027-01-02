@@ -28,7 +28,10 @@
         <TenantButton v-if="guestStay.home.location?.maps_url" :href="guestStay.home.location.maps_url" variant="outline" target="_blank" rel="noopener noreferrer">
           {{ t('site.experience_detail.open_in_maps') }}
         </TenantButton>
-        <TenantButton v-if="guestStay.stay.conversation_id" :href="messageHostUrl" variant="outline">{{ t('stay.message_host') }}</TenantButton>
+        <TenantButton v-if="guestStay.stay.conversation_id" :href="messageHostUrl" variant="outline">{{ t('stay.sign_in_to_message_host') }}</TenantButton>
+        <TenantButton v-if="guestStay.stay.available_actions.some(action => action === 'cancel' || action === 'withdraw')" :to="`${localePath('/bookings/cancel')}?id=${encodeURIComponent(String(route.query.id))}${route.hash}`" color="error" variant="ghost">
+          {{ t(guestStay.stay.available_actions.includes('withdraw') ? 'stay.withdraw_request' : 'site.reservation_cancel.title') }}
+        </TenantButton>
         <p v-if="guestStay.manage_url" class="w-full text-sm text-muted">{{ t('booking.manage_account_help') }}</p>
       </template>
       <template v-if="guestStay.home.arrival_guide" #details>
@@ -54,6 +57,7 @@
 import BookingConfirmation from '~/components/booking/BookingConfirmation.vue'
 import StayArrivalGuideView from '~/components/booking/StayArrivalGuide.vue'
 import { isGuestStay } from '~/shared/stay-arrival'
+import { depositLabelKey, guestDepositLines } from '~/shared/deposits'
 import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { paymentMoney } from '~/shared/payment-display'
 import { formatCalendarDate, formatTime } from '~/utils/timezone'
@@ -78,6 +82,8 @@ const pending = ref(true)
 const loadError = ref<string | null>(null)
 
 onMounted(async () => {
+  // The link's fragment is its signature, not an anchor the router can scroll to.
+  window.scrollTo(0, 0)
   const id = typeof route.query.id === 'string' ? route.query.id : ''
   try {
     // The link's signature is in the fragment: no server log or referrer sees it.
@@ -106,13 +112,16 @@ const receiptRows = computed(() => {
   const value = guestStay.value
   if (!value) return []
   const { stay, home } = value
+  const deposit = guestDepositLines(stay.deposit, 'stay', minor => paymentMoney(minor, stay.deposit!.currency, locale.value), locale.value)
   const nights = Math.round((Date.parse(`${stay.check_out_date}T00:00:00Z`) - Date.parse(`${stay.check_in_date}T00:00:00Z`)) / 86_400_000)
   return [
     { label: t('stay.check_in'), value: [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale.value) : null].filter(Boolean).join(' · ') },
     { label: t('stay.check_out'), value: [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale.value) : null].filter(Boolean).join(' · ') },
     { label: t('stay.nights'), value: String(nights) },
     { label: t('stay.guests'), value: String(stay.adults + stay.children) },
-    { label: t('payment.paid'), value: paymentMoney(stay.paid_minor, stay.currency, locale.value) },
+    { label: t('payment.paid'), value: paymentMoney(stay.paid_minor + stay.refunded_minor, stay.currency, locale.value) },
+    ...(stay.refunded_minor > 0 ? [{ label: t('cms.refunded'), value: paymentMoney(stay.refunded_minor, stay.currency, locale.value) }] : []),
+    ...(deposit ? [{ label: t(depositLabelKey('stay')), value: [deposit.status, deposit.terms].filter(Boolean).join('\n'), wide: true }] : []),
     ...(home.location?.address ? [{ label: t('site.location.address'), value: formatPostalAddress(home.location.address), wide: true }] : []),
   ]
 })

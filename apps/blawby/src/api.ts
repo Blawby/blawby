@@ -1,19 +1,38 @@
 import { useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
-import { apiPath, isUnreachable, networkFetch } from '@blawby/dashboard/host'
+import { apiPath, networkFetch, Said } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
 
-// Cancel outstanding reads when the browser discards this page, including responses still streaming.
-const pageReads = Platform.OS === 'web' && typeof window !== 'undefined' ? new AbortController() : undefined
+function readScope() {
+  let resume!: () => void
+  const resumed = new Promise<void>(resolve => { resume = resolve })
+  return { controller: new AbortController(), resumed, resume }
+}
+
+// End the page's reads together, including responses still streaming.
+let pageReads = Platform.OS === 'web' && typeof window !== 'undefined' ? readScope() : undefined
 if (pageReads) {
   window.addEventListener('pagehide', (event) => {
     // A page entering the back-forward cache can resume its reads when restored.
-    if (!event.persisted) pageReads.abort()
+    if (!event.persisted) pageReads?.controller.abort()
+  })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && pageReads?.controller.signal.aborted) window.location.reload()
   })
 }
 
-export function isDepartedPageRead(cause: unknown): boolean {
-  return pageReads?.signal.aborted === true && cause === pageReads.signal.reason
+/** Pause the browser's reads before ending its session. A refusal resumes them and a successful session end leaves the page. */
+export async function endSession(end: () => Promise<unknown>, leave: () => Promise<void>): Promise<void> {
+  const reads = pageReads
+  reads?.controller.abort()
+  try { await end() } catch (error) {
+    if (reads) {
+      pageReads = readScope()
+      reads.resume()
+    }
+    throw error
+  }
+  await leave()
 }
 
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */
@@ -32,6 +51,20 @@ function answered() {
   }, 0)
 }
 
+// Usage events wait for the reads the reader is waiting for: beside one, both queue at the database.
+let reading = 0
+const afterReading = new Set<() => void>()
+export function afterReads(run: () => void) { if (reading) afterReading.add(run); else run() }
+async function read(path: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low') {
+  reading++
+  try { return await answer(path, 'GET', body, json, signal, priority) } finally {
+    if (!--reading) {
+      for (const run of afterReading) run()
+      afterReading.clear()
+    }
+  }
+}
+
 // The server stopped supporting this version of the app: every request is refused until it is updated.
 let updateRequired = false
 const versions = new Set<() => void>()
@@ -40,9 +73,23 @@ export const useUpdateRequired = () => useSyncExternalStore(fn => { versions.add
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal, priority?: 'low'): Promise<unknown> {
   if (method === 'GET') {
-    const pageSignal = pageReads?.signal
-    const readSignal = pageSignal && signal ? AbortSignal.any([signal, pageSignal]) : pageSignal ?? signal
-    return answer(path, method, body, json, readSignal, priority)
+    while (pageReads) {
+      const reads = pageReads
+      const pageSignal = reads.controller.signal
+      if (!pageSignal.aborted) {
+        signal?.throwIfAborted()
+        const readSignal = signal ? AbortSignal.any([signal, pageSignal]) : pageSignal
+        try {
+          const value = await read(path, body, json, readSignal, priority)
+          if (!pageSignal.aborted) return value
+        } catch (cause) {
+          if (!pageSignal.aborted) throw cause
+        }
+      }
+      // The departing page has no answer for these reads. Only a refused session end reopens them.
+      await reads.resumed
+    }
+    return read(path, body, json, signal, priority)
   }
   writing++
   try { return await answer(path, method, body, json, signal) } finally { answered() }
@@ -53,9 +100,6 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   const response = await networkFetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, body, credentials: init.credentials, ...(priority && { priority }),
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
-  }).catch((cause: unknown) => {
-    if (signal && !isUnreachable(cause) && isDepartedPageRead(signal.reason)) throw signal.reason
-    throw cause
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   const responseDetails = {
@@ -64,7 +108,11 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   if (!response.ok) {
     const failure: Error & typeof responseDetails & { field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), responseDetails)
     if (isJson) {
-      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; code?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      // #2381: The media and avatar routes write this refusal for the photo editor.
+      if (response.status === 503 && value?.code === 'IMAGE_UPLOAD_UNAVAILABLE' && typeof value.error === 'string') {
+        throw Object.assign(new Said(value.error), responseDetails, { code: value.code })
+      }
       const message = value?.message ?? value?.error
       if (typeof message === 'string' && message.trim()) { failure.message = message; failure.worded = true }
       // An HTTPError names the field in its data; a JSON response names it beside its error.
@@ -84,7 +132,7 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   if (events) announced.push(...events.split(','))
   if (response.status === 204) return null
   const text = await response.text().catch((cause: unknown) => {
-    if (signal?.aborted) throw isDepartedPageRead(signal.reason) ? signal.reason : cause
+    if (signal?.aborted) throw cause
     throw Object.assign(new Error(`The body of HTTP ${response.status} could not be read`, { cause }), responseDetails)
   })
   return isJson ? JSON.parse(text) as unknown : text

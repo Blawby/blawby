@@ -15,15 +15,16 @@ import { stayHomeAccessibilityDefinitions, stayRoomAccessibilityDefinitions } fr
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { organizationEventContext } from '~/server/utils/organization-events'
+import { deleteSeasonalRule, listSeasonalRules, saveSeasonalRule } from '~/server/domain/seasonal-rules'
 import { deleteSessionPayment, deleteStayPayment, moveStay, recordSessionPayment, readHomeCalendar, recordStayPayment, requestStayMoney, setStayNights, stayAccessFor, STAY_STATUSES, STAY_TURNOVER_FIELDS, type StayDetail, type StayExtension, saveStayPhotoRooms, updateStayHomeAccessibility } from '~/server/domain/stays'
-import { MAX_STAY_NIGHTS, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, AIRBNB_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, SEASONAL_PRICE_CHANGE, STAY_PRICING_RULE_TYPES, STAY_BOOKING_LEAD_TIMES, AIRBNB_AVAILABILITY_WINDOWS, STAY_TURNOVER_DAYS, STAY_STANDARD_FEE_TYPES, STAY_EXTRA_PERSON_PRICE, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, STAY_CHANNELS, STAY_PAYMENT_METHODS } from '~/shared/bookings'
 
 const text = { type: 'string', minLength: 1 }
 const nullableText = { type: ['string', 'null'] }
 const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const time = { type: ['string', 'null'], pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }
 const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of the organization currency, e.g. cents.' }
-export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'null removes them. Dated settings win. booking_lead_time to standard_fees are Airbnb’s own settings and are sent to the listing.', properties: {
+const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'null removes them. Dated settings win. booking_lead_time to standard_fees are Airbnb’s own settings and are sent to the listing.', properties: {
   day_of_week_min_nights: { type: 'array', minItems: 7, maxItems: 7, items: { anyOf: [{ type: 'integer', const: -1 }, { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS }] }, description: 'From Monday; -1 uses the default.' },
   weekend_adjustment_percent: { type: 'number', description: 'Percent, Friday and Saturday.' },
   pricing_rules: { type: ['array', 'null'], maxItems: 20, description: 'Discounts, direct and on Airbnb; the largest applies. X is threshold_one; early-bird days in 30s. null removes all.',
@@ -91,7 +92,7 @@ export const STAY_CALENDAR_RULES_WRITE_SCHEMA = { ...STAY_CALENDAR_RULES_SCHEMA,
 
 export const stayTurnover = { type: 'object', description: 'A member’s view of a stay at a home they look after: dates, arrival time, the guest’s first name and party. Owners and admins read the whole stay.', properties: stayTurnoverProperties, required: [...STAY_TURNOVER_FIELDS], additionalProperties: false }
 export const stayTurnoverDetail = { ...stayTurnover, properties: { ...stayTurnoverProperties, readiness }, required: [...STAY_TURNOVER_FIELDS, 'readiness'] }
-export const stayDetail = { type: 'object', properties: { ...stayProperties, readiness, guest_image_url: { ...nullableText, description: 'The linked Better Auth account’s current portrait. Null for guests without an account portrait.' }, payments: { type: 'array', items: payment }, online_payments: { type: 'array', items: onlinePayment }, installments: { type: ['array', 'null'], items: ledgerPeriod, description: 'A stay paid monthly: each month and where it stands. Null for a stay paid at once.' }, paid_minor: { type: 'integer', description: 'What the guest paid, net of refunds.' }, refunded_minor: { type: 'integer', description: 'What the host refunded of it.' }, balance_minor: { type: 'integer', description: 'What the guest still owes: the total less everything they paid. A refund the host sends never adds to it.' }, payment_status: { type: ['string', 'null'], enum: ['unpaid', 'partial', 'paid', 'overpaid', null] } },
+export const stayDetail = { type: 'object', properties: { ...stayProperties, readiness, guest_image_url: { ...nullableText, description: 'The linked Better Auth account’s current portrait. Null for guests without an account portrait.' }, payments: { type: 'array', items: payment }, online_payments: { type: 'array', items: onlinePayment }, installments: { type: ['array', 'null'], items: ledgerPeriod, description: 'A stay paid monthly: each month and where it stands. Null for a stay paid at once.' }, paid_minor: { type: 'integer', description: 'Net after refunds: the amount paid less what was refunded.' }, refunded_minor: { type: 'integer', description: 'Refunded from the payments paid_minor counts; the two add up to the amount paid on them.' }, balance_minor: { type: 'integer', description: 'What the guest still owes: the total less everything they paid. A refund the host sends never adds to it.' }, payment_status: { type: ['string', 'null'], enum: ['unpaid', 'partial', 'paid', 'overpaid', null] } },
   required: [...Object.keys(stayProperties), 'readiness', 'guest_image_url', 'payments', 'online_payments', 'installments', 'paid_minor', 'refunded_minor', 'balance_minor', 'payment_status'] }
 const nullableCode = (vocabulary: Record<string, unknown>, description: string) => ({ type: ['string', 'null'], enum: [...Object.keys(vocabulary), null], description })
 /** What a home is and offers: public product stay settings. */
@@ -207,7 +208,7 @@ export const stayHomeObject = {
   required: ['product_id', 'updated_at', 'name', 'internal_name', 'location_id', 'timezone', 'currency', 'airbnb_listings', 'airbnb_listing_id', 'airbnb_editor_url', 'base_price_minor', 'base_price_tax_behavior', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'confirmation_mode', 'calendar_rules',
     'description', 'published', 'address', 'latitude', 'longitude', 'stay_map_sharing', ...Object.keys(STAY_LISTING_SCHEMA), ...Object.keys(STAY_ARRIVAL_SCHEMA), 'smoke_detector_details', 'carbon_monoxide_detector_details', 'assigned_member_id', 'channel', 'photos', 'photo_rooms', 'accessibility'] }
 const nightCancellationPolicy = { type: ['string', 'null'], enum: [...STAY_NIGHT_CANCELLATION_POLICIES, null], description: 'For arrivals on these dates; null: the home’s.' }
-const night = { type: 'object', properties: { closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] },
+const night = { type: 'object', properties: { closed_on_home: { type: 'boolean' }, sibling_closure: { type: ['object', 'null'], properties: { product_id: nullableText, internal_name: nullableText, booking_id: nullableText, code: { type: 'string', enum: ['booked', 'blocked'] } }, required: ['product_id', 'internal_name', 'booking_id', 'code'] }, date: day, available: { type: 'boolean' }, booking_id: nullableText, closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'] }, min_stay_arrival: { type: 'integer' }, max_stay: { type: ['integer', 'null'] }, cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, source: { type: ['string', 'null'], enum: ['host', 'import', null] }, seasonal_rule_id: text,
   channel: { type: ['object', 'null'], properties: { state: { type: 'string', enum: ['pending', 'pushed', 'needs_review'] }, detail: nullableText }, required: ['state', 'detail'] } },
   required: ['date', 'available', 'booking_id', 'closed', 'price_minor', 'min_stay_arrival', 'max_stay', 'cancellation_policy', 'closed_to_arrival', 'closed_to_departure', 'source', 'channel'] }
 // The home's calendar as the host Calendar reads it: the home's name, clock, price, minimum nights, rules, address and cancellation terms, and its stays.
@@ -238,16 +239,33 @@ const calendar = { type: 'object', properties: { home: calendarHome, nights: { t
       context: { type: 'object', properties: { listing_url: text, dates: { type: 'array', items: day }, cancellation_policy: nightCancellationPolicy } },
     } },
   } }, required: ['home', 'nights', 'stays', 'segments'] }
+const seasonalWeekdays = { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, uniqueItems: true }
+const seasonalRuleInput = {
+  name: { type: 'string', minLength: 1, maxLength: 100 },
+  price_change_percent: { type: ['integer', 'null'], minimum: SEASONAL_PRICE_CHANGE.min, maximum: SEASONAL_PRICE_CHANGE.max, description: 'Of each home’s own nightly price; null keeps each night’s price.' },
+  min_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS },
+  day_of_week_min_nights: { type: ['array', 'null'], minItems: 7, maxItems: 7, items: { type: 'integer' }, description: 'Minimum by check-in day, Monday first; -1 uses min_nights.' },
+  max_nights: { type: ['integer', 'null'], minimum: 1, maximum: MAX_STAY_NIGHTS },
+  restricted_checkin_weekdays: { ...seasonalWeekdays, description: 'No check-in; 0 is Sunday.' }, restricted_checkout_weekdays: seasonalWeekdays,
+}
+const seasonalRuleProperties = { id: text, ...seasonalRuleInput }
+const seasonalRule = { type: 'object', properties: seasonalRuleProperties, required: Object.keys(seasonalRuleProperties) }
+const seasonalRuleHomes = { type: 'array', description: 'Homes whose coming nights changed.', items: { type: 'object', properties: { product_id: text, channel_push: channelPush }, required: ['product_id'] } }
+const seasonalRuleId = { ...text, description: 'From list_seasonal_rules.' }
 const nightReceiptProperties = { booking_id: text, unit: { const: 'nights' }, product_id: text, conversation_id: text, status: stayProperties.status, version: stayProperties.version, updated_at: text, check_in_date: day, check_out_date: day }
 const extensionProperties = { from: { ...day, description: 'The first night added: the check-out before the change.' }, nights: { type: 'integer', minimum: 1, description: 'How many nights were added.' },
   amount_minor: { type: ['integer', 'null'], description: 'Null when the home has no price for one of those nights: ask the host for the amount. Otherwise what the added nights are worth, in whole minor units of the stay currency: at a monthly rate, what they added to the total; for a stay priced by its total, those nights at the home\'s nightly prices and length-of-stay discounts, which the total does not include until it is updated.' } }
-export const nightBookingReceipt = { type: 'object', properties: { ...nightReceiptProperties,
+const nightBookingReceipt = { type: 'object', properties: { ...nightReceiptProperties,
   extension: { type: 'object', properties: extensionProperties, required: Object.keys(extensionProperties), additionalProperties: false,
     description: 'Present, for a caller who reads payments, when the change moved check-out later with check-in kept and left the price as it was: a change that also set a total, a rate or another way of pricing returns none. At a monthly rate the saved total already includes amount_minor and nothing is to be sent. For a stay priced by its total, ask the host, then send total_minor as the saved total_minor plus the amount they agree, with the returned version.' },
   total_minor: { type: 'integer', description: 'The saved total, in whole minor units; present with extension.' },
   monthly_rate_minor: { type: ['integer', 'null'], description: 'The saved monthly rate, or null for a stay priced by its total; present with extension.' } }, required: Object.keys(nightReceiptProperties) }
 const paymentBalanceProperties = { booking_id: text, currency: text, paid_minor: { type: 'integer' }, payment_status: stayDetail.properties.payment_status }
 const paymentReceiptProperties = { id: text, booking_id: text, amount_minor: { type: 'integer' }, currency: text, method: payment.properties.method, paid_on: day, reference: nullableText, note: nullableText, period_start: nullableText, created_at: text }
+// Nitro scans inline schema declarations for auto-imports and can mistake
+// nested fields such as "description" for named exports.
+export { STAY_CALENDAR_RULES_SCHEMA, nightBookingReceipt }
+
 export const nightBookingFields = {
   check_in_date: day, check_out_date: { ...day, description: 'Departure morning.' }, arrival_time: { ...time, description: 'If they gave one; null: the home’s check-in time.' },
   adults: { type: 'integer', minimum: 1, maximum: 99 }, children: { type: 'integer', minimum: 0, maximum: 99 }, infants: { type: 'integer', minimum: 0, maximum: 99 },
@@ -268,13 +286,13 @@ export function nightBookingMutation(stay: StayDetail, extension?: StayExtension
 export const STAYS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'get_stay_calendar', domain: 'stays', minimumRole: 'member', description: 'Read a home’s nights in a date range: availability, price, stay rules and the stays holding them. sibling_closure means another home in the same unit holds the night.',
     inputSchema: { product_id: productId, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'from', 'to'], outputSchema: calendar }),
-  organizationTool({ name: 'record_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Record money received outside Blawby for a host-entered stay or a session’s balance. Negative records a refund. Moves no money.',
+  organizationTool({ name: 'record_stay_payment', title: 'Record an offline payment or refund', domain: 'stays', minimumRole: 'admin', description: 'Record an offline payment for a stay or session. A negative amount records money already returned. For monthly stays this can change Stripe invoices and trigger collection of a balance due. It does not issue a refund.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', not: { const: 0 }, description: 'In the stay’s minor units; negative is an offline refund.' }, method: { type: 'string', enum: [...STAY_PAYMENT_METHODS] }, paid_on: day, reference: { type: 'string', maxLength: 200 }, note: { type: 'string', maxLength: 1000 }, period_start: { ...day, description: 'Monthly stays: a period_start from record.installments.' }, idempotency_key: { ...key, description: 'Reuse only to retry the identical payment.' } },
     required: ['booking_id', 'amount_minor', 'method', 'paid_on', 'idempotency_key'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, payment: { type: 'object', properties: paymentReceiptProperties, required: Object.keys(paymentReceiptProperties), additionalProperties: false } }, required: [...Object.keys(paymentBalanceProperties), 'payment'], additionalProperties: false } }),
-  organizationTool({ name: 'request_money', domain: 'stays', minimumRole: 'admin', description: 'Message the guest of a host-entered stay a Stripe page to pay on, oldest month first. For everything due on a lease, also asks to charge later rent.',
+  organizationTool({ name: 'request_money', title: 'Send a Stripe payment request', domain: 'stays', minimumRole: 'admin', description: 'Send the guest a Stripe payment link for a host-entered stay, oldest month first. Requesting the full balance on a lease also asks the guest to authorize automatic payments for future rent.',
     inputSchema: { booking_id: stayId, amount_minor: { type: 'integer', minimum: 1, description: 'Omit for everything due, or what falls due next.' }, note: { type: 'string', maxLength: 1000 }, idempotency_key: key },
     required: ['booking_id', 'idempotency_key'], outputSchema: { type: 'object', properties: { booking_id: text, money_requested: { type: 'boolean' }, amount_minor: { type: 'integer' }, currency: text, covers: { type: 'array', items: text }, autopay_requested: { type: 'boolean' } }, required: ['booking_id', 'money_requested', 'amount_minor', 'currency', 'covers', 'autopay_requested'], additionalProperties: false } }),
-  organizationTool({ name: 'delete_stay_payment', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake; its ID is in get_product_booking. Refunds nothing.',
+  organizationTool({ name: 'delete_stay_payment', title: 'Delete an offline payment record', domain: 'stays', minimumRole: 'admin', description: 'Remove an offline payment recorded by mistake. Use the ID from get_product_booking. This can restore a monthly balance for Stripe to collect, including an amount due now. It does not issue a refund.',
     inputSchema: { booking_id: stayId, payment_id: { ...text, description: 'From get_product_booking record.payments. Removes the offline record, not money.' } }, required: ['booking_id', 'payment_id'], outputSchema: { type: 'object', properties: { ...paymentBalanceProperties, deleted_payment_id: text }, required: [...Object.keys(paymentBalanceProperties), 'deleted_payment_id'], additionalProperties: false } }),
   organizationTool({ name: 'update_home_rooms', domain: 'stays', minimumRole: 'admin', description: 'Save a home’s photo rooms whole, in one save: each room listed is kept, changed, or created when it has no id; one left out must be in removed_room_ids. photo_ids, when sent, are all of that room’s photos; one left out goes to Additional photos. Beds can’t exceed the home’s total. Not sent to Airbnb.',
     inputSchema: { product_id: productId, rooms: HOME_PARTS_SCHEMA.rooms, removed_room_ids: HOME_PARTS_SCHEMA.removed_room_ids, anyOf: [{ required: ['rooms'] }, { required: ['removed_room_ids'] }] }, required: ['product_id'],
@@ -287,9 +305,17 @@ export const STAYS_TOOLS: McpToolDefinition[] = [
       closed: { type: 'boolean' }, price_minor: { type: ['integer', 'null'], minimum: 0 },
       price_change_percent: { type: 'integer', minimum: -50, maximum: 50, not: { const: 0 }, description: 'Changes each night’s own price. Not with price_minor or reset.' },
       min_stay_arrival: { type: ['integer', 'null'], minimum: 1 }, max_stay: { type: ['integer', 'null'], minimum: 1 },
+      seasonal_rule_id: { type: ['string', 'null'], description: 'Puts a seasonal rule on the nights, replacing their stay rules; null takes it off, and so does a price or stay rule set on a night. Not with other settings.' },
       cancellation_policy: nightCancellationPolicy, closed_to_arrival: { type: 'boolean' }, closed_to_departure: { type: 'boolean' }, reset: { type: 'boolean', description: 'Removes all nightly settings in the range; not with others.' },
       allOf: [{ not: { required: ['price_minor', 'price_change_percent'] } }, { not: { required: ['reset', 'price_change_percent'], properties: { reset: { const: true } } } }] },
     required: ['product_id', 'from', 'to'], outputSchema: calendar }),
+  organizationTool({ name: 'list_seasonal_rules', domain: 'stays', minimumRole: 'admin', description: 'List seasonal rules, each a named price change and stay rules, with the dates each is on at each home.',
+    inputSchema: {}, outputSchema: { type: 'object', properties: { seasonal_rules: { type: 'array', items: { ...seasonalRule, properties: { ...seasonalRuleProperties,
+      dates: { type: 'array', items: { type: 'object', properties: { product_id: text, internal_name: text, from: day, to: { ...day, description: 'Exclusive.' } }, required: ['product_id', 'internal_name', 'from', 'to'] } } } } } }, required: ['seasonal_rules'] } }),
+  organizationTool({ name: 'save_seasonal_rule', domain: 'stays', minimumRole: 'admin', description: 'Create a seasonal rule, or with seasonal_rule_id change only the fields sent; every coming night it is on changes too, on connected channels as well. Put it on dates with set_stay_nights.',
+    inputSchema: { seasonal_rule_id: seasonalRuleId, ...seasonalRuleInput }, outputSchema: { type: 'object', properties: { seasonal_rule: seasonalRule, homes: seasonalRuleHomes }, required: ['seasonal_rule', 'homes'] } }),
+  organizationTool({ name: 'delete_seasonal_rule', domain: 'stays', minimumRole: 'admin', description: 'Delete a seasonal rule. Its coming nights return to each home’s own price and stay rules.',
+    inputSchema: { seasonal_rule_id: seasonalRuleId }, required: ['seasonal_rule_id'], outputSchema: { type: 'object', properties: { seasonal_rule_id: text, homes: seasonalRuleHomes }, required: ['seasonal_rule_id', 'homes'] } }),
   organizationTool({ name: 'move_stay', domain: 'stays', minimumRole: 'member', description: 'Move a guest to another of the business’s homes for the same nights. The new home must be free and in the same currency. Dates and total don’t change; cleaning follows. The guest isn’t messaged. An Airbnb booking keeps its original listing blocked.',
     inputSchema: { booking_id: stayId, version: { type: 'integer', minimum: 1, description: 'record.version from get_product_booking.' }, product_id: { ...productId, description: 'The home to move to.' } },
     required: ['booking_id', 'version', 'product_id'], outputSchema: nightBookingReceipt }),
@@ -338,6 +364,12 @@ export async function handleStaysTools(ctx: McpExecutorContext): Promise<unknown
       // The caller's application language, as the dashboard reads it; a call with no request speaks the business's language.
       ctx.event ? applicationLocale(ctx.event) : negotiatePlatformLocale(await getSourceLocale(db, organization.organizationId))))
     case 'set_stay_nights': return setStayNights(db, env, access, { ...args, product_id: requiredString(args, 'product_id'), from: args.from, to: args.to })
+    case 'list_seasonal_rules': return { seasonal_rules: await listSeasonalRules(db, access) }
+    case 'save_seasonal_rule': {
+      const { organization_id: _organization, seasonal_rule_id, ...input } = args
+      return saveSeasonalRule(db, env, access, input, seasonal_rule_id === undefined ? null : requiredString(args, 'seasonal_rule_id'))
+    }
+    case 'delete_seasonal_rule': return deleteSeasonalRule(db, env, access, requiredString(args, 'seasonal_rule_id'))
     default: return NOT_HANDLED
   }
 }

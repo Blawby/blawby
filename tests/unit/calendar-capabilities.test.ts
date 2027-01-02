@@ -10,10 +10,11 @@ test('calendar capability modes and presentation are localized across all platfo
   const payload = JSON.stringify({
     can_open: 1,
     manages: 1,
+    lodging: 1,
+    reads_catalog: 1,
     has_homes: 1,
-    defaults_to_homes: 1,
-    has_sessions: 1,
-    has_places: 1,
+    has_offerings: 1,
+    has_locations: 1,
   })
   const english = prepareCalendarCapabilities({ query: '?', params: ['org-1'] }, 'user-1', 'en').decode(payload)
   const englishPresentation = localizedCalendarPresentation('en')

@@ -20,7 +20,7 @@ function sessionDocument(document: TodayRead['document'], session_id: string) {
 }
 
 export function readDashboardTodayDocument(event: H3Event, orgSlug: string, preloaded?: { session_id: string; read: () => Promise<TodayRead> }) {
-  return oncePerRequest(event, `dashboard-today:${orgSlug}:${applicationLocale(event)}`, async () => {
+  return oncePerRequest(event, `dashboard-today:${orgSlug}`, async () => {
     const document = preloaded
       ? sessionDocument((await preloaded.read()).document, preloaded.session_id)
       : (await readDashboardToday(event, orgSlug, true)).document

@@ -14,23 +14,24 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { listingScreenEndpoint } from '~/shared/catalog-routes'
+import { childAddress, resolveDashboardRoute } from '~/shared/dashboard-route'
 
 /**
  * A listing's photos. A stay's photo tour is rooms and spaces, each with its photos in order; every photo has its own screen
  * (visual description, room, place in the order, remove). Any other listing has a cover and an ordered gallery. Each change is
  * one request to the operation that owns it: the stay home's photo routes, or the media placement routes.
  */
-export function photoLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
+export function photoLeaf(event: H3Event, slug: string, productId: string, screen: string, from?: string): ProductReadLeaf | null {
   if (screen !== 'photo' && !screen.startsWith('photo/')) return null
   const parts = screen.split('/')
   if (parts[1] === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
   // Adding offers the organization's own photos beside the upload.
   const adding = parts.at(-1) === 'add'
   return { statements: adding ? [listMediaAssetsQuery({ sql: BATCH_VIEWER.organization }, { kind: 'image', limit: 100 })] : [],
-    read: ({ product }, { env, organization, rows }) => photoScreen(event, slug, productId, parts, { env, organization, product, rows }) }
+    read: ({ product }, { env, organization, rows }) => photoScreen(event, slug, productId, parts, { env, organization, product, rows }, from) }
 }
 
-async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'> & { product: DashboardProductRead['product'] }): Promise<CatalogScreenDocument> {
+async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'> & { product: DashboardProductRead['product'] }, from?: string): Promise<CatalogScreenDocument> {
   const area = parts[1]
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -38,7 +39,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const org = encodeURIComponent(organization.id)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const index = `${base}/photo`
-  const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
+  const link = (screen: string, opener?: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, screen, undefined, opener) })
+  const withOpener = (path: string, opener?: string) => path + (opener ? `?${new URLSearchParams({ from: opener })}` : '')
+  const gridOpener = (grid: string) => `products/${encodeURIComponent(productId)}/${grid}`
   const form = (title: string, fields: CatalogField[], path: string, method: 'POST' | 'PUT' | 'PATCH', baseBody: Record<string, unknown>, returnTo: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),
@@ -90,7 +93,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     }
     if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, omit_empty: true, submit: { key: 'asset_ids.0', format: 'text' }, upload: { ...photoUpload(locale, organization.id), tile: true, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
       placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' }, asset_ids: [] }, index, {
-        lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
+        back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),
         // Each photo is its picture in the grid; its ••• moves it one place or removes it, as the stay's photos.
         row_style: 'grid', rows: items.map((photo, at): CatalogRow => {
@@ -121,9 +124,9 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   // in the order, as Vue's grid did: one request places it before or after its neighbour, and the first photo is the cover.
   const placePhoto = (photoId: string) => (placement: Placement) => ({ path: photosPath, method: 'PUT' as const,
     body: { moves: [{ photo_id: photoId, ...('before' in placement ? { before_photo_id: placement.before } : { after_photo_id: placement.after }) }] } })
-  const photoRows = (list: typeof photos, moves = false): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
+  const photoRows = (list: typeof photos, opener?: string, moves = false): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
     ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),
-    image: mediaStillUrl(photo), to: `${index}/photos/${encodeURIComponent(photo.asset_id)}`, document: link(`photo/photos/${photo.asset_id}`),
+    image: mediaStillUrl(photo), to: withOpener(`${index}/photos/${encodeURIComponent(photo.asset_id)}`, opener), document: link(`photo/photos/${photo.asset_id}`, opener),
     ...(moves && manage ? { menu_label: t('options_for_value_1', { value_1: photoLabel(photo.asset_id).toLowerCase() }), menu: placeItems(order, photo.asset_id, placePhoto(photo.asset_id), true) } : {}) }))
   // Where photos can be moved: a room, Additional photos, or a new room of a type. Built only for the screens that move photos.
   const destinations = () => [
@@ -131,21 +134,26 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     { value: 'additional', label: t('additional_photos'), image: '/images/empty-states/photos.webp', body: { room_id: null } },
     ...Object.entries(roomTypes).map(([type, entry]) => ({ value: `new:${type}`, label: `${t('add_new')} ${entry.label}`, image: entry.artwork, body: { new_room_type: type } }))]
   // A grid of photos is headed by Manage photos and its +; managing picks photos to move to a room or take off the home, each in one request.
-  const photoGrid = (here: string, list: typeof photos, add: string): Partial<CatalogScreenDocument> => manage ? {
-    header_actions: [...(list.length ? [{ id: 'manage', label: t('manage_photos'), icon: 'i-lucide-list-checks', to: `${here}?select=1` }] : []),
-      { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${base}/${add}`, document: link(add) }],
-    ...(list.length ? { bulk_edit: { title: t('select_photos'), close_label: t('close_value_1', { value_1: t('select_photos') }), deselect_label: t('deselect'),
-      count_label: t('value_1_selected', { value_1: '{value_1}' }), select_label: t('select_value_1', { value_1: '{value_1}' }), actions: [
-        { id: 'move', label: t('move_selected_photos'), icon: 'i-lucide-folder-input', path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT' as const, key: 'photos',
-          items: Object.fromEntries(list.map(photo => [photo.asset_id, { photo_id: photo.asset_id, expected_room_id: roomOf(photo.asset_id)?.id ?? null }])),
-          choices: destinations(), save_label: t('move'), cancel_label: t('cancel') },
-        { id: 'remove', label: t('remove_selected_photos'), icon: 'i-lucide-trash-2', tone: 'error' as const, path: photosPath, method: 'DELETE' as const, key: 'photo_ids',
-          confirm: { title: t('remove_selected_photos'), detail: t('value_1_selected', { value_1: '{value_1}' }), confirm_label: t('remove'), cancel_label: t('cancel') } }] } } : {}),
-  } : {}
+  const photoGrid = (grid: string, list: typeof photos, add: string): Partial<CatalogScreenDocument> => {
+    if (!manage) return {}
+    const opener = add === 'photo/add' ? gridOpener(grid) : undefined
+    return {
+      header_actions: [...(list.length ? [{ id: 'manage', label: t('manage_photos'), icon: 'i-lucide-list-checks', to: `${base}/${grid}?select=1` }] : []),
+        { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus',
+          to: withOpener(`${base}/${add}`, opener), document: link(add, opener) }],
+      ...(list.length ? { bulk_edit: { title: t('select_photos'), close_label: t('close_value_1', { value_1: t('select_photos') }), deselect_label: t('deselect'),
+        count_label: t('value_1_selected', { value_1: '{value_1}' }), select_label: t('select_value_1', { value_1: '{value_1}' }), actions: [
+          { id: 'move', label: t('move_selected_photos'), icon: 'i-lucide-folder-input', path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT' as const, key: 'photos',
+            items: Object.fromEntries(list.map(photo => [photo.asset_id, { photo_id: photo.asset_id, expected_room_id: roomOf(photo.asset_id)?.id ?? null }])),
+            choices: destinations(), save_label: t('move'), cancel_label: t('cancel') },
+          { id: 'remove', label: t('remove_selected_photos'), icon: 'i-lucide-trash-2', tone: 'error' as const, path: photosPath, method: 'DELETE' as const, key: 'photo_ids',
+            confirm: { title: t('remove_selected_photos'), detail: t('value_1_selected', { value_1: '{value_1}' }), confirm_label: t('remove'), cancel_label: t('cancel') } }] } } : {}),
+    }
+  }
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
   const tasks = manage && !area ? stayPhotoTourTasks(rooms, photos.length) : []
-  if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
+  if (!area) return { title: t('photo_tour'), lead: t('photo_tour_visibility'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
     ...(tasks.length ? { intro: { rows: [{ id: 'photo-tasks', label: tasks.length === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks.length }),
       icon: 'i-lucide-list-checks', summary: tasks[0] === 'rooms/add' ? t('add_a_room_or_space') : t('add_photos'), to: `${index}/${tasks[0]}` }] } } : {}),
     // Every photo, then adding photos or a room, as Vue's header held them.
@@ -156,9 +164,13 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       image_fit: room.photo_ids.length ? 'cover' : 'contain', to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
     { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', image_fit: additional.length ? 'cover' : 'contain',
       to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
-  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid(`${index}/photos`, photos, 'photo/add'), rows: photoRows(photos, true) }
-  if (area === 'additional-photos') return { title: t('additional_photos'), lead: t('stay_additional_photos_explanation'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid(`${index}/additional-photos`, additional, 'photo/add'), rows: photoRows(additional) }
-  if (area === 'add') { const add = await addFields(photosPath, {}); return addPhotos(t('add_photos'), add, `${index}/photos`) }
+  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid('photo/photos', photos, 'photo/add'), rows: photoRows(photos, undefined, true) }
+  if (area === 'additional-photos') return { title: t('additional_photos'), lead: t('stay_additional_photos_explanation'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid('photo/additional-photos', additional, 'photo/add'), rows: photoRows(additional, gridOpener('photo/additional-photos')) }
+  if (area === 'add') {
+    const add = await addFields(photosPath, {})
+    const opener = from && resolveDashboardRoute(withOpener(`${index}/add`, from))?.over
+    return addPhotos(t('add_photos'), add, opener || `${index}/photos`)
+  }
 
   if (area === 'rooms') {
     const id = parts[2]
@@ -166,7 +178,8 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
       choices: Object.entries(roomTypes).map(([value, type]) => ({ value, label: type.label, image: type.artwork })) }], `${homeApi}/rooms?org=${encodeURIComponent(slug)}`, 'POST', {}, index)
     const room = rooms.find(entry => entry.id === id)
     if (!room) throw new HTTPError({ statusCode: 404, message: 'Room not found' })
-    const roomBase = `${index}/rooms/${encodeURIComponent(room.id)}`
+    const roomScreen = `photo/rooms/${encodeURIComponent(room.id)}`
+    const roomBase = `${base}/${roomScreen}`
     if (parts[3] === 'add') {
       const add = await addFields(photosPath, { room_id: room.id })
       // The listing's other photos, each named by where it is now, move into this room in one request.
@@ -184,8 +197,8 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const accessibility = stayRoomAccessibilityDefinitions(locale)
     const detail = (id: string, label: string, summary: string, placeholder?: boolean): CatalogRow => ({ id, label, summary, ...(placeholder ? { placeholder: true } : {}), to: `${roomBase}/${id}`, document: link(`photo/rooms/${room.id}/${id}`) })
     // The room leads with its photos, as Airbnb's; a room with none leads with the tile that adds them.
-    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...photoGrid(roomBase, mine, `photo/rooms/${room.id}/add`),
-      rows: [...mine.length ? photoRows(mine) : manage ? [{ id: 'add-photos', label: t('photos_5e3147'), summary: t('add_photos'), image: roomTypes[room.type].artwork, image_fit: 'contain' as const,
+    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...photoGrid(roomScreen, mine, `${roomScreen}/add`),
+      rows: [...mine.length ? photoRows(mine, gridOpener(roomScreen)) : manage ? [{ id: 'add-photos', label: t('photos_5e3147'), summary: t('add_photos'), image: roomTypes[room.type].artwork, image_fit: 'contain' as const,
         to: `${roomBase}/add`, document: link(`photo/rooms/${room.id}/add`) }] : [],
         detail('beds', t('sleeping_arrangements'), room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${stayBedTypes(locale)[bed.type].label}`).join(', ') || t('no_beds_in_this_room'), room.sleeping_arrangements === null),
         ...(room.type === 'bedroom' ? [detail('privacy', t('privacy_info'), room.private_attached_bathroom === null ? t('add_details') : room.private_attached_bathroom ? t('private_attached_bathroom') : t('no_private_attached_bathroom'), room.private_attached_bathroom === null)] : []),
@@ -208,22 +221,24 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const here = roomOf(id)
     const photoBase = `${index}/photos/${encodeURIComponent(id)}`
     const leaf = parts[3]
-    const all = `${index}/photos`
+    const opener = from && resolveDashboardRoute(withOpener(photoBase, from))?.over
+    const gallery = opener || `${index}/photos`
+    const detail = withOpener(photoBase, opener ? from : undefined)
     if (leaf === 'room') {
       const move = (target: Record<string, unknown>) => ({ ...target, photos: [{ photo_id: id, expected_room_id: here?.id ?? null }] })
       return form(t('choose_a_room_or_space'), [{ key: 'destination', label: t('choose_a_room_or_space'), kind: 'radio', value: here?.id ?? 'additional',
         choices: destinations().map(choice => ({ ...choice, body: move(choice.body) })) }],
-      `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, 'PUT', {}, photoBase, { lead: t('move_from_value_1', { value_1: here ? roomName(here) : t('additional_photos') }) })
+      `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, 'PUT', {}, detail, { lead: t('move_from_value_1', { value_1: here ? roomName(here) : t('additional_photos') }) })
     }
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
     return form(photoLabel(id), [{ key: 'alt_text', label: t('visual_description'), kind: 'textarea', value: photo.alt_text ?? '', optional: true, empty_as_null: true, trim: true, max_length: 500, text_editor: { counted: true },
-      hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
-    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
-      { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: `${photoBase}/room`, document: link(`photo/photos/${id}/room`) }] }, rows: [
+      placeholder: t('visual_description'), ...(photoUrl ? { display_url: photoUrl } : {}) }],
+    `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, gallery, { back_to: gallery, ...order[0] === id ? { lead: t('cover_photo') } : {}, ...photoUrl ? { gallery: { label: photoLabel(id), urls: [photoUrl], image_ratio: 1.5, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}, intro: { rows: [
+      { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: childAddress(detail, 'room'), document: link(`photo/photos/${id}/room`, opener ? from : undefined) }] }, rows: [
       // Production's photo screen makes any photo but the cover the cover in one move to the front.
       ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),
       ...(manage ? [{ id: 'remove', label: t('remove_photo'), action: { kind: 'request' as const, label: t('remove_photo'), requests: [{ path: `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
-        confirm: { title: t('remove_this_photo'), detail: t('value_1_is_removed_here_and_stays_in_your_media_library', { value_1: photoLabel(id) }), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: all } }] : [])] })
+        confirm: { title: t('remove_this_photo'), detail: t('value_1_is_removed_here_and_stays_in_your_media_library', { value_1: photoLabel(id) }), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: gallery } }] : [])] })
   }
   throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })
 }

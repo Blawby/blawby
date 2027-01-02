@@ -195,9 +195,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
   useLayoutEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, title_in_body: doc.title_in_body, lead: doc.artwork_style ? undefined : doc.lead, artwork_style: doc.artwork_style, compact_sheet: doc.compact_sheet, fit_sheet: doc.fit_sheet, title_to: doc.title_to, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette, editor_bar: doc.editor_bar,
-    in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label),
+    in_steps: Boolean(doc.steps && doc.back_step_label && !doc.setup_progress_label), single_step_form: Boolean(doc.commit && !doc.steps?.length),
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label), steps_beside: Boolean(doc.steps_beside) && lg,
-    owns_header: Boolean(doc.thread), heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
+    heading_in_content: doc.intro?.title === (retitled ?? doc.title), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc, lg])
   async function act<T>(run: () => Promise<T>): Promise<boolean> {
     if (activeAction.current) return false
     const action = Symbol()

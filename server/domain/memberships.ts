@@ -14,7 +14,7 @@ import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { paymentsStripe, requireStripeCheckoutAcceptance } from '~/server/utils/stripe-connect'
+import { paymentsStripe, requireStripeCheckoutAcceptance, findOnStripeAccounts, servicedStripeAccountsQuery, type ServicedStripeAccount } from '~/server/utils/stripe-connect'
 import { connectedBuyerCustomer, type ConnectedBuyer } from '~/server/utils/billing-customer'
 import { getProduct, organizationDefaultCurrency } from '~/server/utils/product-management'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
@@ -318,16 +318,13 @@ export function recordedMembership(result: D1Result) {
 /** Where Stripe returns a member after Checkout: the membership it started, once Stripe has recorded its first payment. */
 export async function membershipCheckoutReturn(db: DbClient, env: CloudflareEnv, organizationId: string, buyerUserId: string | null, sessionId: string) {
   if (!/^cs_[A-Za-z0-9_]+$/u.test(sessionId)) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
-  // A Checkout Session's ID names its mode; the business's account in that mode holds it.
+  // A Checkout Session's ID names its mode; one of the business's accounts in that mode holds it, usually the one taking payments now.
   const livemode = sessionId.startsWith('cs_live_')
-  const connected = await queryFirst<{ stripe_account_id: string; livemode: number }>(db, 'SELECT stripe_account_id, livemode FROM stripe_connected_accounts WHERE organization_id = ? AND livemode = ? AND stripe_account_id IS NOT NULL', [organizationId, Number(livemode)])
-  if (!connected) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
-  const stripe = paymentsStripe(env, Boolean(connected.livemode))
-  // A session Stripe does not have on this business's account is a link to nothing here.
-  const session = await stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount: connected.stripe_account_id }).catch((error: unknown) => {
-    if (error instanceof stripe.errors.StripeInvalidRequestError && error.code === 'resource_missing') fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
-    throw error
-  })
+  const query = servicedStripeAccountsQuery(organizationId)
+  const accounts = (await queryAll<ServicedStripeAccount>(db, query.query, query.params)).filter(account => Boolean(account.livemode) === livemode)
+  const session = (await findOnStripeAccounts(env, accounts, (stripe, options) => stripe.checkout.sessions.retrieve(sessionId, {}, options)))?.found
+  // A session Stripe does not have on this business's accounts is a link to nothing here.
+  if (!session) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
   // Stripe hands the session ID only to whoever paid, so it shows that payer their confirmation, as Stripe's own
   // success page does. Managing the membership stays with the account that holds it: the identity that started
   // the session, or the account it later joined.

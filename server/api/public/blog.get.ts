@@ -13,9 +13,8 @@ import { getSourceLocale } from '~/server/utils/organization-locales'
 // tenant-resolution sets from the host, so blawby.com gets Blawby's
 // articles and a tenant domain gets that tenant's, by the same code.
 import { cloudflareEnv, jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
-import { getArticleCollectionIndex, listArticleCollectionRepresentations, listPublishedArticles } from '~/server/utils/content/publishing'
+import { readPublicArticleCollection } from '~/server/utils/content/publishing'
 import { assertExactCanonicalLocale } from '~/server/utils/localization'
-import { listPublicArticleCategories } from '~/server/utils/content/article-categories'
 import { isArticleCollection } from '~/utils/article-collections'
 import { defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
@@ -28,9 +27,8 @@ export default defineHandler(async (event) => {
   const db = env.db
   if (!db) return jsonResponse({ error: 'Database not available' }, { status: 500 })
 
-  // Absent means the blog, the same collection `listPublishedArticles`
-  // defaults to, because this route answers the blog index and that function
-  // renders it server-side; a route that answered every collection put the
+  // Absent means the blog, the collection this route answers for the blog
+  // index; a route that answered every collection put the
   // documentation in the platform's blog feed while its own SSR left it out.
   // Every article carries a collection, so no caller loses rows to the filter.
   const query = getQuery(event)
@@ -42,13 +40,7 @@ export default defineHandler(async (event) => {
   const locale = assertExactCanonicalLocale(query.locale ?? await getSourceLocale(db, organizationId))
 
   try {
-    const [posts, index, categories, locale_representations] = await Promise.all([
-      listPublishedArticles(db, env, organizationId, collection, locale),
-      getArticleCollectionIndex(db, organizationId, collection, locale),
-      listPublicArticleCategories(env, db, organizationId, collection, locale),
-      listArticleCollectionRepresentations(env, db, organizationId, collection),
-    ])
-    return jsonResponse({ posts, index, categories, locale_representations })
+    return jsonResponse(await readPublicArticleCollection(db, env, organizationId, collection, locale))
   } catch (err) {
     rethrowHttpError(err)
     console.error('Failed to fetch public blog posts:', err)

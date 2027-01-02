@@ -20,6 +20,7 @@ import type { AccountPane, AccountSession } from '~/server/utils/dashboard-conte
 import { addLocalDays, formatCalendarDate, formatTime, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel } from '~/utils/timezone'
 import { TIMEZONE_OPTIONS } from '~/utils/timezone-options'
 import { presentProductSql, type BatchQuery } from '~/server/db'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS, type NotificationCategorySetting } from '~/shared/notification-categories'
@@ -129,7 +130,7 @@ export function accountAvailabilityScreen(
     const timezone = schedule?.timezone
     const date = timezone ? addLocalDays(localDateAt(new Date(), timezone), 1) : undefined
     return control(t('time_off'), 'time_off', { start: t('starts'), end: t('ends'), time: t('time'), add: t('add_time_off'), remove: t('remove') }, {
-      lead: timezone ? t('block_dates_when_you_re_away') : t('choose_your_timezone_in_hours_before_adding_time_off'),
+      lead: timezone ? undefined : t('choose_your_timezone_in_hours_before_adding_time_off'),
       ...(date && timezone ? {
         today: localDateAt(new Date(), timezone),
         default_start: localDateTimeToInstant(date, '09:00', timezone).toISOString(),
@@ -144,14 +145,14 @@ export function accountAvailabilityScreen(
       name: profileLabels.name, bio: profileLabels.bio, photo: profileLabels.photo, published: profileLabels.published,
       use_account: t('use_your_account_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: t('this_device_cannot_choose_a_file_here'), failed: t('the_photo_could_not_be_uploaded'), not_ready: t('this_photo_is_not_ready_yet'),
-    }, { ...accountName, lead: t('profile_introduction_guidance'), account_photo: organization.own ? true : undefined, media_upload: {
+    }, { ...accountName, account_photo: organization.own ? true : undefined, media_upload: {
       path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } })
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
       characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
       too_long: platformText(locale, 'cms.text_is_too_long'),
-    }, { ...concern === 'name' ? accountName : {}, lead: concern === 'bio' ? t('profile_introduction_guidance') : lead, max_length: concern === 'name' ? 100 : 2000 })
+    }, { ...concern === 'name' ? { ...accountName, lead } : {}, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),
       unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),
@@ -174,7 +175,7 @@ export function accountAvailabilityScreen(
     billing: planUpgradeLabel(planFeature('calendar_sync').plan, locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
   }, {
-    lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
+    lead: t('busy_on_your_calendar_booked_out_on_your_website'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,
     ...(organization.canManageBilling ? { billing_to: planUpgradeDestination(`/dashboard/${encodeURIComponent(organization.slug)}`, planFeature('calendar_sync').plan) } : {}),
   })
@@ -187,7 +188,7 @@ export function memberProfilePlan(organization: string | { sql: string }, member
   const query: BatchQuery = { query: `SELECT u.name, u.image, u.emailVerified AS email_verified, COUNT(r.id) AS review_count, AVG(r.rating) AS rating,
     (SELECT MIN(k.starts_at) FROM bookings k JOIN product_booking_configs c ON c.organization_id = k.organization_id AND c.product_id = k.product_id
       JOIN products p ON p.organization_id = k.organization_id AND p.id = k.product_id
-      WHERE c.assigned_member_id = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
+      WHERE ${bookingAssignedMemberSql('k', 'c.assigned_member_id', 'p.kind')} = m.id AND k.organization_id = m.organizationId AND k.status = 'confirmed' AND julianday(k.starts_at) <= julianday('now') AND ${presentProductSql('p')}) AS first_hosted_at
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN product_booking_configs b ON b.organization_id = m.organizationId AND b.assigned_member_id = m.id AND EXISTS (SELECT 1 FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id AND ${presentProductSql('p')})
     LEFT JOIN reviews r ON r.organization_id = b.organization_id AND r.product_id = b.product_id AND r.status = 'approved'
@@ -598,7 +599,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations } = await workspaces.read(results)
       return {
-        title: text('your_businesses'), lead: text('you_work_on_more_than_one_pick_the_one_to_open'), presentation: dashboardPresentation, fields: [],
+        title: text('your_businesses'), presentation: dashboardPresentation, fields: [],
         groups: [{ id: 'organizations', label: '' }], image_size: 48, empty_group: 'organizations', empty_title: text('this_account_belongs_to_no_organization_yet'),
         empty_illustration: '/images/empty-states/homes.webp', empty_image_size: 112,
         rows: organizations.map((organization): CatalogRow => ({
@@ -638,7 +639,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const user = session.user as typeof session.user & { phoneNumber?: string | null; phoneNumberVerified?: boolean }
     const phone = user.phoneNumber ?? ''
     return { title: text('personal_information'), presentation: dashboardPresentation, rows: [], image_size: 96, fields: [
-      { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '', hint: text('a_familiar_face_for_your_account'),
+      { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '',
         edit: { kind: 'upload_avatar', label: text('edit'), cancel_label: text('cancel'), method: 'POST', path: '/api/user/avatar',
           field: 'file', ...uploadLimit(locale, ACCOUNT_AVATAR_MAX_BYTES),
           ...(user.image ? { remove: { label: text('remove_photo'), path: '/api/auth/update-user', field: 'image' } } : {}) } },
@@ -658,7 +659,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   if (view === 'account-appearance') return { queries: [], async read(): Promise<CatalogScreenDocument> {
     return { title: platformText(locale, 'cms_metadata.account.appearance'), presentation: dashboardPresentation, fields: [], selection: 'single', selection_label: text('theme'),
       save_label: text('save'), cancel_label: text('cancel'), close_on_save: true,
-      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label, summary: choice.description,
+      rows: getThemeOptions(locale).map(choice => ({ id: choice.value, label: choice.label,
         action: { kind: 'set_device_appearance', label: choice.label, value: choice.value } })) }
   } }
   if (view === 'account-notifications' || view.startsWith('notification:')) {

@@ -40,6 +40,8 @@ export interface MediaPlacementKey {
 
 interface PlacementAuthInput {
   organizationId: string
+  /** The reader's language for a refusal; callers without a reader are English. */
+  locale?: string
   env: CloudflareEnv
   // Optional: the internal seeding paths have no caller to authorize. When it
   // is present it is a resolved principal, never loose role/organization fields.
@@ -77,7 +79,7 @@ function allowedKindsFor(placement: MediaPlacementKey): Array<'image' | 'video' 
  * makes it the tenant's own, in the same batch as the placement change.
  */
 async function postMediaQueries(db: DbClient, input: PlacementAuthInput): Promise<BatchQuery[]> {
-  return await postMediaMutationQueries(db, { organizationId: input.organizationId, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id, slot: input.placement.slot })
+  return await postMediaMutationQueries(db, { organizationId: input.organizationId, ownerType: input.placement.owner_type, ownerId: input.placement.owner_id, slot: input.placement.slot, locale: input.locale ?? 'en' })
 }
 
 async function authorizePlacementWrite(db: DbClient, input: PlacementAuthInput, adding = false): Promise<string | null> {
@@ -174,6 +176,8 @@ export async function setMediaPlacements(db: DbClient, input: {
   presentation?: LogoPresentation | null
   /** Adds the one asset after a gallery's last picture in the write itself, so uploads made at once each keep theirs. */
   append?: true
+  /** The reader's language for a refusal; callers without a reader are English. */
+  locale?: string
 }) {
   const assetIds = [...new Set(input.assetIds)]
   if (input.append && (assetIds.length !== 1 || isSingleMediaPlacement(input.placement))) throw new Error('Appending adds one asset to a gallery')
@@ -184,7 +188,6 @@ export async function setMediaPlacements(db: DbClient, input: {
     throw new HTTPError({ statusCode: 422, statusMessage: `A placement holds at most ${MAX_ORDERED_MEDIA_ASSETS} assets`, data: { code: 'PHOTO_LIMIT', field: 'asset_ids' } })
   }
   const locationId = await authorizePlacementWrite(db, input, assetIds.length > 0)
-  const postQueries = await postMediaQueries(db, input)
   const media = await hydrateMediaAssetRefs(db, {
     organizationId: input.organizationId,
     refs: assetIds.map(asset_id => ({ asset_id })),
@@ -203,6 +206,7 @@ export async function setMediaPlacements(db: DbClient, input: {
     await refreshSocialCardForPlacement(db, input)
     return current
   }
+  const postQueries = await postMediaQueries(db, input)
   await executeBatch(db, [
     ...postQueries,
     ...input.append

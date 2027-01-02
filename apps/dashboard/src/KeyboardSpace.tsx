@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 // TextInput is read for the field that has the keyboard, never drawn.
 // eslint-disable-next-line no-restricted-imports
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
@@ -6,6 +6,9 @@ import type { Caret } from './catalog/caret'
 
 /** Who measures again when the keyboard's space is laid out or its form scrolls. */
 const Moved = createContext<Set<() => void> | null>(null)
+
+/** Whether the keyboard has this surface's foot, so what the content keeps clear down there (the tab bar, the device's inset) is under the keyboard already. */
+export const KeyboardUp = createContext(false)
 
 /**
  * A surface's content in the space the device's keyboard leaves it, so a pinned footer, a composer or a sheet's foot stands on the keyboard. The
@@ -25,7 +28,12 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
   const content = useRef<React.ComponentRef<typeof View>>(null)
   const moved = useRef(new Set<() => void>()).current
   useLayoutEffect(() => {
-    if (Platform.OS !== 'ios') return
+    if (Platform.OS === 'web') return
+    if (Platform.OS === 'android') {
+      const shown = Keyboard.addListener('keyboardDidShow', event => setKeyboardTop(event.endCoordinates.screenY))
+      const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardTop(undefined))
+      return () => { shown.remove(); hidden.remove() }
+    }
     const shown = Keyboard.addListener('keyboardWillShow', event => {
       Keyboard.scheduleLayoutAnimation(event)
       // With Prefer Cross-Fade Transitions, a keyboard moving away can report zero.
@@ -49,14 +57,14 @@ export function KeyboardSpace({ pageSheet = false, idle = false, children }: {
       onLayout={({ nativeEvent: { layout } }) => {
         if (!pageSheet) content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setSurfaceBottom(pageY + layout.height))
       }}>
-      {body}
+      <KeyboardUp.Provider value={paddingBottom > 0}>{body}</KeyboardUp.Provider>
     </View>
   }
   return <KeyboardAvoidingView behavior="padding" enabled={!idle} keyboardVerticalOffset={top} style={{ flex: 1, minHeight: 0 }}
     onLayout={({ nativeEvent: { layout } }) => {
       content.current?.measure((_x, _y, _width, _height, _pageX, pageY) => setTop(pageY - layout.y))
     }}>
-    {body}
+    <KeyboardUp.Provider value={!idle && keyboardTop !== undefined}>{body}</KeyboardUp.Provider>
   </KeyboardAvoidingView>
 }
 
@@ -86,8 +94,11 @@ export function CaretInView({ children }: { children(onCaret: (caret: Caret | nu
   return <View ref={view} collapsable={false}>{children(async caret => follow?.(caret && view.current ? { view: view.current, caret } : null))}</View>
 }
 
+/** A field of several lines is taller than the room the keyboard leaves: it says where its caret is, and the screen's scroll keeps that in view. */
+export const useCaretFollow = () => useContext(FollowCaret)
+
 /** The scroll of a screen with fields. When the keyboard shortens it, the field being typed in stays in view; the browser does that itself. */
-export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.ComponentProps<typeof ScrollView>) {
+export function FieldScroll({ ref, onLayout, onScroll, onContentSizeChange, ...props }: React.ComponentProps<typeof ScrollView>) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
   const height = useRef(0)
   const offset = useRef(0)
@@ -105,7 +116,8 @@ export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.Compone
       if (offset.current < least || offset.current > lowest) scroll.current?.scrollTo({ y: Math.max(0, Math.min(least, lowest)), animated: true })
     }
     const field = TextInput.State.currentlyFocusedInput()
-    if (field && content.contains(field)) field.measureLayout(content, (_x, y, _width, tall) => between(y + tall + 16 - height.current, y - 16))
+    // A field that told where its caret is follows the caret, not its own edges: all of it may not fit.
+    if (field && content.contains(field) && editing.current?.view !== (field as unknown)) field.measureLayout(content, (_x, y, _width, tall) => between(y + tall + 16 - height.current, y - 16))
     else if (editing.current) {
       const { view, caret } = editing.current
       view.measureLayout(content, (_x, y) => {
@@ -117,7 +129,14 @@ export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.Compone
     }
   }, [])
   const follow = useCallback((next: Editing | null) => { editing.current = next; if (next) show() }, [show])
-  if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} {...props} />
+  // An iPhone animates the scroll shorter after reporting its new height, and holds an offset asked for meanwhile to the room it still has: once
+  // the keyboard is up, look again.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return
+    const shown = Keyboard.addListener('keyboardDidShow', show)
+    return () => shown.remove()
+  }, [show])
+  if (Platform.OS === 'web') return <ScrollView ref={ref} onLayout={onLayout} onScroll={onScroll} onContentSizeChange={onContentSizeChange} {...props} />
   return <FollowCaret.Provider value={follow}><ScrollView {...props} ref={attach} scrollEventThrottle={props.scrollEventThrottle ?? 16}
     onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; moved?.forEach(measure => measure()); onScroll?.(event) }}
     onLayout={event => {
@@ -126,5 +145,7 @@ export function FieldScroll({ ref, onLayout, onScroll, ...props }: React.Compone
       height.current = room
       onLayout?.(event)
       if (shorter) show()
-    }} /></FollowCaret.Provider>
+    }}
+    // A line added at the foot of a long field is only reachable once the content has grown to hold it.
+    onContentSizeChange={(width, tall) => { onContentSizeChange?.(width, tall); if (editing.current) show() }} /></FollowCaret.Provider>
 }

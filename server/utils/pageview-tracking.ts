@@ -1,19 +1,20 @@
 import { getCookie, setCookie } from 'nitro/h3'
 import type { H3Event } from 'nitro'
-import { executeBatch, queryAll, queryFirst, type AppDb, type BatchQuery } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, type AppDb, type BatchQuery, type DbClient } from '~/server/db'
 import { resolvePublishedTenantPageIdentity as resolveCanonicalTenantPageIdentity } from '~/server/utils/content/pages'
 import { attributionChannel, observeAttribution, resolveAttributionTouch, type AttributionParams, type ObservedAttribution } from '~/utils/analytics-attribution'
 import { localDateAt } from '~/utils/timezone'
 import { resolveTenantLocalePath } from '~/utils/tenant-locale-path'
 import { parseSiteProductPath } from '~/utils/product-presentation'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { findPublishedProductAtRoute, getOrganizationVertical, parseProductRouteSegments, resolveLocalizedPublicRoute } from '~/server/utils/localization'
+import { findPublishedProductAtRoute, getOrganizationVertical, parseProductRouteSegments, publishedTranslatedLocalesQuery, resolveLocalizedPublicRoute } from '~/server/utils/localization'
 import { getSourceLocale } from '~/server/utils/organization-locales'
-import { PUBLIC_SITES, resolvePublicSite } from '~/utils/site-routing'
-import type { PublicSiteDefinition } from '~/utils/site-routing'
+import { hasPublicLocationPages, isPublicLocationPath, resolvePublicSite } from '~/utils/site-routing'
 import { siteRendersPageDocumentAt } from '~/shared/tenant-page-paths'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
 import { isLocalizedPublicAliasPath } from '~/shared/public-locale-routes'
+import { ARTICLE_COLLECTIONS, isArticleCollection } from '~/utils/article-collections'
+import { PUBLIC_LOCATION_SECTIONS } from '~/utils/public-resource-contracts'
 export { isTrackablePath, PAGEVIEW_SKIP_PREFIXES } from '~/utils/pageview-path'
 
 export const VISITOR_COOKIE = 'kc_visitor_id'
@@ -66,7 +67,7 @@ export function getCloudflareGeo(event: H3Event): CloudflareGeo {
   return country && country !== 'XX' ? { country } : {}
 }
 
-export async function resolveLocationIdFromPath(db: AppDb, organizationId: string, pagePath: string): Promise<string | null> {
+export async function resolveLocationIdFromPath(db: DbClient, organizationId: string, pagePath: string): Promise<string | null> {
   const slug = pagePath.match(/^\/locations\/([^/]+)/)?.[1]
   if (!slug) return null
   const { publicLocationSql } = await import('~/server/utils/public-locations')
@@ -88,12 +89,6 @@ export interface PublicPageIdentity {
   productId: string | null
 }
 
-async function publishedTranslatedLocales(db: AppDb, organizationId: string): Promise<string[]> {
-  const rows = await queryAll<{ locale: string }>(db, `SELECT locale FROM organization_locales
-    WHERE organization_id = ? AND is_source = 0 AND status = 'published' ORDER BY locale`, [organizationId])
-  return rows.map(row => row.locale)
-}
-
 /**
  * Whether this is a valid public route of the organization, and what it identifies. A localized
  * visit is validated by the same authoritative resolver the public site serves it with (published
@@ -102,21 +97,56 @@ async function publishedTranslatedLocales(db: AppDb, organizationId: string): Pr
  * unpublished representation, an unsupported locale, an entity of another tenant — is not a public
  * page and yields null. The path is never rewritten to make a lookup succeed.
  */
-export async function resolvePublicPageIdentity(env: CloudflareEnv, db: AppDb, input: {
+export async function resolvePublicPageIdentity(env: CloudflareEnv, db: DbClient, input: {
   organizationId: string; pagePath: string; requestedLocale: string | null; themeId: string | null | undefined; vertical: string | null | undefined
 }): Promise<PublicPageIdentity | null> {
   const { organizationId, pagePath } = input
-  const routing = resolveTenantLocalePath(pagePath, await publishedTranslatedLocales(db, organizationId))
-  const base = { publicPath: pagePath, sourcePath: routing.sourcePath, locationId: await resolveLocationIdFromPath(db, organizationId, routing.sourcePath) }
+  const localesQuery = publishedTranslatedLocalesQuery(organizationId)
+  const routing = resolveTenantLocalePath(pagePath.replace(/\/+$/, '') || '/', (await queryAll<{ locale: string }>(db, localesQuery.query, localesQuery.params)).map(row => row.locale))
+  const { sourcePath } = routing
+  if (isPublicLocationPath(sourcePath) && !hasPublicLocationPages(input.vertical)) return null
+  const site = resolvePublicSite({ themeId: input.themeId })
+  if (sourcePath === '/reservations') {
+    if (!site.sitemap.exactPaths.includes(sourcePath)) return null
+    const [{ locationTakesTablesSql }, { publicLocationSql }] = await Promise.all([
+      import('~/server/utils/public-shell-query'), import('~/server/utils/public-locations'),
+    ])
+    if (!(await queryFirst(db, `SELECT 1 FROM business_locations l WHERE l.organization_id = ? AND ${publicLocationSql('l')} AND ${locationTakesTablesSql('l')} LIMIT 1`, [organizationId]))) return null
+  }
+  const section = /^\/(blog|posts|qa|photos|reviews)$/.exec(sourcePath)?.[1] as 'blog' | 'posts' | 'qa' | 'photos' | 'reviews' | undefined
+  if (section) {
+    const { PUBLIC_CONTENT_SECTION_QUERIES } = await import('~/server/utils/public-shell-query')
+    if (!(await queryAll<{ site: number }>(db, PUBLIC_CONTENT_SECTION_QUERIES[section], [organizationId])).some(row => row.site === 1)) return null
+  }
+  const base = { publicPath: pagePath, sourcePath, locationId: await resolveLocationIdFromPath(db, organizationId, sourcePath) }
+  const match = /^\/(blog|docs|posts)\/(?:(category)\/)?([^/]+)$/.exec(sourcePath)
+  if (match && (!routing.localeSegment || match[2])) {
+    const [, collection, category, slug] = match
+    const locale = routing.localeSegment ?? await getSourceLocale(db, organizationId)
+    if (input.requestedLocale && input.requestedLocale !== locale) return null
+    const identity = { ...base, locale, pageId: null, pageType: null, recipe: null, documentId: null, productId: null }
+    if (isArticleCollection(collection)) {
+      if (category) {
+        const { listPublicArticleCategories } = await import('~/server/utils/content/article-categories')
+        return (await listPublicArticleCategories(env, db, organizationId, collection, locale)).some(item => item.slug === slug) ? identity : null
+      }
+      const { getPublishedBlogPost } = await import('~/server/utils/content/publishing')
+      return await getPublishedBlogPost(db, organizationId, collection, slug!, locale, env) ? identity : null
+    }
+    if (category) return null
+    const { getPublicSocialPost } = await import('~/server/utils/post-management')
+    return await getPublicSocialPost(env, db, organizationId, slug!, locale) ? identity : null
+  }
 
   if (routing.localeSegment) {
     if (input.requestedLocale && input.requestedLocale !== routing.localeSegment) return null
-    const site = resolvePublicSite({ themeId: input.themeId})
     const derivesLocaleRoute = isLocalizedPublicAliasPath(routing.sourcePath)
       && (site.sitemap.exactPaths.includes(routing.sourcePath)
       || site.nonIndexableExactPaths.includes(routing.sourcePath))
       && (!siteRendersPageDocumentAt(site, routing.sourcePath)
-        || site.pageDocuments.optionalLocalizedPaths.includes(routing.sourcePath))
+        || site.pageDocuments.optionalLocalizedPaths.includes(routing.sourcePath)
+        // A collection's index is published in every language, with or without an authored page.
+        || Object.values(ARTICLE_COLLECTIONS).some(collection => collection.pathPrefix === routing.sourcePath))
     if (derivesLocaleRoute) {
       const representations = await listPublicLocaleRepresentations(env, db, {
         organizationId, sourcePath: routing.sourcePath, publishedLocaleRoute: true,
@@ -153,6 +183,7 @@ export async function resolvePublicPageIdentity(env: CloudflareEnv, db: AppDb, i
   if (input.requestedLocale && input.requestedLocale !== sourceLocale) return null
   const page = await resolveCanonicalTenantPageIdentity(db, organizationId, routing.sourcePath, sourceLocale)
   if (page) return { ...base, locale: sourceLocale, pageId: page.page_id, pageType: page.page_type, recipe: page.recipe, documentId: null, productId: page.product_id }
+  if (sourcePath === site.pageDocuments.recipes.home || sourcePath === site.pageDocuments.recipes.services) return null
 
   const siteProduct = parseSiteProductPath(routing.sourcePath)
   if (siteProduct) {
@@ -168,11 +199,30 @@ export async function resolvePublicPageIdentity(env: CloudflareEnv, db: AppDb, i
 
   // Office overviews, like venue overviews, are public location resources even
   // when the practice site has no location document or sitemap prefix.
-  if (/^\/locations\/[^/]+$/.test(routing.sourcePath)) {
-    return base.locationId ? { ...base, locale: sourceLocale, pageId: null, pageType: null, recipe: null, documentId: null, productId: null } : null
+  const location = /^\/locations\/([^/]+)(?:\/([^/]+))?$/.exec(sourcePath)
+  if (location) {
+    if (!base.locationId) return null
+    const child = location[2]
+    if (child && child !== 'contact') {
+      const section = PUBLIC_LOCATION_SECTIONS.find(value => value === child)
+      if (!section) return null
+      const { publicLocationOffersSection } = await import('~/server/utils/public-shell-query')
+      if (!(await publicLocationOffersSection(env, db, organizationId, input.vertical ?? null, base.locationId, section))) return null
+    }
+    return { ...base, locale: sourceLocale, pageId: null, pageType: null, recipe: null, documentId: null, productId: null }
+  }
+  const review = /^\/locations\/([^/]+)\/reviews\/([^/]+)$/.exec(sourcePath)
+  if (review) {
+    const { getPublicReview } = await import('~/server/utils/review-management')
+    if (!(await getPublicReview(db, organizationId, review[1]!, review[2]!))) return null
+    return { ...base, locale: sourceLocale, pageId: null, pageType: null, recipe: null, documentId: null, productId: null }
   }
 
-  if (!isKnownTenantPublicPath(routing.sourcePath, { themeId: input.themeId })) return null
+  const career = /^\/careers\/([^/]+)$/.exec(sourcePath)
+  if (career) {
+    const { getPublishedCareerJob } = await import('~/server/domain/career-jobs')
+    if (!(await getPublishedCareerJob(db, { organizationId, slug: career[1]! }))) return null
+  } else if (!site.sitemap.exactPaths.includes(sourcePath) && !site.nonIndexableExactPaths.includes(sourcePath)) return null
   return { ...base, locale: sourceLocale, pageId: null, pageType: null, recipe: null, documentId: null, productId: null }
 }
 
@@ -191,20 +241,6 @@ export function boundedOccurrence(reported: unknown, receivedAt: string): string
   if (!Number.isFinite(at) || new Date(at).toISOString() !== reported) return receivedAt
   const received = Date.parse(receivedAt)
   return at <= received + CLOCK_SKEW_FUTURE_MS && at >= received - DEFERRED_DELIVERY_MAX_MS ? reported : receivedAt
-}
-
-export function isKnownTenantPublicPath(
-  pathname: string,
-  siteInput?: Parameters<typeof resolvePublicSite>[0],
-): boolean {
-  const sites: readonly PublicSiteDefinition[] = siteInput
-    ? [resolvePublicSite(siteInput)]
-    : PUBLIC_SITES
-  return sites.some(site =>
-    site.sitemap.exactPaths.includes(pathname)
-    || site.nonIndexableExactPaths.includes(pathname)
-    || site.sitemap.dynamicPrefixes.some(prefix => pathname.startsWith(prefix)),
-  )
 }
 
 export async function getOrganizationInternalHosts(db: AppDb, organizationId: string, currentHost: string): Promise<string[]> {

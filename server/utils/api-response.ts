@@ -1,10 +1,9 @@
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
-import {  getRequestHost, readBody  } from 'nitro/h3';
+import { readBody } from 'nitro/h3';
 import { bindDatabaseEvents, createDb, type AppDb } from '~/server/db'
 import type { EventsEnv } from '~/server/events'
 import type { CloudflareEnv } from './auth'
-import { isNonProductionHost } from '~/server/utils/tenant-hosts'
 import { getRequestDataMetrics, instrumentD1 } from '~/server/utils/request-metrics'
 
 export const jsonResponse = (body: ApiValue, init: ResponseInit = {}) => {
@@ -128,8 +127,18 @@ export function rethrowHttpError(error: unknown): void {
 export const isInternalSelfFetch = (event: H3Event): boolean =>
   !event.req.runtime?.cloudflare?.env
 
+const requestEnvs = new WeakMap<H3Event, CloudflareEnv>()
+
+/** The request's bindings, composed once: every reader of one request shares its one D1 session. */
 export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
-  const processEnv: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env
+  const known = requestEnvs.get(event)
+  if (known) return known
+  const env = composeCloudflareEnv(event)
+  requestEnvs.set(event, env)
+  return env
+}
+
+const composeCloudflareEnv = (event: H3Event): CloudflareEnv => {
   const rawRuntimeEnv = event.req.runtime?.cloudflare?.env as Record<string, unknown> | undefined
   const runtimeEnv = (() => {
     const env = rawRuntimeEnv
@@ -164,10 +173,6 @@ export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
 
     return env ?? {}
   })()
-  const effectiveEnv: Record<string, unknown> = { ...processEnv, ...runtimeEnv }
-  const emailDeliveryMode = typeof effectiveEnv.EMAIL_DELIVERY_MODE === 'string' ? effectiveEnv.EMAIL_DELIVERY_MODE : undefined
-  const whatsappDeliveryMode = typeof effectiveEnv.WHATSAPP_DELIVERY_MODE === 'string' ? effectiveEnv.WHATSAPP_DELIVERY_MODE : undefined
-
   const rawD1 = runtimeEnv.DB as D1Database | undefined
   // One D1 session per request, anchored on the primary. The first statement reads the
   // primary's current version; later reads may be served by a read replica that has
@@ -199,47 +204,22 @@ export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
     }
     throw error
   }
-  const db = d1 ? createDb(d1) : undefined
+  let db: AppDb | undefined
   // Workers hands the request its waitUntil; where the runtime has none, a send is awaited.
   const waitUntil = event.req.waitUntil ? (promise: Promise<unknown>) => event.waitUntil(promise) : undefined
   if (d1 && rawD1) {
-    bindDatabaseEvents(d1, { ...runtimeEnv as EventsEnv, waitUntil })
+    bindDatabaseEvents(d1, { EVENTS: (runtimeEnv as EventsEnv).EVENTS, waitUntil })
     bindDatabaseEvents(rawD1, runtimeEnv as EventsEnv)
   }
 
-  // Apply E2E delivery-mode overrides only for approved dev/E2E requests
-  const devMode = import.meta.dev
-  const e2eOverride = effectiveEnv.E2E_ALLOW_DEV_ROUTES === 'true'
-  const allowDevRoute = devMode || e2eOverride
-  let e2eDeliveryOverrides: Record<string, string> = {}
-
-  if (allowDevRoute && !devMode && e2eOverride) {
-    const expectedSecret = String(effectiveEnv.E2E_DEV_ROUTE_SECRET ?? '')
-    const providedSecret = (event.req.headers.get('x-dev-route-secret')) || ''
-    const secretValid = expectedSecret && providedSecret && expectedSecret === providedSecret
-    const hostname = (getRequestHost(event, { xForwardedHost: true }) || '').split(':')[0] || ''
-    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1'
-    const isPreview = isNonProductionHost(hostname)
-    const hostAllowed = isLocalHost || isPreview
-
-    if (secretValid && hostAllowed) {
-      e2eDeliveryOverrides = {
-        ...(emailDeliveryMode !== undefined && { EMAIL_DELIVERY_MODE: emailDeliveryMode }),
-        ...(whatsappDeliveryMode !== undefined && { WHATSAPP_DELIVERY_MODE: whatsappDeliveryMode }),
-      }
-    }
-  } else if (devMode) {
-    e2eDeliveryOverrides = {
-      ...(emailDeliveryMode !== undefined && { EMAIL_DELIVERY_MODE: emailDeliveryMode }),
-      ...(whatsappDeliveryMode !== undefined && { WHATSAPP_DELIVERY_MODE: whatsappDeliveryMode }),
-    }
-  }
-
+  // Workerd populates process.env from the request's bindings. Only the Node
+  // dev server and synthetic requests without bindings read it separately.
+  const processEnv = import.meta.dev || !rawRuntimeEnv ? process.env : undefined
   return {
-    ...effectiveEnv,
-    ...e2eDeliveryOverrides,
+    ...processEnv,
+    ...runtimeEnv,
     DB: d1,
-    db,
+    get db() { return d1 ? (db ??= createDb(d1)) : undefined },
     waitUntil,
     announced: getRequestDataMetrics(event).announced,
   } as CloudflareEnv

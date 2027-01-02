@@ -31,7 +31,7 @@ export const CHANNEL_WEBHOOK_EVENTS = ['activate_channel', 'deactivate_channel',
 export const CHANNEX_WEBHOOK_EVENTS = ['booking', 'non_acked_booking', 'message', 'message_thread_booking_assigned', 'inquiry', 'alteration_request', 'review', 'updated_review',
   ...CHANNEL_WEBHOOK_EVENTS] as const
 
-export interface WebhookTarget {
+interface WebhookTarget {
   /** The environment's origin; the callback is its Channex webhook route. */
   origin: string
   /** The value Channex must send in x-channex-webhook-secret. */
@@ -40,7 +40,7 @@ export interface WebhookTarget {
   propertyId: string | null
 }
 
-export type WebhookResult = { action: 'unchanged' | 'created' | 'updated' | 'would_create' | 'would_update'; id: string | null; differences: string[] }
+type WebhookResult = { action: 'unchanged' | 'created' | 'updated' | 'would_create' | 'would_update'; id: string | null; differences: string[] }
 
 function desired(target: WebhookTarget) {
   return {
@@ -80,11 +80,12 @@ function differences(webhook: Resource, want: ReturnType<typeof desired>): strin
  * Reconcile one property or global webhook. Two candidates in the same scope
  * are refused.
  */
-export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean, registered: Resource[]): Promise<WebhookResult> {
+async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarget, apply: boolean, registered: Resource[]): Promise<WebhookResult> {
   const want = desired(target)
   const find = (webhooks: Resource[]) => {
     const matches = webhooks
       .filter(webhook => webhook.attributes.callback_url === want.callback_url
+        && (target.propertyId === null || webhook.attributes.is_active === true)
         && propertyOf(webhook) === target.propertyId
         && (webhook.attributes.is_global === true) === want.is_global)
     if (matches.length > 1) throw new ChannexDataError(`Channex has ${matches.length} webhooks for ${want.callback_url} (${target.propertyId ?? 'global'}): ${matches.map(webhook => webhook.id).join(', ')}. Delete all but one in Channex first.`)
@@ -109,4 +110,26 @@ export async function ensureChannexWebhook(env: ChannexEnv, target: WebhookTarge
   await channexRequest(env, `/webhooks/${encodeURIComponent(existing.id)}`, 'PUT', { webhook: want })
   await confirm(existing.id)
   return { action: 'updated', id: existing.id, differences: found }
+}
+
+/** Keep the global registration and active overrides of the same callback in agreement. */
+export async function ensureChannexWebhooks(env: ChannexEnv, target: Omit<WebhookTarget, 'propertyId'>, apply: boolean) {
+  const global = { ...target, propertyId: null }
+  const callback = desired(global).callback_url
+  const registered = await channexList(env, '/webhooks', 'webhook')
+  // One account serves one environment: another callback here would take the same properties' events.
+  const others = registered.filter(webhook => webhook.attributes.is_active === true && webhook.attributes.callback_url !== callback)
+  if (others.length) throw new ChannexDataError(`This Channex account also sends events to ${[...new Set(others.map(webhook => String(webhook.attributes.callback_url)))].join(', ')} (webhooks ${others.map(webhook => webhook.id).join(', ')}). Deactivate them before registering ${callback}.`)
+  const properties = new Set<string>()
+  for (const webhook of registered) {
+    if (webhook.attributes.callback_url !== callback || webhook.attributes.is_global === true || webhook.attributes.is_active !== true) continue
+    const id = propertyOf(webhook)
+    if (!id) throw new ChannexDataError(`An active property webhook for ${callback} has no property ID`)
+    properties.add(id)
+  }
+  const results: Array<WebhookResult & { propertyId: string | null }> = []
+  for (const propertyId of [null, ...properties]) {
+    results.push({ propertyId, ...await ensureChannexWebhook(env, { ...target, propertyId }, apply, registered) })
+  }
+  return results
 }

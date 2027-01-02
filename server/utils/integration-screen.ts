@@ -13,7 +13,7 @@ import { organizationPublicUrl } from '~/server/utils/domains'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { metaInboxSubscribed } from '~/server/domain/guest-threads/meta-messages'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
-import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
+import { prepareVrboHomes } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -368,58 +368,49 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
 }
 
 /** The Vrbo leaf's batch: the plan that may lock it and the homes with their Channex mappings. */
-function prepareVrboLeaf(event: H3Event, slug: string) {
+function prepareVrboLeaf(event: H3Event) {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const homes = prepareVrboHomes({ sql: BATCH_VIEWER.organization })
   return {
     statements: [plan.query, ...homes.queries],
-    read({ env, organization, rows }: MemberResources) {
-      if (!vrboEnabled(env)) throw new HTTPError({ statusCode: 404, message: 'Vrbo setup is unavailable', data: { code: 'VRBO_UNAVAILABLE' } })
+    read({ organization, rows }: MemberResources) {
       const locale = applicationLocale(event)
       const entitled = getPlanEntitlements(plan.read(rows[0]!, organization.id)).channel_sync === true
       const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
       const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
-      const home = (mapping: { product_id: string; name: string; image: string | null }, status: 'connected' | 'needs_review' | 'not_connected'): CatalogRow => ({
-        id: mapping.product_id, label: mapping.name, image: mapping.image,
+      const home = ({ product_id, name, image, status }: ReturnType<typeof homes.read>[number]): CatalogRow => ({
+        id: product_id, label: name, image,
         summary: status === 'needs_review' ? t('needs_attention') : status === 'connected' ? t('active') : t('not_connected'),
         status: status === 'connected' ? 'success' : status === 'needs_review' ? 'error' : 'neutral',
-        action: { kind: 'channex_setup', label: platformText(locale, status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex'), product_id: mapping.product_id,
+        action: { kind: 'channex_setup', label: platformText(locale, status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex'), product_id,
           start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: t('done_with_channex'), preparing: t('could_not_open_channex_setup') } })
-      return { locale, t, entitled, mappings: entitled ? homes.read(rows.slice(1)) : [], home, slug }
+      return { locale, t, entitled, mappings: entitled ? homes.read(rows.slice(1)) : [], home }
     },
   }
 }
 
-/**
- * Vrbo: each home is authorised on its own in Channex's page, with no account of ours. A home never set up paints as it is; whether a set-up
- * home's Vrbo channel sells it only Channex knows, so those rows are read after the screen paints.
- */
+/** Each home authorizes its own Vrbo connection in Channex. This screen reads the recorded outcome. */
 export function vrboScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
-  const leaf = prepareVrboLeaf(event, slug)
+  const leaf = prepareVrboLeaf(event)
   return { slug, statements: leaf.statements, read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { locale, t, entitled, mappings, home } = leaf.read(resources)
     const definition = integrationDefinition('vrbo', locale)
     const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], image_size: 48, intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
     if (!entitled) { const lock = await planLock(locale, slug, resources.organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
-    const asks = mappings.some(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null)
-    return { ...base, rows: mappings.map((mapping): CatalogRow => mapping.property_id === null || mapping.rate_plan_id === null ? home(mapping, 'not_connected')
-      : { id: mapping.product_id, label: mapping.name, image: mapping.image }),
-    ...asks ? { rows_from: { path: '/api/dashboard/integrations/rows?' + new URLSearchParams({ org: slug, provider: 'vrbo' }), loading_label: t('loading') } } : {},
+    return { ...base, rows: mappings.map(home),
     ...mappings.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to'),
       primary_action: { id: 'catalog', label: t('catalog'), icon: 'i-lucide-package', ...catalogFilterLink(slug, 'stay') } } }
   } }
 }
 
-/** Each set-up home's Vrbo state, from Channex. */
+/** The recorded rows requested by an already-open Vrbo screen. */
 export async function readVrboRows(event: H3Event, slug: string): Promise<CatalogRowsFrom> {
-  const leaf = prepareVrboLeaf(event, slug)
+  const leaf = prepareVrboLeaf(event)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
   await assertWorkspaceWide(event, resources)
-  const { entitled, mappings, home } = leaf.read(resources)
-  if (!entitled) return { rows: [] }
-  const statuses = await vrboHomeStatuses(resources.env, mappings.filter(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null))
-  return { rows: statuses.map(status => home(status, status.status)) }
+  const { mappings, home } = leaf.read(resources)
+  return { rows: mappings.filter(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null).map(home) }
 }
 
 const AIRBNB_LABELS = {

@@ -1,6 +1,6 @@
 import { consultationChoiceDefinitions } from '~/shared/organization-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { HTTPError } from 'nitro';
 import { z } from 'zod'
 import type {
@@ -54,14 +54,15 @@ export async function setPublicConsultationMode(db: DbClient, organizationId: st
   return { ...settings, mode, external_url: external }
 }
 
-export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
-  const row = await queryFirst<{ consultation_settings_json: string }>(db, `
-    SELECT consultation_settings_json
-      FROM organization
-     WHERE id = ? AND json_type(consultation_settings_json) = 'object'
-     LIMIT 1
-  `, [organizationId])
+export function publicConsultationSettingsQuery(organizationId: string | { sql: string }) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  return { query: `SELECT consultation_settings_json FROM organization WHERE id = ${org} LIMIT 1`,
+    params: typeof organizationId === 'string' ? [organizationId] : [] }
+}
 
+export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
+  const { query, params } = publicConsultationSettingsQuery(organizationId)
+  const row = await queryFirst<{ consultation_settings_json: string | null }>(db, query, params)
   return publicConsultationFromJson(row?.consultation_settings_json ?? null)
 }
 
@@ -77,17 +78,25 @@ export function publicConsultationFromJson(json: string | null): PublicConsultat
   return consultation
 }
 
-export async function getPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings> {
-  const consultation = await getOptionalPublicConsultationSettings(db, organizationId)
+function requireConsultationSettings(consultation: PublicConsultationSettings | null): PublicConsultationSettings {
   if (!consultation) throw new HTTPError({ statusCode: 500, statusMessage: 'Professional-service consultation settings are missing', data: { code: 'CONSULTATION_SETTINGS_MISSING' } })
   return consultation
 }
 
-export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {
-  const row = await queryFirst<ApiRecord>(db, `
+export function acceptsPublicConsultationBookings(settings: string | null): boolean {
+  return requireConsultationSettings(publicConsultationFromJson(settings)).mode !== 'native_disabled'
+}
+
+export async function getPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings> {
+  return requireConsultationSettings(await getOptionalPublicConsultationSettings(db, organizationId))
+}
+
+export function preparePublicCompliance(organizationId: string | { sql: string }) {
+  const org = typeof organizationId === 'string' ? '?' : organizationId.sql
+  const params = typeof organizationId === 'string' ? [organizationId] : []
+  return combineReadRows([{ query: `
     SELECT json_extract(settings_json, '$.compliance.entity_name') AS entity_name,
            json_extract(settings_json, '$.compliance.dba_name') AS dba_name,
-           json_extract(settings_json, '$.compliance.entity_type') AS entity_type,
            json_extract(settings_json, '$.compliance.nonprofit_status') AS nonprofit_status,
            json_extract(settings_json, '$.compliance.registration_number') AS registration_number,
            json_extract(settings_json, '$.compliance.service_area') AS service_area,
@@ -100,23 +109,29 @@ export async function getPublicCompliance(db: DbClient, organizationId: string):
            json_extract(settings_json, '$.compliance.contact_points') AS contact_points,
            json_extract(settings_json, '$.compliance.address_visibility') AS address_visibility
       FROM organization
-     WHERE id = ? AND json_type(settings_json, '$.compliance') = 'object'
+     WHERE id = ${org} AND json_type(settings_json, '$.compliance') = 'object'
      LIMIT 1
-  `, [organizationId])
-  if (!row) return null
-  const mediaRows = await queryAll<ApiRecord>(db, `
+  `, params }, { query: `
     SELECT ma.id, ma.public_url, ma.kind, ma.alt_text, ma.file_name,
            mp.slot
       FROM media_placements mp
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.status = 'active'
-     WHERE mp.organization_id = ? AND mp.owner_type = 'organization' AND mp.owner_id = ?
+     WHERE mp.organization_id = ${org} AND mp.owner_type = 'organization' AND mp.owner_id = ${org}
        AND mp.slot = 'compliance_document' AND mp.status = 'active'
      ORDER BY mp.sort_order
-  `, [organizationId, organizationId])
+  `, params: [...params, ...params] }])
+}
+
+export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {
+  const plan = preparePublicCompliance(organizationId)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read public compliance' })
+  const [compliance, documents] = plan.read(result!)
+  const row = compliance!.results[0] as ApiRecord | undefined
+  if (!row) return null
+  const mediaRows = documents!.results as ApiRecord[]
   return {
     entity_name: typeof row.entity_name === 'string' ? row.entity_name : null,
     dba_name: typeof row.dba_name === 'string' ? row.dba_name : null,
-    entity_type: typeof row.entity_type === 'string' ? row.entity_type : null,
     nonprofit_status: typeof row.nonprofit_status === 'string' ? row.nonprofit_status : null,
     registration_number: typeof row.registration_number === 'string' ? row.registration_number : null,
     service_area: typeof row.service_area === 'string' ? row.service_area : null,

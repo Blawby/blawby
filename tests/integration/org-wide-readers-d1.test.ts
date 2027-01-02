@@ -88,7 +88,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     const db = await runtime.getD1Database('DB')
     await applySchema(db)
     const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_SECRET: 'org-wide-proof-secret-long-enough', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE, NUXT_PUBLIC_HELP_URL: `${BASE}/help`,
-      STRIPE_SECRET_KEY: 'sk_test_org_wide_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', CHANNEX_VRBO_ENABLED: 'true' } as unknown as CloudflareEnv
+      STRIPE_SECRET_KEY: 'sk_test_org_wide_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only' } as unknown as CloudflareEnv
     const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
     await run("INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone, vertical) VALUES ('org-a', 'Org A', 'org-a', 'org-a', 'active', 'active', 'USD', 'UTC', 'lodging')")
     await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES ('org-a-en', 'org-a', 'en', 1, 'published')")
@@ -156,7 +156,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     assert.equal(earnings.status, 200)
     const page = earnings.body as { groups: Array<{ id: string; label: string }>; rows: Array<{ id: string; group?: string; summary?: string; value?: string; to?: string }> }
     assert.deepEqual(page.groups.find(group => group.id === 'to-collect'), { id: 'to-collect', label: 'Payments to collect' })
-    assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.summary, row.value, row.to]), [['to-collect-owed-stay', `Balance · since ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(began))}`, '$450.00', '/dashboard/org-a/bookings/owed-stay']])
+    assert.deepEqual(page.rows.filter(row => row.group === 'to-collect').map(row => [row.id, row.summary, row.value, row.to]), [['to-collect-owed-stay', `Garden house · Balance · since ${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(began))}`, '$450.00', '/dashboard/org-a/bookings/owed-stay']])
     assert.equal((await read(catalog('view=earnings&leaf=index'), await bearer('cleaner@proof.example'))).status, 403)
     // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {

@@ -20,6 +20,8 @@ export const usePlans = async (provided?: () => Plan[] | undefined) => {
         import('~/server/utils/api-response'),
         import('~/server/utils/billing-plans'),
       ])
+      // Stripe's catalog changes with no site change to record.
+      requestEvent.context.publicHtmlSteady = false
       return await getCachedPlans(cloudflareEnv(requestEvent), buildId)
     }
     return await applicationFetch<Plan[]>('/api/billing/plans', {

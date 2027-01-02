@@ -1,7 +1,7 @@
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
-import { assertRoleAllows, conversationBookingDetailsSql, JOINED_VIEWER } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, JOINED_VIEWER } from '~/server/utils/member-access'
 import { depositReceivedSql } from '~/server/domain/deposits'
 import { bookingDay, GUEST_ACCOUNT_READABLE_SQL } from '~/server/domain/requests'
 import { guestEmailRefusal, type EmailDeliveryEnv } from '~/server/utils/email-delivery'
@@ -349,7 +349,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
   const money = stayMoney(booking, booking)
   return {
-    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, owed_minor: money.balance_minor,
+    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
   }
 }
@@ -422,7 +422,7 @@ export type UnpaidRow = DueBooking & StayMoneyRow & {
   rent_settings_json: string | null; money_request_sent_at: string | null; money_request_note: string | null; money_request_open_minor: number | null
 }
 
-export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number; viewer_can_read_booking: number }
+export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number }
 
 /**
  * The bookings that may owe, as one statement for the caller's batch: every
@@ -430,7 +430,8 @@ export type TodayUnpaidRow = UnpaidRow & { viewer_seated: number; viewer_can_rea
  * stay with a total. `organization` is SQL naming the organization (NULL reads
  * nothing); `bookings` reads a set of booking ids instead, whether or not they
  * have anything to pay. Today supplies its management scope and reads its
- * card's conversation and booking access from the joined viewer row.
+ * card's conversation access from the joined viewer row: whoever manages the
+ * business reads every booking, so that is not asked again per row.
  */
 export function unpaidQuery(organization: { sql: string; params?: unknown[] }, bookings?: { sql: string; params?: unknown[] }, viewer?: { user: string } | 'today'): BatchQuery {
   const readableConversation = viewer && viewer !== 'today'
@@ -442,8 +443,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, (SELECT u.image FROM user u WHERE u.id = ${today ? 'r.user_id' : 'b.user_id'}) AS guest_image_url, ${readableConversation} AS conversation_id, b.rent_settings_json,
-        ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user)} AS viewer_seated,
-        ${conversationBookingDetailsSql('b', JOINED_VIEWER.member, JOINED_VIEWER.role)} AS viewer_can_read_booking,` : ''}
+        ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user, 'booking')} AS viewer_seated,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
         pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
@@ -453,7 +453,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
       LEFT JOIN product_stay_configs sc ON b.product_session_id IS NULL AND sc.organization_id = b.organization_id AND sc.product_id = b.product_id
       LEFT JOIN business_locations l ON l.organization_id = b.organization_id AND l.id = COALESCE(b.location_id, sc.location_id)
       LEFT JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
-      LEFT JOIN ${bookingPaymentsSql(organization.sql, bookings?.sql, today)} pay ON pay.subject_id = b.id
+      LEFT JOIN ${bookingPaymentsSql(today ? BATCH_VIEWER.organization : organization.sql, bookings?.sql, today)} pay ON pay.subject_id = b.id
       -- The message that requested the money, unless its delivery failed.
       LEFT JOIN messages m ON m.dedupe_key = 'guest-thread-operation:' || r.id || ':${MONEY_REQUEST_MESSAGE}' || COALESCE(pay.money_request_key, json_extract(b.rent_settings_json, '$.autopay.requested_key'))
         AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries d WHERE d.message_id = m.id AND d.status NOT IN ('accepted', 'sent', 'delivered', 'read'))

@@ -158,8 +158,8 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
       {tracked && !linked.length ? <Text style={{ color: ink.secondary }}>{l.offer_at_location}</Text> : null}
     </View>
     <View style={{ gap: 12 }}>
-      {[{ label: l.track_stock!, hint: l.track_stock_hint!, value: tracked, set: (on: boolean) => update({ tracked: on }) },
-        ...(tracked ? [{ label: l.made_to_order!, hint: l.made_to_order_hint!, value: madeToOrder, set: (on: boolean) => update({ madeToOrder: on }) }] : [])].map((entry, index, all) => <ToggleRow key={entry.label} label={entry.label} hint={entry.hint} value={entry.value} setValue={entry.set} disabled={disabled} last={index === all.length - 1} ink={ink} />)}
+      <ToggleRow label={l.track_stock!} value={tracked} setValue={on => update({ tracked: on })} disabled={disabled} last={!tracked} ink={ink} />
+      {tracked ? <ToggleRow label={l.made_to_order!} hint={l.made_to_order_hint} value={madeToOrder} setValue={on => update({ madeToOrder: on })} disabled={disabled} last ink={ink} /> : null}
     </View>
     {!!problem && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{problem}</Text>}
   </View>

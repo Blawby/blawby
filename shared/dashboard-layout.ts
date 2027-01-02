@@ -82,7 +82,7 @@ export const layoutScreenSchema = z.object({ title: z.string(), read_ahead: dash
   /** From the pane width the screen is a column with this in the rest of the frame, as Airbnb's quick replies beside what to do with them. */
   beside: z.optional(dashboardLayoutNodeSchema),
   /** Where the header's Back goes when it is not the level above, as a list opened from a sheet returns to that sheet: a path in the same workspace's dashboard (`dashboardBackTo`). */
-  back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
+  back_to: z.optional(z.string().check(z.refine(isDashboardPath))), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, stale_at: z.optional(z.iso.datetime()) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
 
 /** A layout screen response: the screen, the reader's unread state and whether work of theirs is overdue or due today when it read them, and the session it was read for. */

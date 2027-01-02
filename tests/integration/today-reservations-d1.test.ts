@@ -6,6 +6,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { setTokenUtil } from 'better-auth/oauth2'
 import { createParser } from 'eventsource-parser'
 import { H3, H3Event } from 'h3'
+import { useStorage } from 'nitro/storage'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct, setProductPublication } from '../../server/utils/product-management.ts'
 import { createSession, listBookableSessions, setProductBookingConfig } from '../../server/utils/availability.ts'
@@ -20,16 +21,22 @@ import { createPost } from '../../server/utils/post-management.ts'
 import { publishPost } from '../../server/utils/social-publication.ts'
 import { sendGuestThreadReply } from '../../server/domain/guest-threads/operations.ts'
 import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { listOpportunities } from '../../server/domain/opportunities.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
+import { expireDueTasks } from '../../server/domain/tasks.ts'
 import { saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { layoutDocumentSchema, type DashboardLayout, type DashboardLayoutNode } from '../../shared/dashboard-layout.ts'
 import { handleTaskTools, TASK_TOOLS } from '../../server/utils/mcp-tools/tasks.ts'
 import type { McpExecutorContext } from '../../server/utils/mcp-tools/execution.ts'
+import threadScreenRoute from '../../server/api/messages/[conversation_id]/screen.get.ts'
 import { addLocalDays, formatTimestamp, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import type { BusinessToday, TodayCategory, TodayItem, TodayRange } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
+import messagesRoute from '../../server/api/messages/index.get.ts'
+import { readDashboardAnswer } from '../../server/utils/dashboard-first-paint.ts'
+import { resolveRequestTenant } from '../../server/utils/tenant-resolution.ts'
 import appVersion from '../../server/middleware/00.app-version.ts'
 import accountOrganizationsRoute from '../../server/api/account/organizations.get.ts'
 import { prepareToday } from '../../server/domain/today.ts'
@@ -49,9 +56,8 @@ import taskFormRoute from '../../server/api/organizations/[organization_id]/task
 import mcpRoute from '../../server/api/mcp.ts'
 import { publicCacheRevision } from '../../server/utils/edge-cache.ts'
 import { listQa } from '../../server/utils/location-qa.ts'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { readDashboardSource } from '../ios-contract/dashboard-source.ts'
 import { applySchema } from './support/schema.ts'
 
 // Today's cards are the business's own bookings, read from the stored booked
@@ -117,6 +123,7 @@ async function boot(calendarInstant?: Date, overrides?: Partial<CloudflareEnv>) 
   app.get('/api/dashboard/bookings', bookingsRoute)
   app.get('/api/dashboard/bookings/:booking_id', bookingRoute)
   app.get('/api/dashboard/bookings/calendar', calendarRoute)
+  app.get('/api/messages/:conversation_id/screen', threadScreenRoute)
   app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   app.post('/api/organizations/:organization_id/tasks', createTaskRoute)
   app.post('/api/organizations/:organization_id/tasks/:task_id/complete', completeTaskRoute)
@@ -274,18 +281,12 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
  * use a strict layout schema, including on the links below a filtered list.
  */
 async function releasedTaskSchema(screen: 'form' | 'today'): Promise<{ safeParse(value: unknown): { error?: { issues: unknown[] } } }> {
-  const revision = '684181c5d53d88270f84082b0a2e4607c5f05d01'
-  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
-  if (!existsSync(`${directory}/shared/today-screen.ts`)) {
-    mkdirSync(directory, { recursive: true })
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, stdio: 'pipe' })
-    git('init', '--quiet')
-    git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
-    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts',
-      'shared/today-screen.ts', 'shared/dashboard-layout.ts', 'shared/device-notifications.ts')
-  }
-  if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema
-  return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
+  // ios/dashboard-revision in blawby-ios-app contract/1.9.6-74.
+  const revision = readFileSync(new URL('../ios-contract/dashboard-revision', import.meta.url), 'utf8').trim()
+  return readDashboardSource(revision, async directory => {
+    if (screen === 'today') return (await import(`${directory}/shared/today-screen.ts`)).todayScreenResponseSchema
+    return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
+  })
 }
 
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
@@ -389,6 +390,14 @@ test('Today shows every booking type as one card for its own business, with the 
         to: `/dashboard/studio/messages/${classConversation}` },
     ])
     assert.equal(studio.title, 'You have 1 upcoming class')
+    // On web the same card's conversation says which Today to go back to.
+    const studioWeb = await app.request(Object.assign(new Request('https://proof.example/api/dashboard/today?org=studio&range=upcoming&document=true', {
+      headers: { cookie, origin: 'https://proof.example' },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const classCard = todayScreenResponseSchema.parse(await studioWeb.json()).screen.layout.body.children?.flatMap(node => node.children ?? [])
+      .find(node => node.id === `today-item:class:${pottery.session.id}`)
+    const classAction = classCard?.action ?? classCard?.children?.[0]?.action
+    assert.equal(classAction?.kind === 'route' && classAction.to, `/dashboard/studio/messages/${classConversation}?back=%2Fdashboard%2Fstudio%3Frange%3Dupcoming`)
     // The owner looks after the home, so the clean after Diana's stay is theirs too, on its own day.
     const turnover = String(await db.prepare("SELECT id FROM tasks WHERE kind = 'turnover' AND subject_id = ?").bind(stay.id).first('id'))
     const turnoverConversation = await db.prepare("SELECT id FROM conversations WHERE organization_id = 'inn' AND kind = 'team' AND booking_id = ?").bind(stay.id).first<string>('id')
@@ -405,7 +414,7 @@ test('Today shows every booking type as one card for its own business, with the 
       { id: `task:${turnover}`, headline: 'Clean up after Diana’s group of 2', line: 'Seaview Cottage', action: { title: 'Open the job', detail: '', icon: 'i-lucide-brush-cleaning' },
         to: turnoverPath },
     ])
-    assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming home to clean')
+    assert.equal(inn.title, 'You have 1 upcoming reservation and 1 upcoming cleaning job')
     const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const night = (date: string) => shortDay.format(new Date(`${date}T00:00:00Z`))
     assert.equal(inn.cards[0]!.when, `${night(inTwoDays)} – ${night(addLocalDays(inTwoDays, 3))}`)
@@ -448,51 +457,63 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.equal(reservationLink(upcomingLayout).to, `${reservationPath}&${new URLSearchParams({ back: upcomingBack })}`)
     const turnoverAction = upcomingItem(upcomingLayout, `task:${turnover}`)?.action
     assert.ok(turnoverAction?.kind === 'route')
-    assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack })}`)
+    const [turnoverPost] = await db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND json_extract(payload_json, '$.job.task_id') = ?").bind(turnoverConversation, turnover).all<{ id: string }>().then(result => result.results)
+    assert.ok(turnoverPost)
+    assert.equal(turnoverAction.to, `${turnoverPath}?${new URLSearchParams({ back: upcomingBack, message_id: turnoverPost.id })}`)
     assert.equal(resolveDashboardRoute(turnoverAction.to)?.over, upcomingBack)
     const upcomingHeading = upcomingLayout.body.children?.find(node => node.id === 'today-title')
     assert.ok(upcomingHeading?.children)
     assert.equal(upcomingHeading?.role, 'heading')
-    assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming home to clean'])
+    assert.deepEqual(upcomingHeading.children.map(part => part.text), ['You have ', '1 upcoming reservation', ' and ', '1 upcoming cleaning job'])
     const countLinks = upcomingHeading.children.filter(part => part.action !== undefined)
-    assert.deepEqual(countLinks.map(part => part.accessibility_label), ['1 upcoming reservation', '1 upcoming home to clean'])
-    for (const [index, category, cardId] of [[0, 'reservation', `booking:${stay.id}`], [1, 'clean', `task:${turnover}`]] as const) {
-      const countLink = countLinks[index]!
-      const action = countLink.action
-      assert.ok(action?.kind === 'route' && action.document?.kind === 'agenda')
-      assert.equal(action.to, `/dashboard/inn?range=upcoming&category=${category}`)
-      const endpoint = new URL(action.document.endpoint, 'https://proof.example')
-      assert.equal(endpoint.pathname, '/api/dashboard/today')
-      assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', category])
-      const layout = todayScreenResponseSchema.parse(await readDocument(action.document.endpoint, { cookie })).screen.layout
-      assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, `You have ${countLink.text}`)
-      const cards = layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
-      assert.deepEqual(cards?.map(card => card.id), [`today-item:${cardId}`])
-      const open = cards?.[0]?.action
-      assert.ok(open?.kind === 'route')
-      const destination = resolveDashboardRoute(open.to)
-      if (category === 'clean') {
-        const back = '/dashboard/inn?range=upcoming&category=clean'
-        assert.equal(open.to, `${turnoverPath}?${new URLSearchParams({ back })}`)
-        assert.equal(destination?.over, back)
-      } else {
-        const back = '/dashboard/inn?range=upcoming&category=reservation'
-        assert.equal(open.to, `${reservationPath}&${new URLSearchParams({ back })}`)
-        assert.equal(resolveDashboardLevels(open.to).find(level => level.id === CONVERSATION_LEVEL_ID)?.over, back)
-        assert.equal(destination?.documentPath, resolveDashboardRoute(reservationPath)?.documentPath)
-      }
-      assert.equal(destination?.org, 'inn')
-    }
+    assert.deepEqual(countLinks.map(part => part.accessibility_label), ['1 upcoming reservation', '1 upcoming cleaning job'])
+    const reservationCount = countLinks[0]!.action
+    assert.ok(reservationCount?.kind === 'route')
+    const todayInZone = localDateAt(new Date(), ZONE)
+    const calendarTo = '/dashboard/inn/calendar?' + new URLSearchParams({ view: 'homes', from: todayInZone, to: addLocalDays(todayInZone, 30), back: upcomingBack })
+    assert.equal(reservationCount.to, calendarTo)
+    const calendar = resolveDashboardRoute(reservationCount.to)
+    assert.ok(calendar)
+    assert.equal(calendar.over, upcomingBack)
+    const calendarDocument = await readDocument(calendar.documentPath, { cookie })
+    assert.equal(calendarDocument.business_calendar.view, 'homes')
+    const cleanCount = countLinks[1]!.action
+    assert.ok(cleanCount?.kind === 'route' && cleanCount.document?.kind === 'agenda')
+    assert.equal(cleanCount.to, '/dashboard/inn?range=upcoming&category=clean')
+    const endpoint = new URL(cleanCount.document.endpoint, 'https://proof.example')
+    assert.equal(endpoint.pathname, '/api/dashboard/today')
+    assert.deepEqual(['org', 'document', 'range', 'category'].map(key => endpoint.searchParams.get(key)), ['inn', 'true', 'upcoming', 'clean'])
+    const layout = todayScreenResponseSchema.parse(await readDocument(cleanCount.document.endpoint, { cookie })).screen.layout
+    assert.equal(layout.body.children?.find(node => node.id === 'today-title')?.text, 'You have 1 upcoming cleaning job')
+    const cards = layout.body.children?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
+    assert.deepEqual(cards?.map(card => card.id), [`today-item:task:${turnover}`])
+    const cleanAction = cards?.[0]?.action
+    assert.ok(cleanAction?.kind === 'route')
+    assert.equal(cleanAction.to, `${turnoverPath}?${new URLSearchParams({ back: cleanCount.to, message_id: turnoverPost.id })}`)
+    assert.equal(resolveDashboardRoute(cleanAction.to)?.over, cleanCount.to)
     const androidDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}` })
     const androidLayout = todayScreenResponseSchema.parse(androidDocument).screen.layout
     const androidAction = upcomingItem(androidLayout, reservationId)?.action
     assert.equal(androidAction?.kind, 'route')
     assert.equal(androidAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(androidAction.draft?.includes(directions))
+    const androidCount = androidLayout.body.children?.find(node => node.id === 'today-title')?.children?.[1]?.action
+    assert.ok(androidCount?.kind === 'route')
+    assert.equal(androidCount.presentation, 'external')
+    assert.equal(new URL(androidCount.to).searchParams.get('redirect'), calendarTo)
     const swiftDocument = await readDocument(upcomingPath, { authorization: `Bearer ${token}`, 'x-blawby-app-version': '1.9.8 (76)' })
     const swiftAction = reservationLink(todayScreenResponseSchema.parse(swiftDocument).screen.layout)
     assert.equal(swiftAction.to, `/dashboard/inn/messages/${stay.conversation_id}`)
     assert.ok(swiftAction.draft?.includes(directions))
+    // Build 76 draws a row of separate texts, so each count is its words over a rule in the heading's ink, never the accent.
+    const swiftScreen = todayScreenResponseSchema.parse(swiftDocument).screen.layout
+    const swiftHeading = swiftScreen.body.children?.find(node => node.id === 'today-title')
+    assert.deepEqual(swiftHeading?.children?.map(part => [part.kind, part.style, part.text ?? part.children?.map(child => child.text ?? child.style)]), [
+      ['text', 'count_literal', 'You have '], ['column', 'count_link', ['1 upcoming reservation', 'count_rule']],
+      ['text', 'count_literal', ' and '], ['column', 'count_link', ['1 upcoming cleaning job', 'count_rule']]])
+    assert.deepEqual(swiftHeading.children.flatMap(part => part.action?.kind === 'route' ? [part.action.to] : []),
+      [calendarTo, '/dashboard/inn?range=upcoming&category=clean'])
+    assert.deepEqual([swiftScreen.styles.count_literal?.foreground, swiftScreen.styles.count_rule?.background], ['text', 'text'])
     const tasksEntry = (layout: DashboardLayout) => layout.header.children
       ?.find(node => node.id === 'today-views')?.children?.find(node => node.id === 'today-tasks')?.action
     const upcomingTasks = tasksEntry(upcomingLayout)
@@ -683,6 +704,28 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(shows(await calendarOf({ product_id: home.id, month: inTwoDays.slice(0, 7) })), ['homes', [home.id]])
     const schedule = await calendarOf({ product_id: paddle.product.id, month: inTwoDays.slice(0, 7) })
     assert.deepEqual([shows(schedule), schedule!.title], [['month', undefined], 'Sunset paddle'])
+
+    // A host reads the table's reservation through a listing grant without being its assignee.
+    await db.batch([
+      db.prepare("UPDATE member SET role = 'host' WHERE id = 'bistro-owner'"),
+      db.prepare("INSERT INTO listing_message_members (organization_id, listing_id, member_id, access) VALUES ('bistro', ?, 'bistro-owner', 'calendar_and_messaging')").bind(tables.id),
+    ])
+    const hostedToday = todayScreenResponseSchema.parse(await readDocument('/api/dashboard/today?org=bistro&range=upcoming&document=true', { cookie }))
+    const hostedCount = hostedToday.screen.layout.body.children?.find(node => node.id === 'today-title')
+      ?.children?.find(part => part.accessibility_label === '1 upcoming reservation')?.action
+    assert.ok(hostedCount?.kind === 'route')
+    const hostedCalendar = resolveDashboardRoute(hostedCount.to)
+    assert.ok(hostedCalendar)
+    const hostedDocument = catalogScreenDocumentSchema.parse(await readDocument(hostedCalendar.documentPath, { cookie }))
+    assert.deepEqual(hostedDocument.rows.map(row => row.id), [`booking:${table.body.conversation_id}`])
+    const picker = hostedDocument.business_calendar?.date_picker
+    assert.ok(picker)
+    const pickedMonth = new URL(picker.to, 'https://proof.example')
+    assert.deepEqual([pickedMonth.searchParams.get('from'), pickedMonth.searchParams.get('to')], [null, null])
+    pickedMonth.searchParams.set('month', inTwoDays.slice(0, 7))
+    const pickedCalendar = resolveDashboardRoute(pickedMonth.pathname + pickedMonth.search)
+    assert.ok(pickedCalendar)
+    assert.equal(catalogScreenDocumentSchema.parse(await readDocument(pickedCalendar.documentPath, { cookie })).business_calendar?.view, 'list')
   } finally {
     await runtime.dispose()
   }
@@ -716,7 +759,7 @@ test('Today retains the preceding clean on a same-day arrival before and after i
 
 test('The calendar opens on the business’s today in every view, and All Homes marks each home’s civil date in its row, in one calendar batch', { timeout: 180_000 }, async () => {
   const clock = new Date('2026-12-15T19:35:00Z')
-  const { runtime, db, env, app, token, metrics } = await boot(clock)
+  const { runtime, db, env, app, token, metrics, event } = await boot(clock)
   try {
     await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, opening_hours, created_at, updated_at)
       SELECT 'inn-east', organization_id, 'east', 'East site', status, 'Asia/Bangkok', opening_hours, created_at, updated_at
@@ -773,6 +816,34 @@ test('The calendar opens on the business’s today in every view, and All Homes 
       const { date_grid, business_calendar } = catalogScreenDocumentSchema.parse(await agenda.json())
       assert.deepEqual([date_grid?.today, business_calendar?.month, business_calendar?.date], [today, today.slice(0, 7), today])
     }
+
+    // The table is already on its next civil date when the workspace opens Today.
+    const tokyoDay = addLocalDays(localDateAt(new Date(), 'UTC'), 3)
+    clock.setTime(Date.parse(`${tokyoDay}T03:00:00Z`))
+    await db.prepare("UPDATE business_locations SET timezone = 'Asia/Tokyo' WHERE id = 'bistro-site'").run()
+    const table = await createTables(db, env, { organizationId: 'bistro', locationId: 'bistro-site', actorId: OWNER, memberId: 'bistro-owner',
+      name: 'East table', durationMinutes: 90, seats: 20, open: '17:00', lastSeating: '20:00' })
+    const start = localDateTimeToInstant(tokyoDay, '18:00', 'Asia/Tokyo', 'compatible').toISOString()
+    const seating = (await listBookableSessions(db, { env, organizationId: 'bistro', productId: table.id, fromInstant: start, toInstant: new Date(Date.parse(start) + 1).toISOString() }))[0]
+    assert.ok(seating)
+    const booking = await createProductBooking(event(), { organizationId: 'bistro', slug: table.slug, financialWritesAllowed: false, operator: operator('east-table'),
+      body: { guest_name: 'Table guest', guest_email: 'table-guest@proof.example', guest_phone: '+12025550142', product_session_id: seating.id, party_size: 2 } })
+    assert.equal(booking.status, 201, JSON.stringify(booking.body))
+    const todayPlan = prepareToday({ slug: 'bistro', userId: OWNER, range: 'today', now: clock, document: true })
+    const todayRows = await db.batch(todayPlan.queries.map(query => db.prepare(query.query).bind(...query.params ?? [])))
+    const counted = todayScreenResponseSchema.parse((await todayPlan.read(todayRows)).document).screen.layout.body.children
+      ?.find(node => node.id === 'today-title')?.children?.find(part => part.accessibility_label === '1 reservation')?.action
+    assert.ok(counted?.kind === 'route')
+    assert.equal(new URL(counted.to, 'https://proof.example').searchParams.get('date'), addLocalDays(tokyoDay, -1))
+    const listRoute = resolveDashboardRoute(counted.to)
+    assert.ok(listRoute)
+    const listed = await app.request(Object.assign(new Request('https://proof.example' + listRoute.documentPath, {
+      headers: { authorization: `Bearer ${token}` },
+    }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(listed.status, 200, await listed.clone().text())
+    const visible = catalogScreenDocumentSchema.parse(await listed.json())
+    assert.deepEqual(visible.rows.map(row => row.id), [`booking:${booking.body.conversation_id}`])
+
     clock.setTime(Date.parse('2026-12-15T19:35:00Z'))
     await db.prepare("UPDATE business_locations SET timezone = 'Unknown/Missing' WHERE id = 'inn-east'").run()
     const invalid = await request()
@@ -821,7 +892,12 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     }
     const cards = (nodes: DashboardLayoutNode[] | undefined) => nodes?.filter(node => node.role === 'list').flatMap(node => node.children ?? [])
     const openFromCount = async (org: Org, bearer: string, range: TodayRange, category: TodayCategory, count: string, cardId: string) => {
-      const agenda = async (path: string) => todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' })).screen
+      const agenda = async (path: string) => {
+        const { screen } = todayScreenResponseSchema.parse(await read(path, bearer, { 'x-blawby-app-platform': 'ios' }))
+        // Every card opens something: itself, or its lead above a Claim or Done strip.
+        for (const item of cards(screen.layout.body.children) ?? []) assert.equal((item.action ?? item.children?.[0]?.action)?.kind, 'route', item.id)
+        return screen
+      }
       const unfiltered = (await agenda(`/api/dashboard/today?document=true&org=${org}&range=${range}`)).layout.body.children
       const links = unfiltered?.filter(node => node.role === 'heading').flatMap(node => node.children ?? []).filter(part => part.action)
       const allCards = cards(unfiltered)
@@ -912,8 +988,7 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     assert.equal(controls?.[0]?.text, 'Tasks')
     const strip = changeList.filtered.find(node => node.id === 'task-kinds')
     assert.deepEqual(strip?.children?.map(node => node.id), [
-      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-turnover', 'task-kind-maintenance',
-      'task-kind-message_delivery', 'task-kind-booking_change', 'task-kind-order_fulfillment', 'task-kind-other',
+      'task-filters', 'task-kind-all', 'task-filter-mine', 'task-kind-booking_change', 'task-kind-other',
     ])
     assert.deepEqual(strip?.children?.[0]?.children?.map(node => node.id), ['task-filter-today', 'task-filter-upcoming', 'task-filter-history'])
     const fullTasksLink = controls?.find(node => node.id === 'today-full-tasks')
@@ -926,14 +1001,18 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
     const taskKinds = tasksDocument.screen.layout.body.children?.find(node => node.id === 'task-kinds')
     assert.equal(taskKinds?.children?.find(node => node.id === 'task-kind-booking_change')?.selected, true)
 
-    const requestList = await openFromCount('law', token!, 'today', 'request', '1 request', `booking:${ian.body.booking_id}`)
-    const fullCalendar = requestList.filtered.at(-1)?.action
-    assert.ok(fullCalendar?.kind === 'route')
-    assert.equal(fullCalendar.to, `/dashboard/law/calendar?view=list&date=${day}&kinds=booking`)
-    const calendar = resolveDashboardRoute(fullCalendar.to)
+    const requests = todayScreenResponseSchema.parse(await read('/api/dashboard/today?document=true&org=law', token!, { 'x-blawby-app-platform': 'ios' }))
+    const headings = requests.screen.layout.body.children?.filter(node => node.role === 'heading')
+    const requestLinks = headings?.flatMap(node => node.children ?? []).filter(part => part.accessibility_label === '1 request')
+    assert.equal(requestLinks?.length, 1)
+    const requestLink = requestLinks?.[0]?.action
+    assert.ok(requestLink?.kind === 'route')
+    assert.equal(requestLink.to, `/dashboard/law/calendar?view=list&date=${localDateAt(new Date(), ZONE)}&status=pending&back=%2Fdashboard%2Flaw`)
+    const calendar = resolveDashboardRoute(requestLink.to)
     assert.ok(calendar?.screen === 'business_calendar')
+    assert.equal(calendar.over, '/dashboard/law')
     const calendarDocument = catalogScreenDocumentSchema.parse(await read(calendar.documentPath, token!))
-    assert.ok(calendarDocument.rows.some(row => row.id === `booking:${ian.body.conversation_id}`))
+    assert.deepEqual(calendarDocument.rows.map(row => row.id), [`booking:${ian.body.conversation_id}`])
 
     // Diana was added with no email: her welcome is not stored, and her stay asks for the address it needs.
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
@@ -983,17 +1062,32 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
       const conversationPath = `/dashboard/${org}/messages/${conversationId}`
       const back = `/dashboard/${org}?range=upcoming`
       const filteredBack = `${back}&category=${category}`
-      assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back })}`)
+      const page = await loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
+      const job = category === 'clean' ? Object.entries(page.job_actions ?? {}).find(([, taskId]) => cardId === `task:${taskId}`) : undefined
+      if (category === 'clean') assert.ok(job, 'The cleaning card has a job post in its conversation')
+      const focus = job ? { message_id: job[0] } : {}
+      assert.equal(unfiltered.to, `${conversationPath}?${new URLSearchParams({ back, ...focus })}`)
       assert.equal(resolveDashboardRoute(unfiltered.to)?.over, back)
-      assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack })}` })
+      assert.deepEqual(open, { ...unfiltered, to: `${conversationPath}?${new URLSearchParams({ back: filteredBack, ...focus })}` })
       assert.equal(destination.over, filteredBack)
       const path = new URL(destination.documentPath, 'https://proof.example')
       assert.equal(path.pathname, `/api/messages/${encodeURIComponent(conversationId)}/screen`)
-      return loadConversationPage(db, env, { organizationId: org, userId, conversationId }, { before: null, limit: 40 })
+      if (job) {
+        const result = await read(destination.documentPath, bearer) as { thread: { message_id: string; page: typeof page } }
+        assert.equal(result.thread.message_id, job[0])
+        assert.equal(result.thread.page.entries.find(entry => entry.id === job[0])?.type, 'message')
+        assert.equal(result.thread.page.job_actions?.[job[0]], job[1])
+      }
+      return page
     }
+    // Unanswered, the proposal expires: the wake closes its work, and Today no longer lists it.
+    const expiresAt = String(await db.prepare('SELECT starts_at FROM tasks WHERE id = ?').bind(proposal).first('starts_at'))
+    await expireDueTasks(db, 'law', expiresAt)
+    assert.equal((await today('law', 'today')).cards.find(item => item.id === `task:${proposal}`), undefined)
+
     const consultation = await openUpcomingConversation('law', adminToken, 'consultation', '1 upcoming consultation', `booking:${evaId}`, 'sam', String(eva.body.conversation_id))
     assert.equal(consultation.conversation.booking_id, evaId)
-    const job = await openUpcomingConversation('inn', miaToken, 'clean', '1 upcoming home to clean', `task:${clean}`, 'mia', cleanConversation)
+    const job = await openUpcomingConversation('inn', miaToken, 'clean', '1 upcoming cleaning job', `task:${clean}`, 'mia', cleanConversation)
     assert.equal(job.conversation.kind, 'team')
     assert.deepEqual(Object.values(job.job_actions ?? {}), [clean])
 
@@ -1039,8 +1133,67 @@ test('Today and Tasks say the same next step for a task, and Tasks says whose it
   } finally { await runtime.dispose() }
 })
 
+// D1 refuses a statement whose expressions nest past 100. Every screen's first paint carries the shell's reads, so one at the limit takes down the
+// whole dashboard the next time anything wraps it.
+test('every read of the dashboard first paint and Messages still runs inside 20 more levels of expression', { timeout: 180_000 }, async (t) => {
+  const { runtime, db, env, app, cookie } = await boot()
+  t.after(() => runtime.dispose())
+  const sent = new Map<string, unknown[]>()
+  const prepared = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  const binding = (client: D1Database): D1Database => new Proxy(client, { get(target, key) {
+    if (key === 'withSession') return (...args: Parameters<D1Database['withSession']>) => binding(target.withSession(...args) as unknown as D1Database)
+    if (key === 'batch') return (statements: D1PreparedStatement[]) => target.batch(statements.map(statement => prepared.get(statement) ?? statement))
+    if (key === 'prepare') return (query: string) => {
+      if (!sent.has(query)) sent.set(query, [])
+      const own = target.prepare(query)
+      const statement = new Proxy(own, { get(_, name) {
+        if (name === 'bind') return (...params: unknown[]) => {
+          sent.set(query, params)
+          return own.bind(...params)
+        }
+        const value = Reflect.get(own, name)
+        return typeof value === 'function' ? value.bind(own) : value
+      } })
+      prepared.set(statement, own)
+      return statement
+    }
+    const value = Reflect.get(target, key)
+    return typeof value === 'function' ? value.bind(target) : value
+  } })
+  env.DB = binding(db)
+  // Request resolution reads the Expo manifest. This SQL check does not serve its browser assets.
+  await useStorage('assets:expo-web').setItem('page.json', {
+    html: '<script src="/_expo/static/js/web/entry-0.js" defer></script>',
+    fonts: '',
+    font_preloads: [],
+    layouts: [],
+    routes: {},
+    screens: {},
+  })
+  // A page's reads start where its request is resolved (server/middleware), before its handler.
+  app.get('/dashboard/**', async event => await resolveRequestTenant(event, event.url.pathname) ?? await readDashboardAnswer(event))
+  app.get('/api/messages', messagesRoute)
+  const screens = (Object.keys(ORGS) as Org[]).flatMap(org => ['', '?range=upcoming', '/calendar', '/messages', '/messages?unread=1'].map(path => `/dashboard/${org}${path}`)
+    .concat(`/api/messages?org=${org}&organization_id=${org}`))
+  for (const path of ['/dashboard/account', '/dashboard/account/messages', ...screens]) {
+    const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, { headers: { cookie, host: 'proof.example', origin: 'https://proof.example' } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const body = await response.text()
+    assert.equal(response.status, 200, `${path}: ${body}`)
+    if (path.startsWith('/dashboard/')) assert.ok('paint' in JSON.parse(body), `${path}: ${body}`)
+  }
+  const reads = [...sent].filter(([query]) => /^\s*(SELECT|WITH)\b/i.test(query))
+  assert.ok(reads.some(([query]) => /has_unread/.test(query)), 'the shell read the unread dot')
+  const refused: string[] = []
+  for (const [query, params] of reads) {
+    await db.prepare(`SELECT 1 WHERE ${'NOT '.repeat(20)}EXISTS (SELECT 1 FROM (${query}))`).bind(...params).all()
+      .catch((error: Error) => refused.push(`${error.message}: ${query.replace(/\s+/g, ' ').slice(0, 300)}`))
+  }
+  assert.deepEqual(refused, [])
+})
+
 test('the dot is on exactly when the member has a task due today or earlier', { timeout: 180_000 }, async () => {
-  const { runtime, db, env, events } = await boot()
+  const { runtime, db, env, events, app, cookie } = await boot()
   try {
     const manager: StayAccess = { organizationId: 'inn', actorId: OWNER, manage: true }
     const day = localDateAt(new Date(), ZONE)
@@ -1049,12 +1202,19 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
       await db.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(id, id, `${id}@proof.example`).run()
       await db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, 'inn', ?, ?, 0)").bind(`inn-${id}`, id, role).run()
     }
-    // One read of Today at `now`: its cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    // One read of Today at `now`: its work cards, after checking its dot. Every card here is a task unless `dot` says otherwise.
+    // A suggestion the member may turn down is never work.
     const today = async (userId: string, now = new Date(), dot?: boolean) => {
       const plan = prepareToday({ slug: 'inn', userId, range: 'today', now, document: true })
       const { cards, document } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
-      assert.equal(document?.has_today_work, dot ?? cards.length > 0, JSON.stringify(cards.map(card => card.id)))
-      return cards.map(card => card.id)
+      const work = cards.filter(card => !card.dismiss)
+      assert.equal(document?.has_today_work, dot ?? work.length > 0, JSON.stringify(cards.map(card => card.id)))
+      return work.map(card => card.id)
+    }
+    const suggestions = async (userId: string) => {
+      const plan = prepareToday({ slug: 'inn', userId, range: 'today', now: new Date(), document: true })
+      const { cards } = await plan.read(await db.batch(plan.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))
+      return cards.filter(card => card.dismiss).map(card => card.id)
     }
     const home = await createProduct(db, { env, organizationId: 'inn', actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Seaview Cottage', variants: [{ name: 'Night', prices: [{ unit_amount: 15_000, currency: 'USD' }] }],
@@ -1093,11 +1253,40 @@ test('the dot is on exactly when the member has a task due today or earlier', { 
     // A request is work for whoever may answer it, until its dates have passed.
     await addHomePhotos(db, 'inn', home.id)
     await writeMemberScheduling({ env, userId: OWNER, organizationId: 'inn' }, 'inn-mia', { updated_at: null, public_name: 'Mia', public_approved: true })
+    assert.deepEqual(await suggestions(OWNER), [])
     await setProductPublication(db, { env, organizationId: 'inn', productId: home.id, published: true, actor: { actorId: OWNER } })
+    // Publishing offers management, and nobody else, to announce it.
+    assert.deepEqual([await suggestions(OWNER), await suggestions('hana'), await suggestions('mia')], [['catalog.announce:inn'], [], []])
+    // Its post editor goes back to the Today it was opened from.
+    const offering = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const offered = todayScreenResponseSchema.parse((await offering.read(await db.batch(offering.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document)
+    const announceCard = offered.screen.layout.body.children?.flatMap(node => node.children ?? []).find(node => node.id === 'today-item:catalog.announce:inn')
+    const write = announceCard?.action ?? announceCard?.children?.[0]?.action
+    assert.ok(write?.kind === 'route')
+    assert.equal(write.to, '/dashboard/inn/website/posts/new?announce=1&back=%2Fdashboard%2Finn')
+    // The editor, and the list of posts beside it on a wide screen.
+    assert.deepEqual(resolveDashboardLevels(write.to).slice(-2).map(level => level.over), ['/dashboard/inn', '/dashboard/inn'])
+    // MCP and the released apps read the same suggestion, with the business bound as a parameter.
+    const listed = await listOpportunities(db, { ...(await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER }))!, env })
+    assert.equal(listed.opportunities[0]?.id, 'catalog.announce:inn')
     const listing = await readPublicStayHome(db, 'inn', home.id)
     const quote = await quoteStay(db, 'inn', listing, { check_in_date: addLocalDays(day, 10), check_out_date: addLocalDays(day, 12), adults: 2 })
     const request = await createStayRequest(db, env, { organizationId: 'inn', buyerUserId: 'hana', key: 'ana', fingerprint: 'ana', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
       guest: { name: 'Ana Ruiz', email: 'ana@proof.example', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
+    const requests = prepareToday({ slug: 'inn', userId: OWNER, range: 'today', now: new Date(), document: true })
+    const requestAgenda = todayScreenResponseSchema.parse((await requests.read(await db.batch(requests.queries.map(query => db.prepare(query.query).bind(...query.params ?? []))))).document)
+    const requestLink = requestAgenda.screen.layout.body.children?.find(node => node.id === 'today-title')?.children?.find(node => node.accessibility_label === '1 request')?.action
+    assert.ok(requestLink?.kind === 'route')
+    assert.equal(requestLink.to, `/dashboard/inn/calendar?view=list&date=${day}&status=pending&back=%2Fdashboard%2Finn`)
+    const requestCalendar = resolveDashboardRoute(requestLink.to)
+    assert.ok(requestCalendar)
+    assert.equal(requestCalendar.over, '/dashboard/inn')
+    const calendarResponse = await app.request(Object.assign(new Request(`https://proof.example${requestCalendar.documentPath}`, { headers: { cookie } }), {
+      runtime: { name: 'cloudflare', cloudflare: { env } },
+    }))
+    assert.equal(calendarResponse.status, 200, await calendarResponse.clone().text())
+    const calendar = await calendarResponse.json()
+    assert.deepEqual(calendar.rows.map((row: { to: string }) => row.to.split('?')[0]), [`/dashboard/inn/calendar/reservation/${request.id}`])
     const owner = await resolveOrganizationMembership(env, { organizationId: 'inn', userId: OWNER })
     const grant = (access: 'calendar_and_messaging' | 'operations') => setListingAccess(db, env, { ...owner!, env }, { listingId: home.id, memberId: 'inn-hana', access })
     await grant('calendar_and_messaging')

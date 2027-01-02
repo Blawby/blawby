@@ -6,7 +6,7 @@ import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import { isAirbnbSupport, type ConversationDetails, type ConversationPage, type ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
 import { alpha, useMessage, Said, type CatalogInk } from './ink'
-import { Avatar as SupportAvatar, type ThreadWords } from './Thread'
+import type { ThreadWords } from './Thread'
 import { Avatar } from './Rows'
 import { ChoicePicker } from './CatalogForm'
 import { newRequestId } from '../requestId'
@@ -15,6 +15,7 @@ import { Picture } from '../Picture'
 import { ChevronRight } from '../Glyphs'
 import { SectionHeading } from '../FormControls'
 import { useImage } from './link'
+import { stayChannelBadge } from '../../../../shared/stay-channels'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
@@ -220,7 +221,7 @@ export function ThreadSheet({ visible, manageFirst, data, page, host, ink, L, cl
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
         </View> : null}
       </View>)}
-      {isAirbnbSupport(conversation) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><SupportAvatar name={L('cms.airbnb_support')} image={null} ink={ink} size={48} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
+      {isAirbnbSupport(conversation) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><Avatar label={L('cms.airbnb_support')} image={stayChannelBadge('airbnb')} ink={ink} size={48} /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
       {trip ? gallery() : null}
       {!trip && showReservation ? row(reservationLabel, 'i-lucide-calendar-days', showReservation, { opens: true }) : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), 'i-lucide-users', () => { setManage(!manage); setRemoving(null) }) : null}

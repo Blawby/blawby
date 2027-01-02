@@ -128,8 +128,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
       ...hasGuests && { note: t('this_value_1_has_value_2_or_active_checkouts_manage_their_bookings', { value_1: t(service ? 'consultation' : 'session'), value_2: t(service ? 'clients_8f4d90' : 'guests_21d1f8') }) } })
     return finishCatalogDocument(event, {
       title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-      lead: saved ? [savedPlace ? savedPlace.title : t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
-        : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
+      lead: saved ? [savedPlace ? savedPlace.title : t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ') : undefined,
       redirect_to: redirectTo,
       save_label: t(saved ? 'save' : 'add_to_calendar'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
       commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',

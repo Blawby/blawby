@@ -2,7 +2,7 @@
   <AppSection v-if="items.length" :bg="bg" :padding="padding">
     <!-- Section header -->
     <div class="mb-10">
-      <p class="tenant-kicker mb-6">{{ data.kicker }}</p>
+      <p v-if="data.kicker && data.kicker !== data.heading" class="tenant-kicker mb-6">{{ data.kicker }}</p>
       <h2 class="tenant-display-md text-default">{{ data.heading }}</h2>
       <NuxtLink
         v-if="items.length && linkTarget"

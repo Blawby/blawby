@@ -2,19 +2,18 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { CHANNEX_PROPERTY_HOME } from '~/server/integrations/channex/listing-mappings'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { queryAll, queryFirst, type DbClient } from '~/server/db'
+import { queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { bookingDay } from '~/server/domain/requests'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { channexAccount, type ChannexEnv } from '~/server/integrations/channex/client'
+import type { ChannexEnv } from '~/server/integrations/channex/client'
 import { notifyBookingChangeOwner, stayParty } from '~/server/utils/notifications'
 import { stayChangeDifferences } from '~/server/notifications/events'
-import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { publishConversationEvent, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { readAlterationRequest, resolveAlterationRequest, type AlterationRequest } from '~/server/integrations/channex/live-feed'
 import { formatMinorAmount } from '~/shared/prices'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { formatCalendarDate } from '~/utils/timezone'
-import { appendMessage, conversationMemberSql, findMessageByDedupeKey, getMessage, type MessageRow } from '~/server/domain/conversations'
+import { appendMessage, findMessageByDedupeKey, getMessage, type MessageRow } from '~/server/domain/conversations'
 import { mirrorChannexThread } from './channel-messages'
 import { conversationTaskQueries } from './repository'
 import type { GuestThreadRow } from './types'
@@ -105,10 +104,7 @@ async function alertOwners(db: DbClient, env: CloudflareEnv, thread: { id: strin
 export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, request: AlterationRequest): Promise<'recorded' | 'reconciled' | 'unchanged' | 'ignored'> {
   const mapping = await queryFirst<{ organization_id: string; product_id: string; enabled: number }>(db,
     CHANNEX_PROPERTY_HOME, [request.propertyId])
-  if (!mapping || mapping.enabled !== 1) {
-    if (!request.outcome && env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new Error('The pending change request property is awaiting account transfer')
-    return 'ignored'
-  }
+  if (!mapping || mapping.enabled !== 1) return 'ignored'
   const dedupeKey = `${PREFIX}${request.id}`
   let entry = await findMessageByDedupeKey(db, dedupeKey)
   if (!entry && request.outcome) return 'ignored'
@@ -182,7 +178,7 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
  * request again first (respondToStayChangeRequest).
  */
 export async function takeAlterationRequestEvent(db: DbClient, env: CloudflareEnv, propertyId: string, liveFeedEventId: string): Promise<{ outcome: Awaited<ReturnType<typeof takeAlterationRequest>> }> {
-  const request = await readAlterationRequest(channexAccount(env, propertyId), liveFeedEventId)
+  const request = await readAlterationRequest(env, liveFeedEventId)
   if (request.id !== liveFeedEventId || request.propertyId !== propertyId) throw new HTTPError({ statusCode: 422, message: 'Channex returned a change request outside its webhook property', data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'payload.live_feed_event_id' } })
   return { outcome: await takeAlterationRequest(db, env, request) }
 }
@@ -201,10 +197,9 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
   const wanted: Outcome = input.decision === 'accept' ? 'accepted' : 'declined'
   let decision = await findMessageByDedupeKey(db, `booking-change-decision:${entry.id}`)
   if (!decision) {
-    const account = channexAccount(env, proposal.property_id)
-    const current = await readAlterationRequest(account, proposal.live_feed_event_id)
+    const current = await readAlterationRequest(env, proposal.live_feed_event_id)
     if (current.id !== proposal.live_feed_event_id || current.propertyId !== proposal.property_id || current.bookingId !== proposal.booking_id) throw new Error('The change request does not match this reservation')
-    const answered = current.outcome ?? (await resolveAlterationRequest(account, current.id, input.decision)).outcome
+    const answered = current.outcome ?? (await resolveAlterationRequest(env, current.id, input.decision)).outcome
     if (!answered) throw new HTTPError({ statusCode: 502, message: 'Channex accepted the answer but still lists the change request as waiting. Reload before answering again.', data: { code: 'CHANNEX_DECISION_NOT_RECORDED', field: 'resolution' } })
     decision = await recordOutcome(db, entry, proposal, answered, !current.outcome && answered === wanted ? input.actorUserId : null)
   }
@@ -223,35 +218,13 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
   if (outcome !== wanted) throw new HTTPError({ statusCode: 409, message: `This change request was already ${outcome} on Airbnb.`, data: { code: 'CHANGE_REQUEST_RESOLVED', field: 'decision', outcome } })
 }
 
-/** A channel decides when its request closes. Until its recorded answer arrives, show it on the authorized stay. */
-export function pendingStayChangesQuery(input: {
-  bookingId: string | { sql: string }
-  conversationId: string | { sql: string }
-  organizationId: string | { sql: string }
-  userId: string | { sql: string }
-}) {
-  const { bookingId, conversationId, organizationId, userId } = input
-  const conversation = typeof conversationId === 'string' ? '?' : conversationId.sql
-  const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const user = typeof userId === 'string' ? '?' : userId.sql
-  const booking = typeof bookingId === 'string' ? '?' : bookingId.sql
+/** A channel decides when its request closes. Until its recorded answer arrives, show it on the stay. `conversation` is a SQL term for a booking conversation the caller has authorized. */
+export function pendingStayChangesQuery(conversation: string): BatchQuery {
   return { query: `SELECT proposal.id, proposal.payload_json
-    FROM conversations c JOIN messages proposal ON proposal.conversation_id = c.id
-    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ${booking} AND ${conversationMemberSql('c', user)}
-      AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
-      AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = c.id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
-    ORDER BY proposal.sequence DESC`, params: [
-    ...(typeof conversationId === 'string' ? [conversationId] : []), ...(typeof organizationId === 'string' ? [organizationId] : []),
-    ...(typeof bookingId === 'string' ? [bookingId] : []), ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
-  ] }
-}
-
-export async function pendingStayChanges(db: DbClient, input: { bookingId: string; conversationId: string; organizationId: string; userId: string }) {
-  const { query, params } = pendingStayChangesQuery(input)
-  const entries = await queryAll<Pick<MessageRow, 'id' | 'payload_json'>>(db, query, params)
-  if (!entries.length) return []
-  const { locale } = await getPersistedSourceLocale(db, input.organizationId)
-  return pendingStayChangesFromRows(entries, input.bookingId, locale)
+    FROM messages proposal
+    WHERE proposal.conversation_id = ${conversation} AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
+      AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = proposal.conversation_id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
+    ORDER BY proposal.sequence DESC`, params: [`${PREFIX}*`] }
 }
 
 export function pendingStayChangesFromRows(rows: unknown[], bookingId: string, locale: string, canReadTotal = true) {

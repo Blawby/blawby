@@ -64,6 +64,10 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - *checks_checkout
+      - name: Fetch the released iOS dashboard revision
+        run: |
+          revision=$(cat tests/ios-contract/dashboard-revision)
+          git fetch --no-tags --depth=1 origin "$revision"
       - *checks_setup_node
       - *corepack_enable
       - *checks_yarn_cache
@@ -252,6 +256,7 @@ jobs:
             test-results/**/listing-editor-pricing-*-1280.png
             test-results/**/catalog-paged-*.png
             test-results/**/automatic-message-preview.png
+            test-results/**/vrbo-*-800.png
             test-results/**/home-price-and-fees.png
             test-results/**/stay-rate-choice-375.png
             .github/pr-evidence/booking-method-and-requests/*-375.png
@@ -381,6 +386,21 @@ jobs:
             throw new Error(`Refusing outdated deployment ${GITHUB_SHA}; ${GITHUB_REF} now points to ${object?.sha}.`)
           }
           JS
+      # A page the live version rendered asks the new version for its chunks; the new version carries what the live
+      # version's entry scripts reach: the Nuxt app's (platform and tenant pages) and the Expo dashboard's (members only).
+      - name: Carry the live staging version's assets
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: node scripts/carry-live-assets.mjs https://staging.blawby.com/ https://staging.blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo-staging.blawby.com/
+      # A page the new version renders can ask a location still on the live version for its chunks. The live code is deployed first with
+      # both builds' files, unless this release changes what that code is bound to (scripts/deploy-live-worker.mjs warns then). It runs the
+      # code already live, so it precedes the migrations.
+      - name: Deploy the live staging code with this build's assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy-live-worker.mjs blawby-staging https://staging.blawby.com staging
       # D1 keeps no planner statistics until `PRAGMA optimize` runs (D1 "Use
       # indexes"). Without them SQLite read a conversation's messages through
       # the (kind, created_at) index, scanning every message once per inbox row.
@@ -399,13 +419,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --env staging
-      # A page the live version rendered asks the new version for its chunks; the new version carries what the live
-      # version's entry scripts reach: the Nuxt app's (platform and tenant pages) and the Expo dashboard's (members only).
-      - name: Carry the live staging version's assets
-        env:
-          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
-          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
-        run: node scripts/carry-live-assets.mjs https://staging.blawby.com/ https://staging.blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo-staging.blawby.com/
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -496,6 +509,34 @@ jobs:
           printf 'id=%s\n' "$build_id" >> "$GITHUB_OUTPUT"
       # Migrations before the deploy, for the reason given in the staging job.
       - *require_current_deployment_branch
+      # This code calls one Channex account, named by wrangler.toml and the Worker's own secrets. Until an operator stages that account's
+      # key and webhook secret and removes CHANNEX_PRODUCTION_ROUTE (docs/operations/release-and-outage-prevention.md, "Channex account
+      # cutover"), deploying it would cut every connected home off from its account. The check stops the release before anything changes.
+      - name: Require the staged Channex account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(corepack yarn wrangler versions list --json | jq -er 'max_by(.metadata.created_on).id')
+          corepack yarn wrangler versions view "$latest" --json | jq -e '[.resources.bindings[].name] as $names
+            | if ($names | index("CHANNEX_PRODUCTION_ROUTE")) then error("The production Worker still binds CHANNEX_PRODUCTION_ROUTE: stage the Channex account cutover first.")
+              elif (["CHANNEX_API_KEY", "CHANNEX_WEBHOOK_SECRET"] - $names | length) > 0 then error("The production Worker has no CHANNEX_API_KEY or CHANNEX_WEBHOOK_SECRET.")
+              else true end' > /dev/null
+      - name: Carry the live production version's assets
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: node scripts/carry-live-assets.mjs https://blawby.com/ https://blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo.blawby.com/
+      # A page the new version renders can ask a location still on the live version for its chunks. The live code is deployed first with
+      # both builds' files, unless this release changes what that code is bound to (scripts/deploy-live-worker.mjs warns then). It runs the
+      # code already live, so it precedes the migrations.
+      - name: Deploy the live production code with this build's assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy-live-worker.mjs blawby https://blawby.com
       - name: Apply production migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -508,11 +549,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn lint:live-schema --production
-      - name: Carry the live production version's assets
-        env:
-          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
-          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
-        run: node scripts/carry-live-assets.mjs https://blawby.com/ https://blawby.com/dashboard/saltleaf-stays-demo https://saltleaf-stays-demo.blawby.com/
       - name: Deploy production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

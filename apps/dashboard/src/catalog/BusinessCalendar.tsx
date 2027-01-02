@@ -1,5 +1,5 @@
 import { ReadFailure } from '../ReadFailure'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Text } from '../Typography'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
@@ -17,6 +17,7 @@ import { ActionButton, EmptyPanel, RoundButton, Steps, toolbarActions } from './
 import { allHomesVisual } from '../../../../shared/all-homes-layout'
 import { RowButton } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
+import { SurfaceBack } from '../SaveBar'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
@@ -79,6 +80,7 @@ export function BusinessCalendarControls({ doc, control, host, ink, go, saved, s
   selection: DateSelection; route?: string; headless: boolean
 }) {
   const say = useMessage(undefined, host)
+  const paneDismiss = useContext(SurfaceBack)
   const compact = !useBreakpoints().md
   const [text, setText] = useState(control.search?.value ?? '')
   const [picker, setPicker] = useState<'month' | 'view' | 'filters'>()
@@ -169,7 +171,7 @@ export function BusinessCalendarControls({ doc, control, host, ink, go, saved, s
     {header ? <>
       {/* One row at every width: the period keeps its whole label and the header's round buttons sit beside it, as All Homes'. */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: allHomesVisual.headerActions.gap }}>
-        {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
+        {paneDismiss ?? (scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null)}
         <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
           {(scopeTitle || !datePicker) ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
             style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, fontWeight: '600' as const }}>{doc.title}</Text> : null}
@@ -266,7 +268,7 @@ function SelectionFooter({ picking, selection, ink, button, write }: {
   return <View testID="calendar-selection" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
     <View style={{ flexShrink: 1, minWidth: 0 }}>
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, fontWeight: '500' as const }}>{title}</Text>
-      <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{range ? labels.selected_days.replace('{value_1}', count) : labels.start_hint}</Text>
+      {range ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{labels.selected_days.replace('{value_1}', count)}</Text> : null}
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {button(labels.cancel, () => selection.stop())}

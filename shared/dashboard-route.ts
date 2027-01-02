@@ -14,7 +14,6 @@ import {
 } from './inbox-screen'
 
 /** How often an open Today reads itself again. */
-export const TODAY_REFRESH_INTERVAL_SECONDS = 60
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
 export interface DashboardRoute {
@@ -113,6 +112,8 @@ export interface LevelFlags {
   beside?: true
   /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
   pane?: DashboardPaneKind
+  /** A guided setup: its header row holds Save & exit alone, from its first frame. */
+  guided?: true
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
   tabs?: false
   /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
@@ -143,6 +144,8 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 const CONVERSATION_ROOTS = [['messages', undefined], ['messages/past', 'past'], ['messages/blocked', 'blocked']] as const
 /** The level a business's conversation is, under whichever mailbox it was opened from. */
 export const CONVERSATION_LEVEL_ID = 'organization-messages-thread'
+/** The most panes one address draws side by side: a list, its record and what the record opens. */
+export const DASHBOARD_PANES_LIMIT = 3
 export const ACCOUNT_CONVERSATION_LEVEL_ID = 'account-message'
 
 
@@ -187,6 +190,8 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   'calendar/settings/stay/:field/:rule': { id: 'calendar-discount-rule', index: false },
   'calendar/settings/stay/fees': { id: 'calendar-stay-fees', index: true },
   'calendar/settings/stay/fees/:fee': { id: 'calendar-stay-fee', index: false },
+  'calendar/settings/seasonal-rules': { id: 'seasonal-rules', index: true },
+  'calendar/settings/seasonal-rules/:seasonal_rule_id': { id: 'seasonal-rule', index: false },
   'calendar/settings/availability': { id: 'calendar-availability', index: true },
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },
   'calendar/settings/availability/hours': { id: 'calendar-settings-hours', index: true },
@@ -240,7 +245,7 @@ const SPECIAL = ([
       [`${root}/:conversation_id/quick-replies/manage`, (context, slug) => layout(quickRepliesLink(slug, { ...under(context), manage: true, offset: Number(context.query.offset ?? 0) }).document.endpoint, slug)],
       [`${root}/:conversation_id/quick-replies/manage/:template_id`, (context, slug) => catalog(quickReplyFormReference(slug, context.params.template_id!, { under: under(context) }).endpoint, slug)],
       [`${root}/:conversation_id/scheduled`, (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
-      [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
+      [`${root}/:conversation_id`, (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...mailbox && { mailbox }, ...context.query.intent ? { intent: context.query.intent } : {}, ...context.query.message_id ? { message_id: context.query.message_id } : {} }), slug)],
     ] satisfies Array<[string, Special]>
   }),
   ['messages/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams(context.query as Record<string, string>)).document.endpoint, slug)],
@@ -269,6 +274,8 @@ const SPECIAL = ([
   ['calendar/settings/stay/:field/:rule', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/stay/${encodeURIComponent(context.params.field!)}/${encodeURIComponent(context.params.rule!)}`).document.endpoint, slug)],
   ['calendar/settings/stay/fees', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees').document.endpoint, slug)],
   ['calendar/settings/stay/fees/:fee', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/stay/fees/' + encodeURIComponent(context.params.fee!)).document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules').document.endpoint, slug)],
+  ['calendar/settings/seasonal-rules/:seasonal_rule_id', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/seasonal-rules/' + encodeURIComponent(context.params.seasonal_rule_id!)).document.endpoint, slug)],
   ['calendar/settings/availability', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability').document.endpoint, slug)],
   ['calendar/settings/availability/google-calendar', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/google-calendar').document.endpoint, slug)],
   ['calendar/settings/availability/hours', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/hours').document.endpoint, slug)],
@@ -297,16 +304,17 @@ function stayNightsEndpoint(slug: string, query: Record<string, string | undefin
     ...Object.fromEntries(['product_ids', 'from', 'to', 'ranges', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
 }
 
-/** The calendar's own query while selected nights are open beside it: their `from` and `ranges` are the selection's nights, not where the grid starts. */
-const besideNights = ({ from: _selection, ranges: _ranges, ...query }: Record<string, string | undefined>) => query
+/** The booking window on a selected-nights address belongs to the selection. */
+const besideNights = ({ from: _from, to: _to, ranges: _ranges, ...query }: Record<string, string | undefined>) => query
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
 /** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
 export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
-/** `under` names the level a screen opens beside, or with null none, and `over` names its explicit dismiss address and, for a fixed sheet, its backdrop. */
-interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string | null; over?: string }
+/** `under` names the level a screen opens beside, or with null none. `over` names an explicit dismiss address and, for a fixed sheet or
+ * when `fromParent` is set, supplies the ancestor panes. */
+interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string | null; over?: string; fromParent?: true }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
 // No location is the whole organization; online is a booking scope, never a location id.
@@ -316,8 +324,9 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const id = 'product'
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
-    const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
-    return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
+    const guided = kind === 'stay' && context.query.setup === 'guided'
+    const documentPath = guided ? stayHomeSetupEndpoint(slug) + (context.query.return_to ? `&${new URLSearchParams({ return_to: context.query.return_to })}` : '') : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
+    return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true, ...guided && { guided } } }
   }
   // A location's one address editor, opened from the offering being created or from a listing's Location, and returning there.
   const address = /^(\/location)?\/address\/([^/]+)$/.exec(rest)
@@ -344,9 +353,16 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
+  const opener = screen.openedFrom && openedFrom(slug, context.query.from)
+  const prefix = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const openerScreen = opener?.startsWith(prefix + '/') && match(tables.products, opener.split('?')[0]!.slice(prefix.length))
+  const from = openerScreen && screen.openedFrom?.indexes.includes(openerScreen.entry.id) ? opener : undefined
+  const over = screen.openedFrom?.parent && from
+  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const },
+    ...over && { query: ['from'] } }
   // A field document is drawn at the place the editor is scoped to.
-  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags, ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` } }
+  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null, from?.split('/').slice(3).join('/')), slug), flags,
+    ...screen.under !== undefined && { under: `products/${productId}/${screen.under}` }, ...over && { over, fromParent: true as const } }
 }
 
 /** The address `?from=` names under the business's dashboard, with its query, where it is one of its screens. A sheet stands over one screen: what that screen was itself opened from is left behind. */
@@ -363,15 +379,16 @@ export function openedFrom(slug: string, from: string | undefined): string | und
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
-  const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
+  const { tab, back, dashboardFrame, thirdPane, tabs, guided } = entry.meta ?? {}
   const opener = entry.sheet && slug !== null ? openedFrom(slug, context.query.from) : undefined
-  // Guest forms and task details opened from Today return there while keeping their parent pane.
-  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task')
+  // Guest forms, task details and posts opened from Today return there while keeping their parent pane; beside a new post that pane is the
+  // list of posts, whose Back is the one the reader has.
+  const over = slug !== null && (entry.component === 'booking' && entry.leaf === 'guest' || entry.view === 'tasks' && entry.leaf === 'task' || entry.view === 'content' && (entry.leaf === 'post' || entry.leaf === 'posts'))
     ? workspaceTodayBack(slug, context.query.back) ?? opener : opener
   // Profile & availability opened from a workspace's calendar settings returns there (its document's `back_to`), so Account settings is not beside it.
   const calendarOpened = slug === null && entry.under === 'profile' && context.query.calendar_return !== undefined && context.path.startsWith('/dashboard/account/profile/calendar/')
   const under = calendarOpened ? null : entry.under
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...under !== undefined && { under }, ...over !== undefined && { over } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.aside && { aside: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...guided && { guided }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...entry.query && { query: entry.query }, ...(opener !== undefined || entry.sheet === 'always') && { sheet: true as const }, ...back !== undefined && { back } }, ...under !== undefined && { under }, ...over !== undefined && { over } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -392,10 +409,10 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     // The conversation owns its return to Today. Its reservation uses the same document as Show reservation.
     if (entry.meta?.thirdPane) query.delete('back')
     // Every screen of a reservation returns to the reservation it was opened from: the booking's own page, the Calendar's or the conversation's pane.
-    // Today opens these two itself and is where they return.
     const depth = entry.path.split('/').length - entry.path.split('/').indexOf(':record_id') - 1
     const reservation = context.path.split('/').slice(0, -depth).join('/')
-    const back = (leaf === 'guest' || leaf === 'guest-review') && context.query.back ? context.query.back : screenAddress(reservation, query, entry.query)
+    const fromToday = params.conversation_id ? undefined : workspaceTodayBack(slug!, query.get('back'))
+    const back = fromToday ?? screenAddress(reservation, query, [...entry.query ?? [], 'back'])
     if (entry.component === 'agreement') {
       return { screen: leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, bookingId, leaf as 'prepare' | 'sign', back, leaf === 'prepare' ? context.query.intent : undefined) }
     }
@@ -405,7 +422,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
       : bookingScreenEndpoint(slug!, bookingId, leaf, { ...scope,
         from: leaf === 'change' ? change_from : leaf === 'extension' ? extension_from : undefined,
-        back: leaf === 'detail' ? screenAddress(context.path, query, ['pane']) : back })
+        back: leaf === 'detail' ? screenAddress(context.path, query, ['pane', 'back']) : back })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -453,7 +470,8 @@ function resolveScreen(url: string, open?: string, lists?: RouteContext['lists']
     const { under: parent, ...flags } = found.entry.flags
     const under = typeof parent === 'function' ? parent(here.query) : parent
     const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
-    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2 ? workspaceTodayBack(slug, here.query.back) : undefined
+    const over = id === CONVERSATION_LEVEL_ID && segments.length === 2
+      ? workspaceTodayBack(slug, here.query.back) ?? workspaceTaskBack(slug, here.query.back) : undefined
     return route && { route, flags: { ...flags, id }, ...under !== undefined && { under }, ...over !== undefined && { over } }
   }
   return table(found.entry.screen, context, slug, found.params)
@@ -512,13 +530,17 @@ function dashboardLevels(url: string, lists?: RouteContext['lists']): DashboardL
       if (length === segments.length) return []
       continue
     }
-    const { route, flags, under, over } = resolved
+    const { route, flags, under, fromParent } = resolved
+    const todayBack = route.org && length > 2 && length === segments.length && segments[2] !== 'messages'
+      ? workspaceTodayBack(route.org, target.searchParams.get('back')) : undefined
+    const over = todayBack ?? resolved.over
     // A screen whose path ends in optional params is one level at every length of it.
     if (levels[0]?.id === flags.id) continue
     const beside = length === segments.length && (flags.thirdPane || flags.id === 'organization-upgrade') && target.searchParams.get('pane') === 'beside'
     levels.unshift({ ...route, ...flags, path, ...beside && { index: true, beside: true as const, query: [...flags.query ?? [], 'pane'] }, ...over !== undefined && { over } })
-    if (flags.sheet && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
+    if ((flags.sheet || fromParent) && over !== undefined) { levels.unshift(...dashboardLevels(over, lists)); break }
     for (const key of flags.query ?? []) target.searchParams.delete(key)
+    if (todayBack && resolved.over !== todayBack) target.searchParams.delete('back')
     // The levels between a screen and the one it names as its parent are not its panes.
     if (under === null) break
     if (under !== undefined) length = Math.min(length, 2 + under.split('/').length + 1)
@@ -584,10 +606,10 @@ export function besideTarget(level: DashboardLevel, to: string, wide: boolean, f
   return fromList ? undefined : to
 }
 
-/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */
+/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. The Unread list opens none: opening a conversation reads it, which takes it off the list. */
 export function dashboardAutoOpens(level: DashboardLevel, url: string) {
   const query = new URL(url, 'https://dashboard.local').searchParams
-  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search') || query.has('unread')))
 }
 
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
@@ -596,16 +618,13 @@ export function resolveDashboardRoute(url: string): DashboardLevel | undefined {
 }
 
 /**
- * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method, a site
- * preference under Preferences. `url` is a business's dashboard path with its query; the answer keeps the query.
+ * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method. `url` is a
+ * business's dashboard path with its query; the answer keeps the query.
  */
 export function dashboardRedirect(url: string): string | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, , scope, ...rest] = target.pathname.replace(/\/+$/, '').split('/')
-  const panel = rest.join('/')
-  if (panel === 'payments' && target.searchParams.get('stripe_connect') === 'returned') return `/dashboard/${scope}/payments/payout-method${target.search}`
-  const preference = /^website\/(status|domains|localization|currency)(\/.*)?$/.exec(panel)
-  return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
+  return rest.join('/') === 'payments' && target.searchParams.get('stripe_connect') === 'returned' ? `/dashboard/${scope}/payments/payout-method${target.search}` : undefined
 }
 
 /** A dashboard path of one workspace: `/dashboard/` and segments, none empty, `.` or `..` (written plainly or as `%2e`), and an optional query. */
@@ -616,6 +635,14 @@ export const isDashboardPath = (path: string) => /^\/dashboard\/[^?#]+(?:\?[^#]*
 export function workspaceTodayBack(slug: string, path: string | null | undefined) {
   const today = `/dashboard/${encodeURIComponent(slug)}`
   return path && (path === today || path.startsWith(`${today}?`)) && isDashboardPath(path) ? path : undefined
+}
+
+/** A conversation opened from a task returns to that workspace's detail, including the list filters it carries. */
+function workspaceTaskBack(slug: string, path: string | undefined) {
+  if (!path || !isDashboardPath(path)) return
+  const root = `/dashboard/${encodeURIComponent(slug)}`
+  const { pathname } = new URL(path, 'https://dashboard.local')
+  if (pathname.startsWith(root + '/') && match(organization, pathname.slice(root.length))?.entry.screen?.id === 'organization-task') return path
 }
 
 /** A screen's Back to `path`, which must be in the workspace `slug`'s own dashboard: a document never sends its reader to another workspace. */

@@ -1,3 +1,4 @@
+import type { BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { ChannelStayTerms } from '~/server/domain/stays'
 import type { PaymentFinancialEvent } from '~/server/domain/payments/notifications'
@@ -17,7 +18,9 @@ export type DomainEvent =
   | { type: 'business.created'; organization_id: string; visitor: Record<string, string> | null }
   | { type: 'booking.status_changed'; organization_id: string; conversation_id: string; message_id: string; delivery_id: string }
   | { type: 'booking.change'; organization_id: string; conversation_id: string; entry_id: string; proposal_id: string }
-  | { type: 'business.wake'; organization_id: string; kind: 'outbox' | 'reviews' | 'retention' | 'checkout' | 'ad_spend' | 'channex_ari' | 'busy_calendars'; due_at: number }
+  /** A booking given to another member at `version`; `from_name` is who held it, read before a departure removed them. */
+  | { type: 'booking.handover'; organization_id: string; booking_id: string; version: number; from_member_id: string | null; from_name: string | null; to_member_id: string }
+  | { type: 'business.wake'; organization_id: string; kind: Exclude<BusinessWakeKind, 'calendar'>; due_at: number }
   | { type: 'domain.check_requested'; organization_id: string; domains: Array<{ id: string; cloudflare_hostname_id: string | null }>; actor?: { id: string; type: 'owner' | 'admin' } }
   | { type: 'deployment.adopt_pending_work' }
   | { type: 'site.cache_changed'; organization_id: string; invalidation_id: string | null }
@@ -34,7 +37,6 @@ export type DomainEvent =
       booking_id: string
       product_id: string
       location_id: string
-      conversation_id: string
       version: number
       nights_changed: boolean
       review_due_at?: number | null
@@ -61,6 +63,8 @@ export type DomainEvent =
   /** A paid order was shipped or collected: the buyer is told. */
   | { type: 'order.fulfilled'; organization_id: string; order_id: string }
   | { type: 'order.cancelled'; organization_id: string; order_id: string }
+  /** An automatic message failed while it was planned, so no send will report it. */
+  | { type: 'message.not_delivered'; organization_id: string; scheduled_message_id: string }
 
 type EventDeliveryOptions = { delaySeconds: number }
 /** A request's env carries its `waitUntil`; a queue consumer or cron run has none and awaits each send. */
@@ -119,8 +123,8 @@ export function changedTaskIds(batch: readonly D1Result[]): string[] {
     isRecord(row) && typeof row.changed_task_id === 'string' ? [row.changed_task_id] : [])))]
 }
 
-export async function publishChangedJobs(env: EventsEnv, organizationId: string, taskIds: string[]): Promise<void> {
-  if (taskIds.length) await publishEvent(env, { type: 'jobs.changed', organization_id: organizationId, task_ids: taskIds })
+export async function publishChangedJobs(env: EventsEnv, organizationId: string, taskIds: string[], actorUserId?: string): Promise<void> {
+  if (taskIds.length) await publishEvent(env, { type: 'jobs.changed', organization_id: organizationId, task_ids: taskIds, ...actorUserId && { actor_user_id: actorUserId } })
 }
 
 /** React to one event. A throw is the delivery's failure: Cloudflare retries it. */
@@ -128,6 +132,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'booking.change') {
     const { deliverBookingChange } = await import('~/server/domain/guest-threads/booking-changes')
     await deliverBookingChange(env, event)
+    return
+  }
+  if (event.type === 'booking.handover') {
+    const { deliverBookingHandover } = await import('~/server/domain/guest-threads/booking-changes')
+    await deliverBookingHandover(env, event)
     return
   }
   if (event.type === 'booking.created') {
@@ -142,8 +151,13 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   }
   if (event.type === 'calendar.changed' || event.type === 'calendar.cleanup') {
     const calendar = await import('~/server/utils/google-calendar')
-    if (event.type === 'calendar.changed') await calendar.drainCalendarChange(env, event.organization_id, event.booking_id)
-    else await calendar.drainCalendarCleanup(env, event.organization_id)
+    if (event.type === 'calendar.changed') {
+      if (event.booking_id !== null) {
+        const { enqueueReservationWebhooks } = await import('~/server/domain/reservation-webhooks')
+        await enqueueReservationWebhooks(env, event.organization_id)
+      }
+      await calendar.drainCalendarChange(env, event.organization_id, event.booking_id)
+    } else await calendar.drainCalendarCleanup(env, event.organization_id)
     return
   }
   if (event.type === 'business.wake') {
@@ -209,6 +223,11 @@ export async function consumeEvent(env: CloudflareEnv, event: DomainEvent): Prom
   if (event.type === 'order.fulfilled') {
     const { notifyOrderFulfilled } = await import('~/server/utils/notifications')
     await notifyOrderFulfilled(env, env.DB, event.organization_id, event.order_id)
+    return
+  }
+  if (event.type === 'message.not_delivered') {
+    const { notifyMessageNotDelivered } = await import('~/server/utils/notifications')
+    await notifyMessageNotDelivered(env, env.DB, event.organization_id, { scheduledMessageId: event.scheduled_message_id })
     return
   }
   if (event.type === 'order.cancelled') {

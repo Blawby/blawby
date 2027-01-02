@@ -166,9 +166,26 @@ test('the email link offers mailbox verification and only the invited account ca
   expect(members.status(), await members.text()).toBe(200)
   const member = (await members.json() as CatalogScreenDocument).rows.find(row => row.summary === invitee.email)
   expect(member?.lines).toEqual(['Kitchen, Host, and General Staff'])
+  expect(member?.to).toBe(`/dashboard/${restaurant.slug}/team/${member!.id}`)
   const detail = await request.get(teamScreenEndpoint(restaurant.slug, 'member', { member_id: member!.id }))
   expect(detail.status(), await detail.text()).toBe(200)
   expect((await detail.json() as CatalogScreenDocument).rows.find(row => row.id === 'role')?.summary).toBe('Kitchen, Host, and General Staff')
+  const staffIndex = await page.request.get(teamScreenEndpoint(restaurant.slug, 'index'))
+  expect(staffIndex.status()).toBe(200)
+  const staffRows = (await staffIndex.json() as CatalogScreenDocument).rows.filter(row => row.group === 'members')
+  const coworker = staffRows.find(row => row.id !== member!.id)!
+  expect(coworker.to).toBeUndefined()
+  expect(coworker.document).toBeUndefined()
+  expect(staffRows.find(row => row.id === member!.id)?.to).toBe(member!.to)
+  const refusedDetail = await page.request.get(teamScreenEndpoint(restaurant.slug, 'member', { member_id: coworker.id }))
+  expect(refusedDetail.status()).toBe(403)
+  await page.goto(`/dashboard/${restaurant.slug}/team`)
+  const coworkerRow = page.getByTestId(`catalog-${coworker.id}`)
+  await expect(coworkerRow).toBeVisible()
+  await expect(coworkerRow).not.toHaveAttribute('href')
+  await page.screenshot({ path: testInfo.outputPath('legal-walk-team-staff.png') })
+  await page.getByTestId(`catalog-${member!.id}`).click()
+  await expect(page).toHaveURL(member!.to!)
   const catalog = await page.request.get('/api/dashboard/catalog', { params: { org: restaurant.slug, location_id: restaurant.locations.brooklyn!.id } })
   expect(catalog.status(), await catalog.text()).toBe(200)
   expect(await catalog.json()).toMatchObject({
@@ -256,10 +273,26 @@ test('a cleaner sees assigned homes in Calendar and can reply to their guests', 
   // A home's name opens nothing for a cleaner, so it is not a control.
   await expect(rows.getByRole('link', { name: 'Cabin 01', exact: true }).or(rows.getByRole('button', { name: 'Cabin 01', exact: true }))).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('calendar-cleaner.png') })
+  const outboxReads: string[] = []
+  page.on('request', outgoing => {
+    if (new URL(outgoing.url()).pathname === '/api/dashboard/scheduled-guest-messages') outboxReads.push(outgoing.url())
+  })
   await rows.getByTestId(`stay-${arriving[0]!.booking_id}`).click()
   const threadPath = arriving[0]!.to!
   await expect(page).toHaveURL(threadPath)
   const threadId = threadPath.split('/').at(-1)!
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(page.getByTestId('conversation-header')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sent and upcoming', exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath(`legal-walk-cleaner-thread-${width}.png`) })
+  }
+  expect(outboxReads).toEqual([])
+  const outboxPath = new URLSearchParams({ path: `/dashboard/${workspace.slug}/messages/scheduled?${new URLSearchParams({ conversation_id: decodeURIComponent(threadId) })}` })
+  const refusedOutbox = await page.request.get(`/api/dashboard/scheduled-guest-messages?${outboxPath}`)
+  expect(refusedOutbox.status()).toBe(403)
+  const ownerOutbox = await request.get(`/api/dashboard/scheduled-guest-messages?${outboxPath}`)
+  expect(ownerOutbox.status()).toBe(200)
   const messages = await page.request.get(`/api/messages/${threadId}`)
   expect(messages.status(), await messages.text()).toBe(200)
   const transcript = await messages.json()

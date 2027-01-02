@@ -47,7 +47,7 @@ export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, acco
     : { accessibilityRole: 'tab' as const, accessibilityState: { selected }, onPress: () => go(section.to),
         ...(iosTabBar ? { accessibilityShowsLargeContentViewer: true, accessibilityLargeContentTitle: section.label } : {}) }
   // Keep persistent iOS tabs compact, with the full label available in the Large Content Viewer.
-  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label"
+  const label = (section: Section, selected: boolean, top: string) => <Text testID="dashboard-nav-label" numberOfLines={1} adjustsFontSizeToFit
     {...(iosTabBar ? { dynamicTypeRamp: 'caption2' as const, maxFontSizeMultiplier: 1.2 } : {})}
     style={{ color: pick(selected ? ink.accent : ink.secondary, top), textAlign: iosTabBar ? 'center' : undefined,
       fontFamily: nav.font_family, fontWeight: String(selected ? nav.selected_font_weight : nav.font_weight) as TextStyle['fontWeight'], fontSize: pick(nav.font_size, 14), lineHeight: pick(undefined, 20) }}>{section.label}</Text>
@@ -92,7 +92,7 @@ export function ShellNav({ workspace, tabs, active, unread, todayWork, ink, acco
     <View style={{ flexGrow: pick(menu ? 1 : 0, 1, true), flexShrink: 1, flexBasis: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: pick('center', 'flex-end'), gap: 12 }}>
       {account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))} style={{ display: shown(false, true) }}>
         <Avatar name={account.name} image={account.image} ink={ink} /></Pressable> : null}
-      {/* The Menu is a page, as the bottom bar's Menu is: its link shows it beside nothing, read ahead like every tab. */}
+      {/* The sidebar Menu opens as a standalone page, just like the bottom tab. */}
       {menu ? <Pressable testID="dashboard-nav-menu" {...linkProps(menu, active === 'menu')} accessibilityLabel={menu.label} onHoverIn={() => intent(menu.to)} onPressIn={() => intent(menu.to)}
         style={{ ...cell, alignSelf: pick('stretch', 'center'), flexDirection: 'column', gap: pick(nav.gap, 0), width: pick(undefined, 40), height: pick(undefined, 40), borderRadius: pick(0, 20),
           backgroundColor: pick('transparent', active === 'menu' ? alpha(ink.accent, 0.1) : ink.card) }}>

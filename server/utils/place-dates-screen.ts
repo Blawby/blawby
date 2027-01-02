@@ -63,7 +63,7 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   const closures = place?.kind === 'location' ? locationClosures(rows, place.id, { from, to }) : null
   // A location says why its selected days are closed, from the hours the batch read with it; an offering, which of its days have nothing to open or block. Runs of one reason read as one range.
   const reason = (closure: LocationDayClosure) => closure.reason === 'inactive' ? t('inactive_location')
-    : closure.reason === 'regular_hours' ? platformText(locale, 'cms_metadata.stay.outside_opening_hours') : closure.note || t('closed')
+    : closure.reason === 'regular_hours' ? platformText(locale, 'cms_metadata.stay.outside_opening_hours') : closure.note || platformText(locale, 'cms_semantics.business_closed')
   const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? day.held!.text : t('no_sessions_scheduled')
   const reasons = closures ? closures.days.map(day => ({ date: day.date, text: reason(day.closure) }))
     : (offeringDays ?? []).filter(day => day.held).map(day => ({ date: day.date, text: held(day) }))

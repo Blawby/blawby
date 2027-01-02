@@ -5,7 +5,7 @@ import { requestInsertQueries } from '../../server/domain/requests.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
 import { setConversationSeat } from '../../server/domain/guest-threads/repository.ts'
 import { sendEmail } from '../../server/utils/email-delivery.ts'
-import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
+import { applyResendEmailEvent, compareDeliveryStatus, createDeliveryReceipt, deliverGuestThreadEmail, deliverReceiptEmail, getDeliveryById, isDeliverySent } from '../../server/domain/guest-threads/deliveries.ts'
 import { renderNotificationEmail } from '../../server/emails/render.ts'
 import { domainUpdateMessage } from '../../server/notifications/events.ts'
 import { buildDashboardUrl } from '../../server/utils/dashboard-links.ts'
@@ -383,10 +383,11 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     const rootEmail = { to: guestEmail, fromName: 'Original brand', ...await renderNotificationEmail(message, { platformDomain: 'proof.example' }) }
     const foreignEntry = await appendMessage(db, { conversationId: 'other-conversation', authorKind: 'guest', authorUserId: null, channel: 'web', body: 'Other business question' })
     const foreignReceipt = await createDeliveryReceipt(db, { subject: { messageId: foreignEntry.id }, channel: 'email', provider: 'resend', purpose: 'guest_acknowledgement', idempotencyKey: 'email:foreign-root' })
+    const webhookEnv = { ...await runtime.getBindings<CloudflareEnv>(), ...PROVIDER_ENV, GUEST_INBOX_HUBS: hubs }
     // Resend's send answer carries no RFC Message-ID; its webhook records it, and later email answers what is recorded.
     const delivered = async (row: Awaited<ReturnType<typeof deliverReceiptEmail>>) => {
       const messageId = resend.emails.get(row.provider_message_id!)!.message_id
-      await applyResendEmailEvent(db, { GUEST_INBOX_HUBS: hubs }, emailEvent('email.sent', row.provider_message_id!, { message_id: messageId }))
+      await applyResendEmailEvent(db, webhookEnv, emailEvent('email.sent', row.provider_message_id!, { message_id: messageId }))
       const recorded = (await getDeliveryById(db, row.id))!
       assert.equal(recorded.email_message_id, messageId)
       return recorded
@@ -509,7 +510,7 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
     assert.doesNotMatch(JSON.stringify(hashReplyPayload.headers), /content-sha256|(?:b7){32}/u, 'no dedupe hash becomes an RFC reply reference')
 
     const bounce = 'Resend bounced (Permanent): mailbox unavailable'
-    assert.equal(await applyResendEmailEvent(db, { GUEST_INBOX_HUBS: hubs }, emailEvent('email.bounced', subjectlessReply.provider_message_id!, {
+    assert.equal(await applyResendEmailEvent(db, webhookEnv, emailEvent('email.bounced', subjectlessReply.provider_message_id!, {
       message_id: subjectlessReply.email_message_id, bounce: { type: 'Permanent', subType: 'General', message: 'mailbox unavailable' },
     })), 'advanced')
     const bounced = (await getDeliveryById(db, subjectlessReply.id))!
@@ -543,6 +544,18 @@ test('conversation email uses provider-assigned ancestry and freezes each delive
       assert.equal(retried.email_json, attempt.email_json, 'the retry sends the recorded request')
     }
     assert.equal(resend.emails.size, emailsBefore + 1, 'only the refused email is created by its retry')
+
+    const explicit = await deliverGuestThreadEmail(db, { delivery: bounced, env: { ...PROVIDER_ENV,
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-reply-proof' }, to: guestEmail, fromName: replyEmail.fromName,
+      email: replyEmail, conversationId: 'other-conversation', resend: true })
+    assert.equal(explicit.status, 'sent')
+    assert.equal(explicit.message_id, bounced.message_id)
+    assert.notEqual(explicit.provider_message_id, bounced.provider_message_id)
+    assert.equal(resend.emails.size, emailsBefore + 2)
+    assert.equal(await applyResendEmailEvent(db, webhookEnv, emailEvent('email.delivered', bounced.provider_message_id!, {
+      message_id: bounced.email_message_id,
+    })), 'unchanged')
+    assert.deepEqual([(await getDeliveryById(db, bounced.id))?.status, (await getDeliveryById(db, explicit.id))?.status], ['failed', 'sent'])
   } finally { await runtime.dispose() }
 })
 
@@ -572,7 +585,7 @@ test('message alerts thread per recipient and replying to one answers the guest 
         participantLabel: 'Jamie Rivera', guestEmail: 'guest@provider-proof.com', inboundChannel: 'email' })
       // Resend's delivered webhook records the alert's Message-ID, which the next alert answers.
       const sent = [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com').at(-1)!
-      assert.equal(await applyResendEmailEvent(db, { GUEST_INBOX_HUBS: hubs }, emailEvent('email.delivered', sent.id as string, { message_id: sent.message_id })), 'advanced')
+      assert.equal(await applyResendEmailEvent(db, env, emailEvent('email.delivered', sent.id as string, { message_id: sent.message_id })), 'advanced')
     }
     const alerts = [...resend.emails.values()].filter(email => (email.to as string[])[0] === 'owner@provider-proof.com')
     assert.equal(alerts.length, 3)
@@ -641,7 +654,7 @@ test('Resend delivery events move a guest-thread delivery forward only and publi
     await db.batch(opening.map(write => db.prepare(write.query).bind(...write.params)))
     await appendMessage(db, { id: 'entry-proof', conversationId: 'thread-proof', authorKind: 'member', authorUserId: null, channel: 'email', body: 'Proof reply' })
     await db.prepare("INSERT INTO guest_thread_deliveries (id, message_id, channel, provider, purpose, status, provider_message_id) VALUES ('delivery-proof', 'entry-proof', 'email', 'resend', 'member_reply', 'sent', 'email-proof')").run()
-    const env = { GUEST_INBOX_HUBS: hubs }
+    const env = { ...await runtime.getBindings<CloudflareEnv>(), GUEST_INBOX_HUBS: hubs }
     const status = async () => (await getDeliveryById(db, 'delivery-proof'))!.status
     const published = async () => (await (await hubs.get(hubs.idFromName('org-proof')).fetch('https://guest-inbox.internal/observed')).json()) as { type: string; conversation_id: string }[]
 

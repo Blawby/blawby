@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { postHeading } from '~/shared/posts'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -23,10 +24,11 @@ import { contentScreenEndpoint, type ContentLeaf } from '~/shared/catalog-routes
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath, type CareerJob } from '~/shared/career-jobs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { isDemoOrganization } from '~/shared/demo'
 import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import { unnamedReviewerKey } from '~/utils/vertical-copy'
-import { formatTimestamp } from '~/utils/timezone'
+import { formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 import type { QaRow } from '~/server/utils/organization-qa'
 import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
 
@@ -188,7 +190,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const publishable = review.status !== 'private'
     return { title: t('review_from_value_1', { value_1: review.author_name?.trim() || unnamed }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
       lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
-      fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
+      fields: publishable ? [{ key: 'status', label: t('status'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
         choices: [...(review.source !== 'airbnb' || showAirbnb ? [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }] : []),
           { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
       ...(publishable ? { save_label: t('save'), commit: { kind: 'submit_request' as const, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews/${encodeURIComponent(review.id)}`, method: 'PATCH' as const, return_to: `${base}${tail}` } } : {}),
@@ -216,7 +218,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const org = `?${new URLSearchParams({ org: slug })}`
     const api = '/api/dashboard/career-jobs'
     const link = (to: string, target: ContentLeaf, extra: Record<string, string> = {}) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, target, extra) } })
-    const statusLabel = (status: string) => t(status === 'published' ? 'published' : status === 'closed' ? 'closed' : 'draft')
+    const statusLabel = (status: string) => status === 'closed' ? platformText(locale, 'cms_semantics.job_closed') : t(status === 'published' ? 'published' : 'draft')
     const employment = Object.fromEntries(CAREER_EMPLOYMENT_TYPES.map(type => [type, t(type)]))
     const workplace = Object.fromEntries(CAREER_WORKPLACE_TYPES.map(type => [type, t(type)]))
 
@@ -235,7 +237,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const status = (next: 'published' | 'closed'): CatalogRow => ({ id: next, label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'),
       action: { kind: 'request', label: t(next === 'closed' ? 'close_listing' : job!.status === 'closed' ? 'reopen_listing' : 'publish_listing'), return_to: base,
         requests: [{ path: `${api}/${encodeURIComponent(job!.id)}/status${org}`, method: 'PATCH', body: { updated_at: job!.updated_at, status: next } }] } })
-    return { title: job?.title ?? t('add_a_job'), lead: t('create_a_clear_role_listing_applicants_will_contact_your_team_through_the_existing_inbox'), presentation: dashboardPresentation, back_to: base,
+    return { title: job?.title ?? t('add_a_job'), presentation: dashboardPresentation, back_to: base,
       fields: [
         { key: 'job.title', label: t('job_title'), kind: 'text', value: job?.title ?? '', trim: true, max_length: 150 },
         { key: 'job.slug', label: t('url_slug'), hint: t('your_public_listing_will_be_at_value_1', { value_1: careerJobPath(job?.slug || 'job-title') }), kind: 'text', value: job?.slug ?? '', trim: true, max_length: CAREER_JOB_SLUG_MAX_LENGTH },
@@ -325,7 +327,7 @@ function categoriesPane(event: H3Event, slug: string, leaf: ContentLeaf, query: 
 /** The social posts, a page at a time and filtered by status, with the channels each is live on. */
 function postsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locationId = typeof query.location_id === 'string' && query.location_id.trim() ? query.location_id.trim() : null
-  const status = query.status === 'draft' || query.status === 'published' ? query.status : null
+  const status = query.status === 'draft' || query.status === 'published' || query.status === 'scheduled' ? query.status : null
   const cursor = typeof query.cursor === 'string' && query.cursor ? query.cursor : undefined
   // A page's cursor belongs to the business's posts with this filter.
   const resource = { resource: `posts:${slug}:${status ?? ''}:${locationId ?? ''}` }
@@ -342,21 +344,21 @@ function postsPane(event: H3Event, slug: string, query: Record<string, unknown>)
     const tail = (extra: Record<string, string> = {}) => { const search = new URLSearchParams(params(extra)); return search.size ? `?${search}` : '' }
     const screen = (extra: Record<string, string> = {}) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'posts', params(extra)) })
     const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { dateStyle: 'medium' })
-    const channelName = (channel: string) => t(channel === 'facebook' ? 'facebook' : 'instagram')
-    const filters = [['', t('all')], ['published', t('live')], ['draft', t('drafts')]].map(([value, label]) => ({ value: value || 'all', label: label!, to: `${base}${tail(value ? { status: value } : {})}`, document: screen(value ? { status: value } : {}) }))
+    const channelName = (channel: string) => channel === 'discord' ? 'Discord' : t(channel === 'facebook' ? 'facebook' : 'instagram')
+    const filters = [['', t('all')], ['published', t('live')], ['draft', t('drafts')], ['scheduled', t('scheduled')]].map(([value, label]) => ({ value: value || 'all', label: label!, to: `${base}${tail(value ? { status: value } : {})}`, document: screen(value ? { status: value } : {}) }))
     const empty = !page.posts.length
     const unconnected = empty ? presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
       connections.read(rows.slice(list.queries.length), organization.id)).channels.filter(channel => (channel.channel === 'facebook' || channel.channel === 'instagram') && !channel.connected) : []
     return { title: t('posts'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, ...unconnected.length ? [{ id: 'connect', label: t('connect_your_social_accounts_to_publish_posts_from_here') }] : []],
       filters, filter_label: t('post_status'), active_filter: status ?? 'all', empty_group: 'main',
-      empty_title: status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
+      empty_title: status === 'scheduled' ? t('no_scheduled_publications') : status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
       header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${tail()}` }],
       rows: [
         ...page.posts.map((post): CatalogRow => {
           const cover = post.media.find(entry => entry.slot === 'cover')?.thumbnail_url ?? null
           const live = post.publications.filter(item => item.state === 'published').map(item => channelName(item.channel))
-          return { id: post.id, group: 'main', label: post.title?.trim() || t('no_headline'), ...(cover ? { image: cover } : {}),
-            summary: post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
+          return { id: post.id, group: 'main', label: postHeading(post) ?? t('no_headline'), ...(cover ? { image: cover } : {}),
+            summary: post.publication_schedule?.status === 'scheduled' ? `${t('scheduled')} · ${formatTimestampWithZone(post.publication_schedule.published_at, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : post.status === 'published' ? [post.published_at ? t('live_since_value_1', { value_1: date(post.published_at) }) : t('live'), t(post.visibility === 'unlisted' ? 'unlisted' : 'listed')].join(' · ') : t('draft_edited_value_1', { value_1: date(post.updated_at) }),
             lines: [post.author_name ? t('by_value_1', { value_1: post.author_name }) : '', live.length ? t('published_on_value_1', { value_1: live.join(', ') }) : ''].filter(Boolean),
             to: `${base}/${encodeURIComponent(post.id)}${tail()}` }
         }),
@@ -378,11 +380,13 @@ function newsletterPane(event: H3Event, slug: string): MemberPane<CatalogScreenD
     const verified = newsletter.domain?.status === 'verified' && !newsletter.settings?.topic_id
     const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
     return { title: t('newsletter'), presentation: dashboardPresentation, groups: [{ id: 'main', label: '' }],
+      ...!newsletter.can_configure && { lead: t(isDemoOrganization(organization)
+        ? 'newsletter_sending_is_not_available_on_demo_businesses'
+        : 'ask_the_business_owner_to_configure_the_newsletter_sending_domain') },
       fields: newsletter.can_configure ? [{ key: 'from_email', label: t('sender_email'), hint: t('verify_your_business_s_own_sending_domain_before_collecting_contacts_or_sending'), placeholder: t('news_yourbusiness_com'),
         kind: 'text', value: newsletter.settings?.from_email ?? '', trim: true }] : [],
       ...(newsletter.can_configure ? { save_label: t('save_sending_domain'), commit: { kind: 'submit_request' as const, path, method: 'POST' as const, base: { action: 'configure', revision: newsletter.settings?.revision ?? null } } } : {}),
       rows: [
-        ...(newsletter.can_configure ? [] : [group({ id: 'owner', label: t('ask_the_business_owner_to_configure_the_newsletter_sending_domain') })]),
         ...(newsletter.domain ? [
           group({ id: 'domain', label: `${newsletter.domain.name} · ${newsletter.domain.status}` }),
           ...newsletter.domain.records.map((record): CatalogRow => group({ id: `${record.type}:${record.name}:${record.value}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, value: record.status,

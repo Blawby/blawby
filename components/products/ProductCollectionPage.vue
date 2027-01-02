@@ -48,7 +48,7 @@
           <p v-if="collectionLabel" class="tenant-kicker mb-4">{{ collectionLabel }}</p>
           <h1 class="tenant-display-md text-default">{{ title }}</h1>
         </div>
-        <div v-if="locationChoices.length > 1 && !locationId && !isStays" class="mt-8 flex flex-wrap gap-3">
+        <div v-if="locationChoices.length > 1 && !locationId && hasPublicLocationPages(vertical)" class="mt-8 flex flex-wrap gap-3">
           <NuxtLink
             v-for="location in locationChoices"
             :key="location.id"
@@ -241,7 +241,7 @@
                   </span>
                   <span v-if="product.booking?.default_capacity" class="flex items-center gap-1">
                     <TenantIcon name="user-group" class="size-3.5" />
-                    {{ product.booking.default_capacity }} {{ verticalCopy.guestsMaxLabel }}
+                    {{ verticalCopy.guestsMaxLabel(product.booking.default_capacity) }}
                   </span>
                 </div>
 
@@ -314,7 +314,7 @@ const subNavTab = computed(() => {
 const collectionLabel = computed(() => {
   if (isMenu.value) return t('site.footer.menu')
   if (isStays.value) return t('site.footer.stays')
-  return isExperiences.value ? t('site.footer.experiences') : t('site.footer.products')
+  return isExperiences.value ? t('site.footer.experiences') : verticalCopy.value.productCollectionLabel
 })
 const emptyCollectionMessage = computed(() => (isExperiences.value
   ? t('site.experiences.empty')
@@ -497,7 +497,7 @@ function dietaryTags(product: CollectionProduct): string[] {
 function compareAtPrice(product: CollectionProduct, collectionLocationId: string | null = null): string | null {
   const price = priceFor(product, collectionLocationId)
   if (!price || price.compare_at_unit_amount === null) return null
-  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount })
+  return formatProductMoney({ currency: price.currency, unit_amount: price.compare_at_unit_amount }, locale.value)
 }
 
 function offerFor(product: CollectionProduct, collectionLocationId: string | null = null) {

@@ -20,10 +20,6 @@ import type { Product } from '../../server/types/products'
 // this owner's menu section takes. A collection slug is unique within its
 // organization, so the new site gets the same slug for its own section rather
 // than failing to save it.
-// Ember & Slice holds the organization-wide collection the new site's section shares a slug with.
-const otherTenantId = () => seededTenant('restaurant').organizationId
-let otherTenant: { owner: APIRequestContext; collectionId: string } | null = null
-
 // A stopped run can leave a pending site on the shared wizard account.
 async function startWebsiteSetup(request: APIRequestContext, baseURL: string) {
   await loginAs(request, baseURL, 'user-e2e-onboarding-wizard')
@@ -33,15 +29,6 @@ async function startWebsiteSetup(request: APIRequestContext, baseURL: string) {
 
 /** What the owner reads when their draft was saved elsewhere while the form was open. */
 const DRAFT_CHANGED = 'This form changed while you were filling it in. Check your answers below, then send it again.'
-
-test.afterEach(async () => {
-  if (!otherTenant) return
-  const { owner, collectionId } = otherTenant
-  otherTenant = null
-  const removed = await owner.delete(`/api/editor/organizations/${otherTenantId()}/collections/${collectionId}`)
-  expect(removed.status(), await removed.text()).toBe(200)
-  await owner.dispose()
-})
 
 // These set up websites on one account, whose single draft each of them replaces, so they take turns.
 test.describe.configure({ mode: 'default' })
@@ -65,13 +52,16 @@ async function captureStep(page: Page, path: string) {
 
 test('a new owner builds a draft and creates a site through the routed flow', async ({ page, request, baseURL, browser, playwright }, info) => {
   test.setTimeout(60_000)
+  const restaurant = seededTenant('restaurant')
+  const { id, name: sectionName } = restaurant.collections.starters!
+  const sectionSlug = 'starters'
   const owner = await playwright.request.newContext({ baseURL })
-  await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
-  const held = await owner.post(`/api/editor/organizations/${otherTenantId()}/collections`, { data: { name: 'Small plates' } })
-  expect(held.status(), await held.text()).toBe(201)
-  const heldCollection = (await held.json() as { collection: { id: string; slug: string; location_id: string | null } }).collection
-  otherTenant = { owner, collectionId: heldCollection.id }
-  expect(heldCollection).toMatchObject({ slug: 'small-plates', location_id: null })
+  try {
+    await loginAs(owner, baseURL!, 'user-e2e-kikuzuki-owner')
+    const catalog = await owner.get(`/api/editor/organizations/${restaurant.organizationId}/products`, { params: { include: 'collections' } })
+    expect(catalog.status(), await catalog.text()).toBe(200)
+    expect((await catalog.json()).collections).toContainEqual(expect.objectContaining({ id, name: sectionName, slug: sectionSlug, location_id: null }))
+  } finally { await owner.dispose() }
 
   await dismissPreviewToolbar(page)
   await startWebsiteSetup(page.request, baseURL!)
@@ -268,13 +258,32 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const anonymousPreview = await readLocalTenant(request, subdomain, '/')
   expect(anonymousPreview.status()).toBe(404)
 
-  await page.goto('/dashboard/onboarding')
+  const pendingWebsite = `/dashboard/${subdomain}/website/preferences`
+  const pendingSettings = `/api/dashboard/settings?org=${subdomain}`
+  const refusedPublication = await page.request.patch(pendingSettings, { data: { status: 'active' } })
+  expect(refusedPublication.status()).toBe(409)
+  expect(await refusedPublication.json()).toEqual({ error: 'Finish setting up your website before publishing.' })
+  expect(await (await page.request.get(pendingSettings)).json()).toMatchObject({
+    settings: { public_url: null, display: { status_label: 'Setup isn’t finished' } },
+  })
+  expect((await readLocalTenant(request, subdomain, '/')).status()).toBe(404)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(pendingWebsite)
+  await expect(page.getByTestId('catalog-domains')).toContainText('Setup isn’t finished')
+  await captureWholePage(page, info.outputPath('website-unfinished-preferences-375.png'))
+  await page.goto(`${pendingWebsite}/status`)
+  await expect(page.getByRole('heading', { name: 'Setup isn’t finished', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Make public', exact: true })).toHaveCount(0)
+  await captureWholePage(page, info.outputPath('website-unfinished-status-375.png'))
+  await page.setViewportSize(viewport)
+  await page.getByRole('link', { name: 'Continue website setup', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/dashboard/onboarding' && url.searchParams.get('draft') === initialDraft.draft_id)
   await expect(step(6)).toBeVisible()
   const competingSave = await page.request.post('/api/dashboard/onboarding/drafts/active', {
     data: {
       draft_id: initialDraft.draft_id, updated_at: initialDraft.updated_at, details: { phone: '+66821234567' },
       brand_draft: { palette_starter: 'forest', font_preset: 'lora', hero_headline: 'Fresh from the Andaman, every morning' },
-      products: [{ name: 'Grilled squid', category: 'Small plates', unit_amount: 18000 }],
+      products: [{ name: 'Grilled squid', category: sectionName, unit_amount: 18000 }],
     },
   })
   expect(competingSave.status(), await competingSave.text()).toBe(200)
@@ -440,14 +449,14 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const own = await page.request.get(`${catalogUrl}/products`, { params: { include: 'collections' } })
   expect(own.status(), await own.text()).toBe(200)
   const ownCollections = (await own.json() as { collections: Array<{ name: string; slug: string; location_id: string | null }> }).collections
-  expect(ownCollections).toEqual([expect.objectContaining({ name: 'Small plates', slug: heldCollection.slug, location_id: null })])
+  expect(ownCollections).toEqual([expect.objectContaining({ name: sectionName, slug: sectionSlug, location_id: null })])
 
   // An anonymous visitor's menu shows the dish, priced, under that section.
   const visitor = await browser.newContext()
   const menu = await visitor.newPage()
   const menuResponse = await menu.goto(new URL('/menu', baseURL!.replace('localhost', `${subdomain}.localhost`)).href)
   expect(menuResponse?.status()).toBe(200)
-  const section = menu.locator('section').filter({ has: menu.getByRole('heading', { level: 2, name: 'Small plates', exact: true }) })
+  const section = menu.locator('section').filter({ has: menu.getByRole('heading', { level: 2, name: sectionName, exact: true }) })
   await expect(section).toHaveCount(1)
   await expect(section).toContainText('Grilled squid')
   await expect(section).toContainText(formatMinorAmount(18000, 'THB'))

@@ -3,7 +3,7 @@ import { executeBatch, presentProductSql, queryFirst, type BatchQuery } from '~/
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { airbnbListingObservation } from './airbnb-listing'
-import { CHANNEX_ADAPTERS, channexAccount, ChannexError, channelInventory, channexGet } from './client'
+import { CHANNEX_ADAPTERS, ChannexError, channelInventory, channexGet } from './client'
 import { ChannexDataError, object, string, type Resource } from './data'
 
 /**
@@ -11,7 +11,7 @@ import { ChannexDataError, object, string, type Resource } from './data'
  * an Airbnb connection's `is_active`, `settings.token_invalid` and mapped
  * `rate_plans` on channex_connections, each Airbnb listing's `has_availability`
  * and `synchronization_category`, and the other channels of the home's property
- * on product_channel_mappings.hosted_channels. A 404 is stored as `not_found_at`.
+ * on product_channel_mappings.hosted_channels. A missing channel or one no longer on that property is recorded as `not_found_at`.
  * Written only by Channex's channel webhooks and by its answers to what the host does (connect, activate, list, set up Vrbo);
  * nothing re-reads them on a schedule. listing-status.ts turns these into Listed or Unlisted.
  */
@@ -45,10 +45,9 @@ function observeChannel(channel: Resource) {
   }
 }
 
-/** `account` names the Channex account by the resource the caller knows: the webhook's property, or the channel itself. */
-async function readChannel(env: CloudflareEnv, channelId: string, account = channelId): Promise<Read> {
+async function readChannel(env: CloudflareEnv, channelId: string): Promise<Read> {
   try {
-    const channel = await channexGet(channexAccount(env, account), `/channels/${encodeURIComponent(channelId)}`, 'channel')
+    const channel = await channexGet(env, `/channels/${encodeURIComponent(channelId)}`, 'channel')
     if (channel.id !== channelId) throw new ChannexDataError('Channex returned a different channel')
     return observeChannel(channel)
   } catch (error) {
@@ -102,8 +101,11 @@ function channelQueries(home: Home, reads: Read[], at: string): BatchQuery[] {
     if (read.channel === 'AirBNB') return [airbnbConnectionQuery(home.organization_id, read, at)]
     // A channel Blawby takes no bookings from is not one the home is supposed to be on.
     if (!(read.channel in CHANNEX_ADAPTERS)) return []
+    if (!read.properties.includes(home.property_id)) {
+      return [hostedEntryQuery(home, read.channel_id, { not_found_at: at, checked_at: at }, at, false)]
+    }
     return [hostedEntryQuery(home, read.channel_id, { channel_id: read.channel_id, channel: read.channel, is_active: read.is_active, token_invalid: read.token_invalid,
-      rate_plan_ids: read.rate_plans.map(rate => rate.rate_plan_id), checked_at: at, not_found_at: null }, at, read.properties.includes(home.property_id))]
+      rate_plan_ids: read.rate_plans.map(rate => rate.rate_plan_id), checked_at: at, not_found_at: null }, at, true)]
   })
 }
 
@@ -127,7 +129,7 @@ export async function hostedChannelQueries(env: CloudflareEnv, home: Home, chann
   const reads: Read[] = channels.map(observeChannel).filter(read => read.channel !== 'AirBNB')
   const absent = (JSON.parse(stored ?? '[]') as Array<{ channel_id: string; channel: string }>)
     .filter(entry => (!code || entry.channel === code) && !reads.some(read => read.channel_id === entry.channel_id))
-  for (const entry of absent) reads.push(await readChannel(env, entry.channel_id, home.property_id))
+  for (const entry of absent) reads.push(await readChannel(env, entry.channel_id))
   return channelQueries(home, reads, at)
 }
 
@@ -148,7 +150,7 @@ export async function recordChannelWebhook(env: CloudflareEnv, propertyId: unkno
   const channelId = payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>).channel_id : undefined
   if (typeof channelId !== 'string' || !channelId) throw new HTTPError({ statusCode: 400, message: 'The channel update names no channel.' })
   const at = new Date().toISOString()
-  const read = await readChannel(env, channelId, propertyId)
+  const read = await readChannel(env, channelId)
   await executeBatch(env.DB, channelQueries(row, [read], at), { operation: 'Apply Channex channel event' })
   await publishBusinessInvalidation(env, row.organization_id)
   return { status: 'recorded' }

@@ -87,15 +87,16 @@ export function hasSiteProductPage(kind: string | null | undefined): boolean {
 /**
  * The catalog sections a site's navigation offers, in order, each only when
  * the site has something on it, linked where the site's vertical lists them.
- * Header, footer and sitemap read this one list.
+ * Header, footer, product grids and sitemap read this one list.
  */
-export function catalogNavigation(vertical: string | null | undefined, sections: Partial<Record<ProductSurface, boolean>> | null): Array<{ surface: ProductSurface, path: string, labelKey: string }> {
+export function catalogNavigation(vertical: string | null | undefined, sections: Partial<Record<ProductSurface, boolean>> | null, publishedPaths: Iterable<string>): Array<{ surface: ProductSurface, path: string, labelKey: string }> {
+  const pages = new Set(publishedPaths)
   const order: ProductSurface[] = ['menu', 'products', 'stays', 'experiences']
   return order.filter(surface => sections?.[surface] === true)
-    .map((surface) => {
-      // Named by where it is listed: a legal practice's services are Services, not Products.
+    .flatMap((surface) => {
+      // The legal catalog is a published page document.
       const path = presentationForSurface(vertical, surface).collectionPath
-      return { surface, path, labelKey: `site.footer.${path.slice(1)}` }
+      return path === '/services' && !pages.has(path) ? [] : [{ surface, path, labelKey: `site.footer.${path.slice(1)}` }]
     })
 }
 
@@ -128,7 +129,8 @@ export function productCtaKey(kind: string | null | undefined): string {
   return kind === 'experience' ? 'site.common.view_experience'
     : kind === 'dish' ? 'site.common.view_dish'
       : kind === 'stay' ? 'stay.check_availability'
-        : 'site.common.view_item'
+        : kind === 'service' ? 'vertical.service.view_practice_area'
+          : 'site.common.view_item'
 }
 
 /** The surface this product is read on, and the paths and words that go with it. */

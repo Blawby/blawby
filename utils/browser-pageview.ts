@@ -110,6 +110,6 @@ export async function postPublicInteraction(payload: Record<string, unknown>) {
     body: JSON.stringify(payload),
     keepalive: true,
   })
-  if (!response.ok) throw new Error(`Native analytics collection was rejected (${response.status})`)
+  if (!response.ok) throw new Error(`Native analytics collection of ${payload.event_name} was rejected (${response.status})`)
   return await response.json() as { ignored?: boolean }
 }

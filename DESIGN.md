@@ -290,8 +290,8 @@ Three separate questions:
 - The lit tab is declared by each destination root as its `tab`. The shell
   reads the root level's `tab` only. A screen that declares none lights none.
 - A root's exit is its `back`, on standalone destination roots only. `menu`
-  exits to the shell's Menu; a named route is a specific exit (Payments exits
-  to Earnings). The five tabs have no exit, and nested levels never declare one.
+  exits to the shell's Menu; a named route is a specific exit (Shipping exits
+  to Catalog). The five tabs have no exit, and nested levels never declare one.
   Insights is one level at all its addresses: its pages exit to it, and it exits to the Menu.
 
 A booking opened from Today lights Today; the same booking under a calendar day
@@ -367,7 +367,7 @@ belongs to the blocks declared in `utils/tenant-page-blocks.ts`; the Pages
 section screen draws the fields the registry declares for the page
 (`server/utils/block-fields.ts`). On Blawby's products heroes, Pages stores
 product images in the ordered `gallery` slot and the background in `media`.
-The hero shows the first usable gallery picture on pages that use CMS artwork.
+The hero shows the first usable gallery picture.
 
 ### Places to stay
 
@@ -447,8 +447,10 @@ Select mode. Filters narrow what is visible; selection changes membership.
 with 24px padding. A bordered card is a choice or a value that opens a leaf,
 never a container for a control.
 
-**Explain once.** A leaf takes one `lead`. Definitions sit beside
-the choice they clarify. Text Airbnb counts (titles,
+**Let the label do the work.** Omit instructions that repeat the heading,
+field, or button. Keep a single short explanation when it changes a decision,
+such as who can see a note, what a charge covers, or why a date is blocked.
+Keep accessible names on controls. Text Airbnb counts (titles,
 descriptions and photo descriptions) shows its counter above the field in
 `text-sm` from the start. Other text is counted only in the last tenth of its
 limit, above Save beside the sharing note, so the count never moves the text.

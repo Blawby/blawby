@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { bookingDay, timedBookingActions } from '~/server/domain/requests'
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT } from '~/server/domain/conversations'
@@ -7,7 +8,7 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
-import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
+import { outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
@@ -16,11 +17,11 @@ import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant,
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
-import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
+import { pendingBookingChangeFrom, pendingBookingChangeQuery } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRows, paymentReceiptsQuery, paymentTimezoneSql } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { canRetryGuestVisitRefund } from '~/server/domain/payments/visit-refund'
+import { canRetryGuestVisitRefund, guestCancellationRefunds } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
 import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
 import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
@@ -41,6 +42,8 @@ interface BookingRow {
   /** A session paid by a deposit (#2179): its whole price and the money paid toward it, read as a stay's is. */
   total_minor: number | null
   total_currency: string | null
+  /** 1 where the booked variant's stored price is zero. */
+  free_of_charge: number | null
   owner: 'app' | 'channel'
   channel: StayChannel
   offline_payments_json: string | null
@@ -152,7 +155,8 @@ export interface DashboardBookingDetails {
   answers: FormAnswerSnapshot[]
   /** A change the business proposed that the guest has not answered; Airbnb's "Change requested". */
   pending_change: { message_id: string; before: BookingChangeTerms; after: BookingChangeTerms } | null
-  locations: Array<{ id: string; title: string; image_url: string | null }>
+  /** Where the booking may be: read for the API and the Change form, never for the reservation's own screen, which draws none of them. */
+  locations?: Array<{ id: string; title: string; image_url: string | null }>
   payments: Array<{payment:PaymentDisplay;refunds:PaymentRefundDisplay[];payer_name:string|null}> | null
   /** The guest's own self-service cancellation is still open. */
   guest_can_cancel: boolean
@@ -176,6 +180,8 @@ export interface DashboardBookingDetails {
   agreement_signers?: { key: string; name: string; role: 'guest' | 'host' }[]
   /** The listing has the business's own agreement template to fill from this booking. */
   agreement_template?: boolean
+  /** What was booked has a stored price of zero, whoever reads it; absent on a record that is no timed booking. */
+  free_of_charge?: boolean
   /** The booking's refundable deposit; absent where this read carries none. */
   deposit?: import('~/shared/deposits').BookingDeposit | null
 }
@@ -206,12 +212,14 @@ function bookingRowQuery(
     (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
     r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
-    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
+    record.total_minor, record.currency AS total_currency,
+    (SELECT pr.unit_amount = 0 FROM prices pr WHERE pr.organization_id = record.organization_id AND pr.product_variant_id = record.product_variant_id AND pr.active = 1
+      AND pr.type = 'one_time' AND (pr.location_id IS NULL OR pr.location_id = record.location_id) ORDER BY pr.location_id IS NULL LIMIT 1) AS free_of_charge, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
-      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, p.name, b.product_session_id, cfg.assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
-        FROM bookings b JOIN products p ON p.id = b.product_id
+      SELECT b.id, b.version, b.organization_id, b.status, b.party_size, b.starts_at, b.ends_at, b.timezone, b.location_id, b.product_id, b.product_variant_id, p.name, b.product_session_id, ${bookingAssignedMemberSql('b', 'cfg.assigned_member_id', 'p.kind')} AS assigned_member_id, b.created_at, b.updated_at, b.policy_json, p.kind AS product_kind, b.answers, b.private_notes, b.total_minor, b.currency, b.owner, b.channel, b.rent_settings_json
+        FROM bookings b JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
     LEFT JOIN business_locations l ON l.id = record.location_id AND l.organization_id = record.organization_id
@@ -237,7 +245,7 @@ function localTimeOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
 }
 
 /** The latest proposal on the thread while nothing has answered, withdrawn or outdated it: what it would change, from the detail's batch. */
-function pendingBookingChange(rows: D1Result[], locale: string): DashboardBookingDetails['pending_change'] {
+function pendingBookingChange(rows: D1Result, locale: string): DashboardBookingDetails['pending_change'] {
   const proposal = pendingBookingChangeFrom(rows, locale)
   if (!proposal) return null
   const terms = ({ when_label, party_size, assigned_member_name }: Omit<BookingChangeTerms, 'location_title'>, location_title: string): BookingChangeTerms => ({
@@ -253,31 +261,35 @@ function pendingBookingChange(rows: D1Result[], locale: string): DashboardBookin
 type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
   | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined })
 
-/** `photos` is the booked resource's photos statement when the caller's batch shares it with another reader. */
-export function prepareStaffBookingDetails(source: BatchQuery, photos: BatchQuery, now: string) {
-  const queries = [staffBookingRowQuery(source), ...bookingDetailFacts(source, true, undefined, photos, now)]
-  return { queries, read }
+/** The columns of the one row a booking's facts are read beside. */
+export const BOOKED_COLUMNS = ['booking_id', 'organization_id', 'conversation_id', 'product_kind', 'product_id', 'location_id']
 
-  function read(db: DbClient, env: CloudflareEnv, [primary, ...facts]: D1Result[], canReadPayments: boolean, locale = 'en') {
+/** Statements about one booking as one: `booked` selects it once, as BOOKED_COLUMNS, and each statement is a column beside its row. */
+export const mergeBookingFacts = (booked: BatchQuery, facts: BatchQuery[]) =>
+  mergeStatements(null, facts, [{ query: `booked AS MATERIALIZED (${booked.query})`, params: booked.params }], ['booked'])
+
+/** The timed booking's own row, then its facts; `photos` are `bookedResourcePhotosQuery`'s, which a stay reads too. */
+export function prepareStaffBookingDetails(now: string, withPlaces: boolean) {
+  return { queries: [staffBookingRowQuery('booked.organization_id', 'booked.booking_id'), ...bookingDetailFacts(true, { now, withPlaces })], read }
+
+  function read(db: DbClient, env: CloudflareEnv, [primary, ...facts]: D1Result[], photos: D1Result, canReadPayments: boolean, locale = 'en') {
     const row = primary!.results[0] as BookingRow | undefined
     if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-    return composeBookingDetails(db, row, 'booking', { env, canReadPayments, locale }, canReadPayments ? facts : facts.slice(0, -1))
+    return composeBookingDetails(db, row, 'booking', { env, canReadPayments, locale }, [photos, ...facts])
   }
 }
 
-function staffBookingRowQuery(source: BatchQuery, changeOnly = false): BatchQuery {
-  return withCte('selected_booking', source, bookingRowQuery({ organizationId: { sql: '(SELECT organization_id FROM selected_booking)' } },
-    'booking', { query: '(SELECT booking_id FROM selected_booking)' }, 'booking', changeOnly))
-}
+const staffBookingRowQuery = (organization: string, booking: string, changeOnly = false) =>
+  bookingRowQuery({ organizationId: { sql: organization } }, 'booking', { query: booking }, 'booking', changeOnly)
 
 function staffTimedActions(row: Pick<BookingRow, 'status' | 'ends_at'>, now: string) {
   return ['edit', ...timedBookingActions(row, now).map(action => action === 'change' ? 'move' : action)]
 }
 
 /** The standalone Change form needs the timed booking and display facts. */
-export function prepareStaffBookingChangeDetails(source: BatchQuery, photos: BatchQuery) {
+export function prepareStaffBookingChangeDetails() {
   return {
-    queries: [staffBookingRowQuery(source, true), ...bookingDisplayQueries(source, photos)],
+    queries: [staffBookingRowQuery('booked.organization_id', 'booked.booking_id', true), bookedResourcePhotosQuery(), ...bookingPlacesQueries()],
     read([primary, ...display]: D1Result[], locale: string) {
       const row = primary!.results[0] as (BookingDisplayRow & Pick<BookingRow,
         'booking_id' | 'version' | 'product_session_id' | 'ends_at' | 'party_size' | 'vertical' | 'name' | 'guest_name' | 'status' | 'policy_json'>) | undefined
@@ -294,27 +306,22 @@ export function prepareStaffBookingChangeDetails(source: BatchQuery, photos: Bat
 
 export type BookingChangeFacts = ReturnType<ReturnType<typeof prepareStaffBookingChangeDetails>['read']>
 
-const BUYER_BOOKING_COLUMNS = ['organization_id', 'booking_id', 'conversation_id', 'product_kind', 'product_id', 'location_id']
-
 /**
  * The account's own timed booking by its conversation, in the batch that reads the request: its row, then its
- * display facts and agreement as one merged statement over that row. D1 plans a CTE again at each reference.
+ * display facts and agreement as one merged statement beside that row.
  * Ownership is the request's current buyer, and the payments are the ones this account made.
  */
 export function prepareBuyerBookingDetails(conversationId: string, account: string | BatchQuery, locale = 'en') {
   const row = bookingRowQuery({ buyerUserId: account }, 'booking', conversationId, 'conversation')
-  const source = { query: `SELECT ${BUYER_BOOKING_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')}, 1 AS can_read_payments FROM ${MERGED_SET}` }
-  const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
-  const facts = bookingDetailFacts(source, false, account)
-  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM selected_booking)', params: [] }, organization: { sql: '(SELECT organization_id FROM selected_booking)', params: [] } }, true).map(scoped)
-  const merged = mergeStatements({ query: `SELECT json_object(${BUYER_BOOKING_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${row.query})`, params: row.params }, [...facts, ...agreement])
+  const facts = bookingDetailFacts(false, { buyerUserId: account, withPlaces: true })
+  const merged = mergeBookingFacts({ query: `SELECT ${BOOKED_COLUMNS.join(', ')} FROM (${row.query})`, params: row.params }, [bookedResourcePhotosQuery(), ...facts, ...bookedAgreementQueries()])
   return {
     queries: [row, merged.query],
     read(db: DbClient, env: CloudflareEnv, [primary, set]: D1Result[], viewer: { userId: string; verifiedEmail: string | null }) {
       const found = primary!.results[0] as BookingRow | undefined
       if (!found) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
       const parts = merged.read(set!)
-      return composeBookingDetails(db, found, 'booking', { env, buyerUserId: viewer.userId, verifiedEmail: viewer.verifiedEmail, locale }, parts.slice(0, facts.length), parts.slice(facts.length))
+      return composeBookingDetails(db, found, 'booking', { env, buyerUserId: viewer.userId, verifiedEmail: viewer.verifiedEmail, locale }, parts.slice(0, facts.length + 1), parts.slice(facts.length + 1))
     },
   }
 }
@@ -349,14 +356,15 @@ export async function loadBuyerBookingDetails(
   return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail, locale })
 }
 
-function bookingDisplayQueries(source: BatchQuery, photos?: BatchQuery) {
-  const site = { sql: '(SELECT organization_id FROM selected_booking)' }
-  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
+export const bookedAgreementQueries = () => agreementQueries({ booking: { sql: 'booked.booking_id', params: [] }, organization: { sql: 'booked.organization_id', params: [] } }, true)
+
+/** The places the booking is or may move to, and their pictures. */
+function bookingPlacesQueries() {
   // A table may move to the business's tables at any of its locations.
   const places = `SELECT DISTINCT l.id, l.title
-    FROM business_locations l JOIN selected_booking selection ON l.organization_id = selection.organization_id
-    WHERE l.id = selection.location_id
-       OR (selection.product_kind = 'table' AND l.status='active' AND EXISTS (
+    FROM business_locations l
+    WHERE l.organization_id = booked.organization_id AND (l.id = booked.location_id
+       OR (booked.product_kind = 'table' AND l.status='active' AND EXISTS (
          SELECT 1 FROM product_locations pl
          JOIN products p ON p.id = pl.product_id AND p.organization_id = pl.organization_id AND p.kind = 'table'
          JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
@@ -364,46 +372,42 @@ function bookingDisplayQueries(source: BatchQuery, photos?: BatchQuery) {
            AND pl.active=1 AND pl.published=1 AND p.active=1 AND c.duration_minutes>0
            AND EXISTS (SELECT 1 FROM product_publications pub
              WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1)
-       ))`
+       )))`
   return [
-    scope({ query: `${places} ORDER BY l.title` }),
-    scope(mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
-      owners: { sql: `SELECT id FROM (${places})` } })),
-    photos ?? scope(bookedResourcePhotosQuery('selected_booking')),
+    { query: `${places} ORDER BY l.title` },
+    mediaPlacementsQuery({ organizationId: { sql: 'booked.organization_id' }, ownerType: 'business_location', includeOrganizationFallback: true,
+      owners: { sql: `SELECT id FROM (${places})` } }),
   ]
 }
 
-function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string | BatchQuery, photos?: BatchQuery, now = new Date().toISOString()) {
-  const bookingId = '(SELECT booking_id FROM selected_booking)'
-  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
+function bookingDetailFacts(staff: boolean, { buyerUserId, now = new Date().toISOString(), withPlaces }: { buyerUserId?: string | BatchQuery; now?: string; withPlaces: boolean }): BatchQuery[] {
   return [
-    ...bookingDisplayQueries(source, photos),
-    ...[...pendingBookingChangeQueries('(SELECT conversation_id FROM selected_booking)', now),
-    { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
+    pendingBookingChangeQuery('booked.conversation_id', now),
+    { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE organization_id = booked.organization_id AND booking_id = booked.booking_id AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
-    paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),
-    ].map(scope),
+    paymentReceiptsQuery({ sql: 'booked.organization_id' }, { bookingId: { sql: 'booked.booking_id' } }, buyerUserId),
+    ...withPlaces ? bookingPlacesQueries() : [],
   ]
 }
 
-/** The booked resource's photos from a CTE carrying the booking's organization, product kind, product and location: a table's location, otherwise its product. */
-export function bookedResourcePhotosQuery(booking: string) {
-  return mediaPlacementsQuery({ organizationId: { sql: `(SELECT organization_id FROM ${booking})` },
-    ownerType: { sql: `(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM ${booking})` },
-    owners: { sql: `SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM ${booking}` } })
+/** The booked resource's photos: a table's location, otherwise its product. */
+export function bookedResourcePhotosQuery() {
+  return mediaPlacementsQuery({ organizationId: { sql: 'booked.organization_id' },
+    ownerType: { sql: "CASE WHEN booked.product_kind = 'table' THEN 'business_location' ELSE 'product' END" },
+    owners: { sql: "SELECT CASE WHEN booked.product_kind = 'table' THEN booked.location_id ELSE booked.product_id END" } })
 }
 
 type BookingDisplayRow = Pick<BookingRow, 'organization_id' | 'location_id' | 'location_title' | 'product_id' | 'product_kind' | 'starts_at' | 'timezone'>
 
-function bookingDisplayFrom(row: BookingDisplayRow, [places, placeMedia, photos]: D1Result[], locale: string, policy: ReturnType<typeof parseBookingPolicy>) {
+function bookingDisplayFrom(row: BookingDisplayRow, [photos, places, placeMedia]: Array<D1Result | undefined>, locale: string, policy: ReturnType<typeof parseBookingPolicy>) {
   if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const resourceId = row.product_kind === 'table' ? row.location_id : row.product_id
-  const locations = places!.results as { id: string; title: string }[]
-  const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', locations.map(location => location.id), placeMedia!.results)
+  const locations = places?.results as { id: string; title: string }[] | undefined
+  const locationPictures = locations && ownerPicturesFromRows(row.organization_id, 'business_location', locations.map(location => location.id), placeMedia!.results)
   return {
     location_title: row.location_id === null ? platformText(locale, 'cms.online') : row.location_title!,
     resource_photo_urls: resourcePhotoUrls(row.product_kind, resourceId ? groupMediaPlacements(photos!.results).get(resourceId) ?? [] : []),
-    locations: locations.map(location => ({ ...location, image_url: locationPictures.get(location.id)?.imageUrl ?? null })),
+    ...locations && { locations: locations.map(location => ({ ...location, image_url: locationPictures!.get(location.id)?.imageUrl ?? null })) },
     booking_date: localDateOf(row),
     policy: formatBookingPolicySummary(policy, locale, row.product_kind),
   }
@@ -418,26 +422,26 @@ async function composeBookingDetails(
   agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
 
   // The guest's own read carries the booking's agreement in the same round trip; the team's read carries it in its own batch.
-  const agreement = !facts && reader.buyerUserId ? agreementQueries({ booking: { sql: '?', params: [row.booking_id] }, organization: { sql: '?', params: [row.organization_id] } }, true) : []
-  const read = facts ?? await executeBatch(db, [...bookingDetailFacts({
-      query: 'SELECT ? AS organization_id, ? AS booking_id, ? AS conversation_id, ? AS product_kind, ? AS product_id, ? AS location_id, 1 AS can_read_payments',
-      params: [row.organization_id, row.booking_id, row.conversation_id, row.product_kind, row.product_id, row.location_id],
-    }, false, reader.buyerUserId), ...agreement], { operation: 'Read reservation locations, media and display facts' })
-  const [, , , proposal, changeFacts, review, receipt] = read
+  const agreement = !facts && reader.buyerUserId ? bookedAgreementQueries() : []
+  const own = facts ? null : mergeBookingFacts({ query: `SELECT ${BOOKED_COLUMNS.map(column => `? AS ${column}`).join(', ')}`,
+    params: [row.booking_id, row.organization_id, row.conversation_id, row.product_kind, row.product_id, row.location_id] },
+  [bookedResourcePhotosQuery(), ...bookingDetailFacts(false, { buyerUserId: reader.buyerUserId, withPlaces: true }), ...agreement])
+  const read = facts ?? own!.read((await executeBatch(db, [own!.query], { operation: 'Read reservation locations, media and display facts' }))[0]!)
+  const [photos, proposal, review, receipt, places, placeMedia] = read
   const agreementRows = agreementFacts ?? (agreement.length ? read.slice(-agreement.length) : null)
   const policy = parseBookingPolicy(row.policy_json)
   const policyLocale = reader.locale ?? 'en'
-  const display = bookingDisplayFrom(row, read, policyLocale, policy)
+  const display = bookingDisplayFrom(row, [photos, places, placeMedia], policyLocale, policy)
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
-  const payments = receipt ? await paymentReceiptsFromRows(receipt.results) : null
-  const pendingChange = pendingBookingChange([proposal!, changeFacts!], policyLocale)
+  const payments = reader.buyerUserId || reader.canReadPayments ? await paymentReceiptsFromRows(receipt!.results) : null
+  const pendingChange = pendingBookingChange(proposal!, policyLocale)
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
   const guestCanCancel = ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now)))
@@ -452,6 +456,7 @@ async function composeBookingDetails(
     host: host_json === null ? null : JSON.parse(host_json) as PublicProvider,
     type,
     ...display,
+    free_of_charge: freeOfCharge === 1,
     location_address: formatPostalAddress(address) || null,
     location_pin: latitude === null || longitude === null ? null : { latitude, longitude },
     location_maps_url: calculateMapUrl({ title: location_title ?? '', address, latitude, longitude, maps_url: location_maps_url }),
@@ -471,7 +476,7 @@ async function composeBookingDetails(
     // does not offer a cancellation the write would refuse.
     guest_can_cancel: guestCanCancel,
     guest_can_retry_cancellation: guestCanRetryCancellation,
-    guest_cancel_refunds: policy.payment?.prepayment?.refundable !== false && now <= freeCancellationUntil(row.starts_at, policy.advance_notice_minutes),
+    guest_cancel_refunds: guestCancellationRefunds(row.starts_at, policy.advance_notice_minutes, policy, now),
     // The team reads the balance with payment access; the guest reads their own amounts, never the team's receipts.
     balance: totalMinor === null || (!reader.buyerUserId && !reader.canReadPayments) ? null
       : depositBalance({ ...row, total_minor: totalMinor }, Boolean(reader.buyerUserId)),
@@ -516,7 +521,7 @@ export function prepareStaffBookingChangeSessions(source: BatchQuery, bookingId:
     { from: bound(fromDay, -1, -2), to: bound(toDay, 1, 9) },
     [access, { query: 'SELECT product_id, product_kind, location_id, location_title, product_session_id, party_size, starts_at, timezone FROM move_booking' }])
   return {
-    query: withCte('move_booking', staffBookingRowQuery(source, true), plan.query, true),
+    query: withCte('move_booking', withCte('selected_booking', source, staffBookingRowQuery('(SELECT organization_id FROM selected_booking)', '(SELECT booking_id FROM selected_booking)', true)), plan.query, true),
     read(result: D1Result) {
       const { parts: [access, booked], slots } = plan.read(result)
       return { access: access!, options }
@@ -558,7 +563,7 @@ export function bookingChangeSlotRead(organization: BatchQuery, bookingId: strin
   }
   const slots = slotReadQueries({ organization: { query: 'merged_set.organization_id', params: [] }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
     fromInstant: { query: 'merged_set.from_instant', params: [] }, toInstant: { query: 'merged_set.to_instant', params: [] },
-    scope: 'bookable', now: new Date().toISOString() })
+    scope: 'bookable', replacingBookingId: bookingId, now: new Date().toISOString() })
   const bounds = { query: 'SELECT merged_set.from_instant, merged_set.to_instant' }
   const merged = mergeStatements(products, [bounds, ...parts, ...slots])
   return {

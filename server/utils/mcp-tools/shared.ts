@@ -15,6 +15,7 @@ export interface McpToolDefinition {
   minimumRole: McpToolRole
   requiredPermissions?: OrganizationPermissions
   annotations: McpToolAnnotations
+  effects: readonly McpToolEffect[]
   securitySchemes: McpToolSecurityScheme[]
   requiredEntitlement?: string
   inputSchema: Record<string, unknown>
@@ -289,6 +290,50 @@ export const articleCategoryObject = {
   additionalProperties: false,
 } as const
 
+export const publishTargetSchema = {
+  anyOf: [
+    { type: 'object', additionalProperties: false, properties: { channel: { enum: ['organization'] } }, required: ['channel'], description: 'The organization\'s website.' },
+    {
+      type: 'object', additionalProperties: false,
+      properties: {
+        channel: { enum: ['facebook', 'instagram', 'discord'] },
+        target_id: { type: 'string', description: 'From get_social_connections.' },
+        connection_revision: { type: 'string', description: 'Returned with it.' },
+      },
+      required: ['channel', 'target_id', 'connection_revision'],
+    },
+  ],
+} as const
+
+export const publishOutcomeObject = {
+  type: 'object',
+  properties: {
+    channel: { type: 'string', enum: ['organization', 'facebook', 'instagram', 'discord'] },
+    target_id: { type: 'string' },
+    status: { type: 'string', enum: ['published', 'already_published', 'preparing', 'failed', 'skipped'] },
+    publication_id: { type: 'string' },
+    public_url: { type: ['string', 'null'] },
+    code: { type: 'string' },
+    message: { type: 'string' },
+  },
+  required: ['channel', 'target_id', 'status'],
+  additionalProperties: false,
+}
+
+export const publicationScheduleObject = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['scheduled', 'published', 'failed', 'cancelled'] },
+    published_at: { type: 'string' },
+    targets: { type: 'array', items: publishTargetSchema },
+    outcomes: { type: 'array', items: publishOutcomeObject },
+  },
+  required: ['status', 'published_at'],
+  additionalProperties: false,
+}
+
+const nullablePublicationSchedule = { anyOf: [publicationScheduleObject, { type: 'null' }] }
+
 export const blogPostObject = {
   type: 'object',
   properties: {
@@ -304,7 +349,8 @@ export const blogPostObject = {
     author_name: { type: ['string', 'null'] },
     published: { type: 'boolean' },
     published_at: { type: ['string', 'null'] },
-    status: { type: 'string', enum: ['draft', 'published'] },
+    status: { type: 'string', enum: ['draft', 'published', 'scheduled'] },
+    publication_schedule: nullablePublicationSchedule,
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
@@ -343,7 +389,8 @@ export const blogPostSummaryObject = {
     author_name: { type: ['string', 'null'] },
     published: { type: 'boolean' },
     published_at: { type: ['string', 'null'] },
-    status: { type: 'string', enum: ['draft', 'published'] },
+    status: { type: 'string', enum: ['draft', 'published', 'scheduled'] },
+    publication_schedule: nullablePublicationSchedule,
     visibility: { type: 'string', enum: ['listed', 'unlisted'] },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
@@ -434,6 +481,7 @@ export const postObject = {
       },
     },
     publications: { type: 'array', items: postPublicationObject },
+    publication_schedule: nullablePublicationSchedule,
     created_at: { type: 'string' },
     updated_at: { type: 'string', description: 'The updated_at update_post and publish_post take.' },
   },
@@ -451,28 +499,14 @@ export const postMutationResultObject = {
   required: ['ok', 'post'],
 }
 
-export const publishOutcomeObject = {
-  type: 'object',
-  properties: {
-    channel: { type: 'string', enum: ['organization', 'facebook', 'instagram', 'discord'] },
-    target_id: { type: 'string' },
-    status: { type: 'string', enum: ['published', 'already_published', 'failed', 'skipped'] },
-    publication_id: { type: 'string' },
-    public_url: { type: ['string', 'null'] },
-    code: { type: 'string' },
-    message: { type: 'string' },
-  },
-  required: ['channel', 'target_id', 'status'],
-  additionalProperties: false,
-}
-
 export const postPublishResultObject = {
   type: 'object',
   properties: {
-    ok: { type: 'boolean', description: 'True only when every requested target is published or already published.' },
+    ok: { type: 'boolean', description: 'True when a schedule is saved or every requested destination is published.' },
     post_id: { type: 'string' },
     updated_at: { type: 'string' },
     outcomes: { type: 'array', items: publishOutcomeObject },
+    publication_schedule: publicationScheduleObject,
   },
   required: ['ok', 'post_id', 'updated_at', 'outcomes'],
   additionalProperties: false,
@@ -684,7 +718,7 @@ export function globalTool(definition: RawMcpToolDefinition | McpToolDefinition)
   return withToolAnnotations(definition)
 }
 
-export type RawMcpToolDefinition = Omit<McpToolDefinition, 'annotations' | 'securitySchemes' | 'title'> & { title?: string }
+export type RawMcpToolDefinition = Omit<McpToolDefinition, 'annotations' | 'securitySchemes' | 'title' | 'effects'> & { title?: string }
 
 // Classify the complete supported contract, including optional branches.
 // MCP calls an update destructive when it can overwrite or remove existing
@@ -692,105 +726,118 @@ export type RawMcpToolDefinition = Omit<McpToolDefinition, 'annotations' | 'secu
 // Hosting alone is not open-world. Private account and draft operations stay
 // bounded; publishing or changing public website content, guest messages,
 // public social audiences and host file downloads cross that scope.
-const R: McpToolAnnotations = Object.freeze({
+// These effects classify optional branches too. Keep them next to the hints:
+// the same destructive write can send, publish, remove data or grant access.
+// Only the MCP-defined hints go over the wire.
+export type McpToolEffect = 'send' | 'publish' | 'delete' | 'payment' | 'access' | 'spend'
+type ReviewedAnnotations = McpToolAnnotations & { effects: readonly McpToolEffect[] }
+
+const R = Object.freeze({
+  effects: [],
   readOnlyHint: true,
   idempotentHint: true,
   openWorldHint: false,
   destructiveHint: false,
 })
-const W: McpToolAnnotations = Object.freeze({ readOnlyHint: false, openWorldHint: false, destructiveHint: false })
-const D: McpToolAnnotations = Object.freeze({ readOnlyHint: false, openWorldHint: false, destructiveHint: true })
+const W = { readOnlyHint: false, openWorldHint: false, destructiveHint: false, idempotentHint: false } as const
+const D = { ...W, destructiveHint: true } as const
+const publicEdit = { ...D, openWorldHint: true } as const
+const publish = { ...publicEdit, effects: ['publish'] } as const
+const send = { ...publicEdit, effects: ['send'] } as const
+const remove = { ...publicEdit, effects: ['publish', 'delete'] } as const
+const ad = { ...publicEdit, effects: ['spend'] } as const
 
 /** Submission-review contract. Every real public tool is listed explicitly. */
 export const EXPECTED_TOOL_ANNOTATIONS = {
   get_website_draft: R,
-  save_website_draft: { ...D, idempotentHint: true },
-  // Replaying publication can resend the operator email after its provider key expires.
-  publish_website: { ...D, openWorldHint: true, idempotentHint: false },
-  create_qa: { ...W, openWorldHint: true },
-  update_qa: { ...D, openWorldHint: true },
-  delete_qa: { ...D, openWorldHint: true },
+  save_website_draft: { ...D, idempotentHint: true, effects: [] },
+  publish_website: { ...publicEdit, effects: ['send', 'publish'] },
+  create_qa: { ...W, openWorldHint: true, effects: ['publish'] },
+  update_qa: publish,
+  delete_qa: remove,
   get_member_scheduling: R,
-  set_member_scheduling: { ...D, openWorldHint: true },
-  set_member_busy_calendars: D,
+  set_member_scheduling: publish,
+  set_member_busy_calendars: { ...publicEdit, effects: ['publish', 'access'] },
   get_member_public_profile: R,
-  update_member_public_profile: { ...D, openWorldHint: true },
+  update_member_public_profile: publish,
   get_payment_summary: R,
   list_payments: R,
   get_payment: R,
   get_payment_payouts: R,
   get_payments_dashboard_link: R,
   list_memberships: R,
-  cancel_membership: { ...D, openWorldHint: true, idempotentHint: true },
-  create_product_session: { ...W, openWorldHint: true, idempotentHint: true },
-  create_inquiry: { ...D, openWorldHint: true, idempotentHint: true },
+  cancel_membership: { ...publicEdit, idempotentHint: true, effects: ['payment', 'access'] },
+  create_product_session: { ...W, openWorldHint: true, idempotentHint: true, effects: ['publish'] },
+  create_inquiry: { ...publicEdit, idempotentHint: true, effects: ['send'] },
   list_career_jobs: R,
   get_career_job: R,
-  create_career_job: { ...W, openWorldHint: true },
-  update_career_job: { ...D, openWorldHint: true },
-  update_product_session: { ...D, openWorldHint: true },
-  create_product_booking: { ...D, openWorldHint: true, idempotentHint: true },
+  create_career_job: { ...W, effects: [] },
+  update_career_job: publish,
+  update_product_session: publish,
+  create_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
   get_product_booking: R,
   list_product_bookings: R,
   list_unpaid_bookings: R,
   list_product_booking_sessions: R,
-  confirm_product_booking: { ...D, openWorldHint: true, idempotentHint: true },
-  update_product_booking: { ...D, openWorldHint: true },
-  reject_product_booking: { ...D, openWorldHint: true, idempotentHint: true },
-  cancel_product_booking: { ...D, openWorldHint: true, idempotentHint: true },
-  request_product_booking_change: { ...D, openWorldHint: true, idempotentHint: true },
+  confirm_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
+  update_product_booking: { ...publicEdit, effects: ['send', 'publish', 'payment', 'access'] },
+  reject_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish', 'payment'] },
+  cancel_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish', 'payment'] },
+  request_product_booking_change: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
   // Sending makes it the booking's agreement, replacing one still being signed.
-  send_booking_agreement: { ...D, openWorldHint: true },
-  set_booking_deposit: { ...D, idempotentHint: true },
-  record_booking_deposit: { ...D, idempotentHint: true },
-  delete_booking_deposit_entry: D,
+  send_booking_agreement: { ...publicEdit, effects: ['send', 'delete'] },
+  set_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
+  record_booking_deposit: { ...D, idempotentHint: true, effects: ['payment'] },
+  delete_booking_deposit_entry: { ...D, effects: ['delete', 'payment'] },
   get_stay_calendar: R,
-  // Overwrites the stay's paid amount and payment status.
-  record_stay_payment: { ...D, idempotentHint: true },
+  // A receipt change can replace a Stripe invoice for the remaining monthly rent.
+  record_stay_payment: { ...publicEdit, idempotentHint: true, effects: ['payment'] },
   // Messages the guest a page to pay on, closing an unpaid request before it.
-  request_money: { ...D, openWorldHint: true, idempotentHint: true },
+  request_money: { ...publicEdit, idempotentHint: true, effects: ['send', 'payment'] },
   // Pushes availability for both homes to their channels.
-  move_stay: { ...D, openWorldHint: true },
-  delete_stay_payment: D,
-  // A percent price change compounds when repeated, so the tool is not idempotent.
+  move_stay: { ...publicEdit, effects: ['send', 'publish'] },
+  delete_stay_payment: { ...publicEdit, effects: ['delete', 'payment'] },
   list_airbnb_listings: R,
   get_airbnb_listing: R,
-  // Changes what Airbnb charges for the listing through Channex.
   // Makes the listing public on Airbnb through Channex; a listed one stays listed.
-  publish_airbnb_listing: { ...D, openWorldHint: true, idempotentHint: true },
-  // Maps listings onto homes in Airbnb through Channex and can merge one home into another.
-  sync_airbnb_listings: { ...D, openWorldHint: true, idempotentHint: false },
-  set_stay_nights: { ...D, openWorldHint: true, idempotentHint: false },
+  publish_airbnb_listing: { ...publicEdit, idempotentHint: true, effects: ['publish'] },
+  // Sync imports listings as homes. Stopping sync keeps existing homes and reservations.
+  sync_airbnb_listings: { ...publicEdit, effects: ['publish', 'spend'] },
+  // Repeating a percentage change compounds the price.
+  set_stay_nights: remove,
+  list_seasonal_rules: R,
+  // Saving or deleting a rule changes every coming night it is on, at each home's channel too.
+  save_seasonal_rule: publish,
+  delete_seasonal_rule: remove,
   list_message_templates: R,
-  create_message_template: { ...D, openWorldHint: true },
-  update_message_template: { ...D, openWorldHint: true },
-  delete_message_template: D,
+  create_message_template: send,
+  update_message_template: send,
+  delete_message_template: { ...D, effects: ['delete'] },
   get_guest_messaging_context: R,
   list_scheduled_guest_messages: R,
-  cancel_scheduled_guest_message: D,
-  resend_scheduled_guest_message: { ...D, openWorldHint: true },
-  schedule_guest_reply: { ...D, openWorldHint: true },
-  update_menu: { ...D, openWorldHint: true, idempotentHint: true },
-  // Creating a home reports the live-home count to the business's Stripe subscription.
-  create_blog_post: D,
-  create_location: { ...W, openWorldHint: true, idempotentHint: true },
-  create_post: D,
-  create_product: { ...W, openWorldHint: true, idempotentHint: true },
-  create_site_page: { ...W, openWorldHint: true },
-  delete_blog_post: { ...D, openWorldHint: true },
-  delete_media_asset: { ...D, openWorldHint: true },
-  delete_post: { ...D, openWorldHint: true },
-  delete_product: { ...D, openWorldHint: true },
-  delete_resource_localization: { ...D, openWorldHint: true },
+  cancel_scheduled_guest_message: { ...D, effects: ['delete'] },
+  resend_scheduled_guest_message: send,
+  schedule_guest_reply: send,
+  update_menu: { ...publicEdit, idempotentHint: true, effects: ['publish'] },
+  create_blog_post: { ...publicEdit, idempotentHint: true, effects: ['publish'] },
+  create_location: { ...W, openWorldHint: true, idempotentHint: true, effects: ['publish'] },
+  create_post: { ...D, idempotentHint: true, effects: [] },
+  create_product: { ...W, openWorldHint: true, idempotentHint: true, effects: ['publish', 'spend'] },
+  create_site_page: { ...W, openWorldHint: true, effects: ['publish'] },
+  delete_blog_post: remove,
+  delete_media_asset: remove,
+  delete_post: remove,
+  delete_product: { ...publicEdit, effects: ['publish', 'delete', 'spend'] },
+  delete_resource_localization: remove,
   get_blog_post: R,
   list_conversations: R,
   get_conversation: R,
-  submit_guest_review: { ...D, openWorldHint: true },
-  send_message: { ...D, openWorldHint: true, idempotentHint: true },
-  set_conversation_state: { ...D, idempotentHint: true },
+  submit_guest_review: { ...publicEdit, effects: ['send', 'publish'] },
+  send_message: { ...publicEdit, idempotentHint: true, effects: ['send'] },
+  set_conversation_state: { ...D, idempotentHint: true, effects: [] },
   list_conversation_recipients: R,
-  start_conversation: { ...W, idempotentHint: true },
-  update_conversation_group: { ...D, idempotentHint: true },
+  start_conversation: { ...W, idempotentHint: true, effects: ['access'] },
+  update_conversation_group: { ...D, idempotentHint: true, effects: ['access'] },
   get_location: R,
   get_post: R,
   get_product: R,
@@ -815,64 +862,64 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Asks Meta whether each saved connection's access still works.
   get_social_connections: R,
   // Reads Meta, and records what the read proves about one publication.
-  reconcile_post_publication: D,
+  reconcile_post_publication: { ...D, effects: [] },
   list_channel_posts: R,
   list_discord_channels: R,
-  send_discord_message: { ...D, openWorldHint: true },
-  delete_channel_post: { ...D, openWorldHint: true },
+  send_discord_message: send,
+  delete_channel_post: remove,
   list_organization_locales: R,
   list_organization_members: R,
-  invite_organization_member: { ...D, openWorldHint: true },
-  update_organization_member_role: D,
-  remove_organization_member: D,
-  cancel_organization_invitation: D,
-  add_organization_language: { ...D, idempotentHint: true },
-  set_product_publication: { ...D, openWorldHint: true },
-  update_home_accessibility: { ...D, openWorldHint: true },
-  update_home_rooms: { ...D, openWorldHint: true },
-  update_home_team: { ...D, idempotentHint: true },
-  update_organization_language: { ...D, openWorldHint: true, idempotentHint: true },
-  delete_organization_language: { ...D, idempotentHint: true },
+  invite_organization_member: { ...publicEdit, effects: ['send', 'access'] },
+  update_organization_member_role: { ...D, effects: ['access'] },
+  remove_organization_member: { ...D, effects: ['delete', 'access'] },
+  cancel_organization_invitation: { ...D, effects: ['access'] },
+  add_organization_language: { ...D, idempotentHint: true, effects: [] },
+  set_product_publication: { ...publicEdit, effects: ['publish', 'spend'] },
+  update_home_accessibility: publish,
+  update_home_rooms: remove,
+  update_home_team: { ...publicEdit, idempotentHint: true, effects: ['send', 'access'] },
+  update_organization_language: { ...publicEdit, idempotentHint: true, effects: ['publish'] },
+  delete_organization_language: { ...D, idempotentHint: true, effects: ['delete'] },
   list_organizations: R,
   list_site_pages: R,
   // Emails every Product News subscriber through a Resend Broadcast.
-  send_article_broadcast: { ...D, openWorldHint: true },
-  publish_post: { ...D, openWorldHint: true },
-  put_resource_localization: { ...D, openWorldHint: true },
-  set_consultation_mode: { ...D, openWorldHint: true },
-  set_media: { ...D, openWorldHint: true },
-  set_workspace_context: D,
-  update_blog_post: { ...D, openWorldHint: true },
-  update_location: { ...D, openWorldHint: true },
+  send_article_broadcast: send,
+  publish_post: { ...publicEdit, effects: ['send', 'publish'] },
+  list_scheduled_publications: R,
+  cancel_scheduled_publication: { ...D, effects: ['delete'] },
+  put_resource_localization: publish,
+  set_consultation_mode: publish,
+  set_media: remove,
+  set_workspace_context: { ...D, effects: [] },
+  update_blog_post: remove,
+  update_location: { ...publicEdit, effects: ['publish', 'delete', 'spend'] },
   get_calendar: R,
-  block_dates: { ...D, openWorldHint: true },
-  open_dates: { ...D, openWorldHint: true },
-  update_media_asset: { ...D, openWorldHint: true },
-  update_post: { ...D, openWorldHint: true },
-  update_product: { ...D, openWorldHint: true },
+  block_dates: remove,
+  open_dates: remove,
+  update_media_asset: publish,
+  update_post: publish,
+  update_product: { ...publicEdit, effects: ['send', 'publish', 'delete', 'spend'] },
   get_product_agreement_template: R,
-  set_product_agreement_template: { ...D, idempotentHint: true },
-  update_organization_settings: { ...D, openWorldHint: true },
-  update_site_page: { ...D, openWorldHint: true },
-  delete_site_page: { ...D, openWorldHint: true },
+  set_product_agreement_template: { ...D, effects: ['delete'] },
+  update_organization_settings: remove,
+  update_site_page: remove,
+  delete_site_page: remove,
   list_redirects: R,
-  create_redirects: { ...W, openWorldHint: true },
-  delete_redirect: { ...D, openWorldHint: true },
-  save_media_attachment: { ...D, openWorldHint: true, idempotentHint: true },
+  create_redirects: { ...W, openWorldHint: true, effects: ['publish'] },
+  delete_redirect: remove,
+  save_media_attachment: { ...remove, idempotentHint: true },
   list_products: R,
   list_collections: R,
-  create_collection: { ...W, openWorldHint: true },
-  update_collection: { ...D, openWorldHint: true },
-  delete_collection: { ...D, openWorldHint: true },
-  // Replaces the whole membership list: products left out lose their place in
-  // the collection, which is a removal the caller must mean.
+  create_collection: { ...W, openWorldHint: true, effects: ['publish'] },
+  update_collection: remove,
+  delete_collection: remove,
   list_blog_authors: R,
-  create_blog_author: { ...W, openWorldHint: true },
+  create_blog_author: { ...W, openWorldHint: true, effects: ['publish'] },
   list_article_categories: R,
   // An empty category is not shown publicly, and only an empty one can be created or deleted here.
-  create_article_category: W,
-  update_article_category: { ...D, openWorldHint: true },
-  delete_article_category: D,
+  create_article_category: { ...W, effects: [] },
+  update_article_category: publish,
+  delete_article_category: { ...D, effects: ['delete'] },
   get_product_catalog_localization: R,
   list_google_ads_campaigns: R,
   get_google_ads_campaign: R,
@@ -885,55 +932,52 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_google_ads_keywords: R,
   list_google_ads_sitelinks: R,
   // Ad copy sent to the provider's ad review cannot be recalled.
-  create_google_ads_search_campaign: { ...D, openWorldHint: true },
-  update_google_ads_campaign: { ...D, openWorldHint: true },
-  duplicate_google_ads_search_campaign: { ...D, openWorldHint: true },
-  assign_google_ads_campaign_budget: { ...D, openWorldHint: true },
-  create_google_ads_ad_group: { ...D, openWorldHint: true },
-  update_google_ads_ad_group: { ...D, openWorldHint: true },
-  add_google_ads_keywords: { ...D, openWorldHint: true },
-  update_google_ads_keywords: { ...D, openWorldHint: true },
-  create_google_ads_responsive_search_ad: { ...D, openWorldHint: true },
-  update_google_ads_responsive_search_ad: { ...D, openWorldHint: true },
-  upsert_google_ads_sitelinks: { ...D, openWorldHint: true },
-  update_google_ads_conversion_action: { ...D, openWorldHint: true },
+  create_google_ads_search_campaign: ad,
+  update_google_ads_campaign: ad,
+  duplicate_google_ads_search_campaign: ad,
+  assign_google_ads_campaign_budget: ad,
+  create_google_ads_ad_group: ad,
+  update_google_ads_ad_group: ad,
+  add_google_ads_keywords: ad,
+  update_google_ads_keywords: { ...publicEdit, effects: ['delete', 'spend'] },
+  create_google_ads_responsive_search_ad: ad,
+  update_google_ads_responsive_search_ad: ad,
+  upsert_google_ads_sitelinks: { ...publicEdit, effects: ['delete', 'spend'] },
+  update_google_ads_conversion_action: ad,
   list_meta_ads_campaigns: R,
   query_meta_ads_report: R,
-  create_meta_ads_campaign: { ...D, openWorldHint: true },
-  update_meta_ads_campaign: { ...D, openWorldHint: true },
+  create_meta_ads_campaign: ad,
+  update_meta_ads_campaign: ad,
   list_tasks: R,
   // Tells the assignee by their own notification settings.
-  create_task: { ...D, openWorldHint: true, idempotentHint: true },
-  update_task: { ...D, openWorldHint: true },
-  // Can download an optional photo from a host-supplied URL.
-  complete_task: { ...D, openWorldHint: true },
-  skip_task: D,
+  create_task: { ...publicEdit, idempotentHint: true, effects: ['send', 'access'] },
+  update_task: { ...publicEdit, effects: ['send', 'access'] },
+  // Both status actions post to the existing private job conversation when present.
+  complete_task: { ...D, effects: ['send'] },
+  skip_task: { ...D, effects: ['send'] },
   list_opportunities: R,
   get_home_turnover_checklist: R,
   // Replaces the home's checklist and its reference photos; a new item gets a new id each time.
-  set_home_turnover_checklist: D,
-  // Copies the source as it is when called.
+  set_home_turnover_checklist: { ...D, effects: ['delete'] },
   get_turnover_requirements: R,
   list_turnover_submissions: R,
   get_turnover_submission_photos: R,
   get_home_team: R,
-  // Moves the home's open cleans to whoever cleans it now.
   get_inventory: R,
-  // Each replaces what is there: a stock count, a zone's rate list, a location's pickup.
-  set_inventory: D,
+  // These settings change the delivery choices and availability shoppers see.
+  set_inventory: publish,
   list_shipping_zones: R,
-  save_shipping_zone: D,
-  delete_shipping_zone: D,
-  set_pickup: D,
+  save_shipping_zone: remove,
+  delete_shipping_zone: remove,
+  set_pickup: publish,
   list_orders: R,
-  mark_order_ready: { ...W, openWorldHint: true, idempotentHint: true },
-  // Emails the buyer.
+  mark_order_ready: { ...publicEdit, idempotentHint: true, effects: ['send'] },
   // Closes the order's ship task and takes it off the open list, and tells the buyer.
-  fulfill_order: { ...D, openWorldHint: true },
-} as const satisfies Record<string, McpToolAnnotations>
+  fulfill_order: send,
+} as const satisfies Record<string, ReviewedAnnotations>
 
 export function buildToolAnnotationsByName() {
-  return new Map<string, McpToolAnnotations>(Object.entries(EXPECTED_TOOL_ANNOTATIONS))
+  return new Map<string, ReviewedAnnotations>(Object.entries(EXPECTED_TOOL_ANNOTATIONS))
 }
 
 export const TOOL_ANNOTATIONS_BY_NAME = buildToolAnnotationsByName()
@@ -958,7 +1002,7 @@ export function validateToolAnnotations(name: string, annotations: McpToolAnnota
 }
 
 // Proper nouns and abbreviations in tool names, as the derived title spells them.
-const TOOL_TITLE_WORDS: Record<string, string> = { google: 'Google', meta: 'Meta', ads: 'Ads', qa: 'Q&A' }
+const TOOL_TITLE_WORDS: Record<string, string> = { google: 'Google', meta: 'Meta', ads: 'Ads', qa: 'Q&A', airbnb: 'Airbnb', discord: 'Discord', youtube: 'YouTube' }
 
 export function withToolAnnotations(definition: RawMcpToolDefinition): McpToolDefinition {
   const annotations = TOOL_ANNOTATIONS_BY_NAME.get(definition.name)
@@ -967,6 +1011,7 @@ export function withToolAnnotations(definition: RawMcpToolDefinition): McpToolDe
   }
 
   validateToolAnnotations(definition.name, annotations)
+  const { effects, ...hints } = annotations
   const action = definition.name.split('_').map(word => TOOL_TITLE_WORDS[word] ?? word).join(' ')
   const title = definition.title?.trim() || action.charAt(0).toUpperCase() + action.slice(1)
 
@@ -979,7 +1024,8 @@ export function withToolAnnotations(definition: RawMcpToolDefinition): McpToolDe
       description: [definition.outputSchema.description, MCP_TOOL_RESULT_DESCRIPTION].filter(Boolean).join(' '),
     },
     securitySchemes: MCP_TOOL_SECURITY_SCHEMES,
-    annotations: { title, ...annotations },
+    annotations: { title, ...hints },
+    effects,
   }
 }
 

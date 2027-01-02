@@ -14,7 +14,7 @@ import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { bookingDay, GUEST_ACCOUNT_READABLE_SQL, getGuestRequest, getThreadOperationalRecord, noStayRequestPaymentInFlightSql, requestActions, requestSummary, stayRequestPayBySql, stayRequestRespondBySql, validateGuestRequest, type GuestRequest, type ThreadOperationalRecord } from '~/server/domain/requests'
 import type { StayAccess } from '~/server/domain/stays'
 import { bookingReviewDueAt, revokeReviewRequestQuery } from '~/server/utils/review-requests'
-import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome } from './deliveries'
+import { deliverGuestThreadEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, DeliveryAlreadyResentError } from './deliveries'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, MessageDedupeConflictError, MessageStateConflictError, appendChatMessage, conversationMessageGuard, findMessageByDedupeKey, getMessage, messageQueries, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
@@ -51,10 +51,11 @@ export type OperationFailure =
   | { ok: false; status: 404; reason: 'source_not_found' }
   | { ok: false; status: 409; reason: 'invalid_transition'; message: string }
   | { ok: false; status: 400; reason: 'empty_body' }
+  | { ok: false; status: 409; reason: 'already_resent' }
   | { ok: false; status: 409; reason: 'guest_unreachable'; code: 'GUEST_UNREACHABLE'; field: 'conversation_id'; message: string }
   | { ok: false; status: 400; reason: 'missing_idempotency_key' }
   | { ok: false; status: 400; reason: 'invalid_photo'; message: string }
-  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: 'DELIVERY_FAILED' | 'GUEST_EMAIL_REQUIRED' | 'CHANNEL_REPLY_FAILED' | 'SESSION_EMAIL_FAILED'; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
+  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: 'DELIVERY_FAILED' | 'GUEST_EMAIL_REQUIRED' | 'CHANNEL_REPLY_FAILED' | 'SESSION_EMAIL_FAILED' | 'GUEST_UNREACHABLE'; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
 
 export type OperationOutcome = SuccessfulOperationOutcome | OperationFailure
 type ReplyOutcome = { ok: true; status: 200; message: MessageRow } | OperationFailure
@@ -492,8 +493,13 @@ type ReplyInput = Pick<ExecuteOperationInput, 'conversation' | 'threadId' | 'org
   body: string
   photos?: MessagePhotoInput
   retryMessageId?: string
+  retryPhotoCount?: number
   /** An Instagram or Facebook comment in this conversation to answer publicly, under its post. */
   replyTo?: string
+  /** The inbound Meta item that triggered an automatic reply. */
+  metaInbound?: MessageRow
+  /** The public message that accompanies a private Meta reply, fixed when the private reply is written. */
+  metaPublicReply?: string
   /** The links Blawby wrote in the body, and the host's own words in a request for money. */
   facts?: MessageFacts
   /** What the message announces, written in the message's own batch. */
@@ -506,7 +512,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   if (!idempotencyKey) return { ok: false, status: 400, reason: 'missing_idempotency_key' }
   const body = input.body.trim()
   const photoInput = input.photos ?? []
-  const photoCount = messagePhotoCount(photoInput)
+  const photoCount = input.retryMessageId && input.retryPhotoCount !== undefined ? input.retryPhotoCount : messagePhotoCount(photoInput)
   if (!body && !photoCount) return { ok: false, status: 400, reason: 'empty_body' }
   if (actorUserId === null && photoCount) throw new HTTPError({ statusCode: 400, message: 'Scheduled messages carry text only', data: { code: 'SCHEDULED_MESSAGE_PHOTOS_UNSUPPORTED', field: 'photos' } })
   const eventName = actorUserId === null ? SCHEDULED_MESSAGE_EVENT : MEMBER_REPLY_EVENT
@@ -516,7 +522,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     : photoInput.sourceIds
   const dedupeKey = operationDedupeKey(input)
   const scheduledId = actorUserId !== null && idempotencyKey.startsWith('send-later:') ? idempotencyKey.slice('send-later:'.length) : null
-  const [thread, requestHash, recorded, channelFacts, scheduled] = await Promise.all([
+  const [thread, submittedHash, recorded, channelFacts, scheduled] = await Promise.all([
     conversation ? validateGuestRequest(db, conversation) : getGuestRequest(db, threadId, organizationId),
     creationRequestHash({ body, photos: photoIdentity }),
     findMessageByDedupeKey(db, dedupeKey),
@@ -536,6 +542,8 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   }
   const retryMessageId = input.retryMessageId ?? (scheduled ? recorded?.id : undefined)
   if (retryMessageId && recorded?.id !== retryMessageId) return { ok: false, status: 404, reason: 'thread_not_found' }
+  const recordedPayload = recorded ? parseMessagePayload(recorded) : null
+  const requestHash = input.retryMessageId && input.retryPhotoCount ? recordedPayload?.request_hash : submittedHash
   const recordedAuthor = retryMessageId && recorded ? recorded.author_user_id : actorUserId
   const destination = await guestReplyDestination(db, thread, channelFacts)
   const mapped = recorded?.channel === 'airbnb' ? channelFacts?.mapping ?? null : null
@@ -546,17 +554,17 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const social = recorded ? socialRecorded ? channelFacts!.social!.address : null
     : destination.channel === 'instagram' || destination.channel === 'facebook' ? destination.address : null
   // The comment a public reply answers is part of what was asked: a retry answers the recorded one, and the same key cannot answer another.
-  const recordedReplyTo = recorded ? parseMessagePayload(recorded).comment_reply_to : undefined
+  const recordedReplyTo = recordedPayload?.comment_reply_to
   if (recordedReplyTo !== undefined && typeof recordedReplyTo !== 'string') throw new Error(`Reply ${recorded!.id} records a comment it answers that cannot be read`)
   const replyTo = recorded ? recordedReplyTo : input.replyTo
-  const { links, request_note: requestNote } = recorded ? parseMessagePayload(recorded) : input.facts ?? {}
+  const { links, request_note: requestNote } = recordedPayload ?? input.facts ?? {}
   if (replyTo !== undefined && !social) throw new HTTPError({ statusCode: 422, message: 'Only an Instagram or Facebook comment can be answered publicly', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
   if (social && photoCount) throw new HTTPError({ statusCode: 400, message: `Send text to ${social.provider === 'instagram' ? 'Instagram' : 'Facebook'}; photos are not sent there from Blawby`, data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (channel && (photoCount > 1 || (photoCount && body))) throw new HTTPError({ statusCode: 400, message: 'Send one Airbnb photo at a time, separately from text', data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
-  if (recorded?.channel === 'airbnb' && typeof parseMessagePayload(recorded).request_hash !== 'string') {
+  if (recorded && (recorded.channel === 'airbnb' || input.retryPhotoCount) && typeof recordedPayload?.request_hash !== 'string') {
     throw new HTTPError({ statusCode: 500, message: 'The channel reply intent has no recorded request hash', data: { code: 'CHANNEL_REPLY_INTENT_INVALID', field: 'payload.request_hash' } })
   }
-  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || parseMessagePayload(recorded).request_hash !== requestHash
+  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || recordedPayload?.request_hash !== requestHash
     || ((!retryMessageId || input.replyTo !== undefined) && input.replyTo !== recordedReplyTo))) {
     if (recorded.channel === 'airbnb') throw new HTTPError({ statusCode: 409, message: 'The reply key was already used for a different message', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotencyKey' } })
     return conflict()
@@ -574,7 +582,8 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const commit = (metaTarget?: Record<string, unknown>) => append(db, {
     id: messageId, conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recorded ? parseMessagePayload(recorded).meta_target : metaTarget, links, request_note: requestNote }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), meta_target: recordedPayload ? recordedPayload.meta_target : metaTarget,
+      meta_public_reply: recordedPayload ? recordedPayload.meta_public_reply : input.metaPublicReply, links, request_note: requestNote }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId, extra: input.extra,
     receipt: messageChannel === 'web' ? undefined : {
@@ -602,11 +611,11 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   let entry: MessageRow
   try {
     if (channel) {
-      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, deliveryId, messageId, photoCount, commit })
+      const sent = await replyThroughChannex(db, input.env, { mapping: channel, body, guard, receipt: delivered, resend: input.retryMessageId !== undefined, deliveryId, messageId, photoCount, commit })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, messageId, commit, replyTo })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, resend: input.retryMessageId !== undefined, deliveryId, messageId, commit, replyTo, metaInbound: input.metaInbound })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {
@@ -616,6 +625,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     if (destination.channel === null || destination.channel === 'airbnb') return { ok: false, status: 409, reason: 'guest_unreachable', code: 'GUEST_UNREACHABLE', field: 'conversation_id', message: destination.channel === null ? destination.reason : GUEST_UNREACHABLE_MESSAGE }
     entry = await commit()
   } catch (error) {
+    if (error instanceof DeliveryAlreadyResentError) return { ok: false, status: 409, reason: 'already_resent' }
     if (error instanceof MessagePhotoRejection) return { ok: false, status: 400, reason: 'invalid_photo', message: error.message }
     if (error instanceof MessageStateConflictError) return { ok: false, status: 404, reason: 'thread_not_found' }
     if (error instanceof MessageDedupeConflictError) {
@@ -646,11 +656,14 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
     email,
     conversationId: threadId,
     guard,
+    resend: input.retryMessageId !== undefined,
   }).catch((error: unknown) => {
+    if (error instanceof DeliveryAlreadyResentError) return 'already_resent' as const
     if (error instanceof MessageStateConflictError) return null
     throw error
   })
 
+  if (outcome === 'already_resent') return { ok: false, status: 409, reason: 'already_resent' }
   if (outcome === null) return { ok: false, status: 404, reason: 'thread_not_found' }
   if (isDeliverySent(outcome)) {
     return sentReply(entry)
@@ -803,7 +816,7 @@ export async function executeGuestThreadOperation(db: DbClient, input: ExecuteOp
  * A reply nobody is sending right now: an automatic message (no author), or a
  * member's send-later message, sent as that member's own reply.
  */
-export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
+export async function sendScheduledGuestReply(db: DbClient, input: { threadId: string; organizationId: string; body: string; idempotencyKey: string; actorUserId?: string; retryMessageId?: string; replyTo?: string; metaInbound?: MessageRow; metaPublicReply?: string; facts?: MessageFacts; extra?: BatchQuery[]; env: ExecuteOperationInput['env'] }): Promise<{ outcome: ReplyOutcome; messageId: string | null }> {
   const outcome = await sendGuestThreadReply(db, { ...input, actorUserId: input.actorUserId ?? null })
   if (outcome.ok) return { outcome, messageId: outcome.message.id }
   const entry = await findMessageByDedupeKey(db, operationDedupeKey(input))

@@ -25,17 +25,14 @@ interface RepresentationInput {
 /** A language the source is published in; its route is the source path in that language. */
 export interface LocalizedRouteCandidate { locale: string }
 
-export function publicResourceLocaleQuery(
-  organizationId: string | { sql: string }, type: LocalizedResourceType, id: string | { sql: string; params: unknown[] },
-): BatchQuery {
+export function publicResourceLocaleQuery(organizationId: string, type: LocalizedResourceType, id: string): BatchQuery {
   return { query: `
     SELECT rl.locale FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
     JOIN organization_locales sl ON sl.organization_id = rl.organization_id AND sl.locale = rl.locale
-    WHERE rl.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
-      AND rl.resource_type = ? AND rl.resource_id = ${typeof id === 'string' ? '?' : id.sql}
+    WHERE rl.organization_id = ? AND rl.resource_type = ? AND rl.resource_id = ?
       AND sl.status = 'published'
     ORDER BY rl.locale
-  `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), type, ...(typeof id === 'string' ? [id] : id.params)] }
+  `, params: [organizationId, type, id] }
 }
 
 export function publicDocumentLocaleQuery(organizationId: string | { sql: string }, documentId: string | { sql: string }): BatchQuery {

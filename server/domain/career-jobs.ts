@@ -1,7 +1,8 @@
 import { HTTPError } from 'nitro'
 import type { CareerEmploymentType, CareerJob, CareerJobInput, CareerJobStatus, CareerWorkplaceType } from '~/shared/career-jobs'
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
-import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 
 const conflict = (message: string): never => { throw new HTTPError({ statusCode: 409, statusMessage: message }) }
 const invalid = (message: string): never => { throw new HTTPError({ statusCode: 400, statusMessage: message }) }
@@ -85,9 +86,14 @@ export function getCareerJob(db: DbClient, input: { organizationId: string; jobI
   return queryFirst<CareerJob>(db, query, params)
 }
 
+export function publishedCareerJobQuery(organizationId: string, slug: string): BatchQuery {
+  return { query: `SELECT ${CAREER_JOB_COLUMNS}
+    FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, params: [organizationId, slug] }
+}
+
 export function getPublishedCareerJob(db: DbClient, input: { organizationId: string; slug: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT ${CAREER_JOB_COLUMNS}
-    FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, [input.organizationId, input.slug])
+  const { query, params } = publishedCareerJobQuery(input.organizationId, input.slug)
+  return queryFirst<CareerJob>(db, query, params)
 }
 
 export async function createCareerJob(db: DbClient, input: { organizationId: string; job: unknown }): Promise<CareerJob> {
@@ -140,12 +146,14 @@ export async function updateCareerJob(db: DbClient, input: {
       closed_at = CASE WHEN ? = 'closed' THEN ? ELSE NULL END,` : ''
   const stateParams = status ? [status, status, now, status, now] : []
   try {
-    const updated = await queryFirst<CareerJob>(db, `UPDATE career_jobs SET ${text} ${state}
+    const [result] = await executeBatch(db, [{ query: `UPDATE career_jobs SET ${text} ${state}
         updated_at = CASE WHEN ? > updated_at THEN ? ELSE strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds') END
       WHERE organization_id = ? AND id = ? AND updated_at = ?
       RETURNING *`,
-    [...textParams, ...stateParams, now, now, input.organizationId, input.jobId, input.updatedAt])
-    return updated ?? conflict('This job changed while it was being saved')
+    params: [...textParams, ...stateParams, now, now, input.organizationId, input.jobId, input.updatedAt] },
+    ...(status || current.status === 'published' ? [publicResourceCacheInvalidationQuery(input.organizationId, 'career-job', { query: 'changes() = 1', params: [] })] : []),
+    ], { operation: 'Update career job' })
+    return result!.results[0] as CareerJob | undefined ?? conflict('This job changed while it was being saved')
   } catch (error) {
     if (error instanceof HTTPError) throw error
     if (/UNIQUE constraint failed: career_jobs\.organization_id, career_jobs\.slug/.test(String(error))) {

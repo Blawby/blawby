@@ -1,4 +1,3 @@
-import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
@@ -7,6 +6,7 @@ import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct } from '../../server/utils/product-management.ts'
 import { setStayUnit, applyChannelBooking, cancelStay, createStay, getStay, readStayHome, releaseStayNights, setStayNights, updateStay } from '../../server/domain/stays.ts'
 import { applyBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
+import { recordChannelWebhook } from '../../server/integrations/channex/channel-observations.ts'
 import { ChannexConnection } from '../../server/integrations/channex/channel-connection.ts'
 import { startVrboSetup, vrboHomes } from '../../server/integrations/channex/hosted-channel.ts'
 import { saveHomeChecklist } from '../../server/domain/home-checklists.ts'
@@ -284,39 +284,50 @@ test('a channel booking lands, repeats and stale deliveries change nothing, an o
   }
 })
 
-test('two transferred Airbnb channels acknowledge on production and leave unmapped revisions on the source', async () => {
-  const { runtime, db, env } = await boot()
-  const source = new FakeChannex()
-  const destination = new FakeChannex()
-  const sourceId = crypto.randomUUID()
-  const destinationId = crypto.randomUUID()
-  await db.prepare("UPDATE product_channel_mappings SET property_id = ? WHERE property_id = 'prop-1'").bind(destinationId).run()
-  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [crypto.randomUUID()], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(),
-    transfers: deflateRawSync(JSON.stringify([{ property_ids: [destinationId], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), inquiries: [] }])).toString('base64'), api_key: 'destination', webhook_secret: 'destination-events' }
-  const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
+test('the configured Channex account acknowledges only revisions landed on a connected home', async () => {
+  const { runtime, db, env, productId } = await boot()
+  const production = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'production-test-key' }
+  const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
-    const staged = url.hostname === 'staging.channex.io'
-    assert.equal(new Headers(init?.headers).get('user-api-key'), staged ? 'source' : 'destination')
-    if (!staged) assert.equal(url.hostname, 'app.channex.io')
-    return (staged ? source : destination).fetch(input, init)
+    assert.equal(url.hostname, 'app.channex.io')
+    assert.equal(new Headers(init?.headers).get('user-api-key'), 'production-test-key')
+    return channex.fetch(input, init)
   }
   try {
-    const booking: Booking = { id: 'split', property_id: sourceId, status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
-    const ambiguous = { ...split, CHANNEX_PRODUCTION_ROUTE: JSON.stringify({ ...route, property_ids: [destinationId] }) }
-    await assert.rejects(applyBookingRevision(db, ambiguous, 'after', destinationId), /Ambiguous Channex property or channel routing/)
-    source.revise('before', booking, '2026-10-15T01:00:00Z')
-    await assert.rejects(applyBookingRevision(db, split, 'before', sourceId), /property is not ready/)
-    assert.deepEqual(source.acked, [])
-    destination.revise('after', { ...booking, property_id: destinationId }, '2026-10-15T01:01:00Z')
-    await assert.rejects(applyBookingRevision(db, split, 'after', route.property_ids[0]!), /does not match/)
-    assert.deepEqual(destination.acked, [])
-    const result = await applyBookingRevision(db, split, 'after', destinationId)
+    const booking: Booking = { id: 'connected-stay', property_id: 'prop-1', status: 'new', arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: '' }
+    channex.revise('unmapped', { ...booking, id: 'unmapped-stay', property_id: 'other-property' }, '2026-10-15T01:00:00Z')
+    await assert.rejects(applyBookingRevision(db, production, 'unmapped', 'prop-1'), /does not match/)
+    assert.deepEqual(channex.acked, [])
+    assert.deepEqual(await applyBookingRevision(db, production, 'unmapped', 'other-property'), { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' })
+    assert.deepEqual(channex.acked, [])
+    channex.revise('mapped', booking, '2026-10-15T01:01:00Z')
+    const result = await applyBookingRevision(db, production, 'mapped', 'prop-1')
     assert.equal(result.status, 'acknowledged')
-    assert.deepEqual(destination.acked, ['after'])
-    assert.deepEqual(source.acked, [])
-    assert.equal(await db.prepare("SELECT COUNT(*) FROM bookings WHERE external_booking_id = 'split'").first('COUNT(*)'), 1)
+    assert.deepEqual(channex.acked, ['mapped'])
+    const stored = await db.prepare("SELECT external_booking_id FROM bookings WHERE external_booking_id IN ('connected-stay', 'unmapped-stay')").all()
+    assert.deepEqual(stored.results, [{ external_booking_id: 'connected-stay' }])
+
+    // On reconnection the provider can announce a cancellation while the local listing is still activating.
+    await db.batch([
+      db.prepare("INSERT INTO channex_connections (id, organization_id, channel_id, status, connected_at) VALUES ('connection', ?, 'chan-1', 'connected', '2026-10-15T01:00:00.000Z')").bind(ORG),
+      db.prepare("UPDATE product_airbnb_listings SET import_stage = 'activate', enabled = 0 WHERE product_id = ?").bind(productId),
+      db.prepare("UPDATE product_channel_mappings SET enabled = 0 WHERE product_id = ?").bind(productId),
+    ])
+    channex.revise('cancellation', { ...booking, status: 'cancelled' }, '2026-10-15T01:02:00Z')
+    assert.deepEqual(await applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' })
+    assert.deepEqual(channex.acked, ['mapped'])
+    assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, result.booking_id)).status, 'confirmed')
+
+    await db.batch([
+      db.prepare("UPDATE product_airbnb_listings SET import_stage = 'reservations', enabled = 1 WHERE product_id = ?").bind(productId),
+      db.prepare("UPDATE product_channel_mappings SET enabled = 1 WHERE product_id = ?").bind(productId),
+    ])
+    assert.deepEqual(await applyBookingRevision(db, production, 'cancellation', 'prop-1'), { status: 'acknowledged', booking_id: result.booking_id, overbooked: false })
+    assert.equal((await getStay(db, { organizationId: ORG, actorId: OWNER, manage: true }, result.booking_id)).status, 'cancelled')
+    assert.deepEqual(await nights(db, result.booking_id), [])
+    assert.deepEqual(channex.acked, ['mapped', 'cancellation'])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
@@ -329,6 +340,12 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
   const realFetch = globalThis.fetch
   let tokenRequests = 0
   let active = false
+  let propertyIds = ['prop-1']
+  let channelReads = 0
+  const vrboChannel = () => ({ id: 'vrbo-channel', type: 'channel', attributes: {
+    channel: 'VRBO', settings: {}, properties: propertyIds, is_active: active,
+    rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
+  } })
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     if (url.pathname === '/api/v1/auth/one_time_token') {
@@ -340,10 +357,12 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     if (url.pathname === '/api/v1/channels') {
       assert.equal(url.searchParams.get('filter[property_id]'), 'prop-1')
       assert.equal(url.searchParams.get('filter[channel]'), 'VRBO')
-      return Response.json({ data: [{ id: 'vrbo-channel', type: 'channel', attributes: {
-        channel: 'VRBO', settings: {}, properties: ['prop-1'], is_active: active,
-        rate_plans: [{ id: 'vrbo-rate-mapping', rate_plan_id: 'rate-1' }],
-      } }], meta: { total: 1 } })
+      channelReads += 1
+      return Response.json({ data: [vrboChannel()], meta: { total: 1 } })
+    }
+    if (url.pathname === '/api/v1/channels/vrbo-channel') {
+      channelReads += 1
+      return Response.json({ data: vrboChannel() })
     }
     return await channex.fetch(input, init)
   }) as typeof fetch
@@ -357,9 +376,14 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     assert.equal(setup.searchParams.get('oauth_session_key'), 'channex-test-token')
     assert.equal(setup.searchParams.get('channels'), 'VRB')
     assert.equal(setup.searchParams.get('property_id'), 'prop-1')
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'needs_review' }])
+    const connection = new ChannexConnection(db, env, ORG, OWNER)
+    assert.equal(await connection.finishHostedProperty(productId, 'VRBO'), false)
     active = true
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'connected' }])
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'needs_review' }])
+    assert.equal(channelReads, 1)
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', { channel_id: 'vrbo-channel' }), { status: 'recorded' })
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'connected' }])
+    assert.equal(channelReads, 2)
     channex.revise('vrbo-revision', {
       id: 'vrbo-booking', property_id: 'prop-1', ota_name: 'VRBO', status: 'new',
       arrival: '2027-01-10', departure: '2027-01-13', amount: '450.50', revision: 'vrbo-revision',
@@ -376,6 +400,10 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     })
     await queue.drain(env, 'stay.changed')
     assert.deepEqual(channex.availability.map(value => [value.date_from, value.date_to, value.availability]), [['2027-01-10', '2027-01-12', 0], ['2027-02-01', '2027-02-02', 0]])
+    propertyIds = ['different-property']
+    assert.deepEqual(await recordChannelWebhook(env, 'prop-1', { channel_id: 'vrbo-channel' }), { status: 'recorded' })
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
+    assert.equal(channelReads, 3)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()
@@ -384,7 +412,7 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
 
 test('a standalone home provisions one Channex inventory and opens Vrbo only after calendar readback', { timeout: 120_000 }, async () => {
   const { runtime, db, env, productId } = await boot(false)
-  env.CHANNEX_VRBO_ENABLED = 'true'
+  env.CHANNEX_BASE_URL = 'https://app.channex.io/api/v1'
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
   const created: string[] = []
@@ -402,6 +430,8 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
   }
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    assert.equal(url.hostname, 'app.channex.io')
+    assert.equal(new Headers(init.headers).get('user-api-key'), env.CHANNEX_API_KEY)
     const path = url.pathname.replace('/api/v1', '')
     const method = init.method ?? 'GET'
     const body = init.body ? JSON.parse(String(init.body)) : undefined
@@ -430,6 +460,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     if (method === 'GET' && ['/groups', '/properties', '/room_types', '/rate_plans/options'].includes(path)) {
       return Response.json({ data: [], meta: { total: 0 } })
     }
+    if (method === 'GET' && path === '/groups/group-1' && created.includes('/groups')) return Response.json({ data: { id: 'group-1', type: 'group', attributes: {} } })
     if (method === 'GET' && path === '/channels') {
       return Response.json({ data: channelActive ? [{ id: 'vrbo-standalone', type: 'channel', attributes: {
         channel: 'VRBO', settings: {}, is_active: true, properties: ['standalone-property'],
@@ -450,11 +481,12 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    assert.deepEqual(await vrboHomes(db, env, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
+    assert.deepEqual(await vrboHomes(db, ORG), [{ product_id: productId, name: 'Cabin', image: null, status: 'not_connected' }])
     assert.deepEqual(await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner'), { preparing: true })
     confirmInventory = true
     const ready = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')
     assert.ok('url' in ready)
+    assert.equal(new URL(ready.url).origin, 'https://app.channex.io')
     assert.equal(new URL(ready.url).searchParams.get('property_id'), 'standalone-property')
     assert.deepEqual(created, ['/groups', '/properties', '/room_types', '/rate_plans'])
     assert.deepEqual(await db.prepare('SELECT NULL AS listing_id, NULL AS channel_id, property_id, import_stage, enabled FROM product_channel_mappings WHERE product_id = ?').bind(productId).first(), {
@@ -544,56 +576,39 @@ test('early Airbnb checkout releases room availability and keeps the provider st
   }
 })
 
-
-test('shared homes route revisions and inventory through their own Channex accounts and refuse a conflicting rejoin', async () => {
+test('shared homes update both properties and refuse a conflicting rejoin', async () => {
   const { runtime, db, env, queue, productId: a } = await boot()
-  const source = new FakeChannex()
-  const destination = new FakeChannex()
-  const sourceId = 'prop-1'
-  const destinationId = crypto.randomUUID()
-  const route = { group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [destinationId], inquiries: [], source_channel_id: crypto.randomUUID(), channel_id: crypto.randomUUID(), api_key: 'destination', webhook_secret: 'destination-events' }
-  const split = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_API_KEY: 'source', CHANNEX_PRODUCTION_ROUTE: JSON.stringify(route) }
+  const channex = new FakeChannex()
+  const firstProperty = 'prop-1'
+  const secondProperty = 'prop-2'
   const manager = { organizationId: ORG, actorId: OWNER, manage: true } as const
   const realFetch = globalThis.fetch
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input)
-    const staged = url.hostname === 'staging.channex.io'
-    assert.equal(new Headers(init?.headers).get('user-api-key'), staged ? 'source' : 'destination')
-    if (!staged) assert.equal(url.hostname, 'app.channex.io')
-    const property = staged ? sourceId : destinationId
-    if (/\/(availability|restrictions)$/.test(url.pathname)) {
-      if (init?.method === 'POST') {
-        assert((JSON.parse(String(init.body)).values as Array<{ property_id: string }>).every(value => value.property_id === property))
-      } else assert.equal(url.searchParams.get('filter[property_id]'), property)
-    }
-    return (staged ? source : destination).fetch(input, init)
-  }
+  globalThis.fetch = channex.fetch as typeof fetch
   try {
-    const b = (await createProduct(db, { env: split, organizationId: ORG, actor: { actorId: OWNER }, product: {
+    const b = (await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
       kind: 'stay', name: 'Other home', variants: [{ name: 'Night', prices: [{ unit_amount: 12000, currency: 'USD' }] }],
       stay: { location_id: 'cabin-site', check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 1, assigned_member_id: 'm-owner' },
     } })).id
-    await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', ?, 'room-2', 'rate-2', 'complete', 1)").bind(ORG, b, destinationId).run()
-    await setStayUnit(db, split, manager, b, a)
+    await db.prepare("INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled) VALUES (?, ?, 'channex', ?, 'room-2', 'rate-2', 'complete', 1)").bind(ORG, b, secondProperty).run()
+    await setStayUnit(db, env, manager, b, a)
     const today = localDateAt(new Date(), 'America/Denver')
     const [arrival, middle, departure] = [10, 11, 12].map(offset => addLocalDays(today, offset)) as [string, string, string]
     await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'reservations_bookings', 1, 0, 0)").bind(OWNER).run()
-    const booking: Booking = { id: 'unit-first', property_id: sourceId, status: 'new', arrival, departure, amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
+    const booking: Booking = { id: 'unit-first', property_id: firstProperty, status: 'new', arrival, departure, amount: '300.00', revision: 'unit-revision-first', customer: { name: 'First guest' } }
     const at = Date.now()
-    source.revise('unit-revision-first', booking, new Date(at).toISOString())
-    destination.revise('unit-revision-later', { ...booking, id: 'unit-later', property_id: destinationId, revision: 'unit-revision-later', customer: { name: 'Later guest' } }, new Date(at + 1000).toISOString())
+    channex.revise('unit-revision-first', booking, new Date(at).toISOString())
+    channex.revise('unit-revision-later', { ...booking, id: 'unit-later', property_id: secondProperty, revision: 'unit-revision-later', customer: { name: 'Later guest' } }, new Date(at + 1000).toISOString())
 
-    const first = await applyBookingRevision(db, split, 'unit-revision-first', sourceId)
-    await queue.drain(split, 'stay.changed')
-    assert.equal(source.inventory['/availability'].get(sourceId)?.['room-1']?.[arrival], 0)
-    assert.equal(destination.inventory['/availability'].get(destinationId)?.['room-2']?.[arrival], 0)
-    assert.equal(destination.inventory['/restrictions'].get(destinationId)?.['rate-2']?.[arrival]?.stop_sell_manual, false)
-    const later = await applyBookingRevision(db, split, 'unit-revision-later', destinationId)
-    await queue.drain(split, 'stay.changed')
+    const first = await applyBookingRevision(db, env, 'unit-revision-first', firstProperty)
+    await queue.drain(env, 'stay.changed')
+    assert.equal(channex.inventory['/availability'].get(firstProperty)?.['room-1']?.[arrival], 0)
+    assert.equal(channex.inventory['/availability'].get(secondProperty)?.['room-2']?.[arrival], 0)
+    assert.equal(channex.inventory['/restrictions'].get(secondProperty)?.['rate-2']?.[arrival]?.stop_sell_manual, false)
+    const later = await applyBookingRevision(db, env, 'unit-revision-later', secondProperty)
+    await queue.drain(env, 'stay.changed')
     assert.equal(first.status, 'acknowledged')
     assert.equal(later.status, 'acknowledged')
-    assert.deepEqual(source.acked, ['unit-revision-first'])
-    assert.deepEqual(destination.acked, ['unit-revision-later'])
+    assert.deepEqual(channex.acked, ['unit-revision-first', 'unit-revision-later'])
     assert('booking_id' in first && 'booking_id' in later)
     assert.equal((await getStay(db, manager, first.booking_id)).overbooked, false)
     assert.equal((await getStay(db, manager, later.booking_id)).overbooked, true)
@@ -601,10 +616,10 @@ test('shared homes route revisions and inventory through their own Channex accou
     assert.deepEqual(await nights(db, later.booking_id), [arrival, middle])
     assert.deepEqual((await db.prepare("SELECT d.status FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id = ? AND a.dedupe_key LIKE '%:unit-revision-later' AND json_extract(a.payload_json, '$.metadata.template') = 'channel_stay.overlap' AND d.channel = 'email'").bind(ORG).all()).results, [{ status: 'sent' }])
 
-    await setStayUnit(db, split, manager, b, null)
+    await setStayUnit(db, env, manager, b, null)
     const outbox = () => db.prepare('SELECT * FROM channel_night_pushes ORDER BY product_id, date').all().then(result => result.results)
     const before = await outbox()
-    await assert.rejects(setStayUnit(db, split, manager, b, a), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP')
+    await assert.rejects(setStayUnit(db, env, manager, b, a), (error: { status?: number; data?: { code?: string } }) => error.status === 409 && error.data?.code === 'STAY_UNIT_OVERLAP')
     assert.deepEqual(await outbox(), before)
     assert.equal((await readStayHome(db, manager, a)).unit_id, null)
     assert.equal((await readStayHome(db, manager, b)).unit_id, null)

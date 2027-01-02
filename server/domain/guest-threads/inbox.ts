@@ -17,20 +17,49 @@ export function conversationGuestName(thread: GuestRequest, support: boolean, ai
   return airbnb && name ? firstName(name) : participantLabel(thread)
 }
 
+/** The kinds of failed send a person can be told about, by the code recorded with the failure. */
+const SEND_FAILURE_COPY: Record<string, string> = {
+  DELIVERY_FAILED: 'cms.scheduled_failure_delivery',
+  GUEST_EMAIL_REQUIRED: 'cms.scheduled_failure_recipient',
+  GUEST_UNREACHABLE: 'cms.scheduled_failure_recipient',
+  SESSION_EMAIL_FAILED: 'cms.scheduled_failure_session_email',
+  CHANNEL_REPLY_FAILED: 'cms.scheduled_failure_channel',
+  CHANNEX_REQUEST_FAILED: 'cms.scheduled_failure_channel',
+  MESSAGE_VARIABLE_VALUE_REQUIRED: 'cms.scheduled_failure_details',
+  UNKNOWN_MESSAGE_VARIABLE: 'cms.scheduled_failure_details',
+  MESSAGE_PAGE_NOT_PUBLISHED: 'cms.scheduled_failure_details',
+  SCHEDULED_MESSAGE_DELIVERY_FAILED: 'cms.scheduled_failure_payment',
+  SEND_LATER_AUTHOR_NOT_MEMBER: 'cms.scheduled_failure_author',
+}
+
+export const isKnownSendFailure = (code: string) => Object.hasOwn(SEND_FAILURE_COPY, code)
+
+const CHANNEL_NAMES: Record<string, string> = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook' }
+
+/** Why a message was not delivered, in the reader's words. The raw reason stays on the recorded row and in the error report. */
+export function sendFailureSentence(locale: string, code: string | null, channel: string | null = null): string {
+  if (code === null || !isKnownSendFailure(code)) return platformText(locale, 'cms_metadata.messages.not_delivered')
+  const key = SEND_FAILURE_COPY[code]!
+  if (key !== 'cms.scheduled_failure_channel') return platformText(locale, key)
+  const name = code === 'CHANNEX_REQUEST_FAILED' ? 'Airbnb' : channel === null ? undefined : CHANNEL_NAMES[channel]
+  return name ? platformText(locale, key, { channel: name }) : platformText(locale, 'cms.failed_to_send_reply')
+}
+
 const RECEIPT_RANK = ['pending', 'sending', 'accepted', 'sent', 'delivered', 'read'] as const
 
 /** Reply delivery facts already recorded for the message, preferring real providers over local logs. */
-export function conversationReplyDeliveries<T extends Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>>(deliveries: readonly T[]): T[] {
-  const attempts = deliveries.filter(delivery => delivery.purpose === 'member_reply' || delivery.purpose === 'scheduled_message')
+export function conversationReplyDeliveries<T extends Pick<HistoryDelivery, 'purpose' | 'provider' | 'superseded'>>(deliveries: readonly T[]): T[] {
+  const attempts = deliveries.filter(delivery => (delivery.purpose === 'member_reply' || delivery.purpose === 'scheduled_message') && !delivery.superseded)
   const providerReplies = attempts.filter(delivery => delivery.provider !== 'log_only')
   return providerReplies.length ? providerReplies : attempts
 }
 
-/** What became of a reply, said once under the newest one as Airbnb says it. */
-export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status'>[], guestName: string, locale: string = 'en'): string | null {
+/** The customer-facing receipt for a reply. Provider error details remain on its delivery. */
+export function conversationDeliveryReceipt(deliveries: readonly Pick<HistoryDelivery, 'purpose' | 'provider' | 'status' | 'superseded' | 'channel' | 'error'>[], guestName: string, locale: string = 'en'): string | null {
   const replies = conversationReplyDeliveries(deliveries)
   if (!replies.length) return null
-  if (conversationDeliveryFailed(replies)) return platformText(locale, 'cms_metadata.messages.not_delivered')
+  if (conversationDeliveryFailed(replies) || replies.some(delivery => delivery.status === 'pending' && delivery.error)) return platformText(locale, replies.some(delivery => delivery.status === 'failed' && delivery.channel === 'email' && /^Resend (bounced|suppressed)/.test(delivery.error ?? ''))
+    ? 'cms_metadata.messages.not_delivered_email_bounced' : 'cms_metadata.messages.not_delivered')
   const best = replies.reduce((top, delivery) => RECEIPT_RANK.indexOf(delivery.status as typeof RECEIPT_RANK[number]) > RECEIPT_RANK.indexOf(top.status as typeof RECEIPT_RANK[number]) ? delivery : top)
   // An email that was only logged reached nobody, so nothing is said of its delivery.
   if (best.provider === 'log_only') return null

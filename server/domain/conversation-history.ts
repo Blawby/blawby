@@ -1,8 +1,9 @@
+import { unpostedSendSql, markedUnpostedSendSql, notDeliveredSql } from '~/server/domain/guest-threads/repository'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath, conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, rolesAllowing, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole, type MessageLink } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
 import { guestMessageBookingJoinsSql, guestMessageBookingJsonSql, scheduledGuestMessageText, type GuestMessageBooking } from './guest-message-variables'
@@ -16,21 +17,21 @@ import type { ProductKind } from '~/shared/product-details'
 import { dateTimeFormat, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { conversationBookingDetailsSql, conversationGroupCapabilities, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
+import { bookingOperationsScope, conversationBookingDetailsSql, conversationGroupCapabilities, ownConversationBookingSql, roleAllows } from '~/server/utils/member-access'
 import {
   conversationAccessDenied, conversationAccessFromRow, conversationAccessQuery, conversationParticipantsSql, guestVisibleSql, isEventMessage, MEMBER_REPLY_EVENT, messageRole,
   channelSenderName, MIRRORED_EVENT, OPENING_EVENT, parseMessagePayload, participantGuard, SCHEDULED_MESSAGE_EVENT, SUBMISSION_EVENT, AIRBNB_SUPPORT_CONVERSATION_SQL,
   isHelpFormCase, type ConversationAccessRow, type ConversationParticipantRow, type ConversationRow, type ConversationWindow, type MessageRow,
 } from './conversations'
-import { conversationDeliveryReceipt, conversationReplyDeliveries, conversationGuestName } from './guest-threads/inbox'
+import { conversationDeliveryReceipt, conversationReplyDeliveries, sendFailureSentence, conversationGuestName } from './guest-threads/inbox'
 import { calendarDate, conversationEventActor, conversationEventText, entryText, firstName, jobNotice, type JobFacts, messageDayWords, providerInstant, stayWhen } from './guest-threads/presentation'
 import { conversationHistorySql, conversationMessage, projectConversationHistory, type ConversationHistory, type HistoryRow } from './conversation-history-data'
 import { ONGOING_RENT_SQL } from './payments'
 import { groupConversationEntries, messageTimes } from '~/shared/message-times'
 import { readConversationEnrichment, threadDeliveriesQuery } from './guest-threads/deliveries'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
-import { bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
-import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, jobReminderText, owedTaskSql, owedWork, type OwedTask, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TurnoverTiming } from './tasks'
+import { bookingConfirmedAtSql, bookingDay, parseGuestRequest, participantLabel, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql } from './requests'
+import { hostHoldsCleanSql, jobAssigneeSeatedSql, jobBookingIdSql, jobPostAssigneeSql, jobPostMatchSql, JOB_TASK_KINDS, jobLineText, type JobLine, jobReminderText, OWED_FIRST_SQL, owedTaskSql, owedWork, type OwedTask, PRIORITY_TASK_KINDS, type PriorityTaskKind, taskScopeSql, turnoverDetail, turnoverGuestSql, turnoverWindow, withClock, type JobReminder, type TaskKind, type TurnoverTiming } from './tasks'
 import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
@@ -43,7 +44,7 @@ type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'
 /** How many failed scheduled messages a thread shows; the outbox lists every one. */
 const FAILED_SENDS_SHOWN = 20
 
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; jobs: string | null; review: number | null; owed: string | null; reservation: string | null; failed_sends: string | null; source_locales: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; location_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; can_read_booking: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; readers: string | null; work: string | null; review: number | null; reservation: string | null; failed_sends: string | null; not_delivered: number; source_locales: string | null; manages_messages: number }
 
 type ConversationTurnover = TurnoverTiming & { home: string | null; guest: string | null; checkout_at: string | null; checkout_timezone: string | null }
 type ConversationJob = { task_id: string; version: number; post: { id: string; turnover: ConversationTurnover | null } | null; respond: 0 | 1; has_checklist: 0 | 1 }
@@ -52,6 +53,8 @@ type ReservationFacts = {
   created_at: string; starts_at: string; ends_at: string; timezone: string; party_size: number; status: BookingStatus; stay: 0 | 1; product_kind: ProductKind; vertical: string | null
   trip: { location: string | null; cover: MediaPresentation | null; actual_check_out_date: string | null; ongoing_rent: 0 | 1; respond_by: string | null; pay_by: string | null } | null
   confirmation: { at: string; message_id: string; event: 'booking.confirm' | 'payment.payment_captured' } | null
+  /** Whether the booking was ever confirmed: a cancellation does not unsay it. */
+  was_confirmed: 0 | 1
 }
 
 function reservationInThread(context: HistoryContext, viewer: { conversation: ConversationRow; role: ConversationViewerRole }, now: Date, locale: string): ConversationHeader['reservation'] {
@@ -63,7 +66,7 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
   const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
   const summary = [context.record_title, dates].filter(Boolean).join(' · ')
   let confirmation = null
-  if (facts.status === 'confirmed' && conversation.kind === 'booking') {
+  if (facts.was_confirmed === 1 && conversation.kind === 'booking') {
     // A stay is a reservation of guests; anything else is named as its business names it: a law firm's consultation of clients.
     const words = facts.stay ? null : resolveBookingPresentation(facts.product_kind, facts.vertical, locale)
     const party = words ? words.formatCount(facts.party_size) : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: facts.party_size, value: facts.party_size })
@@ -111,6 +114,8 @@ function sessionInThread(value: string | null, locale: string): ConversationHead
 function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
+  /** The viewer may send this message again: their workspace's reply, or an automatic one they manage. */
+  resendable: boolean
   unshownFiles?: number
 }, locale: string): ConversationMessage {
   const deliveries = input.viewerRole === 'member' ? context.deliveriesByMessage.get(message.id) : undefined
@@ -122,9 +127,12 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
-    projected.retryable = message.event_name === MEMBER_REPLY_EVENT
-      && conversationDeliveryFailed(projected.deliveries?.filter(delivery => delivery.channel === 'email'))
-      && !projected.photos.length && Boolean(projected.body?.trim())
+    const replies = conversationReplyDeliveries(deliveries)
+    if (replies.some(delivery => delivery.marked === 1)) projected.not_delivered = true
+    // Try again stays on whatever still reads Not delivered, dismissed or answered since. It sends the
+    // recorded text and photos on the channel the reply was sent through.
+    projected.retryable = input.resendable && replies.some(delivery => delivery.status === 'failed' || (delivery.status === 'pending' && Boolean(delivery.error)))
+      && Boolean(projected.body?.trim() || projected.photos.length)
   }
   return projected
 }
@@ -156,7 +164,7 @@ export async function projectSentConversationMessage(
     author: message.author_user_id === userId ? platformText(locale, 'cms.you_08b041') : senderName, viewerRole: role,
     guestName: conversation.kind === 'session' ? platformText(locale, 'cms_metadata.messages.guests') : role === 'member' && conversation.kind !== 'team' ? participantLabel(parseGuestRequest(conversation)) : senderName,
     authorUserId: message.author_user_id, body: message.body, side: message.author_kind === 'guest' ? 'guest' : 'business',
-    sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team',
+    sentAt: message.occurred_at, automatic: false, showAlerts: conversation.kind === 'team', resendable: message.event_name === MEMBER_REPLY_EVENT,
   }, locale)
   if (conversation.kind === 'team' && message.author_user_id === userId) projected.receipt = teamReceipt(message.sequence, userId, [], locale)
   return projected
@@ -207,6 +215,7 @@ function presentEntries(
     let body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
       : payload.reminder ? jobReminderText(payload.reminder as JobReminder, locale)
+      : payload.line ? jobLineText(payload.line as JobLine, message.body ?? '', locale)
         : payload.job && typeof payload.key === 'string' && !payload.key.startsWith('job:') ? jobNotice(payload.job as JobFacts, false, locale) : message.body
     const turnover = context.turnovers.get(message.id)
     if (turnover) {
@@ -220,7 +229,8 @@ function presentEntries(
     if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
-      automatic, showAlerts: conversation.kind === 'team', unshownFiles }, locale)
+      automatic, showAlerts: conversation.kind === 'team', unshownFiles,
+      resendable: message.event_name === MEMBER_REPLY_EVENT || (scheduled && context.manages_messages === 1) }, locale)
     projected.job = isPlatformMessageAuthor(message.author_kind) && typeof payload.key === 'string' && payload.key.startsWith('job:')
     if (projected.job) {
       projected.job_status = message.job_status ?? null
@@ -263,56 +273,54 @@ export async function loadConversationPage(
   return page.read(db, env, await executeBatch(db, page.queries, { operation: 'Read conversation' }), viewer.userId)
 }
 
-/** A conversation page's two statements, and how their rows read for the reader. */
-export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date()) {
+/** A conversation page's one statement: the authorized conversation with its window of messages, and how its row reads for the reader. */
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en', installedApp }: BatchedViewer, window: ConversationWindow, now = new Date(), messageId?: string) {
   const head = window.before === null
-  const user = bound(userId)
+  const workspace = organizationId !== undefined
   const access = conversationAccessQuery(userId, conversationId, organizationId)
-  const historyQuery = conversationHistorySql(window, {
-    query: `(a.viewer_role = 'member' OR ${guestVisibleSql('m', `a.user_id = ${user.query}`)})`,
-    params: user.params,
-  }, true)
+  const visible = workspace ? '1' : `(c.viewer_role = 'member' OR ${guestVisibleSql('m', 'c.user_id = c.viewer_user_id')})`
+  const historyQuery = conversationHistorySql(window, { query: visible }, 'c')
+  // An assignment post can be older than the first page. Read it in the same authorized window without moving the Earlier messages cursor.
+  const focused = head && messageId ? conversationHistorySql({ before: null, limit: 1 }, {
+    query: `${visible} AND c.kind = 'team' AND m.id = ?`, params: [messageId],
+  }, 'c') : null
   const header: BatchQuery = {
     query: `WITH authorized AS MATERIALIZED (${access.query})
-      SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
+      SELECT c.*, ord.number AS order_number, CASE WHEN b.id IS NOT NULL THEN booked.kind END AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, b.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${AIRBNB_SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
+        -- Who may send an automatic message again: whoever may change them.
+        CASE WHEN c.viewer_role = 'member' THEN ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))} ELSE 0 END AS manages_messages,
         -- The order a buyer's conversation is about, for the people who send it.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,
+        ${head ? "CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN ord.id END" : 'NULL'} AS order_id,
         CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
-          THEN EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id AND t.provider = 'channex') OR COALESCE(b.owner = 'channel', 0)
+          THEN COALESCE(channel.provider = 'channex', 0) OR COALESCE(b.owner = 'channel', 0)
           ELSE 0 END AS airbnb,
-        CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
-          THEN (SELECT t.provider FROM channel_threads t WHERE t.conversation_id = c.id AND t.provider IN ('instagram', 'facebook')) END AS social,
-        ${head ? `CASE WHEN c.viewer_role = 'guest' AND ${ownConversationBookingSql('c', 'b', user.query)}
+        CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' AND channel.provider IN ('instagram', 'facebook') THEN channel.provider END AS social,
+        ${head && !workspace ? `CASE WHEN c.viewer_role = 'guest' AND ${ownConversationBookingSql('c', 'b', 'c.viewer_user_id')}
           THEN CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END END` : 'NULL'} AS booking_type,
         ${head ? `(c.viewer_role = 'member' AND b.id IS NOT NULL AND ${conversationBookingDetailsSql('b', 'c.member_id', 'c.member_role')})` : '0'} AS can_read_booking,
         l.title AS location_title,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
-          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query, 'o.vertical', 'b.product_id')}) p)` : 'NULL'} AS roster,
+          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, 'c.viewer_user_id', 'o.vertical', 'b.product_id')}) p)` : 'NULL'} AS roster,
         -- How far each person in a team conversation has read, for the receipt under the viewer's newest message.
         ${head ? `CASE WHEN c.kind = 'team' THEN (SELECT json_group_array(json_object('user_id', seat.user_id, 'name', reader.name, 'sequence', read_message.sequence))
           FROM conversation_participants seat JOIN messages read_message ON read_message.id = seat.last_read_message_id JOIN user reader ON reader.id = seat.user_id
           WHERE seat.conversation_id = c.id AND seat.role = 'member') END` : 'NULL'} AS readers,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
-        ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p
-          LEFT JOIN product_stay_configs sc ON sc.organization_id = p.organization_id AND sc.product_id = p.id
-          WHERE p.organization_id = c.organization_id AND p.id = COALESCE(
-            (SELECT about.product_id FROM bookings about WHERE about.organization_id = c.organization_id AND about.id = c.booking_id),
-            (SELECT ct.product_id FROM channel_threads ct WHERE ct.organization_id = c.organization_id AND ct.conversation_id = c.id),
-            (SELECT s.product_id FROM product_sessions s WHERE s.organization_id = c.organization_id AND s.id = c.product_session_id)))` : 'NULL'} AS record_title,
+        ${head ? "CASE WHEN c.viewer_role = 'guest' THEN booked.name ELSE COALESCE(home.internal_name, booked.name) END" : 'NULL'} AS record_title,
         -- The class or experience date a session's conversation is for.
-        ${head ? `(SELECT json_object('id', s.id, 'product_id', s.product_id, 'starts_at', s.starts_at, 'timezone', s.timezone) FROM product_sessions s
-          WHERE c.kind = 'session' AND s.organization_id = c.organization_id AND s.id = c.product_session_id)` : 'NULL'} AS session,
+        ${head ? "CASE WHEN session.id IS NOT NULL THEN json_object('id', session.id, 'product_id', session.product_id, 'starts_at', session.starts_at, 'timezone', session.timezone) END" : 'NULL'} AS session,
         -- Each booking in the session, and the name its guest booked under, to name their messages.
         CASE WHEN c.kind = 'session' THEN (SELECT json_group_array(json_object('booking_id', sb.id, 'user_id', bc.user_id, 'name', NULLIF(TRIM(json_extract(bc.payload_json, '$.guest.name')), '')))
           FROM bookings sb JOIN conversations bc ON bc.organization_id = sb.organization_id AND bc.booking_id = sb.id AND bc.kind = 'booking'
           WHERE sb.organization_id = c.organization_id AND sb.product_session_id = c.product_session_id) END AS session_guests,
+        -- The open work here this member may see, by one read of the task list's rule: its jobs and, on the first page, what the conversation owes.
         -- A job action belongs to its latest assignment post in the current team's conversation.
-        CASE WHEN c.viewer_role = 'member' AND (${head ? "c.booking_id IS NOT NULL OR (c.kind = 'team' AND c.location_id IS NOT NULL)" : "c.kind = 'team' AND c.booking_id IS NOT NULL"}) THEN (
-          SELECT json_group_array(json_object('task_id', job.task_id, 'version', job.version, 'post', json(job.post), 'respond', job.respond, 'has_checklist', job.has_checklist))
+        CASE WHEN c.viewer_role = 'member'${head ? '' : " AND c.kind = 'team' AND c.booking_id IS NOT NULL"} THEN (
+          SELECT json_group_array(json_object('kind', job.kind, 'starts_at', job.starts_at, 'task_id', job.task_id, 'version', job.version, 'post', json(job.post), 'respond', job.respond, 'has_checklist', job.has_checklist))
           FROM (
-            SELECT t.id AS task_id, t.version,
+            SELECT t.kind, t.starts_at, t.id AS task_id, t.version,
               t.kind = 'turnover' AND EXISTS (
                 SELECT 1 FROM product_stay_configs home WHERE home.product_id = t.product_id
                   AND home.organization_id = t.organization_id AND json_array_length(home.turnover_checklist) > 0
@@ -332,75 +340,86 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                   AND ${jobPostMatchSql('t', 'm')} ORDER BY m.sequence DESC LIMIT 1) END AS post
             FROM tasks t WHERE t.organization_id = c.organization_id AND t.status = 'open'
               -- A booking's jobs, or a repair in its place's team conversation.
-              AND ((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
-                OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
-              AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin')))
+              AND ((((t.kind = 'turnover' AND (${jobBookingIdSql('t')}) = c.booking_id)
+                  OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
+                AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin'))))
+                ${head ? `OR (${owedTaskSql('c', 'ord.id')})` : ''})
               AND ${taskScopeSql('t', () => ({
-                organization: 'c.organization_id', user: user.query, member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles),
-              }))}
-            ORDER BY t.created_at, t.id
+                organization: 'c.organization_id', user: 'c.viewer_user_id', member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles),
+              }), head ? [...JOB_TASK_KINDS, ...PRIORITY_TASK_KINDS] : JOB_TASK_KINDS)}
+            ORDER BY ${head ? `CASE WHEN t.kind IN (${JOB_TASK_KINDS.map(kind => `'${kind}'`).join(', ')}) THEN t.created_at ELSE ${OWED_FIRST_SQL} END` : 't.created_at'}, t.id
           ) job
-        ) END AS jobs,
+        ) END AS work,
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking' THEN COALESCE(b.status = 'pending', 0) OR EXISTS (SELECT 1 FROM tasks ch
           WHERE ch.organization_id = c.organization_id AND ch.kind = 'booking_change' AND ch.status = 'open' AND ch.subject_id = c.booking_id) END` : 'NULL'} AS review,
-        -- The work this member owes in the conversation, the card only they see, as the inbox's Priority row.
-        ${head ? `CASE WHEN c.viewer_role = 'member' THEN ${owedTaskSql('c', taskScopeSql('t', () => ({ organization: 'c.organization_id', user: user.query, member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles) })))} END` : 'NULL'} AS owed,
         ${head ? `CASE WHEN b.id IS NOT NULL THEN json_object(
           'created_at', b.created_at, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'timezone', b.timezone,
           'party_size', b.party_size, 'status', b.status, 'stay', b.product_session_id IS NULL, 'vertical', o.vertical,
-          'product_kind', (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id),
-          'trip', CASE WHEN c.kind = 'booking' AND o.vertical = 'lodging' AND b.product_session_id IS NULL THEN json((
-            SELECT json_object(
-              'location', CASE WHEN c.viewer_role = 'member' OR b.status = 'confirmed' THEN NULLIF(TRIM(json_extract(place.address, '$.locality')), '') END,
+          'product_kind', booked.kind,
+          'trip', CASE WHEN c.kind = 'booking' AND o.vertical = 'lodging' AND b.product_session_id IS NULL AND home.product_id IS NOT NULL THEN json_object(
+              'location', CASE WHEN c.viewer_role = 'member' OR b.status = 'confirmed' THEN (SELECT NULLIF(TRIM(json_extract(place.address, '$.locality')), '') FROM business_locations place
+                WHERE place.organization_id = home.organization_id AND place.id = home.location_id) END,
               'cover', json((SELECT json_object('kind', ma.kind, 'public_url', ma.public_url, 'thumbnail_url', ma.thumbnail_url)
                 FROM media_placements mp JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
                 WHERE mp.id = ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')})),
               'actual_check_out_date', b.actual_check_out_date, 'ongoing_rent', ${ONGOING_RENT_SQL},
               'respond_by', CASE WHEN b.status = 'pending' THEN ${stayRequestRespondBySql('b')} END,
-              'pay_by', CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN ${stayRequestPayBySql('c.id')} END)
-            FROM product_stay_configs home
-            LEFT JOIN business_locations place ON place.organization_id = home.organization_id AND place.id = home.location_id
-            WHERE home.organization_id = b.organization_id AND home.product_id = b.product_id
-          )) END,
-          'confirmation', CASE WHEN c.kind = 'booking' AND b.status = 'confirmed' THEN
+              'pay_by', CASE WHEN b.status = 'pending' AND ${stayRequestRespondBySql('b')} IS NOT NULL THEN ${stayRequestPayBySql('c.id')} END) END,
+          -- Cancelled after it was confirmed: a stay request was paid for, and nothing records the booking leaving straight from pending.
+          'was_confirmed', CASE b.status WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 0 ELSE
+            (${stayRequestRespondBySql('b')} IS NULL OR ${bookingConfirmedAtSql('b')} IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM messages left_pending WHERE left_pending.organization_id = c.organization_id AND left_pending.conversation_id = c.id
+              AND json_extract(left_pending.payload_json, '$.beforeStatus') = 'pending' AND json_extract(left_pending.payload_json, '$.afterStatus') = 'cancelled') END,
+          'confirmation', CASE WHEN c.kind = 'booking' AND b.status <> 'pending' THEN
             (SELECT json_object('at', m.occurred_at, 'message_id', m.id, 'event', m.event_name) FROM messages m
               WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
                 AND m.event_name IN ('booking.confirm', 'payment.payment_captured')
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN ${notDeliveredSql('c')} ELSE 0 END` : '0'} AS not_delivered,
         -- The newest scheduled messages here that failed before reaching the thread, one more than shown so the rest link to the outbox: a manager's automatic ones, and the viewer's own send-later replies.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'at', f.at, 'booking', json(f.booking)))
-          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'author_user_id', f.author_user_id, 'error_code', f.error_code, 'marked', f.marked, 'at', f.at, 'booking', json(f.booking)))
+          FROM (SELECT m.id, m.template_title, m.body, m.author_user_id, m.error_code, ${markedUnpostedSendSql('c', 'm')} AS marked, COALESCE(m.due_at, m.created_at) AS at, ${guestMessageBookingJsonSql('fb')} AS booking FROM scheduled_guest_messages m
               LEFT JOIN bookings fb ON fb.organization_id = m.organization_id AND fb.id = m.booking_id ${guestMessageBookingJoinsSql('fb')}
-            WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
-              AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
-              AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
+            WHERE ${unpostedSendSql('c', 'm')} AND (m.status = 'failed' OR (m.status = 'sending' AND m.reason IS NOT NULL))
+              AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = c.viewer_user_id)
             ORDER BY at DESC, m.id DESC LIMIT ${FAILED_SENDS_SHOWN + 1}) f) END` : 'NULL'} AS failed_sends,
         ${head ? `(SELECT json_group_array(json_object('locale', source.locale, 'status', source.status)) FROM (${sourceLocaleQuery({ sql: 'c.organization_id' }).query}) source)` : 'NULL'} AS source_locales,
         -- Where a guest's report of something broken is: the booked listing and its location, else the conversation's location.
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
-        ${head ? `COALESCE(b.location_id, (SELECT sc.location_id FROM product_stay_configs sc WHERE sc.organization_id = b.organization_id AND sc.product_id = b.product_id), c.location_id)` : 'NULL'} AS place_location_id
+        ${head ? 'COALESCE(b.location_id, CASE WHEN b.id IS NOT NULL THEN home.location_id END, c.location_id)' : 'NULL'} AS place_location_id,
+        -- The window of messages, read beside the conversation it is authorized for.
+        (${rowsJson({ ...historyQuery, order: 'sequence' })}) AS history_rows${focused ? `, (${rowsJson(focused)}) AS focused_row` : ''}
       FROM authorized c
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
-      LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id`,
-    params: [...(access.params ?? []), ...Array.from({ length: head ? 8 : 1 }, () => user.params).flat()],
+      LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id
+      LEFT JOIN orders ord ON ord.conversation_id = c.id AND ord.organization_id = c.organization_id
+      LEFT JOIN channel_threads channel ON channel.conversation_id = c.id AND channel.organization_id = c.organization_id
+      ${head ? 'LEFT JOIN product_sessions session ON session.organization_id = c.organization_id AND session.id = c.product_session_id' : ''}
+      LEFT JOIN products booked ON booked.organization_id = c.organization_id AND booked.id = ${head ? 'COALESCE(b.product_id, channel.product_id, session.product_id)' : 'b.product_id'}
+      ${head ? 'LEFT JOIN product_stay_configs home ON home.organization_id = booked.organization_id AND home.product_id = booked.id' : ''}`,
+    params: [...(access.params ?? []), ...(historyQuery.params ?? []), ...(focused?.params ?? [])],
   }
   // The first page reads its owed work against one clock.
-  const queries: BatchQuery[] = [head ? withClock(now, header) : header, {
-    query: `WITH authorized AS MATERIALIZED (${access.query}), ${historyQuery.query.slice('WITH '.length)}`,
-    params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
-  }]
+  const queries: BatchQuery[] = [head ? withClock(now, header) : header]
   return { queries, read }
 
-  async function read(db: DbClient, env: MediaLinkEnv, [headerRows, messageRows]: D1Result[], userId: string): Promise<ConversationPage | ConversationEntriesPage> {
-    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
+  async function read(db: DbClient, env: MediaLinkEnv, [headerRows]: D1Result[], userId: string): Promise<ConversationPage | ConversationEntriesPage> {
+    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext & { history_rows: string; focused_row?: string }) | undefined
     if (!context) conversationAccessDenied()
     const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
-    const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
+    const messageRows = JSON.parse(context.history_rows) as HistoryRow[]
+    const focus = context.focused_row === undefined ? undefined : (JSON.parse(context.focused_row) as HistoryRow[])[0]
+    if (focused && !focus) throw new HTTPError({ statusCode: 404, statusMessage: 'Message not found in this conversation' })
+    const history = await projectConversationHistory(env, messageRows, window.limit, focus)
     const helpCase = !installedApp && role === 'member' && conversation.kind === 'contact' && isHelpFormCase(conversation.payload_json)
     const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
-    const owed = context.owed === null ? null : JSON.parse(context.owed) as OwedTask
+    const work = context.work === null ? [] : JSON.parse(context.work) as (ConversationJob & { kind: TaskKind; starts_at: string | null })[]
+    const isJob = (kind: TaskKind) => (JOB_TASK_KINDS as readonly TaskKind[]).includes(kind)
+    // The card only this member sees, as the inbox's Priority row: the oldest work the conversation owes.
+    const first = work.find(task => !isJob(task.kind))
+    const owed: OwedTask | null = first ? [first.kind as PriorityTaskKind, first.starts_at] : null
     const consultation = thread?.kind === 'booking' && context.vertical === 'service'
     const participantName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
     const unnamedClient = consultation && !participantName.trim()
@@ -418,11 +437,11 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
-    const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
+    const references = await submittedReferencePhotos(env, history.entries.map(row => row.reference_assets))
     // Office repairs can come from contact messages. Consultation threads are for client intake and booking activity.
     const reportsMaintenance = role === 'member' && membership && !context.social && !consultation && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
-    const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
+    const jobs = work.filter(task => isJob(task.kind))
     const turnovers = new Map(jobs.flatMap(({ post }) => post?.turnover ? [[post.id, post.turnover] as const] : []))
     const result = {
       entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName, turnovers }, now, locale)
@@ -452,13 +471,13 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       conversationGroupCapabilities(membership, conversation),
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; at: string; booking: GuestMessageBooking | null }[]
+    const failedRows = context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; author_user_id: string | null; error_code: string; marked: number; at: string; booking: GuestMessageBooking | null }[]
     const sourceLocale = () => sourceLocaleFromRows(conversation.organization_id, JSON.parse(context.source_locales!) as unknown[]).locale
     // Read newest first so the limit keeps the latest; the thread places them oldest first.
     const failedSends = failedRows.slice(0, FAILED_SENDS_SHOWN).reverse().map(row => {
       // The message as its guest would have received it; none when its booking cannot fill it.
       const body = scheduledGuestMessageText({ ...row, status: 'failed', sent_body: null }, sourceLocale())
-      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: platformText(locale, 'cms.scheduled_failure_delivery'), sent_at: row.at }
+      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), ...(body === null ? {} : { body }), reason: sendFailureSentence(locale, row.error_code, context.airbnb ? 'airbnb' : context.social), sent_at: row.at, ...(row.marked === 1 ? { not_delivered: true as const } : {}) }
     })
     const canReadBooking = activityPath !== null || context.can_read_booking === 1
     // A team chat keeps the name it was given, or its people's; with no one else in it, its place's. A guest conversation is headed by its listing, as Airbnb's are.
@@ -485,7 +504,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : context.social ?? 'email' },
         session: sessionInThread(context.session, locale),
       },
-      ...result, viewer_role: role,
+      ...result, viewer_role: role, not_delivered: context.not_delivered === 1,
       capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
       work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
       ...(jobChecklists.length ? { job_checklists: jobChecklists } : {}),
@@ -497,7 +516,8 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
       ...(reportsMaintenance ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(participantName) } } : {}),
       ...(failedSends.length ? { failed_sends: failedSends } : {}),
-      ...(failedRows.length > FAILED_SENDS_SHOWN ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
+      ...(failedRows.length > FAILED_SENDS_SHOWN && membership && await bookingOperationsScope(membership) !== null
+        ? { failed_sends_outbox: { label: platformText(locale, 'cms.more_messages_were_not_sent'), to: scheduledMessagesLink(context.organization_slug, new URLSearchParams({ conversation_id: conversation.id })).to } } : {}),
     }
   }
 }

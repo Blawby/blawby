@@ -9,6 +9,7 @@ import {
   contentBlockMediaQuery,
   contentBlocksQuery,
   contentBlocksWithMedia,
+  contentDocumentQuery,
   createContentDocumentWithBlocks,
   formatBlockOutline,
   prepareContentDocumentDeletion,
@@ -23,10 +24,14 @@ import {
   documentOfRootSql,
 } from '~/server/utils/content/documents'
 import {
+  indexStoredPublicLocalizations,
   loadExactPublicLocalizations,
   projectLocalizedMediaAlt,
+  publicLocalizationsQuery,
+  type StoredPublicLocalizationRow,
 } from '~/server/utils/public-localization'
-import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
+import { mcpDocumentationScopeQuery } from '~/server/utils/mcp-documentation'
+import { listPublicLocaleRepresentations, publicDocumentLocaleQuery } from '~/server/utils/public-locale-representations'
 import { slugifyTitle } from '~/server/utils/post-slugs'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
@@ -37,20 +42,24 @@ import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { hasPublicLocationPages, resolvePublicSite } from '~/utils/site-routing'
 import { buildMediaPlacementReplacementQueries, hydrateMediaPlacementRefs } from '~/server/utils/media-asset-manager'
 import { COVER_SELECT, attachCoverMedia, coverJoinSql, documentCoverQueries } from '~/server/utils/content/cover'
-import { attachPageQa } from '~/server/utils/location-qa'
+import { attachPageQa, faqBlockQaQuery } from '~/server/utils/location-qa'
+import type { FaqBlockSource } from '~/shared/faq-block'
 import { getMediaPlacements } from '~/server/utils/media-placement'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { assertPublicOrganizationLanguage, getPersistedSourceLocale } from '~/server/utils/localization'
+import { assertExactCanonicalLocale, getPersistedSourceLocale, publishedTranslatedLocalesQuery, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
+import { platformLocale } from '~/shared/platform-locales'
 import { refreshSocialCard, socialCardRefreshOwnersForPlacement } from '~/server/utils/social-card'
-import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
+import { loadPublicSocialMedia, preparePublicSocialMedia } from '~/server/utils/public-social-image'
 import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { resolvePublishedTenantPageIdentity } from '~/server/utils/content/pages'
+import { pageRepresentationQuery } from '~/server/utils/content/pages'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
-import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizeArticleCategories } from '~/server/utils/content/article-categories'
+import { ARTICLE_CATEGORY_SELECT, articleCategoryJoinSql, articleCategoryMembershipQuery, attachArticleCategory, localizedArticleCategories, localizedCategoryList, publicArticleCategories, publicArticleCategoriesQuery } from '~/server/utils/content/article-categories'
 import { badRequest, notFound } from '~/server/utils/api-response'
+import { publicationInProgress, publicationInstant, publicationSchedule, refreshPublicationWake, requireFuturePublication, withPublicationSchedule } from '~/server/domain/scheduled-publications'
+import { hasArticleBody } from '~/shared/article-blocks'
 
 const BLOG_TITLE_MAX = 200
 const BLOG_EXCERPT_MAX = 500
@@ -67,6 +76,7 @@ export const BLOG_UPDATE_MUTATION_FIELDS: Array<keyof PlatformBlogUpdateInput> =
   'slug',
   'blocks',
   'cover_asset_id',
+  'published_at',
 ]
 
 export interface BlogScope {
@@ -86,6 +96,7 @@ export interface PlatformBlogCreateInput {
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   cover_asset_id?: string | null
+  published_at?: string | null
 }
 
 export interface PlatformBlogUpdateInput {
@@ -100,6 +111,7 @@ export interface PlatformBlogUpdateInput {
   slug?: string | null
   blocks?: Array<ContentBlockInput & { id?: string }>
   cover_asset_id?: string | null
+  published_at?: string | null
   /** Publishes a draft in the same write; a published article stays published. */
   status?: 'published'
   /** Its place in its collection, 0 first; the others move along. */
@@ -116,7 +128,7 @@ export interface PlatformBlogLifecycleInput {
 
 export interface PlatformBlogLifecycleState {
   id: string
-  status: 'draft' | 'published'
+  status: 'draft' | 'published' | 'scheduled'
   published_at: string | null
   updated_at: string
   /** False when the article was already published: nothing changed, and nothing is announced again. */
@@ -152,7 +164,7 @@ function articleId(row: ArticleIdentity) {
   return row.by_id ?? row.by_slug ?? notFound('Post not found')
 }
 
-async function resolvePlatformContentId(db: DbClient, identifier: string, organizationId: string) {
+export async function resolvePlatformContentId(db: DbClient, identifier: string, organizationId: string) {
   const { query, params } = articleIdentityQuery(identifier, organizationId)
   return articleId((await queryFirst<ArticleIdentity>(db, query, params))!)
 }
@@ -337,7 +349,7 @@ async function contentReviewUrls(
   const id = String(record.id ?? '')
   // Every site's articles, Blawby's included, are edited in the shared dashboard CMS.
   const adminEditUrl = context ? blogEditorPath(context.orgSlug, id) : null
-  const isPublished = typeof record.status === 'string' ? record.status === 'published' : Boolean(record.published_at)
+  const isPublished = record.status === 'published'
   const publicUrl = isPublished && context?.publicOrigin ? publicPath : null
 
   // A saved article on a nonpublic site needs the same signed preview as a
@@ -404,9 +416,11 @@ function validateBlogCommon(input: Partial<PlatformBlogCreateInput>, operation: 
  */
 const ARTICLE_ORDER_SQL = (alias: string) => `${alias}.sort_order, ${alias}.published_at IS NULL, ${alias}.published_at DESC, ${alias}.created_at DESC, ${alias}.id DESC`
 
+const articleSchedule = "json_extract(p.metadata_json, '$.publication_schedule')"
+
 export function recentArticleCardsQuery(organization: string | { sql: string }): BatchQuery {
   return {
-    query: `SELECT p.id, p.title, p.status, p.published_at, ${ARTICLE_CATEGORY_SELECT}, ${COVER_SELECT}, count(*) OVER () AS total
+    query: `SELECT p.id, p.title, p.status, ${articleSchedule} AS schedule, p.published_at, ${ARTICLE_CATEGORY_SELECT}, ${COVER_SELECT}, count(*) OVER () AS total
       FROM content_documents p ${articleCategoryJoinSql('p')} ${coverJoinSql('p')}
       WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}
       ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT 3`,
@@ -415,55 +429,64 @@ export function recentArticleCardsQuery(organization: string | { sql: string }):
 }
 
 export function recentArticleCards(rows: unknown[]) {
-  return (rows as (ApiRecord & { total: number })[]).map(row => attachArticleCategory(attachCoverMedia(row)))
+  return (rows as (ApiRecord & { total: number })[]).map(row => attachArticleCategory(attachCoverMedia(withPublicationSchedule(row))))
+}
+
+export function publicArticleCollectionQueries(organizationId: string, collection: ArticleCollection, locale: string): BatchQuery[] {
+  return [
+    sourceLocaleQuery(organizationId),
+    publishedTranslatedLocalesQuery(organizationId),
+    { query: `
+      SELECT
+        root.id, p.title, root.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
+        ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords,
+        root.published_at, p.updated_at, root.sort_order, ${COVER_SELECT}
+      FROM content_documents root
+      JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ?
+      ${coverJoinSql('p')}
+      ${articleCategoryJoinSql('root')}
+      WHERE root.kind = 'article' AND root.row_role = 'root' AND root.status = 'published' AND root.organization_id = ? AND root.visibility = 'listed'
+        AND (root.metadata_json ->> '$.collection') = ?
+      ORDER BY ${ARTICLE_ORDER_SQL('root')}
+      LIMIT 200
+    `, params: [locale, organizationId, collection] },
+    publicArticleCategoriesQuery(organizationId, collection),
+    pageRepresentationQuery({ path: ARTICLE_COLLECTIONS[collection].pathPrefix, locale, preview: false }, organizationId),
+    publicLocalizationsQuery(organizationId, locale),
+  ]
 }
 
 /**
- * A site's published, listed articles in one collection and one language — the
- * public read of what list_blog_posts returns, in the same order. A translated
+ * What a public collection page reads about its collection, in one language and
+ * one D1 round trip: the published, listed articles (what list_blog_posts
+ * returns, in the same order), the page the site publishes at the index path, if
+ * any, the categories, and the languages the index is read in. A translated
  * article is read through its representation, so slug and title are the
  * representation's own; `id` is always the article's, the id MCP and the
  * dashboard name it by.
  */
-export async function listPublishedArticles(db: DbClient, env: CloudflareEnv, organizationId: string, collection: ArticleCollection, locale: string) {
+export async function readPublicArticleCollection(db: DbClient, env: CloudflareEnv, organizationId: string, collection: ArticleCollection, locale: string) {
+  assertExactCanonicalLocale(locale)
+  const sourcePath = ARTICLE_COLLECTIONS[collection].pathPrefix
+  const [sourceRows, publishedRows, postRows, categoryRows, indexRows, localizationRows] = await executeBatch(db,
+    publicArticleCollectionQueries(organizationId, collection, locale), { operation: 'Read public article collection' })
+  const source = sourceLocaleFromRows(organizationId, sourceRows!.results)
+  const published = (publishedRows!.results as { locale: string }[]).map(row => row.locale)
   // A language the site has not published is not readable, here or anywhere public.
-  await assertPublicOrganizationLanguage(db, organizationId, locale)
-  const sql = `
-    SELECT
-      root.id, p.title, root.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
-      ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords,
-      root.published_at, p.updated_at, root.sort_order, ${COVER_SELECT}
-    FROM content_documents root
-    JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ?
-    ${coverJoinSql('p')}
-    ${articleCategoryJoinSql('root')}
-    WHERE root.kind = 'article' AND root.row_role = 'root' AND root.status = 'published' AND root.organization_id = ? AND root.visibility = 'listed'
-      AND (root.metadata_json ->> '$.collection') = ?
-    ORDER BY ${ARTICLE_ORDER_SQL('root')}
-    LIMIT 200
-  `
-  const rows = (await queryAll<ApiRecord>(db, sql, [locale, organizationId, collection])).map(row => attachArticleCategory(attachCoverMedia(row)))
-  return localizeArticleCategories(env, db, organizationId, locale, rows)
-}
-
-/**
- * The languages a collection's index is read in: every language the site
- * publishes, at its locale prefix. The index lists that language's articles,
- * and its categories' pages follow the same prefix.
- */
-export async function listArticleCollectionRepresentations(env: CloudflareEnv, db: DbClient, organizationId: string, collection: ArticleCollection) {
-  return listPublicLocaleRepresentations(env, db, { organizationId, sourcePath: ARTICLE_COLLECTIONS[collection].pathPrefix, publishedLocaleRoute: true })
-}
-
-/**
- * What a collection's index says about itself: the title and summary of the
- * page the site publishes at the index's own path (/blog, /docs), when it
- * publishes one. A site that publishes none has an index titled by its
- * collection's name alone.
- */
-export async function getArticleCollectionIndex(db: DbClient, organizationId: string, collection: ArticleCollection, locale: string) {
-  const page = await resolvePublishedTenantPageIdentity(db, organizationId, ARTICLE_COLLECTIONS[collection].pathPrefix, locale)
-  return page ? { title: page.title, summary: page.summary } : null
+  if (locale !== source.locale && !(platformLocale(locale) && published.includes(locale))) {
+    throw new HTTPError({ statusCode: 404, statusMessage: 'Localized route was not found' })
+  }
+  const localizations = indexStoredPublicLocalizations(localizationRows!.results as StoredPublicLocalizationRow[], ['article_category'])
+  const posts = (postRows!.results as ApiRecord[]).map(row => attachArticleCategory(attachCoverMedia(row)))
+  const categories = publicArticleCategories(categoryRows!.results)
+  const page = indexRows!.results[0] as { title: string; summary: string | null } | undefined
+  return {
+    posts: localizedArticleCategories(posts, localizations),
+    index: page ? { title: page.title, summary: page.summary } : null,
+    categories: localizedCategoryList(categories, localizations),
+    // Every language the site publishes reads the index at its locale prefix.
+    locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId, sourcePath, publishedLocaleRoute: true, publishedLocales: published, sourceLocale: source }),
+  }
 }
 
 /**
@@ -559,9 +582,13 @@ async function validateSiteAuthor(db: DbClient, organizationId: string, id: stri
 }
 
 function blogListQuery(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null): BatchQuery {
-  if (status && status !== 'draft' && status !== 'published') badRequest('status must be draft or published')
+  if (status && !['draft', 'published', 'scheduled'].includes(status)) badRequest('status must be draft, published or scheduled')
+  const rowStatus = status === 'scheduled' ? 'draft' : status
+  const scheduleStatus = "json_extract(p.metadata_json, '$.publication_schedule.status')"
+  const scheduleFilter = status === 'scheduled' ? `AND ${scheduleStatus} = 'scheduled'`
+    : status === 'draft' ? `AND ${scheduleStatus} IS NOT 'scheduled'` : ''
   return { query: `SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection, ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility,
+      p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection, ${ARTICLE_CATEGORY_SELECT}, p.status, ${articleSchedule} AS schedule, p.visibility,
       p.seo_keywords, p.sort_order,
       ${COVER_SELECT},
       p.site_author_id, a.name AS author_name, a.image AS author_image,
@@ -570,9 +597,10 @@ function blogListQuery(organizationId: string | { sql: string }, status: string 
     ${articleAuthorJoinSql('p')}
     ${coverJoinSql('p')}
     ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} ${status ? 'AND p.status = ?' : ''}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      ${rowStatus ? 'AND p.status = ?' : ''} ${scheduleFilter}
       ${collection ? "AND (p.metadata_json ->> '$.collection') = ?" : ''}
-    ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(status ? [status] : []), ...(collection ? [collection] : []), window.limit + 1, window.offset] }
+    ORDER BY ${ARTICLE_ORDER_SQL('p')} LIMIT ? OFFSET ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(rowStatus ? [rowStatus] : []), ...(collection ? [collection] : []), window.limit + 1, window.offset] }
 }
 
 export function prepareBlogList(organizationId: string | { sql: string }, status: string | null | undefined, window: { limit: number; offset: number }, collection: ArticleCollection | null) {
@@ -580,7 +608,7 @@ export function prepareBlogList(organizationId: string | { sql: string }, status
     queries: [blogListQuery(organizationId, status, window, collection)],
     read([listed]: D1Result[], resource: { resource: string }) {
       const rows = listed!.results as ApiRecord[]
-      const posts = rows.slice(0, window.limit).map(record => attachArticleCategory(attachCoverMedia(record)))
+      const posts = rows.slice(0, window.limit).map(record => attachArticleCategory(attachCoverMedia(withPublicationSchedule(record))))
       return { posts, page_info: mcpPageInfo(window, posts.length, rows.length > window.limit, resource) }
     },
   }
@@ -598,10 +626,10 @@ export async function listBlogPosts(
     const slug = typeof record.slug === 'string' ? record.slug : ''
     const publicPath = slug ? tenantBlogPostPath(slug, articleCollectionOf(record.collection)) : null
     const withAuthor = {
-      ...record,
+      ...withPublicationSchedule(record),
       author: articleAuthor(record),
     }
-    return contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withAuthor, Boolean(record.published_at)))), publicPath, organizationId, context, env)
+    return contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withAuthor, record.status === 'published'))), publicPath, organizationId, context, env)
   }))
   return { posts, page_info: mcpPageInfo(window, page.length, rows.length > window.limit, resource) }
 }
@@ -615,7 +643,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     identity,
     ...[
       { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection,
-        ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility, p.first_published_at, p.seo_keywords, p.sort_order, ${COVER_SELECT},
+        ${ARTICLE_CATEGORY_SELECT}, p.status, ${articleSchedule} AS schedule, p.visibility, p.first_published_at, p.seo_keywords, p.sort_order, ${COVER_SELECT},
         p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at,
         p.site_author_id, a.name AS author_name, a.image AS author_image, ${ARTICLE_SITE_COLUMNS}
         FROM content_documents p JOIN organization o ON o.id = p.organization_id
@@ -635,7 +663,7 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     const context = articleSiteContext({ editor_slug, editor_subdomain, editor_name, editor_theme, editor_domain }, env)
     const surface = resolvePublicSite({ themeId: editor_theme }).slug
     return {
-      ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(post, Boolean(post.published_at)))),
+      ...await contentReviewUrls(attachArticleCategory(attachCoverMedia(attachPublished(withPublicationSchedule(post), post.status === 'published'))),
         typeof post.slug === 'string' && post.slug ? tenantBlogPostPath(post.slug, articleCollectionOf(post.collection)) : null, String(organization_id), context, env),
       author: articleAuthor(post),
       get body() { return renderContentBlocksToMarkdown(rawBlocks) },
@@ -662,6 +690,40 @@ export async function getBlogPost(db: DbClient, postIdOrSlug: string, organizati
   return editor.read(await executeBatch(db, editor.queries, { operation: 'Read an article and its editor' }), env)
 }
 
+/** `translation` is the language of a translated article, null for the article itself. */
+function publishedArticleQuery(organizationId: string, collection: ArticleCollection, slug: string, translation: string | null, previewAuthorized: boolean): BatchQuery {
+  return { query: `
+    SELECT
+      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
+      p.published_at, p.created_at, d.updated_at,
+      p.site_author_id, a.name AS author_name, a.image AS author_image,
+      ${COVER_SELECT}
+    FROM content_documents p
+    JOIN content_documents d ON ${translation
+      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
+      : 'd.id = p.id'}
+    ${articleAuthorJoinSql('p')}
+    ${coverJoinSql('p')}
+    ${articleCategoryJoinSql('p')}
+    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
+      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
+    LIMIT 1
+  `, params: [...(translation ? [translation] : []), slug, organizationId, collection] }
+}
+
+/** What an article's page reads, once its document is known by id: `id` is the document read, `articleId` its article's root, `faqSources` what its FAQ blocks list. */
+export function publishedArticleQueries(organizationId: string, collection: ArticleCollection, slug: string, locale: string, sourceLocale: string, article: { id: string; articleId: string; faqSources: FaqBlockSource[] } | null): BatchQuery[] {
+  const published = publishedArticleQuery(organizationId, collection, slug, locale === sourceLocale ? null : locale, false)
+  return !article ? [published] : [
+    published,
+    ...collection === 'docs' ? [mcpDocumentationScopeQuery(article.id)] : [],
+    contentDocumentQuery(article.id), contentBlocksQuery(article.id), contentBlockMediaQuery(article.id),
+    ...preparePublicSocialMedia(organizationId, 'content_document', [article.id]).queries,
+    publicDocumentLocaleQuery(organizationId, article.articleId),
+    ...article.faqSources.map(source => faqBlockQaQuery(organizationId, tenantBlogPostPath(slug, collection), source, locale)),
+  ]
+}
+
 /**
  * One published article of a collection, by slug, in the locale asked for —
  * the read behind every article page on every site. An article is found
@@ -677,41 +739,26 @@ export async function getPublishedBlogPost(
   previewAuthorized = false,
 ) {
   const sourceLocale = await getPersistedSourceLocale(db, organizationId)
-  const localizations = locale === sourceLocale.locale ? null : await loadExactPublicLocalizations(env, db, organizationId, locale)
-  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, `
-    SELECT
-      d.id, p.id AS article_id, d.title, p.slug, d.summary AS excerpt, ${ARTICLE_CATEGORY_SELECT}, d.seo_keywords, p.visibility,
-      p.published_at, p.created_at, d.updated_at,
-      p.site_author_id, a.name AS author_name, a.image AS author_image,
-      ${COVER_SELECT}
-    FROM content_documents p
-    JOIN content_documents d ON ${localizations
-      ? "d.root_id = p.id AND d.row_role = 'representation' AND d.organization_id = p.organization_id AND d.locale = ?"
-      : 'd.id = p.id'}
-    ${articleAuthorJoinSql('p')}
-    ${coverJoinSql('p')}
-    ${articleCategoryJoinSql('p')}
-    WHERE p.kind = 'article' AND p.row_role = 'root' AND p.slug = ? AND p.organization_id = ? AND (p.metadata_json ->> '$.collection') = ?
-      ${previewAuthorized ? "AND p.status IN ('draft', 'published')" : "AND p.status = 'published'"}
-    LIMIT 1
-  `, [...(localizations ? [locale] : []), slug, organizationId, collection])
+  const localizations = locale === sourceLocale.locale ? null
+    : await loadExactPublicLocalizations(env, db, organizationId, locale, { sourceLocale, resourceTypes: ['article_category', 'media_asset'] })
+  const { query, params } = publishedArticleQuery(organizationId, collection, slug, localizations ? locale : null, previewAuthorized)
+  const post = await queryFirst<ApiRecord & { id: string; article_id: string }>(db, query, params)
   if (!post) return null
 
   const { article_id, site_author_id: _siteAuthorId, author_name: _authorName, author_image: _authorImage, ...postRecord } = attachCoverMedia(post)
   const article = attachArticleCategory(postRecord)
   const sourcePath = tenantBlogPostPath(slug, collection)
-  const [outlineBlocks, social, locale_representations, localizedArticles] = await Promise.all([
+  const [outlineBlocks, social, locale_representations] = await Promise.all([
     getContentBlocksForDocument(db, post.id),
     loadPublicSocialMedia(db, organizationId, 'content_document', [post.id]),
     listPublicLocaleRepresentations(env, db, { organizationId, sourcePath, documentId: article_id, sourceLocale }),
-    localizations ? localizeArticleCategories(env, db, organizationId, locale, [article], localizations) : [article],
   ])
   if (!outlineBlocks) throw new HTTPError({ statusCode: 500, statusMessage: 'Article content is unavailable' })
   const blocks = await attachPageQa(db, organizationId, sourcePath, outlineBlocks, localizations ? locale : undefined)
   const socialMedia = social.get(post.id)
   const media = socialMedia?.media ?? []
   return {
-    ...localizedArticles[0]!,
+    ...(localizations ? localizedArticleCategories([article], localizations)[0]! : article),
     author: articleAuthor(post),
     blocks: localizations ? blocks.map(block => ({ ...block,
       media: projectLocalizedMediaAlt(block.media.map(item => ({ ...item, alt_text: item.alt_text ?? null })), localizations),
@@ -751,7 +798,9 @@ export async function createBlogPost(
     if (!existing) throw new HTTPError({ statusCode: 410, statusMessage: 'The article this idempotency_key created has been deleted; it is not created again' })
     if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article', data: { code: 'ARTICLE_ALREADY_CREATED', ...existing } })
     await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId })
-    return await createdArticleResult(db, record.entityId, organizationId, env)
+    const result = await createdArticleResult(db, record.entityId, organizationId, env)
+    if (result.post.status === 'scheduled') await refreshPublicationWake(env, organizationId)
+    return result
   }
   const earlier = await replay()
   if (earlier) return earlier
@@ -782,6 +831,13 @@ export async function createBlogPost(
       data: { ...(typeof error.data === 'object' && error.data !== null && !Array.isArray(error.data) ? error.data : {}), mutation_applied: false } })
     throw error
   }
+  const publishedAt = article.published_at == null ? null : publicationInstant(article.published_at)
+  const scheduling = publishedAt !== null && Date.parse(publishedAt) > Date.parse(now)
+  if (scheduling) {
+    requireFuturePublication(publishedAt)
+    if (!article.category_id) badRequest('Choose a category before scheduling (category_id)')
+    if (!hasArticleBody(canonicalBlocks)) badRequest('Add content before scheduling the article')
+  }
   const slugBase = customSlug ?? normalizeSlugFromTitle(article.title, 'post')
   const canonicalBody = renderCanonicalBlogBody(canonicalBlocks)
 
@@ -793,8 +849,9 @@ export async function createBlogPost(
         id, rowRole: 'root', locale: await getSourceLocale(db, organizationId), kind: 'article', organizationId,
         title: article.title, slug, summary: article.excerpt ?? null, status: 'draft', visibility: article.visibility ?? 'listed',
         createdBy: actorId, updatedBy: actorId, site_author_id: article.site_author_id, seoKeywords: article.seo_keywords,
-        metadata: { collection },
+        publishedAt, metadata: { collection, ...(scheduling ? { publication_schedule: { status: 'scheduled', actor_user_id: actorId } } : {}) },
       }, canonicalBlocks, { bodyMarkdown: canonicalBody, additionalQueriesAfter })
+      if (scheduling) await refreshPublicationWake(env, organizationId)
       await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: id }, actorId })
       return await createdArticleResult(db, id, organizationId, env)
     } catch (err) {
@@ -840,32 +897,48 @@ export async function updateBlogLifecycle(
 ): Promise<PlatformBlogLifecycleState> {
   if (actorId !== null && (typeof actorId !== 'string' || !actorId.trim())) badRequest('actorId must identify the authenticated actor or explicitly be null')
   if (!input.updated_at?.trim()) badRequest('updated_at is required')
-  const sourceId = await resolvePlatformContentId(db, postIdOrSlug, organizationId)
-  const source = await queryFirst<{ id: string; status: string; published_at: string | null; updated_at: string }>(db,
-    "SELECT id, status, published_at, updated_at FROM content_documents WHERE id = ? AND row_role = 'root' AND kind = 'article'", [sourceId])
-  if (!source) notFound('Post not found')
-  if (source.status !== 'draft' && source.status !== 'published') throw new Error('Article has an invalid publication status')
+  const plan = prepareBlogPost(postIdOrSlug, organizationId)
+  const snapshot = plan.snapshot(await executeBatch(db, plan.queries, { operation: 'Read the article being published' }))
+  const source = snapshot.article
   if (source.status === 'published') return { id: source.id, status: 'published', published_at: source.published_at, updated_at: source.updated_at, changed: false }
-  if (source.updated_at !== input.updated_at) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
-  }
-  // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
-  const categorized = await queryFirst<{ category_id: string }>(db, 'SELECT category_id FROM article_category_articles WHERE article_id = ?', [source.id])
-  if (!categorized) badRequest('Choose a category before publishing.')
-  const committedAt = new Date(Math.max(Date.now(), Date.parse(source.updated_at) + 1)).toISOString()
-  const [result] = await executeBatch(db, [{ query: `UPDATE content_documents SET
-    published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?),
-    status = 'published', updated_at = ?, updated_by = ? WHERE id = ? AND kind = 'article' AND row_role = 'root' AND updated_at = ? AND status = 'draft'`,
-  params: [committedAt, committedAt, committedAt, actorId, source.id, input.updated_at] },
-  organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: source.id,
-    beforeState: { status: source.status, updated_at: source.updated_at },
-    afterState: { status: 'published', published_at: source.published_at ?? committedAt, updated_at: committedAt },
-    metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' }, onlyIfPreviousChangedOneRow: true }),
-  publicResourceCacheInvalidationQuery(organizationId, 'article-publication')])
-  if (Number(result?.meta.changes ?? 0) !== 1) {
-    throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
-  }
-  return { id: source.id, status: 'published', published_at: source.published_at ?? committedAt, updated_at: committedAt, changed: true }
+  const pending = publicationSchedule(source.schedule as string | null, source.published_at)?.status === 'scheduled'
+  return publishArticle(db, snapshot, input.updated_at, actorId, pending ? null : source.published_at)
+}
+
+export async function publishScheduledArticle(env: CloudflareEnv, organizationId: string, id: string, publishedAt: string, actorId: string | null) {
+  const plan = prepareBlogPost(id, organizationId)
+  const snapshot = plan.snapshot(await executeBatch(env.DB, plan.queries, { operation: 'Read scheduled article' }))
+  const { article } = snapshot
+  if (article.published_at !== publishedAt || publicationSchedule(article.schedule as string | null, publishedAt)?.status !== 'scheduled') return
+  await publishArticle(env.DB, snapshot, article.updated_at, actorId, publishedAt)
+}
+
+function articlePublishedEvent(organizationId: string, article: ApiRecord, actorId: string | null) {
+  return organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: article.id,
+    beforeState: { status: article.status, updated_at: article.updated_at },
+    afterStateQuery: { query: "SELECT json_object('status', status, 'published_at', published_at, 'updated_at', updated_at) FROM content_documents WHERE id = ? AND organization_id = ?", params: [article.id, organizationId] },
+    metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } })
+}
+
+async function publishArticle(db: D1Database, snapshot: ReturnType<typeof readBlogSnapshot>, expected: string, actorId: string | null, date: string | null): Promise<PlatformBlogLifecycleState> {
+  const { article, document, blocks } = snapshot
+  if (article.updated_at !== expected) throw new HTTPError({ statusCode: 409, statusMessage: 'Article was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
+  if (!article.category_id) badRequest('Choose a category before publishing.')
+  if (!hasArticleBody(blocks)) badRequest('Add content before publishing the article')
+  const now = new Date().toISOString()
+  const publishedAt = date ?? now
+  const { updated_at } = await updateContentDocument(db, document, {
+    updated_at: expected,
+    changes: { status: 'published', published_at: publishedAt, first_published_at: article.first_published_at ?? now, updated_by: actorId,
+      ...(publicationSchedule(article.schedule as string | null, article.published_at)?.status === 'scheduled' ? { metadata: { publication_schedule: { status: 'published' } } } : {}) },
+    additionalQueriesBefore: [{
+      query: `UPDATE content_documents SET updated_at = NULL WHERE id = ? AND NOT EXISTS
+        (SELECT 1 FROM article_category_articles WHERE article_id = ?)`,
+      params: [document.id, document.id],
+    }],
+    additionalQueriesAfter: [articlePublishedEvent(document.organization_id, article, actorId)],
+  })
+  return { id: document.id, status: 'published', published_at: publishedAt, updated_at, changed: true }
 }
 
 export async function updateBlogPost(
@@ -890,6 +963,7 @@ export async function updateBlogPost(
   if (!nextSlug) badRequest('slug cannot be blank')
   if (input.blocks !== undefined && !input.updated_at) badRequest('updated_at is required with blocks')
   if (input.status !== undefined && !input.updated_at) badRequest('updated_at is required with status')
+  if (input.published_at !== undefined && !input.updated_at) badRequest('updated_at is required with published_at')
   if (input.updated_at !== undefined && input.updated_at !== current.updated_at) {
     throw new HTTPError({ statusCode: 409, statusMessage: 'Content document was updated by another writer', data: { code: 'ARTICLE_CHANGED' } })
   }
@@ -936,19 +1010,48 @@ export async function updateBlogPost(
   }
   if (blocksChanged) changedFields.push('blocks')
   if (coverQueries.length) changedFields.push('cover_asset_id')
-  // Publishing and placing are written with the content, in its batch: the publication is of the revision this call writes.
-  const publishing = input.status === 'published' && current.status === 'draft'
-  // A published article is always in a category: its index, sidebar and breadcrumb are built from them.
-  if (publishing && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
-  const publicationQueries: BatchQuery[] = publishing ? [{
-    query: `UPDATE content_documents SET published_at = COALESCE(published_at, ?), first_published_at = COALESCE(first_published_at, ?), status = 'published'
-      WHERE id = ? AND kind = 'article' AND row_role = 'root' AND status = 'draft'`,
-    params: [now, now, postId],
-  }, organizationEventQuery({ organizationId, actorId, eventType: 'article.published', entityType: 'article', entityId: postId,
-    beforeState: { status: current.status, updated_at: current.updated_at }, afterState: { status: 'published', published_at: now, updated_at: now },
-    metadata: { evidence_basis: 'persisted_change', public_visibility: 'unverified' } }),
-  publicResourceCacheInvalidationQuery(organizationId, 'article-publication')] : []
-  if (publishing) changedFields.push('status')
+  const schedule = publicationSchedule(current.schedule as string | null, current.published_at)
+  const pending = schedule?.status === 'scheduled'
+  const publishedAt = input.published_at === undefined
+    ? pending && input.status === 'published' ? null : current.published_at as string | null
+    : input.published_at === null ? null : publicationInstant(input.published_at)
+  const publicationRequested = input.published_at !== undefined || input.status !== undefined
+  const scheduling = publicationRequested && publishedAt !== null && publishedAt > now
+  const publishing = current.status === 'draft' && !scheduling && (input.status === 'published' || pending && input.published_at != null)
+  if (publicationRequested && pending && !publishing && Date.parse(current.published_at) <= Date.parse(now)) publicationInProgress()
+  if (scheduling) {
+    if (current.status === 'published') badRequest('Only a draft can take a future publication date. A published article stays live.')
+    requireFuturePublication(publishedAt)
+    if (!env) throw new Error('Scheduling requires the business alarm')
+  }
+  if ((publishing || scheduling) && !(input.category_id ?? current.category_id)) badRequest('Choose a category before publishing (category_id)')
+  if ((publishing || scheduling) && !hasArticleBody(normalizedBlocks ?? blocks)) badRequest('Add content before publishing the article')
+  const date = publishing ? publishedAt ?? now : current.status === 'published' ? publishedAt ?? current.published_at ?? now : publishedAt
+  if (date !== current.published_at) {
+    changes.published_at = date
+    changedFields.push('published_at')
+    if (!scheduling && schedule?.status === 'failed') metadata.publication_schedule = schedule
+  }
+  if (scheduling && (!pending || date !== current.published_at)) {
+    changes.status = 'draft'
+    metadata.publication_schedule = { status: 'scheduled', actor_user_id: actorId }
+    changedFields.push('status')
+  }
+  if (publishing) {
+    changes.status = 'published'
+    changes.first_published_at = current.first_published_at ?? now
+    if (pending) metadata.publication_schedule = { status: 'published' }
+    changedFields.push('status')
+  } else if (pending && publicationRequested && !scheduling) {
+    metadata.publication_schedule = { status: 'cancelled', published_at: current.published_at }
+    changedFields.push('status')
+  }
+  const publicationQueries: BatchQuery[] = publishing ? [
+    articlePublishedEvent(organizationId, current, actorId),
+  ] : []
+  if (publishing || (current.status === 'published' && date !== current.published_at)) {
+    publicationQueries.push(publicResourceCacheInvalidationQuery(organizationId, 'article-publication'))
+  }
   let orderQueries: BatchQuery[] = []
   if (input.sort_order !== undefined) {
     const others = (await queryAll<{ id: string }>(db, `SELECT p.id FROM content_documents p
@@ -994,6 +1097,9 @@ export async function updateBlogPost(
             beforeState: { updated_at: current.updated_at },
             metadata: { changed_fields: changedFields, evidence_basis: 'persisted_change', public_visibility: 'unverified' } })],
       })
+    }
+    if (env && (scheduling || changed && pending && publicationRequested)) {
+      await refreshPublicationWake(env, organizationId)
     }
     const post = await getBlogPost(db, postId, organizationId, env)
     if (!changed && post.updated_at !== document.updated_at) {

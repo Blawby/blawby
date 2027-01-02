@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { ExpoConfig } from 'expo/config'
 import english from '../../i18n/locales/en.ts'
 import { withEarlierAppScenes } from './plugins/earlier-app-scenes.ts'
+import { withAndroidActivity } from './plugins/android-activity.ts'
 
 // The stores read the OS permission explanations from the app bundle, so they are the one wording the app carries itself, in every catalog language.
 const catalogs = path.join(__dirname, '../../i18n/catalogs')
@@ -35,12 +36,12 @@ function linkedData(type: string, ...purposes: string[]) {
   }
 }
 
-export default (): ExpoConfig => withEarlierAppScenes({
+export default (): ExpoConfig => withAndroidActivity(withEarlierAppScenes({
   name: 'Blawby',
   slug: 'blawby',
   owner: 'blawby',
   scheme: ['blawby', 'krabiclaw'],
-  version: '2.0.0',
+  version: '2.0.2',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
   locales,
@@ -81,7 +82,10 @@ export default (): ExpoConfig => withEarlierAppScenes({
     intentFilters: associationHost ? [{
       action: 'VIEW',
       autoVerify: true,
-      data: ['/dashboard/', '/accept-invitation/', '/auth/team-notification/'].map(pathPrefix => ({ scheme: 'https', host: associationHost, pathPrefix })),
+      data: [
+        { scheme: 'https', host: associationHost, path: '/dashboard' },
+        ...['/dashboard/', '/accept-invitation/', '/auth/team-notification/'].map(pathPrefix => ({ scheme: 'https', host: associationHost, pathPrefix })),
+      ],
       category: ['BROWSABLE', 'DEFAULT'],
     }] : [],
   },
@@ -105,4 +109,4 @@ export default (): ExpoConfig => withEarlierAppScenes({
   experiments: { typedRoutes: true, chunking: { mode: 'granular' } },
   extra: { eas: { projectId: '7c7e4a1f-4222-4958-92a8-845936964210' } },
   web: { output: 'single', bundler: 'metro' },
-})
+}))

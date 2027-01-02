@@ -11,13 +11,13 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
 import { agreementLabel, agreementStatusLine, type BookingAgreement } from '~/shared/agreements'
-import { depositLabel, depositStatusLine } from '~/shared/deposits'
+import { depositLabel, guestDepositLines, type BookingDeposit } from '~/shared/deposits'
 import { stayCheckInMethods, stayCheckoutTasks } from '~/shared/stay-listing'
-import { bookedPolicyTerms } from '~/shared/stay-cancellation'
+import { bookedPolicyTerms, stayRefundSentence } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
-import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { bookingPaidRows, paymentRows, paymentStateLabel, refundedBookingLabel } from '~/shared/payment-display'
 import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/server/utils/booking-presentation'
@@ -94,6 +94,13 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
     if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
   }
+  const depositRow = (deposit: BookingDeposit | null | undefined, kind: Parameters<typeof depositLabel>[0]) => {
+    if (!deposit) return
+    const { currency } = deposit
+    if (!isCurrencyCode(currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: currency }))
+    const lines = guestDepositLines(deposit, kind, minor => formatMinorAmount(minor, currency, locale), locale)
+    if (lines) add({ id: 'deposit', group: 'agreement', label: depositLabel(kind, locale), icon: 'i-lucide-shield-check', value: lines.status, ...(lines.terms ? { lines: [lines.terms] } : {}) })
+  }
   const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t(isStay ? 'contact_your_host' : 'contact') }
   const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null, phone: string | null): CatalogScreenDocument => {
     if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
@@ -145,12 +152,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       const pending = actions.includes('withdraw')
       let detail = ''
       if (!pending && cancellation) {
-        if (cancellation.refund_minor === cancellation.paid_minor) detail = t('cancel_refund_full', { amount: money(cancellation.paid_minor) })
-        else {
-          if (!policy) throw new Error('A refund quote has no cancellation policy')
-          detail = cancellation.refund_minor > 0 ? t('cancel_refund_partial', { policy: policy.label, refund: money(cancellation.refund_minor), paid: money(cancellation.paid_minor) })
-            : t('cancel_refund_none', { policy: policy.label, paid: money(cancellation.paid_minor) })
-        }
+        const sentence = stayRefundSentence(cancellation, cancellation.policy, locale, money)
+        detail = t(sentence.key, sentence.values)
       }
       const label = pending ? tx('stay.withdraw_request') : t('cancel_reservation')
       add({ id: 'cancel', group: 'actions', label, icon: 'i-lucide-ban',
@@ -166,11 +169,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (stay.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: cancellationReasonText(stay.cancellation_reason, locale) })
     for (const answer of stay.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
     agreementRows(stay.agreement, 'stay')
-    const deposit = stay.deposit
-    if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
-      if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-      add({ id: 'deposit', group: 'agreement', label: depositLabel('stay', locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
-    }
+    depositRow(stay.deposit, 'stay')
     const address = home.location?.address ? formatPostalAddress(home.location.address) : null
     if (address) add({ id: 'address', group: 'getting_there', label: address, icon: 'i-lucide-copy', copy_value: address, value: t('copy_address') })
     if (home.location?.maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: home.location.maps_url })
@@ -188,11 +187,10 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
     const channel = stay.channel
     const nights = (Date.parse(stay.check_out_date) - Date.parse(stay.check_in_date)) / 86_400_000
-    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
+    if (!stay.ongoing_rent) add({ id: 'total', group: 'payments', label: platformText(locale, 'cms_metadata.stay.total_for_nights', { count: nights }), value: money(stay.total_minor), ...(channel === 'direct' && stay.payment_status ? { lines: [refundedBookingLabel(stay, locale) ?? t(PAYMENT_STATUS_KEYS[stay.payment_status])] } : {}) })
     if (channel === 'direct') {
       const split = stay.ongoing_rent || paidInPart(stay)
-      if (split) add({ id: 'paid', group: 'payments', label: t('paid'), value: money(stay.paid_minor) })
-      if (stay.refunded_minor > 0) add({ id: 'refunded', group: 'payments', label: t('refunded'), value: money(stay.refunded_minor) })
+      if (split || stay.refunded_minor > 0) for (const row of bookingPaidRows(stay, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       if (split) add({ id: 'balance', group: 'payments', label: t('balance'), value: money(stay.balance_minor) })
     }
     for (const period of stay.installments ?? []) add({ id: `period-${period.period_start}`, group: 'payments', label: `${day(period.period_start)} – ${day(new Date(Date.parse(`${period.period_end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`,
@@ -243,11 +241,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (record.notes) add({ id: 'requests', group: 'details', label: t('your_requests'), value: record.notes })
   for (const answer of record.answers) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
   agreementRows('agreement' in record ? record.agreement : undefined, record.product_kind)
-  const deposit = 'deposit' in record ? record.deposit : null
-  if (deposit && (deposit.required_minor !== null || deposit.entries.length)) {
-    if (!isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-    add({ id: 'deposit', group: 'agreement', label: depositLabel(record.product_kind, locale), icon: 'i-lucide-shield-check', value: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale) })
-  }
+  depositRow('deposit' in record ? record.deposit : null, record.product_kind)
   if (record.location_title && record.product_kind !== 'table') add({ id: 'location', group: 'getting_there', label: record.location_title })
   if (record.location_address) add({ id: 'address', group: 'getting_there', label: record.location_address, icon: 'i-lucide-copy', copy_value: record.location_address, value: t('copy_address') })
   if (record.location_maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: record.location_maps_url })
@@ -257,7 +251,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (balance && isCurrencyCode(balance.currency)) {
     const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatMinorAmount(Math.abs(minor), balance.currency as never, locale)}`
     add({ id: 'total', group: 'payments', label: t('total'), value: money(balance.total_minor) })
-    add({ id: 'paid', group: 'payments', label: t('paid'), value: money(balance.paid_minor) })
+    for (const row of bookingPaidRows(balance, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
     add({ id: 'balance', group: 'payments', label: t('due_at_the_start'), value: money(balance.owed_minor) })
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${methods[receipt.method as StayPaymentMethod]}`, summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}` })
   }

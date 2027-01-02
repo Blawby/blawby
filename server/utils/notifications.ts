@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
 import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questions'
-import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTime, formatTimestamp, formatTimestampWithZone } from '~/utils/timezone'
 import { bookingDay, getGuestRequest, isBookingDay, participantLabel, requestSummary, type cancelBookingRequest, type GuestRequest } from '~/server/domain/requests'
 import { d1JsonStringSet, execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { firstName } from '~/server/domain/guest-threads/presentation'
 import { organizationEventQuery, type OrganizationEventType } from '~/server/utils/organization-events'
 import { getEmailDeliveryMode, hashEmail, isLogOnlyEmailProviderId, sendEmail, type EmailSendResult } from '~/server/utils/email-delivery'
 import { sendWhatsAppImage, sendWhatsAppNotification, WhatsAppTemplateRefusal, type SendWhatsAppResult, type WhatsAppTemplate } from '~/server/utils/whatsapp'
@@ -15,9 +16,13 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { getWhatsAppDeliveryMode } from '~/server/utils/whatsapp-delivery'
 import { buildReplyToAddress, type ReplyAs } from '~/server/utils/reply-address'
 import { assignedMemberSql, listOrganizationNotificationMembers } from '~/server/utils/member-access'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { resolveNotificationPreference } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
 import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
+import { readBookingDeposit } from '~/server/domain/deposits'
+import type { BookingDeposit } from '~/shared/deposits'
+import { paymentMoney } from '~/shared/payment-display'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
 import type { FcmEnv } from '~/server/utils/fcm'
 import type { WebPushEnv } from '~/server/utils/web-push'
@@ -46,6 +51,7 @@ import { orderPlacedMessage, orderCancelledMessage,
   contactReceivedMessage,
   inquiryReceivedMessage,
   messageReceived,
+  messageNotDeliveredMessage,
   reviewReceivedMessage,
   stayBookedMessage,
   stayCancelledMessage,
@@ -60,7 +66,7 @@ import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, composeOwnerThr
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingEditorPath, conversationDestination, conversationReservationPath, guestConversationPath } from '~/shared/messages-contract'
-import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
+import { supersededDeliverySql, createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
 import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -377,6 +383,7 @@ async function resolveOwnerRecipients(
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
+    recipientUserIds?: string[]
     formerAssigneeMemberId?: string
     requestId?: string
     guestMessage?: boolean
@@ -396,7 +403,7 @@ async function resolveOwnerRecipients(
       [opts.messageConversationId, opts.organizationId]) : Promise.resolve([]),
   ])
   const silenced = new Set(muted.map(row => row.user_id))
-  const members = listed.filter(member => !silenced.has(member.userId))
+  const members = listed.filter(member => !silenced.has(member.userId) && (opts.recipientUserIds?.includes(member.userId) ?? true))
   const recipients = await Promise.all(members.map(async (member) => {
     const setting = await resolveNotificationPreference(db, member.userId, opts.category)
     const requiredBillingEmail = opts.category === 'organization_and_billing' && opts.requiredBillingEmail === true
@@ -929,6 +936,8 @@ export async function notifyOwner(
     surfaceDeliveryFailures?: boolean
     /** Explicit assignment audience from the event snapshot. When supplied, no later assignee is inferred. */
     memberIds?: string[]
+    /** The members whose current record access admits this alert. */
+    recipientUserIds?: string[]
     /** The former assignee from an accepted change's snapshot. */
     formerAssigneeMemberId?: string
     /** A conversation whose responsible members are recipients, without the event being a fact on it. */
@@ -966,9 +975,10 @@ export async function notifyOwner(
 
   // Owners and admins hear about every booking; the member it is assigned to hears about theirs.
   const assigned = opts.memberIds === undefined && opts.submissionType === 'booking' && bookingRecordId
-    ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+    ? await queryFirst<{ assigned_member_id: string | null }>(db, `SELECT ${bookingAssignedMemberSql('b')} AS assigned_member_id FROM bookings b
       WHERE b.organization_id = ? AND b.id = ?`, [opts.organizationId, bookingRecordId])
     : null
+  const responsibleConversationId = threadContext?.conversationId ?? opts.responsibleRequestId
   const recipients = await resolveOwnerRecipients(env, db, {
     organizationId: opts.organizationId,
     category: opts.message.category,
@@ -976,11 +986,12 @@ export async function notifyOwner(
     requiredBillingEmail: opts.requiredBillingEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
+    recipientUserIds: opts.recipientUserIds,
     formerAssigneeMemberId: opts.formerAssigneeMemberId,
-    requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
+    requestId: responsibleConversationId,
     guestMessage: opts.message.category === 'messages',
     schedule,
-    ...opts.message.category === 'messages' && threadContext?.conversationId ? { messageConversationId: threadContext.conversationId } : {},
+    ...opts.message.category === 'messages' && responsibleConversationId ? { messageConversationId: responsibleConversationId } : {},
   })
 
   // The owner reads mail sent for their business, framed by its own mark.
@@ -1328,6 +1339,11 @@ async function bookingFrame(db: DbClient, opts: BookingNotificationInput) {
   }
 }
 
+/** The deposit a confirmation tells the guest to pay: nothing once some was received. */
+function guestDepositDue(deposit: BookingDeposit | null, kind: ProductKind, locale: string) {
+  return deposit?.required_minor && !deposit.entries.length ? { kind, amount: paymentMoney(deposit.required_minor, deposit.currency, locale) } : null
+}
+
 export async function notifyBookingCreated(
   env: NotificationEnv,
   db: DbClient,
@@ -1337,7 +1353,7 @@ export async function notifyBookingCreated(
   const studio = organizationName(opts)
   const date = (locale: string) => opts.stayDates ? formatCalendarRange(opts.stayDates.checkIn, opts.stayDates.checkOut, locale)
     : formatTimestamp(opts.startsAt, locale, opts.timezone, { dateStyle: 'medium' })
-  const time = (locale: string) => opts.stayDates ? '' : formatTimestamp(opts.startsAt, locale, opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const time = (locale: string) => opts.stayDates ? '' : formatTimestampWithZone(opts.startsAt, locale, opts.timezone, { hour: 'numeric', minute: '2-digit' })
   const platformDomain = getPlatformDomain(env)
   const inboxUrl = opts.ownerInboxUrl !== undefined
     ? opts.ownerInboxUrl
@@ -1362,9 +1378,10 @@ export async function notifyBookingCreated(
     deep_link: inboxUrl ?? '',
   }
 
-  const [{ presentation, hero, locationName, partySize: formattedPartySize, wording }, logoUrl] = await Promise.all([
+  const [{ presentation, hero, locationName, partySize: formattedPartySize, wording }, logoUrl, deposit] = await Promise.all([
     bookingFrame(db, opts),
     organizationLogo(db, opts.organizationId),
+    readBookingDeposit(db, opts.organizationId, opts.bookingRecordId),
   ])
   const ownerMessage = bookingCreatedMessage({
     guestName: opts.guestName, guestEmail: opts.email, guestPhone: opts.guestPhone ?? null,
@@ -1389,6 +1406,7 @@ export async function notifyBookingCreated(
     notes: opts.notes, contactPhone: opts.contactPhone ?? null, contactEmail: opts.contactEmail ?? null,
     receiptUrl: opts.receiptUrl ?? null, heroImageUrl: hero?.imageUrl ?? null,
     paid: opts.paid ? formatMinorAmount(opts.paid.amount, opts.paid.currency, guest.locale) : null,
+    deposit: guestDepositDue(deposit, opts.productKind, guest.locale),
   })
   const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain })
 
@@ -1556,7 +1574,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   const home = stay.home
   const studio = organizationName({ organizationId, organizationName: organization.name })
   const threadContext = await getOpeningThreadContext(db, stay.conversation_id)
-  const [inboxUrl, hero, logoUrl, guest, contact, audience, notes] = await Promise.all([
+  const [inboxUrl, hero, logoUrl, guest, contact, audience, notes, deposit] = await Promise.all([
     buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: home.location_id, threadId: stay.conversation_id }),
     messageHero(db, organizationId, { type: 'product', id: home.product_id }),
     organizationLogo(db, organizationId),
@@ -1564,6 +1582,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     resolveLocationContact(db, organizationId, home.location_id),
     stayTurnoverAudience(env, db, organizationId, stay, home.check_in_time),
     guestNote(db, stay.conversation_id),
+    readBookingDeposit(db, organizationId, stay.id),
   ])
   const nights = stayNights(stay)
   const when = (date: string, time: string | null, locale: string) => [formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), time ? formatTime(time, locale) : null].filter(Boolean).join(' · ')
@@ -1585,6 +1604,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     dates: formatCalendarRange(stay.check_in_date, stay.check_out_date, guest.locale),
     checkIn: when(stay.check_in_date, home.check_in_time, guest.locale), checkOut: when(stay.check_out_date, home.check_out_time, guest.locale),
     nights: String(nights), guests: String(stay.adults + stay.children), total: formatMinorAmount(paid.amount, paid.currency, guest.locale), cancellation_policy: stay.cancellation_policy,
+    deposit: guestDepositDue(deposit, 'stay', guest.locale),
     checkInInstructions: home.check_in_instructions, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
     heroImageUrl: hero?.imageUrl ?? null,
     receiptUrl: organization.public_url ? `${organization.public_url.replace(/\/$/, '')}${formatTenantLocalePath('/bookings/stay', guest.locale, sourceLocale.locale)}?id=${encodeURIComponent(stay.conversation_id)}#${(await createReplayableReservationCancelToken(env.EMAIL_REPLY_SECRET, stay.conversation_id)).token}` : null,
@@ -1707,7 +1727,7 @@ export async function notifyBookingCancelled(
   const confirmed = Boolean(opts.wasConfirmed)
   const studio = organizationName(opts)
   const prettyDate = new Intl.DateTimeFormat('en-US', { timeZone: opts.timezone, dateStyle: 'medium' }).format(new Date(opts.startsAt))
-  const prettyTime = formatTimestamp(opts.startsAt, 'en', opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const prettyTime = formatTimestampWithZone(opts.startsAt, 'en', opts.timezone, { hour: 'numeric', minute: '2-digit' })
   const platformDomain = getPlatformDomain(env)
   const [inboxUrl, logoUrl, { presentation, locationName, partySize: formattedPartySize, wording }] = await Promise.all([
     buildOwnerInboxUrl(env, db, {
@@ -1747,7 +1767,7 @@ export async function notifyBookingCancelled(
     ...guest, manageUrl: await buildBuyerRequestActivityUrl(env, db, { organizationId: opts.organizationId, threadId: opts.bookingId }),
     guestName: opts.guestName, productTitle: guest.productTitle!,
     date: formatTimestamp(opts.startsAt, guest.locale, opts.timezone, { dateStyle: 'medium' }),
-    time: formatTimestamp(opts.startsAt, guest.locale, opts.timezone, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    time: formatTimestampWithZone(opts.startsAt, guest.locale, opts.timezone, { hour: 'numeric', minute: '2-digit' }),
     partySize: formattedPartySize,
     partyLabel: copy.guestsLabel,
     notes: opts.notes, wasConfirmed: confirmed, wording,
@@ -1793,8 +1813,6 @@ export async function notifyBookingChangeOwner(
     submissionType: 'booking' | 'stay'
     submissionId: string
     bookingId: string
-    /** The change's message in the conversation. */
-    messageId: string
     locationId: string | null
     vertical?: string | null
     /** A booking's assignment before and after, which decides the members told; a stay's members are its home's. */
@@ -1802,7 +1820,12 @@ export async function notifyBookingChangeOwner(
     /** The stay changed, for its home's responsible members, who read the change without money and open the stay. */
     stay?: { id: string; product_id: string }
     change: Omit<BookingChangeEventInput, 'replyUrl' | 'organizationName' | 'counterpartyLabel' | 'partyLabel'>
-  },
+  } & (
+    /** The change's message in the conversation. */
+    | { messageId: string; eventKey?: never }
+    /** A change the business made with no message of its own, such as giving the booking to someone else: its alert is recorded on its own event. */
+    | { eventKey: string; messageId?: never }
+  ),
 ) {
   const { submissionType, change } = opts
   // A stay's members read its changes without money; the projection needs the stay.
@@ -1823,9 +1846,10 @@ export async function notifyBookingChangeOwner(
   if (opts.stay && !stay) throw new HTTPError({ statusCode: 500, message: 'The changed stay is not at its home', data: { code: 'STAY_REQUIRED', field: 'stay', conversation_id: opts.threadId } })
   const audience = stay ? await stayTurnoverAudience(env, db, opts.organizationId, stay, stay.check_in_time) : null
   const assignment = opts.assignment
+  const confirmed = change.status === 'accepted' || change.status === 'changed'
   await notifyOwner(env, db, {
     organizationId: opts.organizationId, organizationName: opts.organizationName, locationId: opts.locationId,
-    ...(submissionType === 'stay' ? {} : { submissionType, submissionId: opts.submissionId }),
+    ...(submissionType === 'stay' || opts.eventKey ? {} : { submissionType, submissionId: opts.submissionId }),
     bookingRecordId: opts.bookingId,
     template: `${change.recordKind}.change_${change.status}`,
     title: ownerMessage.title,
@@ -1836,12 +1860,13 @@ export async function notifyBookingChangeOwner(
       status: change.status,
       deep_link: replyUrl,
     },
-    source: { conversationId: opts.threadId, messageId: opts.messageId },
+    ...opts.messageId ? { source: { conversationId: opts.threadId, messageId: opts.messageId } }
+      : { idempotencyKey: opts.eventKey, entity: { type: 'booking', id: opts.bookingId }, bookingConversationId: opts.threadId },
     message: ownerMessage,
     memberIds: audience ? audience.memberIds
-      : assignment ? [...new Set([assignment.beforeMemberId, ...(change.status === 'accepted' ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
+      : assignment ? [...new Set([assignment.beforeMemberId, ...(confirmed ? [assignment.afterMemberId] : [])].filter((id): id is string => id !== null))]
         : submissionType === 'booking' ? [] : undefined,
-    formerAssigneeMemberId: submissionType === 'booking' && change.status === 'accepted' && assignment?.beforeMemberId
+    formerAssigneeMemberId: submissionType === 'booking' && confirmed && assignment?.beforeMemberId
       && assignment.beforeMemberId !== assignment.afterMemberId ? assignment.beforeMemberId : undefined,
     memberAlert: audience && opts.stay ? { message: bookingChangeMessage(bookingChangeWithoutMoney(input, audience.stayUrl, memberGuestName({ name: change.guestName }))), stayId: opts.stay.id } : undefined,
     whatsappTemplate: 'booking_change_update',
@@ -2078,6 +2103,48 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
     source: { conversationId: thread.id, messageId: input.messageId }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
+  })
+}
+
+/** Tell the conversation’s responsible members when an automatic send fails. */
+export async function notifyMessageNotDelivered(env: NotificationEnv, db: DbClient, organizationId: string, failure:
+  { scheduledMessageId: string } | { messageId: string }) {
+  const scheduled = 'scheduledMessageId' in failure
+  const id = scheduled ? failure.scheduledMessageId : failure.messageId
+  const row = await queryFirst<{ title: string; message_id: string | null; failed_at: string; conversation_id: string; location_id: string | null; blocked_at: string | null; guest_name: string | null; organization_name: string | null }>(db, `
+    SELECT f.title, f.message_id, f.failed_at, c.id AS conversation_id, c.location_id, c.blocked_at,
+      json_extract(c.payload_json, '$.guest.name') AS guest_name, o.name AS organization_name
+    FROM (${scheduled ? `
+      SELECT m.template_title AS title, m.message_id, m.updated_at AS failed_at, m.organization_id, m.conversation_id, m.booking_id
+      FROM scheduled_guest_messages m WHERE m.organization_id = ? AND m.id = ? AND m.status = 'failed' AND m.author_user_id IS NULL` : `
+      SELECT COALESCE(s.template_title, SUBSTR(m.body, 1, 80)) AS title, m.id AS message_id, d.updated_at AS failed_at,
+        m.organization_id, m.conversation_id, NULL AS booking_id
+      FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id
+      LEFT JOIN scheduled_guest_messages s ON s.organization_id = m.organization_id AND s.message_id = m.id
+      WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status = 'failed' AND NOT ${supersededDeliverySql('d')}
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`}) f
+    JOIN conversations c ON c.organization_id = f.organization_id
+      AND (c.id = f.conversation_id OR (f.conversation_id IS NULL AND c.kind = 'booking' AND c.booking_id = f.booking_id))
+    JOIN organization o ON o.id = c.organization_id`, [organizationId, id])
+  // Try again can take the failure back before it is read here: there is nothing left to tell.
+  if (!row && await queryFirst(db, scheduled
+    ? "SELECT 1 FROM scheduled_guest_messages WHERE organization_id = ? AND id = ? AND status <> 'failed'"
+    : "SELECT 1 FROM messages m JOIN guest_thread_deliveries d ON d.message_id = m.id WHERE m.organization_id = ? AND m.id = ? AND d.purpose = 'scheduled_message' AND d.status <> 'failed'",
+  [organizationId, id])) return
+  if (!row?.title) throw new Error(`Failed automatic message ${id} has no title or conversation to open`)
+  if (row.blocked_at !== null) return
+  const conversationUrl = await buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: row.location_id, threadId: row.conversation_id })
+  const message = messageNotDeliveredMessage({
+    messageTitle: row.title, guest: row.guest_name ? firstName(row.guest_name) : null,
+    organizationName: organizationName({ organizationId, organizationName: row.organization_name }), conversationUrl,
+  })
+  const event = `message_not_delivered:${id}:${row.failed_at}`
+  await notifyOwner(env, db, {
+    organizationId, organizationName: message.organizationName, locationId: row.location_id,
+    template: 'message_not_delivered', title: message.title, payload: { request_id: row.conversation_id, deep_link: conversationUrl }, message,
+    ...(row.message_id
+      ? { source: { conversationId: row.conversation_id, messageId: row.message_id }, deliveryEventKey: event }
+      : { idempotencyKey: event, entity: { type: 'scheduled_guest_message', id }, responsibleRequestId: row.conversation_id }),
   })
 }
 

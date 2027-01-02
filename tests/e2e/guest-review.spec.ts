@@ -64,7 +64,7 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
         } : null
         return `
           UPDATE bookings SET owner = 'channel', provider = 'channex', channel = 'airbnb', external_booking_id = '${providerId}', channel_booking_id = '${providerId}',
-            channex_review_id = 'review-${providerId}', guest_review_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+12 days'), guest_review = ${accepted ? quote(JSON.stringify(accepted)) : 'NULL'},
+            channex_review_id = 'review-${providerId}', channex_review_property_id = '${property}', guest_review_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+12 days'), guest_review = ${accepted ? quote(JSON.stringify(accepted)) : 'NULL'},
             guest_review_submitted_at = ${accepted ? "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')" : 'NULL'}
           WHERE id = ${quote(id)};
         `
@@ -110,26 +110,52 @@ test('an Airbnb reservation opens its guest review and displays a submitted revi
       for (const [index, id] of ids.entries()) {
         const title = index === 0 ? `Leave ${names[index]} a review` : `Review sent for ${names[index]}`
         await page.goto(bookingEditorPath(tenant.slug, id))
-        const reviewLink = page.getByRole('link', { name: title, exact: true })
+        const reviewLink = page.getByRole('link', { name: index === 0 ? 'Review guest' : title, exact: true })
         await expect(reviewLink).toBeVisible()
         await reviewLink.click()
         await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
         if (index === 0) {
           await expect(panel.getByText(/days left/)).toBeVisible()
+          await panel.getByRole('radio', { name: 'Write a review' }).click()
+          await panel.getByRole('button', { name: 'Next' }).click()
           const score = panel.getByRole('radiogroup', { name: 'Cleanliness' }).getByRole('radio', { name: '5 ★' })
           await expect(score.getByText('5 ★', { exact: true })).toHaveCSS('font-family', 'Poppins')
           await score.click()
+          await panel.getByRole('radiogroup', { name: 'House rules' }).getByRole('radio', { name: '5 ★' }).click()
+          await panel.getByRole('radiogroup', { name: 'Communication' }).getByRole('radio', { name: '5 ★' }).click()
+          await panel.getByRole('checkbox', { name: 'Neat & tidy' }).click()
+          await expect(panel.getByRole('checkbox', { name: 'Neat & tidy' })).toBeChecked()
+          await expect(panel.getByRole('checkbox', { name: 'Messy kitchen' })).toHaveCount(0)
           const review = panel.getByRole('textbox', { name: 'Public review' })
           await expect(review).toBeEditable()
           await expect(review).toHaveCSS('font-family', 'Poppins')
           await expect(panel.getByRole('textbox', { name: 'Private note' })).toHaveCSS('font-family', 'Poppins')
-          await expect(panel.getByRole('button', { name: 'Submit' })).toBeVisible()
+          await expect(panel.getByRole('button', { name: 'Submit to Airbnb' })).toBeVisible()
         } else {
           await expect(panel.getByText('The cabin was left tidy.')).toBeVisible()
           await expect(panel.getByText('Thanks for taking care of the cabin.')).toBeVisible()
-          await expect(panel.getByRole('button', { name: 'Submit' })).toHaveCount(0)
+          await expect(panel.getByRole('button', { name: 'Submit to Airbnb' })).toHaveCount(0)
         }
         await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`stay-host-parity-guest-review-${index === 0 ? 'form' : 'submitted'}-${width}.png`) })
+        if (index === 0 && width === 375) {
+          const endpoint = `/api/dashboard/bookings/${id}/guest-review`
+          await page.route(url => url.pathname === endpoint, route => route.fulfill({
+            status: 422, json: { message: 'Choose a different public review.' },
+          }), { times: 1 })
+          await panel.getByRole('radiogroup', { name: 'Cleanliness' }).getByRole('radio', { name: '3 ★' }).click()
+          await panel.getByRole('radiogroup', { name: 'Communication' }).getByRole('radio', { name: '4 ★' }).click()
+          await panel.getByRole('checkbox', { name: 'Messy kitchen' }).click()
+          await panel.getByRole('textbox', { name: 'Public review' }).fill('The guest responded to messages.')
+          await panel.getByRole('radio', { name: 'Yes', exact: true }).click()
+          const posted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === endpoint)
+          await panel.getByRole('button', { name: 'Submit to Airbnb' }).click()
+          expect((await posted).postDataJSON()).toEqual({
+            step: 'review', draft: 'write', public_review: 'The guest responded to messages.', is_reviewee_recommended: true,
+            scores: [{ category: 'respect_house_rules', rating: 5 }, { category: 'communication', rating: 4 }, { category: 'cleanliness', rating: 3 }],
+            tags: ['host_review_guest_negative_messy_kitchen'],
+          })
+          await expect(panel.getByText('Choose a different public review.')).toBeVisible()
+        }
       }
     }
     // The month these reservations arrived in, as Earnings and Performance show it beside what the host was paid directly.

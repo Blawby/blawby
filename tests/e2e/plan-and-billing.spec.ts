@@ -1,7 +1,8 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, saveDashboardFixesEvidence } from './helpers'
 import { authRequestHeaders, loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
+import { E2E_ADMIN_ID } from '../../config/development-auth-fixtures'
 
 // Plan and billing (#1504): its own Menu destination at O/billing. A legal
 // practice made for the Starter case has no subscription, so it is what an
@@ -67,7 +68,7 @@ test.describe('Plan and billing', () => {
     }
   })
 
-  test('Starter connection plan locks lead the owner to Growth', async ({ page }) => {
+  test('Starter connection plan locks lead the owner to the required plan', async ({ page }, testInfo) => {
     const tenant = seededTenant('lodging')
     const base = `/dashboard/${tenant.slug}`
     const connections = `${base}/integrations`
@@ -111,11 +112,26 @@ test.describe('Plan and billing', () => {
     const maps = page.locator('#dashboard-panel-integration-google-maps')
     await expect(maps.getByText('Google Maps sync is included with Growth', { exact: true })).toBeVisible()
     await expect(maps.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
+    const session = await page.request.get('/api/auth/get-session?disableCookieCache=true')
+    expect(session.status()).toBe(200)
+    expect((await session.json()).user.id).toBe(E2E_ADMIN_ID)
+    await saveDashboardFixesEvidence(page, testInfo, 'google-maps-session-800.png')
 
     await open(page, `${connections}/google-maps/${cove.slug}`)
     const location = page.locator(`#dashboard-panel-integration-google-maps-${cove.slug}`)
     await expect(location.getByRole('link', { name: 'Upgrade to Growth' })).toBeVisible()
     await expect(location.getByText('Find this location on Google Maps', { exact: true })).toHaveCount(0)
+
+    await open(page, connections)
+    const vrboRow = page.locator('#dashboard-panel-organization-integrations').getByRole('link', { name: /Vrbo sync/ })
+    await vrboRow.scrollIntoViewIfNeeded()
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('vrbo-connections-800.png') })
+    await vrboRow.click()
+    await expect(page).toHaveURL(new URL(`${connections}/vrbo`, page.url()).href)
+    const vrbo = page.locator('#dashboard-panel-integration-vrbo')
+    await expect(vrbo.getByRole('heading', { name: 'Vrbo sync', exact: true })).toBeVisible()
+    await expect(vrbo.getByRole('link', { name: 'Upgrade to Business' })).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('vrbo-connection-800.png') })
 
     await open(page, `${connections}/facebook`)
     const facebook = page.locator('#dashboard-panel-integration-facebook')

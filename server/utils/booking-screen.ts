@@ -138,7 +138,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         assignee,
         ...(legal ? [] : [workingHours]),
         ...(table ? [number('duration_minutes', t('table_held_for_minutes'), null, 1), number('seating_interval_minutes', t('a_seating_every_minutes'), null, 5, { max: 1440 })] : []),
-      ], { allow_unchanged: true, require_valid_save: true, lead: t('set_up_times_for_value_1_to_book_removing_the_calendar_deletes', { value_1: guests }) }, legal ? { scheduling_mode: 'provider' } : undefined)
+      ], { allow_unchanged: true, require_valid_save: true }, legal ? { scheduling_mode: 'provider' } : undefined)
     }
     if (concern === 'duration') return form(t('duration'), [number('duration_minutes', t('duration_in_minutes'), config!.duration_minutes, 1, { figure: { step: 1 } })],
       { allow_unchanged: false, lead: t('how_long_does_each_value_1_last_existing_appointments_keep_their_saved', { value_1: occurrence }) })
@@ -164,8 +164,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
       return form(t('advance_notice'), [radio('notice_choice', '', String(saved), choices)], { lead: t('how_much_notice_do_you_need_before_a_value_1_value_2', { value_1: occurrence, value_2: people }) })
     }
     if (concern === 'confirmation') return form(t('confirmation'), [radio('confirmation_mode', '', config!.confirmation_mode, [
-      { value: 'instant', label: t('confirm_automatically') }, { value: 'review', label: t('review_each_request') }])],
-    { lead: t('confirm_value_1_as_soon_as_value_2_value_3_or_review', { value_1: legal ? t('consultations') : t('bookings'), value_2: guests, value_3: legal ? t('request_a_time') : t('reserve') }) })
+      { value: 'instant', label: t('confirm_automatically') }, { value: 'review', label: t('review_each_request') }])])
     if (concern === 'assignment') {
       // A chosen member guests can't see yet: their profile is one step away.
       const host = team.find(member => member.id === config!.assigned_member_id)

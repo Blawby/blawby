@@ -1,6 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import { GROWTH_PLAN_ID } from '~/shared/billing-model'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+import { isPublicWebsite } from '~/shared/onboarding-flow'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { roleAllows } from '~/server/utils/member-access'
 import type { BatchQuery } from '~/server/db'
@@ -202,7 +203,7 @@ export function prepareOrganizationDomains(organizationId: string | { sql: strin
 
 export async function organizationDomainsDashboardPayload(
   payload: ReturnType<ReturnType<typeof prepareOrganizationDomains>['read']>,
-  organization: Pick<import('~/server/utils/dashboard-context').DashboardOrganizationRow, 'id' | 'slug' | 'subdomain' | 'status' | 'role'>,
+  organization: Pick<import('~/server/utils/dashboard-context').DashboardOrganizationRow, 'id' | 'slug' | 'subdomain' | 'status' | 'onboarding_status' | 'role'>,
   env: import('~/server/utils/auth').CloudflareEnv,
   plan: string,
   locale: string,
@@ -222,10 +223,11 @@ export async function organizationDomainsDashboardPayload(
     subdomain: organization.subdomain ?? '',
     canonicalDomain: includedDomain.domain,
   })
+  const isPublic = isPublicWebsite(organization)
   const included_address = url ? {
     host: new URL(url).host,
-    url: organization.status === 'active' ? url : null,
-    status: organization.status === 'active' ? 'Live' : organization.status === 'suspended' ? 'Suspended' : 'Private',
+    url: isPublic ? url : null,
+    status: isPublic ? 'Live' : organization.status === 'suspended' ? 'Suspended' : 'Private',
   } : null
 
   return {

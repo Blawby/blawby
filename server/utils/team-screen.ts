@@ -77,8 +77,7 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
       for (const member of cohosts) items.push({ id: `access-${member.id}`, label: member.name, summary: accessSummary(member.id), to: `${index}/access/${encodeURIComponent(member.id)}`, document: document(`team/access/${member.id}`), avatar: true, image: member.image })
       if (cleaning) items.push({ id: 'cleaning', label: t('cleaning'), summary: cleaning.cleaner_ids.filter(member => people.some(person => person.id === member)).map(nameOf).join(', ') || t('no_cleaner_on_this_home_s_team_yet'), to: `${index}/cleaning`, document: document('team/cleaning') })
       return { title: stay ? t('looked_after_by') : t('team'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items,
-        cards: [...cards, ...(canInvite ? [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', card_style: 'offer' as const, to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] : [])],
-        ...(stay ? { lead: t('choose_the_host_responsible_for_this_home_s_stays_and_guest_conversations') } : {}) }
+        cards: [...cards, ...(canInvite ? [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', card_style: 'offer' as const, to: `/dashboard/${encodeURIComponent(slug)}/team/invite?listing_id=${encodeURIComponent(productId)}` }] : [])] }
     }
     if (leaf === 'host') {
       if (!stay) throw new HTTPError({ statusCode: 404, message: 'Team screen not found' })
@@ -99,8 +98,8 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
         }),
         ...(order.length ? {} : { empty_title: t('no_cleaner_on_this_home_s_team_yet'), empty_illustration: '/images/empty-states/team.webp' }),
         rows: [...order.map((memberId, position): CatalogRow => ({ id: memberId, label: nameOf(memberId), summary: String(position + 1), to: `${index}/cleaning/${encodeURIComponent(memberId)}`, document: document(`team/cleaning/${memberId}`) })),
-          ...(order.length ? [{ id: 'offer', label: t('offer_each_clean_to_all_cleaners'), summary: t('the_first_to_accept_takes_it'), value: cleaning.offer_cleans_to_all ? t('on') : t('off_ca7981'), to: `${index}/cleaning/offer`, document: document('team/cleaning/offer') }] : []),
-          ...(order.length && !cleaning.offer_cleans_to_all ? [{ id: 'decline', label: t('offer_declined_cleans_to_other_cleaners'), summary: t('the_first_to_accept_takes_it'), value: cleaning.offer_cleans_on_decline ? t('on') : t('off_ca7981'), to: `${index}/cleaning/decline`, document: document('team/cleaning/decline') }] : [])] }
+          ...(order.length ? [{ id: 'offer', label: t('offer_each_clean_to_all_cleaners'), value: cleaning.offer_cleans_to_all ? t('on') : t('off_ca7981'), to: `${index}/cleaning/offer`, document: document('team/cleaning/offer') }] : []),
+          ...(order.length && !cleaning.offer_cleans_to_all ? [{ id: 'decline', label: t('offer_declined_cleans_to_other_cleaners'), value: cleaning.offer_cleans_on_decline ? t('on') : t('off_ca7981'), to: `${index}/cleaning/decline`, document: document('team/cleaning/decline') }] : [])] }
       if (id === 'offer' || id === 'decline') {
         const field = id === 'offer' ? 'offer_cleans_to_all' : 'offer_cleans_on_decline'
         const label = t(id === 'offer' ? 'offer_each_clean_to_all_cleaners' : 'offer_declined_cleans_to_other_cleaners')

@@ -1,14 +1,14 @@
-import { CalendarDate, getDayOfWeek } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_RESTRICTED_WEEKDAY_FIELDS, STAY_STANDARD_FEE_TYPES, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
+import { STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayPricingRuleType, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { changeNightPrice, formatMinorAmount, stayWeekendPrice } from '~/shared/prices'
 import { prepareStayHomeCore, prepareStayHomeNames, stayAccessFor } from '~/server/domain/stays'
 import { finishCatalogDocument } from './catalog-document'
-import { DURATION_DISCOUNTS, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
+import { DURATION_DISCOUNTS, restrictedWeekdayFields, stayDiscountRows, stayHomeForm, stayPriceScreen, stayWeekendSummary, type CalendarSettingsContext } from './stay-home-screen'
+import { opensSeasonalRules } from '~/server/utils/app-version'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -16,7 +16,7 @@ import { calendarSyncRow } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
+import { formatTimestamp, isValidCalendarDate } from '~/utils/timezone'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
@@ -24,6 +24,7 @@ import { applicationLocale } from './localization'
 import { readMemberPane, type MemberPane } from './dashboard-context'
 import { assertProductEditorRole, prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
+import { seasonalRulesPane } from './seasonal-rules-screen'
 import { stayAvailabilitySettings, stayCancellationRows, stayRulesLeaf } from './listing-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
@@ -51,6 +52,8 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
   }
   if (scope.calendar_day && !isValidCalendarDate(scope.calendar_day)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar date' })
   if (section === '/stay' || section.startsWith('/stay/')) return staySettingsPane(event, slug, scope, section.slice('/stay/'.length))
+  const season = /^\/seasonal-rules(?:\/([a-zA-Z0-9-]+))?$/.exec(section)
+  if (season) return seasonalRulesPane(event, slug, scope, season[1] ?? null)
   if (!['', '/availability', '/availability/hours', '/availability/google-calendar',
     ...CALENDAR_SETTINGS_LEAVES.map(leaf => '/availability/hours/' + leaf)].includes(section)) {
     throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found' })
@@ -99,6 +102,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
           ...homes.map(home => ({ id: home.product_id, label: home.internal_name, image: home.photo?.url ?? null, image_fit: 'cover' as const, icon: 'i-lucide-house', symbol: 'house',
             ...home.name !== home.internal_name ? { summary: home.name } : {},
             ...calendarSettingsLink(slug, { ...scope, product_id: home.product_id }, '/stay') })),
+          ...opensSeasonalRules(event) ? [{ id: 'seasonal-rules', label: text('seasonal_rules'), icon: 'i-lucide-snowflake', symbol: 'snowflake', ...link('/seasonal-rules') }] : [],
           workspace,
         ]), image_size: 48, back_to, back_label: text('done') }
       },
@@ -248,21 +252,8 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     }
     const restrictionsTitle = text('restricted_checkin_and_checkout')
     const restrictionsId = 'restricted-check-in-checkout'
-    const restrictedGroups = [
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[0], label: 'restricted_checkin', help: 'restricted_checkin_help' },
-      { key: STAY_RESTRICTED_WEEKDAY_FIELDS[1], label: 'restricted_checkout', help: 'restricted_checkout_help' },
-    ] as const
-    const sunday = new CalendarDate(2024, 1, 7)
-    const weekdays = Array.from({ length: 7 }, (_, index) => (index + 7 - getDayOfWeek(sunday, locale)) % 7)
-    const weekday = (day: number) => formatCalendarDate(addLocalDays(sunday.toString(), day), locale, { weekday: 'long' })
     if (field === restrictionsId && category === 'availability') {
-      const fields = restrictedGroups.map(({ key, label, help }): CatalogField => ({
-        key, label: text(label), section_heading: text(label), hide_label: true, hint: text(help),
-        kind: 'tags', choice_style: 'chips', optional: true, value: '',
-        values: weekdays.filter(day => home[key].includes(day)).map(String),
-        choices: weekdays.map(day => ({ value: String(day), label: weekday(day) })),
-        submit: { key, format: 'integer_list' },
-      }))
+      const fields = restrictedWeekdayFields(home, locale, text)
       const document = stayHomeForm(slug, product, access, text)(restrictionsTitle, index.to, fields, {
         back_to: index.to, allow_unchanged: false, cancel_label: undefined, save_full_width: true,
         commit: { kind: 'submit_request', method: 'PUT', return_to: index.to,
@@ -285,9 +276,9 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       } : {} })
     })
     const discountCard = (id: string, type: StayPricingRuleType): CatalogRow => {
-      const { lead, entries } = stayDiscountRows(type, pricingRules, locale, text, type === 'STAYED_AT_LEAST_X_DAYS')
-      return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), { summary: lead,
-        ...entries.length ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {} })
+      const entries = stayDiscountRows(type, pricingRules, locale, text, type === 'STAYED_AT_LEAST_X_DAYS')
+      return card(id, platformText(locale, STAY_PRICING_RULE_TYPES[type].message), entries.length
+        ? { lines: entries.map(entry => `${entry.percent} · ${entry.window}`), summary_lines: 3 } : {})
     }
     const weekend = rules.weekend_adjustment_percent
     const weekendPrice = weekend === undefined ? null : stayWeekendPrice(home.base_price_minor, weekend, home.currency)

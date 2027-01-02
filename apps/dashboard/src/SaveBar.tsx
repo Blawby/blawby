@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react'
+import React, { createContext, useContext, useSyncExternalStore } from 'react'
 import { Platform, Pressable, View, type DimensionValue, type ViewStyle } from 'react-native'
 import { Text } from './Typography'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -9,6 +9,18 @@ type Ink = DashboardPresentation['light']
  * page's CSS value for the width. */
 export const SurfaceInset = createContext<DimensionValue>(0)
 export const SurfaceBack = createContext<React.ReactNode>(null)
+/** What a screen puts on its pane's header row beside Back. The pane draws the row from its first frame, so Back is one element while the screen is
+ * read; publishing redraws the row's content alone, never the screen that published it. */
+export function createHeaderContent() {
+  let node: React.ReactNode = null
+  const listeners = new Set<() => void>()
+  return { read: () => node, set(next: React.ReactNode) { node = next; for (const listener of listeners) listener() },
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } } }
+}
+export const SurfaceHeader = createContext<ReturnType<typeof createHeaderContent> | null>(null)
+export function HeaderContent({ content }: { content: ReturnType<typeof createHeaderContent> }) {
+  return useSyncExternalStore(content.subscribe, content.read, content.read)
+}
 /** The path of an interactive pane, absent while the pane is hidden or covered. */
 export const SurfacePath = createContext<string | undefined>(undefined)
 /** A sheet as tall as its content: the styles its screen's column and scroll take, where the pane is that sheet. */

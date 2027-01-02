@@ -820,7 +820,7 @@ test('public profile edits all authored fields together and reloads the saved pr
   await page.goto(`${profile}/bio`)
   const introduction = page.getByRole('textbox', { name: 'About you', exact: true })
   await expect(introduction).toHaveValue(biography)
-  await expect(page.getByText('Share a little about yourself so people can get to know you.', { exact: true })).toBeVisible()
+  await expect(introduction).toBeEditable()
   // The introduction is shown whole: the box grows with a long one, with nothing hidden behind an inner scroll, and returns to its height after.
   const savedHeight = await introduction.evaluate(element => element.clientHeight)
   await introduction.fill('An introduction long enough to need many more lines. '.repeat(40))
@@ -961,7 +961,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await page.getByRole('link', { name: 'View transactions' }).click()
     const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10)
     await expect(page).toHaveURL(new RegExp(`/earnings/transactions\\?from=${month}-01&through=${last}$`))
-    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(month.startsWith(new Date().toISOString().slice(0, 4)) ? {} : { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
+    const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', ...(month.startsWith(new Intl.DateTimeFormat('en', { timeZone: tenant.timezone, year: 'numeric' }).format(now)) ? {} : { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
     // The payment has no buyer, so its state stands alone.
     for (const line of [day, 'Paid']) await expect(visibleRow(page, fixture).getByText(line, { exact: true })).toBeVisible()
     // A checkout that charged nothing and never became a booking (no subject) is not a transaction.
@@ -1006,7 +1006,7 @@ test('a month\'s Transactions link lists a payment made just after midnight on i
     await refund.click()
     const firstName = guest.trim().split(/\s+/)[0]!
     await expect(visibleRow(page, 'guest')).toContainText(firstName)
-    await expect(page.getByText('Let them know why you’re sending money.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true })).toBeEditable()
     await wholePicture(page, info, 'refund-form')
     await page.getByRole('textbox', { name: /^Amount/ }).fill('1')
     await page.getByRole('textbox', { name: `Note to ${firstName}`, exact: true }).fill('Partial refund for the stay')
@@ -1199,6 +1199,18 @@ test('every workspace adds and retypes only the kinds its vertical sells, and an
   const { result } = await refused.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }
   expect(result.isError).toBe(true)
   expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: 400, code: 'PRODUCT_KIND_OUTSIDE_VERTICAL' })
+
+  for (const [key, changes, orders, repairs] of [['legal', true, false, false], ['restaurant', true, true, true], ['agency', false, false, false]] as const) {
+    const tenant = seededTenant(key)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    expect((await page.goto(`/dashboard/${tenant.slug}/tasks`))?.status()).toBe(200)
+    await expect(page.getByTestId('task-kind-all')).toBeVisible()
+    await expect(page.getByTestId('task-kind-turnover')).toHaveCount(0)
+    await expect(page.getByTestId('task-kind-maintenance')).toHaveCount(repairs ? 1 : 0)
+    await expect(page.getByTestId('task-kind-booking_change')).toHaveCount(changes ? 1 : 0)
+    await expect(page.getByTestId('task-kind-order_fulfillment')).toHaveCount(orders ? 1 : 0)
+    await page.screenshot({ path: info.outputPath(`legal-walk-tasks-${key}.png`) })
+  }
 })
 
 test('a room accessibility feature opens the room photo picker from its photos', async ({ page, baseURL }, info) => {

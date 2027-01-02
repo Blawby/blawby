@@ -13,7 +13,7 @@
       <img :src="mediaStillUrl(pluginImage)!" :alt="pluginImage.alt_text || ''" :width="pluginImage.width ?? undefined" :height="pluginImage.height ?? undefined" fetchpriority="high" decoding="async">
     </figure>
   </section>
-  <PlatformCoastalScene v-else-if="isPlatformProductsHero(page)" :block="block" :page="page" :illustration="solutionIllustration" />
+  <PlatformCoastalScene v-else-if="isPlatformProductsHero(page)" :block="block" :page="page" />
   <template v-else-if="page.path === '/'">
     <section
       ref="homeHero"
@@ -173,17 +173,6 @@ onBeforeUnmount(() => {
 
 const pluginImage = computed(() => blockMedia(props.block, 'media')[0])
 
-const solutionArt: Record<string, string> = {
-  '/products': 'blawby-website-plan',
-  '/restaurants': 'blawby-restaurant-menu',
-  '/experiences': 'blawby-workshop-schedule',
-  '/lodging': 'blawby-guest-keys',
-  '/legal': 'blawby-consultation-folder',
-}
-const solutionIllustration = computed(() => {
-  const asset = solutionArt[props.page.path]
-  return asset ? `/platform/${asset}.webp` : undefined
-})
 const eyebrow = computed(() => blockTextOrNull(props.block.data.eyebrow))
 const eyebrowIcon = computed(() => blockTextOrNull(props.block.data.eyebrow_icon) as PlatformIconName | null)
 const title = computed(() => blockText(props.block.data.title))

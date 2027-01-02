@@ -12,10 +12,14 @@ import { todayIllustration } from '~/server/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
 import { cfImageVariant } from '~/utils/cf-image'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, LayoutScreen } from '~/shared/dashboard-layout'
-import { dashboardBackTo, TODAY_REFRESH_INTERVAL_SECONDS } from '~/shared/dashboard-route'
+import { dashboardBackTo } from '~/shared/dashboard-route'
 import { listSearch, listToolbarStyles } from './list-toolbar'
 
 type Node = DashboardLayoutNode
+
+// The Expo 2.0.0 and 2.0.1 uploads and the Swift builds' bundled dashboards require this in their pinned Today decoder; current
+// clients drop it and refresh at `stale_at`.
+const INSTALLED_TODAY_REFRESH = { refresh_interval_seconds: 60 }
 type Route = Extract<DashboardLayoutAction, { kind: 'route' }>
 
 const text = (id: string, value: string, style: string): Node => ({ id, kind: 'text', text: value, style })
@@ -27,7 +31,7 @@ export function personalAgendaFilters(locale: string) {
   return (['today', 'upcoming'] as const).map(value => ({
     value, label: platformText(locale, 'cms.' + value),
     to: value === 'today' ? '/dashboard/account' : '/dashboard/account?range=upcoming',
-    document: { kind: 'agenda' as const, endpoint: '/api/account/today?' + new URLSearchParams({ range: value, document: 'true', locale }), refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    document: { kind: 'agenda' as const, endpoint: '/api/account/today?' + new URLSearchParams({ range: value, document: 'true', locale }) },
   }))
 }
 
@@ -43,7 +47,7 @@ export function workspaceAgendaTarget(slug: string, range: TodayRange, locale: s
   new URL(to, 'https://dashboard.local').searchParams.forEach((value, key) => query.set(key, value))
   return {
     to,
-    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + query, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS },
+    document: { kind: 'agenda' as const, endpoint: '/api/dashboard/today?' + query },
   }
 }
 
@@ -63,15 +67,17 @@ export function businessTodayScreen(
   cleaningAssignments: ReadonlyArray<{ label: string; homes: Array<{ id: string; label: string }> }>,
   sections: readonly TodayHeadingSection[],
   stayEditorHomes: StayHomeCore[] | null,
-  refreshSeconds: number,
-  { released, category, categoryLinks, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; taskControls?: TaskAgendaControls; tasksUrl?: string },
+  staleAt: string,
+  { released, category, categoryLinks, countDestinations, taskControls, tasksUrl }: { released: boolean; category?: TodayCategory; categoryLinks: ReadonlyArray<{ key: string; to: string }>; countDestinations: Partial<Record<TodayCategory, string>>; taskControls?: TaskAgendaControls; tasksUrl?: string },
 ): AgendaScreen {
   const base = `/dashboard/${encodeURIComponent(slug)}`
   const styles = agendaStyles()
   if (released) {
-    styles.count_heading = { fill_width: true, align: 'center', justify: 'center', wrap: true, gap: dashboardPresentation.gap / 2 }
-    styles.count_literal = { ...styles.heading, fill_width: false, font_size: 20, font_weight: 600, line_height: 28 }
-    styles.count_link = { ...styles.count_literal, foreground: 'accent', min_height: dashboardFilterChip.min_height, justify: 'center' }
+    // Released renderers draw no inline links, so the sentence is a wrapping row: each count is its words over a rule in the heading's own ink.
+    styles.count_heading = { fill_width: true, align: 'start', justify: 'center', wrap: true }
+    styles.count_literal = { ...styles.heading, fill_width: false }
+    styles.count_link = { align: 'stretch' }
+    styles.count_rule = { height: 2, background: 'text' }
   }
   const ranges = agendaFilters(workspaceAgendaFilters(slug, locale), range, locale)
   const headerChildren: Node[] = [ranges]
@@ -97,16 +103,23 @@ export function businessTodayScreen(
     headerChildren.push(only ? { ...trigger, accessibility_label: only.label, action: only.action } :
       { ...trigger, kind: 'menu', accessibility_label: platformText(locale, 'cms.add'), options: operations })
   }
-  const site = range === 'today' && !data.cards.length ? data.website : null
+  // An optional suggestion is not work, so it does not take the website preview's place.
+  const site = range === 'today' && data.cards.every(card => card.dismiss) ? data.website : null
   const heading = (id: string, title: string, parts?: TodayHeadingPart[]): Node => {
     const label = { ...text(id, title, 'heading'), role: 'heading' as const }
     if (category || !parts) return label
-    const children = parts.map((part, index): Node => ({
-      id: `${id}:${part.category ?? index}`, kind: 'text', text: part.text,
-      ...(released ? { style: part.category ? 'count_link' : 'count_literal' } : {}),
-      ...(part.category ? { accessibility_label: part.text,
-        action: { kind: 'route', presentation: 'page', ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) } } : {}),
-    }))
+    const children = parts.map((part, index): Node => {
+      const partId = `${id}:${part.category ?? index}`
+      if (!part.category) return released ? text(partId, part.text, 'count_literal') : { id: partId, kind: 'text', text: part.text }
+      const to = countDestinations[part.category]
+      const action = to
+        ? /^https?:\/\//.test(to) ? { kind: 'route' as const, presentation: 'external' as const, to } : route(to, 'website-content')
+        : { kind: 'route' as const, presentation: 'page' as const, ...workspaceAgendaTarget(slug, range, locale, workspaceTodayPath(slug, range, part.category)) }
+      const link = { accessibility_label: part.text, action }
+      return released
+        ? { ...group('column', partId, 'count_link', [text(partId + ':words', part.text, 'count_literal'), { id: partId + ':rule', kind: 'divider', style: 'count_rule' }]), ...link }
+        : { id: partId, kind: 'text', text: part.text, ...link }
+    })
     // Released renderers require the count controls to be children of a row.
     return released
       ? { ...group('row', id, 'count_heading', children), role: 'heading', accessibility_label: title }
@@ -132,6 +145,7 @@ export function businessTodayScreen(
         ? route(site.action.to, 'dashboard_destination')
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
+    if (data.cards.length) content.push(agendaList('today-schedule', data.cards, locale, released))
   } else if (data.cards.length || cleaning.length) {
     // The headline's section first, then each other section under its own "You have …" heading, every card in the one shape.
     const list = (id: string, cards: TodayItem[]) => agendaList(id, cards, locale, released)
@@ -161,10 +175,10 @@ export function businessTodayScreen(
   return {
     title: taskControls?.title ?? platformText(locale, 'cms.today'), presentation: dashboardPresentation,
     ...(category ? { header_dismiss: true as const, back_to: dashboardBackTo(slug, workspaceTodayPath(slug, range)) } : {}),
-    read_ahead: [...new Set(data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []))].slice(0, 3),
+    read_ahead: data.cards.flatMap(card => card.to?.startsWith(base + '/messages/') ? [card.to] : []).slice(0, 1),
     layout: taskControls ? tasksAgendaLayout(styles, locale, taskControls, content, released)
       : { header: group('row', 'today-toolbar', 'header', headerChildren), body: group('column', 'today-body', 'body', content), styles },
-    refresh_interval_seconds: refreshSeconds, sheet,
+    stale_at: staleAt, sheet, ...INSTALLED_TODAY_REFRESH,
   }
 }
 
@@ -218,7 +232,7 @@ function agendaStyles(): DashboardLayout['styles'] {
     art: { width: 72, height: 72, image_fit: 'contain' },
     heading: { ...type(28, 700, 34, 'Jost'), text_align: 'center', fill_width: true },
     title: { ...type(22, 600, 28, 'Jost'), text_align: 'center', fill_width: true },
-    body_text: type(p.body_size, 400, 21), detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
+    body_text: { ...type(p.body_size, 400, 21), text_align: 'center', fill_width: true }, detail: { ...type(p.body_size, 400, 21), foreground: 'secondary' },
     caption: { ...type(p.body_size, 400, 21), foreground: 'secondary', text_align: 'center', fill_width: true },
     action_row: { fill_width: true, gap: p.gap, align: 'center', justify: 'between', min_height: 44 },
     divider: { fill_width: true, height: 1, background: 'border' }, labels: { grow: true, align: 'start', gap: 2 },
@@ -363,8 +377,15 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
         : glyph('action-icon:' + card.id, card.action.icon, ACTION_SYMBOLS[card.action.icon])])
     children.push(update ? { ...row, action: update, accessibility_label: card.claim?.label ?? card.action.title } : row)
   }
+  if (card.dismiss) {
+    const row = group('row', 'today-item-dismiss:' + card.id, 'action_row', [text('dismiss-title:' + card.id, card.dismiss.label, 'action_detail')])
+    children.splice(0, children.length, { ...group('column', 'open:' + card.id, 'card_lead', [...children]), action: navigate, accessibility_label: card.headline },
+      { id: 'dismiss-divider:' + card.id, kind: 'divider', style: 'divider' },
+      { ...row, accessibility_label: card.dismiss.label, action: { kind: 'submit', method: 'POST', endpoint: card.dismiss.path, body: {}, expect: { dismissed: true }, failure:
+        { ...failure, title: platformText(locale, 'cms_metadata.announce.not_dismissed') } } })
+  }
   const id = 'today-item:' + card.id
-  if (!update && navigate) {
+  if (!update && !card.dismiss && navigate) {
     return { ...group('column', id, 'route_card', [group('column', 'card-content:' + card.id, 'card_lead', children)]),
       role: 'listitem', action: navigate, accessibility_label: card.headline }
   }
@@ -372,7 +393,7 @@ function agendaCard(card: TodayItem, locale: string, released: boolean): Dashboa
 }
 
 /** Upcoming and Today use the same controls as the workspace, with personal visit cards. */
-export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[]) {
+export function personalTodayScreen(range: 'today' | 'upcoming', locale: string, cards: TodayCard[], items: AgendaItem[], staleAt: string) {
   const p = dashboardPresentation
   const styles = agendaStyles()
   styles.personal_list = { fill_width: true, max_width: 640, gap: p.gap }
@@ -403,6 +424,6 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   ])
   return {
     title: platformText(locale, 'cms.today'), presentation: dashboardPresentation,
-    layout: { header, body, styles }, refresh_interval_seconds: TODAY_REFRESH_INTERVAL_SECONDS,
+    layout: { header, body, styles }, stale_at: staleAt, ...INSTALLED_TODAY_REFRESH,
   }
 }

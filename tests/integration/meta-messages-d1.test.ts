@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import threadOperationRoute from '../../server/api/dashboard/organizations/[organization_id]/guest-threads/[conversation_id]/operations/[action].post.ts'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
@@ -8,6 +9,13 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import metaWebhook from '../../server/api/integrations/meta/webhook.post.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
+import createTemplateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
+import listTemplatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
+import updateTemplateRoute from '../../server/api/dashboard/message-templates/[template_id].put.ts'
+import showTemplateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
+import deleteTemplateRoute from '../../server/api/dashboard/message-templates/[template_id].delete.ts'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
+import appVersion from '../../server/middleware/00.app-version.ts'
 import disconnectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/disconnect.post.ts'
 import { integrationScreenPane } from '../../server/utils/integration-screen.ts'
 import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.get.ts'
@@ -23,7 +31,7 @@ import { applySchema } from './support/schema.ts'
  * Only Graph is replaced, at `fetch`.
  */
 const BASE = 'https://proof.example'
-const IG = '17841400000000001', PERSON = '7000000000000001', STRANGER = '7000000000000002'
+const IG = '17841400000000001', PERSON = '7000000000000001', STRANGER = '7000000000000002', NEWCOMER = '7000000000000003', CONTACTED = '7000000000000004', COMMENTER = '7000000000000005'
 const SECRET = 'instagram-secret', PASSWORD = 'meta-proof-password-1'
 
 test('a signed Instagram webhook lands in Messages, a redelivery completes it once, and the host answers publicly and privately', { timeout: 120_000 }, async () => {
@@ -63,6 +71,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const sent: Array<{ path: string; body: unknown }> = []
     let replies = 0
     let photoLink = 503
+    let refusePrivate = true
+    let heldPrivate: Promise<void> | null = null
     const unsubscribed: string[] = [], subscribed: string[] = []
     let unsubscribeRefused = true, subscribeRefused = false
     // Which Pages Meta sends to Blawby, and a write that lands while Meta answers a subscribe.
@@ -78,6 +88,15 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
         if (path === 'me/assigned_pages') {
           assert.equal(authorization, 'Bearer fb-token')
           return Response.json({ data: [{ id: 'page-1', name: 'Blawby', access_token: 'page-1-token' }, { id: 'page-2', name: 'Blawby Two', access_token: 'page-2-token' }] })
+        }
+        if (path === 'page-comment-1' || path === 'page-post-1') {
+          assert.equal(authorization, 'Bearer page-2-token')
+          return Response.json(path === 'page-comment-1' ? { message: 'Hours please' } : { permalink_url: 'https://www.facebook.com/page-post-1' })
+        }
+        if (path === 'page-2/messages' || path === 'page-comment-1/comments') {
+          assert.deepEqual([init.method, authorization], ['POST', 'Bearer page-2-token'])
+          sent.push({ path, body: path.endsWith('/messages') ? JSON.parse(String(init.body)) : Object.fromEntries(new URLSearchParams(String(init.body))) })
+          return Response.json(path.endsWith('/messages') ? { message_id: 'page-reply-private' } : { id: 'page-reply-public' })
         }
         const page = path.replace('/subscribed_apps', '')
         const refusal = () => Response.json({ error: { message: 'An unknown error has occurred.', type: 'OAuthException', code: 1 } }, { status: 500 })
@@ -105,13 +124,20 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       if ((init.method ?? 'GET') === 'GET') {
         if (path === 'media-1') return Response.json({ id: 'media-1', permalink: 'https://www.instagram.com/p/media-1/' })
         if (path === PERSON) return Response.json({ id: PERSON, username: 'guest.one' })
+        if (path === NEWCOMER) return Response.json({ id: NEWCOMER, username: 'guest.three', name: 'Sam Example' })
+        if (path === CONTACTED) return Response.json({ id: CONTACTED, username: 'guest.four' })
+        if (path === COMMENTER) return Response.json({ id: COMMENTER, username: 'guest.five' })
         return Response.json({ error: { message: 'Object does not exist', type: 'GraphMethodException', code: 100, error_subcode: 33 } }, { status: 400 })
       }
       const body = new Headers(init.headers).get('content-type')?.startsWith('application/json') ? JSON.parse(String(init.body)) : Object.fromEntries(new URLSearchParams(String(init.body)))
       sent.push({ path, body })
       replies++
-      if (path === 'comment-1/replies') return Response.json({ id: `reply-${replies}` })
+      // Meta refuses a public reply to a hidden comment.
+      if (path === 'comment-hidden/replies') return Response.json({ error: { message: 'Cannot reply to a hidden comment', type: 'OAuthException', code: 10 } }, { status: 400 })
+      if (path.endsWith('/replies')) return Response.json({ id: `reply-${replies}` })
       if (path === `${IG}/messages`) {
+        if (heldPrivate) await heldPrivate
+        if (body.recipient?.comment_id === 'comment-private-refused' && refusePrivate) return Response.json({ error: { message: 'This person cannot receive this message', code: 551 } }, { status: 400 })
         if (body.message?.text === 'Provider response missing') throw new TypeError('Meta connection ended without a response')
         return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
       }
@@ -119,15 +145,22 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     }
 
     const app = new H3()
+    app.use(appVersion)
     app.post('/api/integrations/meta/webhook', metaWebhook)
     app.get('/api/messages/:conversation_id', readConversationRoute)
     app.post('/api/messages/:conversation_id', sendMessageRoute)
+    app.post('/api/dashboard/message-templates', createTemplateRoute)
+    app.get('/api/dashboard/message-templates', listTemplatesRoute)
+    app.put('/api/dashboard/message-templates/:template_id', updateTemplateRoute)
+    app.get('/api/dashboard/message-templates/:template_id', showTemplateRoute)
+    app.delete('/api/dashboard/message-templates/:template_id', deleteTemplateRoute)
     app.post('/api/organizations/:organization_id/integrations/facebook/disconnect', disconnectFacebookRoute)
     app.post('/api/organizations/:organization_id/integrations/facebook/select', selectFacebookRoute)
     app.post('/api/integrations/meta/deauthorize', deauthorizeRoute)
     // The Facebook integration screen's document, as the dashboard catalog serves it.
     app.get('/integration/facebook', defineHandler(event => readMemberPane(event, integrationScreenPane(event, 'org-a', 'facebook', null, null))))
     app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
+    app.post('/api/dashboard/organizations/:organization_id/guest-threads/:conversation_id/operations/:action', threadOperationRoute)
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {
       const body = JSON.stringify(payload)
@@ -138,7 +171,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const signIn = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password: PASSWORD }, asResponse: true })
     assert.equal(signIn.status, 200)
     const bearer = { authorization: `Bearer ${signIn.headers.get('set-auth-token')}` }
-    type Page = { entries: Array<{ type: string; id: string; body: string | null; author_kind: string; author: string; sent_at: string; unshown_files: number; photos: unknown[] }> }
+    type Page = { entries: Array<{ type: string; id: string; body: string | null; author_kind: string; author: string; automatic: boolean; sent_at: string; receipt: string | null; unshown_files: number; photos: unknown[]; deliveries: Array<{ status: string; error: string | null }> }> }
     const read = async (conversationId: string) => {
       const response = await request(`/api/messages/${conversationId}`, { headers: bearer })
       assert.equal(response.status, 200)
@@ -271,11 +304,212 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.equal(unreachable.status, 409)
     assert.equal(sent.length, 3)
 
+    // The business writes its own automatic replies for Instagram: to comments holding its words, and to a person's first message.
+    const createTemplate = async (body: Record<string, unknown>) => {
+      const response = await request('/api/dashboard/message-templates?org=org-b', { method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return { status: response.status, body: await response.json() as { template?: { id: string; kind: string; version: number; schedule: unknown }; data?: { code: string; field: string } } }
+    }
+    // A comment has no booking to fill a detail from, and a Page this workspace has not connected cannot be answered on.
+    const withDetail = await createTemplate({ title: 'Menu', body: 'Starts at {{checkin_time}}', schedule: { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['menu'] } })
+    assert.deepEqual([withDetail.status, withDetail.body.data], [422, { code: 'MESSAGE_VARIABLE_UNAVAILABLE', field: 'body' }])
+    const unconnected = await createTemplate({ title: 'Menu', body: 'Our menu', schedule: { trigger: 'comment', provider: 'facebook', target_id: 'page-2', keywords: ['menu'] } })
+    assert.deepEqual([unconnected.status, unconnected.body.data], [404, { code: 'SOCIAL_ACCOUNT_NOT_CONNECTED', field: 'schedule.target_id' }])
+    await run("INSERT INTO organization_domains (id, organization_id, domain, type, role, status) VALUES ('org-b-domain', 'org-b', 'org-b.proof.example', 'subdomain', 'canonical', 'active')")
+    await run(`INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, path, metadata_json)
+      VALUES ('org-b-menu', 'org-b', 'page', 'root', 'en', 'Menu', '/menu', '{"page_type":"custom"}')`)
+    const brokenPage = await createTemplate({ title: 'Menu', body: 'Book at https://org-b.proof.example/book.', schedule: { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['menu'] } })
+    assert.deepEqual([brokenPage.status, brokenPage.body.data], [422, { code: 'MESSAGE_PAGE_NOT_PUBLISHED', field: 'body' }])
+    await run(`INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, path, metadata_json)
+      VALUES ('org-b-thai', 'org-b', 'page', 'root', 'en', 'Thai menu', '/เมนู', '{"page_type":"custom"}'),
+        ('org-b-period', 'org-b', 'page', 'root', 'en', 'Hours', '/hours.', '{"page_type":"custom"}')`)
+    await run(`INSERT INTO content_documents (id, organization_id, kind, row_role, locale, title, summary, slug, status, visibility, published_at, metadata_json)
+      VALUES ('org-b-article', 'org-b', 'article', 'root', 'en', 'News', 'Our news', 'news', 'published', 'listed', '2026-12-01T00:00:00.000Z', '{"collection":"blog"}'),
+        ('org-b-post', 'org-b', 'social_post', 'root', 'en', NULL, 'A quick update', 'update', 'published', 'unlisted', '2026-12-01T00:00:00.000Z', '{}'),
+        ('org-b-draft', 'org-b', 'article', 'root', 'en', 'Draft', 'Unpublished', 'draft', 'draft', 'listed', NULL, '{"collection":"blog"}')`)
+    await run("INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('org-b-location', 'org-b', 'venue', 'Venue', 'UTC')")
+    await run("INSERT INTO products (id, organization_id, kind, name, slug, active, created_by, updated_by) VALUES ('org-b-table', 'org-b', 'table', 'Table', 'table', 1, 'owner', 'owner')")
+    await run("INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES ('org-b', 'org-b-table', 1, 'owner', 'owner')")
+    await run("INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_by, updated_by) VALUES ('org-b', 'org-b-table', 'org-b-location', 1, 1, 'owner', 'owner')")
+    await run(`INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, assigned_member_id, created_by, updated_by)
+      VALUES ('org-b-table', 'org-b', 'slot', 60, 4, 'business', 'member-org-b', 'owner', 'owner')`)
+    const commentReply = await createTemplate({ title: 'Menu', body: 'Here is our menu: https://org-b.proof.example/menu',
+      schedule: { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['Menu', 'เมนู', 'メニュー'], public_reply: 'Sent you the menu in a message.' } })
+    assert.equal(commentReply.status, 201, JSON.stringify(commentReply.body))
+    assert.deepEqual([commentReply.body.template!.kind, commentReply.body.template!.schedule], ['automatic', { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['Menu', 'เมนู', 'メニュー'], public_reply: 'Sent you the menu in a message.' }])
+    const overlapping = await createTemplate({ title: 'Another menu reply', body: [
+      'https://org-b.proof.example/menu。', 'https://org-b.proof.example/เมนู', 'https://org-b.proof.example/hours.',
+      'https://org-b.proof.example/blog/news', 'https://org-b.proof.example/posts/update',
+      'https://org-b.proof.example/locations/venue', 'https://org-b.proof.example/reservations',
+    ].join('\n'), schedule: { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['menu', 'เมนู', 'メニュー'] } })
+    assert.equal(overlapping.status, 201, JSON.stringify(overlapping.body))
+    for (const path of ['/', '/services', '/blog/draft', '/blog/missing', '/posts/missing', '/locations/missing']) {
+      const invalidRoute = await createTemplate({ title: 'Unavailable link', body: 'https://org-b.proof.example' + path,
+        schedule: { trigger: 'comment', provider: 'instagram', target_id: IG, keywords: ['menu'] } })
+      assert.deepEqual([invalidRoute.status, invalidRoute.body.data], [422, { code: 'MESSAGE_PAGE_NOT_PUBLISHED', field: 'body' }], path)
+    }
+    const welcome = await createTemplate({ title: 'Welcome', body: 'Thanks for writing, {{guest_first_name}}. We answer within a day.', schedule: { trigger: 'first_message', provider: 'instagram', target_id: IG } })
+    assert.equal(welcome.status, 201, JSON.stringify(welcome.body))
+    const list = '/api/dashboard/message-templates?org=org-b&limit=100&offset=0&kind=automatic'
+    const currentList = await request(list, { headers: bearer })
+    assert.equal(currentList.status, 200)
+    assert.deepEqual(new Set((await currentList.json()).templates.map(({ id }: { id: string }) => id)), new Set([commentReply.body.template!.id, overlapping.body.template!.id, welcome.body.template!.id]))
+    const native = { ...bearer, 'x-blawby-app-version': '1.9.8 (76.0.0)' }
+    const nativeList = await request('/api/dashboard/message-templates?org=org-b&limit=100&offset=0', { headers: native })
+    assert.equal(nativeList.status, 200)
+    assert.deepEqual((await nativeList.json()).templates, [])
+    const nativeDisable = await request(`/api/dashboard/message-templates/${commentReply.body.template!.id}?org=org-b`, { method: 'PUT',
+      headers: { ...native, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Menu', body: 'Hello', schedule: null, version: commentReply.body.template!.version }) })
+    assert.equal(nativeDisable.status, 404)
+
+    // Meta stamps these after the replies were switched on.
+    const now = Math.floor(Date.now() / 1000) + 5
+    const comments = (...items: Array<[string, string]>) => ({ object: 'instagram', entry: [{ id: IG, time: now, changes: items.map(([id, text]) => ({ field: 'comments', value: { from: { id: PERSON, username: 'guest.one' }, id, text, media: { id: 'media-1' } } })) }] })
+    // "menus" is not the word "menu": nothing is sent. A Thai comment holding เมนู is answered privately (the person's last message is past 24 hours), then publicly.
+    assert.deepEqual(await deliver(comments(['comment-menus', 'Do you have menus for kids?'])), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.equal(sent.length, 3)
+    const thai = comments(['comment-thai', 'ขอดูเมนูหน่อยครับ'])
+    assert.deepEqual(await deliver(thai), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(3), [
+      { path: `${IG}/messages`, body: { recipient: { comment_id: 'comment-thai' }, message: { text: 'Here is our menu: https://org-b.proof.example/menu' } } },
+      { path: 'comment-thai/replies', body: { message: 'Sent you the menu in a message.' } },
+    ])
+    // Meta delivers it again: the replies are found sent, and nothing goes to Meta twice.
+    assert.deepEqual(await deliver(thai), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.equal(sent.length, 5)
+    // Meta refuses the public reply to a hidden comment: the refusal is stored on that reply, and the comment and its private reply stand.
+    assert.deepEqual(await deliver(comments(['comment-hidden', 'MENU please'])), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(5).map(call => call.path), [`${IG}/messages`, 'comment-hidden/replies'])
+    const answered = (await read(movedThread!.conversation_id)).slice(1).map(entry => [entry.author_kind, entry.author, entry.automatic, entry.body, entry.deliveries.map(({ status, error }) => [status, error])])
+    assert.deepEqual(answered, [
+      ['guest', '@guest.one', false, 'Do you have menus for kids?', []],
+      ['guest', '@guest.one', false, 'ขอดูเมนูหน่อยครับ', []],
+      ['blawby', 'Automatic', true, 'Here is our menu: https://org-b.proof.example/menu', [['accepted', null]]],
+      ['blawby', 'Automatic', true, 'Sent you the menu in a message.', [['accepted', null]]],
+      ['guest', '@guest.one', false, 'MENU please', []],
+      ['blawby', 'Automatic', true, 'Here is our menu: https://org-b.proof.example/menu', [['accepted', null]]],
+      ['blawby', 'Automatic', true, 'Sent you the menu in a message.', [['failed', 'Cannot reply to a hidden comment (Meta code 10)']]],
+    ])
+    const autoRefusal = await db.prepare("SELECT status, error FROM guest_thread_deliveries WHERE provider = 'meta' AND purpose = 'scheduled_message' AND status = 'failed'").first()
+    assert.deepEqual(autoRefusal, { status: 'failed', error: 'Cannot reply to a hidden comment (Meta code 10)' })
+    // Instagram echoes the automatic direct reply: it is the reply already in the conversation, and starts nothing.
+    const echoAutomatic = { object: 'instagram', entry: [{ id: IG, time: now, messaging: [{ sender: { id: IG }, recipient: { id: PERSON }, timestamp: now * 1000, message: { mid: 'mid-sent-6', text: 'Here is our menu: https://org-b.proof.example/menu', is_echo: true } }] }] }
+    assert.deepEqual(await deliver(echoAutomatic), { status: 200, body: { recorded: 0, refused: [] } })
+    assert.equal(sent.length, 7)
+
+    assert.deepEqual(await deliver(comments(['comment-ja', 'メニューを見せてください'])), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(7), [
+      { path: `${IG}/messages`, body: { recipient: { comment_id: 'comment-ja' }, message: { text: 'Here is our menu: https://org-b.proof.example/menu' } } },
+      { path: 'comment-ja/replies', body: { message: 'Sent you the menu in a message.' } },
+    ])
+
+    // A newcomer's first message gets the welcome, inside the 24 hours a response is sent in; their next message gets nothing.
+    const newcomer = (mid: string, text: string, seconds: number) => ({ object: 'instagram', entry: [{ id: IG, time: now + seconds, messaging: [{ sender: { id: NEWCOMER }, recipient: { id: IG }, timestamp: (now + seconds) * 1000, message: { mid, text } }] }] })
+    assert.deepEqual(await deliver(newcomer('mid-newcomer-1', 'Hello there', 1)), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(await deliver(newcomer('mid-newcomer-2', 'Are you open today?', 2)), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(9), [{ path: `${IG}/messages`, body: { recipient: { id: NEWCOMER }, message: { text: 'Thanks for writing, Sam. We answer within a day.' } } }])
+    const welcomed = (await conversationsOf('org-b')).find(row => row.external_thread_id === `${IG}:${NEWCOMER}:org-b`)!
+    assert.deepEqual((await read(welcomed.conversation_id)).map(entry => [entry.author, entry.automatic, entry.body]), [
+      ['@guest.three', false, 'Hello there'], ['Automatic', true, 'Thanks for writing, Sam. We answer within a day.'], ['@guest.three', false, 'Are you open today?'],
+    ])
+
+    // A business message from Instagram opens the conversation before the guest's first DM.
+    const details = (person: string, mid: string, fromBusiness: boolean) => ({ object: 'instagram', entry: [{ id: IG, time: now,
+      messaging: [{ sender: { id: fromBusiness ? IG : person }, recipient: { id: fromBusiness ? person : IG },
+        timestamp: now * 1000, message: { mid, text: fromBusiness ? 'Here are the details' : 'Thanks', is_echo: fromBusiness } }] }] })
+    for (const [mid, fromBusiness] of [['mid-details', true], ['mid-thanks', false]] as const) {
+      assert.deepEqual(await deliver(details(CONTACTED, mid, fromBusiness)), { status: 200, body: { recorded: 1, refused: [] } })
+    }
+    const contacted = (await conversationsOf('org-b')).find(row => row.external_thread_id === `${IG}:${CONTACTED}:org-b`)!
+    assert.deepEqual((await read(contacted.conversation_id)).map(({ author_kind, body }) => [author_kind, body]), [['member', 'Here are the details'], ['guest', 'Thanks']])
+    assert.equal(sent.length, 10)
+
+    const beforeUnfinished = sent.length
+    const unfinished = comments(['comment-unfinished', 'Could I see the menu?'])
+    await run(`CREATE TRIGGER proof_block_public_reply BEFORE INSERT ON messages WHEN NEW.dedupe_key LIKE 'guest-thread-operation:%:automatic-reply:%:public'
+      BEGIN SELECT RAISE(ABORT, 'fixture stops the public message write'); END`)
+    try {
+      const interruptedReply = await deliver(unfinished)
+      assert.equal(interruptedReply.status, 502)
+      assert.deepEqual(sent.slice(beforeUnfinished).map(call => call.path), [`${IG}/messages`])
+    } finally {
+      await run('DROP TRIGGER proof_block_public_reply')
+    }
+    assert.deepEqual(await deliver(unfinished), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(beforeUnfinished).map(call => call.path), [`${IG}/messages`, 'comment-unfinished/replies'])
+
+    const beforeRefusal = sent.length
+    const refusedComment = comments(['comment-private-refused', 'Can you send the menu?'])
+    for (let attempt = 0; attempt < 2; attempt++) assert.deepEqual(await deliver(refusedComment), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(beforeRefusal).map(call => call.path), [`${IG}/messages`])
+    const reason = 'This person cannot receive this message (Meta code 551)'
+    const refusedPrivate = (await read(movedThread!.conversation_id)).slice(-2)
+    assert.deepEqual(refusedPrivate.map(({ author, automatic, receipt, deliveries }) => [author, automatic, receipt, deliveries.map(({ status, error }) => [status, error])]), [
+      ['@guest.one', false, null, []], ['Automatic', true, 'Not delivered', [['failed', reason]]],
+    ])
+    const refusalAlert = await db.prepare(`SELECT count(*) AS count FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
+      WHERE d.purpose = 'owner_alert' AND m.dedupe_key = 'meta-comment:comment-private-refused'`).first()
+    assert.deepEqual(refusalAlert, { count: 1 })
+    // Try again sends the private reply and then the public comment reply the original send would have sent.
+    refusePrivate = false
+    const failedReply = (await read(movedThread!.conversation_id)).at(-1)!
+    const tryAgain = () => request(`/api/dashboard/organizations/org-b/guest-threads/${movedThread!.conversation_id}/operations/retry`, {
+      method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify({ message_id: failedReply.id, idempotency_key: 'retry-refused-private' }),
+    })
+    // A second Try again while Meta is still answering the first sends nothing, and the reply stays marked until then.
+    let answer!: () => void
+    heldPrivate = new Promise<void>(resolve => { answer = resolve })
+    const callsBefore = sent.length
+    const first = tryAgain()
+    while (sent.length === callsBefore) await new Promise(resolve => setImmediate(resolve))
+    const second = await tryAgain()
+    assert.equal(second.status, 409, await second.clone().text())
+    assert.equal((await read(movedThread!.conversation_id)).at(-1)!.receipt, 'Not delivered')
+    answer()
+    const retried = await first
+    heldPrivate = null
+    assert.equal(retried.status, 200, await retried.clone().text())
+    assert.deepEqual(sent.slice(beforeRefusal).map(call => call.path), [`${IG}/messages`, `${IG}/messages`, 'comment-private-refused/replies'])
+
+    const beforeCommentThread = sent.length
+    const commentThread = comments(['comment-first-contact', 'May I see the menu?'])
+    commentThread.entry[0]!.changes[0]!.value.from = { id: COMMENTER, username: 'guest.five' }
+    assert.deepEqual(await deliver(commentThread), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(await deliver(details(COMMENTER, 'mid-menu-thanks', false)), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(beforeCommentThread).map(call => call.path), [`${IG}/messages`, 'comment-first-contact/replies'])
+
+    await run("DELETE FROM organization_integrations WHERE organization_id = 'org-b' AND provider = 'instagram'")
+    const rulePath = `/api/dashboard/message-templates/${commentReply.body.template!.id}?org=org-b`
+    const disconnectedForm = await request(`${rulePath}&view=form`, { headers: bearer })
+    assert.equal(disconnectedForm.status, 200, await disconnectedForm.clone().text())
+    const disconnectedDoc = catalogScreenDocumentSchema.parse(await disconnectedForm.json())
+    const disconnectedAccount = disconnectedDoc.fields.find(field => field.key === 'social_account')!
+    assert.deepEqual([disconnectedAccount.choices, disconnectedAccount.empty_label], [[], 'Not connected'])
+    const disconnectedEvent = await deliver(comments(['comment-after-disconnect', 'Show me the menu']))
+    assert.equal(disconnectedEvent.status, 200)
+    assert.equal((disconnectedEvent.body.refused as Array<{ code: string }>)[0]?.code, 'META_ACCOUNT_NOT_CONNECTED')
+    assert.equal(sent.length, beforeCommentThread + 2)
+    const removedRule = await request(rulePath, { method: 'DELETE', headers: { ...bearer, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: commentReply.body.template!.version }) })
+    assert.equal(removedRule.status, 200, await removedRule.text())
+    assert.equal((await request(`${rulePath}&view=form`, { headers: bearer })).status, 404)
+
     // A Facebook Page, connected through a linked Facebook account on a plan that includes it.
     await run("INSERT INTO subscription (id, plan, referenceId, status, periodEnd) VALUES ('sub-a', 'growth', 'org-a', 'active', ?)", later)
     await run("INSERT INTO account (id, accountId, providerId, userId, accessToken, accessTokenExpiresAt) VALUES ('fb-account', 'fb-subject', 'facebook', 'owner', 'fb-token', ?)", later)
     await run(`INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision, created_at, updated_at)
       VALUES ('fb-org-a', 'org-a', 'facebook', 'fb-account', 'page-1', 'Blawby', 'fb-rev', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`)
+    const pageRule = (target_id: string, body: string, public_reply?: string) => request('/api/dashboard/message-templates?org=org-a', {
+      method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify({
+        title: 'Hours', body, schedule: { trigger: 'comment', provider: 'facebook', target_id, keywords: ['hours'], public_reply },
+      }),
+    })
+    const oldPageTemplate = await pageRule('page-1', 'This rule is for the first Page.')
+    assert.equal(oldPageTemplate.status, 201, await oldPageTemplate.text())
+    const currentPageRules = await request('/api/dashboard/message-templates?org=org-a&limit=100&offset=0', { headers: bearer })
+    assert.equal(currentPageRules.status, 200)
+    assert.deepEqual((await currentPageRules.json()).templates.map(({ body, schedule }: { body: string; schedule: unknown }) => [body, schedule]), [
+      ['This rule is for the first Page.', { trigger: 'comment', provider: 'facebook', target_id: 'page-1', keywords: ['hours'] }],
+    ])
     const page = async () => db.prepare("SELECT target_id, revision FROM organization_integrations WHERE organization_id = 'org-a' AND provider = 'facebook'").first<{ target_id: string; revision: string }>()
     const post = (path: string, body: Record<string, string>) => request(`/api/organizations/org-a/integrations/facebook/${path}`, { method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const failure = async (response: Response) => [response.status, ((await response.json()) as { data?: { code?: string } }).data?.code]
@@ -322,6 +556,21 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.deepEqual([...pagesSubscribed].sort(), ['page-1', 'page-2'])
     const switched = (await page())!
     unsubscribeRefused = false
+
+    const pageTemplate = await pageRule('page-2', 'Hi {{guest_first_name}}, we open at nine.', 'Sent you our hours.')
+    assert.equal(pageTemplate.status, 201, await pageTemplate.text())
+    const feed = { object: 'page', entry: [{ id: 'page-2', changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: 'page-comment-1', post_id: 'page-post-1', from: { id: 'page-visitor', name: 'Rae Example' }, created_time: now } }] }] }
+    const facebookSignature = `sha256=${createHmac('sha256', 'fb-secret').update(JSON.stringify(feed)).digest('hex')}`
+    const beforeFacebook = sent.length
+    assert.deepEqual(await deliver(feed, facebookSignature), { status: 200, body: { recorded: 1, refused: [] } })
+    assert.deepEqual(sent.slice(beforeFacebook), [
+      { path: 'page-2/messages', body: { recipient: { comment_id: 'page-comment-1' }, message: { text: 'Hi Rae, we open at nine.' } } },
+      { path: 'page-comment-1/comments', body: { message: 'Sent you our hours.' } },
+    ])
+    const facebookThread = await db.prepare("SELECT conversation_id FROM channel_threads WHERE provider = 'facebook' AND organization_id = 'org-a'").first<{ conversation_id: string }>()
+    assert.deepEqual((await read(facebookThread!.conversation_id)).map(entry => [entry.automatic, entry.body]), [
+      [false, 'Hours please'], [true, 'Hi Rae, we open at nine.'], [true, 'Sent you our hours.'],
+    ])
 
     // A disconnect naming an older revision changes nothing, at Meta or here.
     assert.equal((await post('disconnect', { revision: 'fb-rev' })).status, 409)

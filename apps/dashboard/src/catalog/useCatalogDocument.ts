@@ -1,13 +1,19 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DocumentChange } from '../../../../shared/dashboard-document-change'
-import type { DashboardProps } from '../host'
+import type { DashboardProps, RefreshReason } from '../host'
 import { useMessage } from './ink'
+import { useDeadline } from '../deadline'
 
-export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'served' | 'revalidate' | 'unreadable'> & { endpoint: string }
+export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'served' | 'revalidate' | 'unreadable'> & {
+  endpoint: string
+  refreshOn?: (reason: RefreshReason | undefined, document: CatalogScreenDocument | undefined) => boolean
+  /** A repeated document can still refresh data read outside its opening window. */
+  trackReads?: boolean
+}
 
 /** Read the current catalog document once, including when another screen provides its renderer. */
-export function useCatalogDocument({ host, endpoint, initialDocument, served, revalidate }: CatalogDocumentProps) {
+export function useCatalogDocument({ host, endpoint, initialDocument, served, revalidate, refreshOn, trackReads }: CatalogDocumentProps) {
   const say = useMessage(undefined, host)
   const currentHost = useRef(host)
   currentHost.current = host
@@ -59,12 +65,13 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
           try {
             const value = await currentHost.current.request(endpoint, undefined, undefined, visit.signal)
             if (latest.current === read) {
-              if (lastRead.current.value !== value) {
-                const document = catalogScreenDocumentSchema.parse(value)
+              const changed = lastRead.current.value !== value
+              if (changed || trackReads) {
+                const document = changed ? catalogScreenDocumentSchema.parse(value) : undefined
                 const shown = lastRead.current.value !== undefined
                 lastRead.current = { endpoint, value }
                 const drawn = new Promise<void>(resolve => drawing.current.push({ revision: read, drawn: resolve }))
-                const update = () => setCurrent({ endpoint, document, revision: read })
+                const update = () => setCurrent(previous => ({ endpoint, document: changed ? document : previous.document, revision: read }))
                 if (shown) startTransition(update)
                 else update()
                 await drawn
@@ -84,7 +91,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
       }
     })()
     return entry.done
-  }, [endpoint, say, visit])
+  }, [endpoint, say, trackReads, visit])
   const reload = useCallback(async () => { await refresh() }, [refresh])
   const saveAndRead = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); return refresh(after) }, [refresh])
   const saved = useCallback(async (change?: DocumentChange) => { await saveAndRead(change) }, [saveAndRead])
@@ -105,8 +112,10 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
 
   // A current first-paint document is already read. An earlier document is drawn and checked once on mount.
   const rendered = useRef(initialDocument !== undefined && !revalidate)
-  const threaded = useRef(false)
-  threaded.current = Boolean(raw?.thread)
+  const signalled = useEffectEvent((reason?: RefreshReason) => {
+    if (reason === 'document') void refresh(0)
+    else if (!raw?.thread && (!refreshOn || refreshOn(reason, raw))) void reload()
+  })
   useEffect(() => {
     if (!rendered.current && !reading.current) void reload()
     rendered.current = false
@@ -120,23 +129,15 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
   useEffect(() => {
     const { signal } = visit
     if (signal.aborted) return
-    const stop = subscribeRefresh(reason => {
-      if (reason === 'document') void refresh(0)
-      else if (!threaded.current) void reload()
-    })
+    const stop = subscribeRefresh(reason => signalled(reason))
     signal.addEventListener('abort', stop, { once: true })
     return () => {
       signal.removeEventListener('abort', stop)
       if (!signal.aborted) stop()
     }
-  }, [subscribeRefresh, refresh, reload, visit])
+  }, [subscribeRefresh, visit])
   useEffect(() => { setFailure(undefined) }, [endpoint])
-  const refreshSeconds = raw?.refresh_interval_seconds ?? raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
-  useEffect(() => {
-    if (!refreshSeconds) return
-    const timer = setInterval(() => void reload(), refreshSeconds * 1000)
-    return () => clearInterval(timer)
-  }, [refreshSeconds, reload])
+  useDeadline(raw?.stale_at, () => void reload())
 
-  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, saveAndRead, left, edit }
+  return { raw, revision: current.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, saveAndRead, left, edit }
 }

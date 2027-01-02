@@ -174,7 +174,7 @@
       <!-- Location posts preview -->
       <template v-if="locationPosts.length">
         <SocialPosts :posts="locationPosts" />
-        <div class="pb-20 text-center">
+        <div v-if="location.sections.posts" class="pb-20 text-center">
           <TenantButton :to="localePath(`/locations/${slug}/posts`)" variant="outline">{{ t('site.posts.view_all') }}</TenantButton>
         </div>
       </template>
@@ -265,13 +265,6 @@
       </section>
 
     </template>
-
-    <!-- Not found -->
-    <div v-else class="mx-auto max-w-xl px-4 py-24 text-center">
-      <TenantIcon name="map-pin" class="mx-auto mb-4 size-12 text-muted" />
-      <h1 class="tenant-display-sm text-default">{{ t('site.location.not_found') }}</h1>
-      <TenantButton :to="localePath('/locations')" class="mt-8">{{ t('site.location.view_all_locations') }}</TenantButton>
-    </div>
   </div>
 </template>
 
@@ -286,7 +279,8 @@ import { selectPrice, type Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import type { Product } from '~/server/types/products'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
-import { addressPlaceName, formatPostalAddress, schemaPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { addressPlaceName, formatPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { localBusinessSchema } from '~/utils/vertical-copy'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { sanitizeHtmlForSsr } from '~/utils/markdown'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
@@ -313,6 +307,7 @@ const {
   collections,
   location_reviews,
   reviews_aggregate,
+  sections,
   tenantPage,
   pending,
   config: pageConfig,
@@ -430,9 +425,9 @@ const collectionProductGroups = computed(() => {
         name: product.name,
         category: entry.collectionName,
         description: product.description,
-        price: formatProductMoney(offer),
+        price: formatProductMoney(offer, locale.value),
         compareAtPrice: offer?.compare_at_unit_amount
-          ? formatProductMoney({ ...offer, unit_amount: offer.compare_at_unit_amount, compare_at_unit_amount: null })
+          ? formatProductMoney({ ...offer, unit_amount: offer.compare_at_unit_amount, compare_at_unit_amount: null }, locale.value)
           : null,
         // A card draws a still, so a video cover is shown as its own poster.
         image: resolveSocialImageUrl(product.image),
@@ -442,7 +437,8 @@ const collectionProductGroups = computed(() => {
         unavailable: !product.active || offer === null,
       }]
     })
-    return items.length ? [{ surface, items, label: t(`site.footer.${surface}`), path: locationSurfacePath(location.value!.slug, surface) }] : []
+    const listed = surface === 'stays' ? sections.value?.stays : location.value!.sections[surface]
+    return items.length ? [{ surface, items, label: t(`site.footer.${surface}`), path: listed ? locationSurfacePath(location.value!.slug, surface) : null }] : []
   })
 })
 
@@ -478,7 +474,10 @@ const activeClosureMessage = computed(() => locale.value === 'en'
 
 
 const tenantOrigin = useRequestURL().origin.replace(/\/$/, '')
+const locationNodeId = computed(() => `${tenantOrigin}${localePath(`/locations/${slug.value}`)}#business`)
+const { compliance } = useOrganizationShellState()
 useSocialMetadata(() => ({
+  locationNodeId: locationNodeId.value,
   path: location.value?.canonical_url || `/locations/${slug.value}`,
   title: location.value?.seo_title || location.value?.title || '',
   description: location.value?.seo_description || '',
@@ -496,13 +495,16 @@ useSchemaOrg([
     // nodes before building the graph, so undefined is the correct, filtered "no schema" value
     // here — the vendored UseSchemaOrgInput type just doesn't include it in its union.
     if (!loc) return undefined as unknown as Record<string, unknown>
-    const isRestaurant = (organization as ApiValue)?.vertical === 'restaurant'
+    // With no address to publish this is a place, and states nothing only a business can.
+    const business = localBusinessSchema((organization as ApiValue)?.vertical, loc, compliance.value?.address_visibility)
+    const isRestaurant = Boolean(business) && (organization as ApiValue)?.vertical === 'restaurant'
     return {
-      '@type': getBusinessSchemaTypes((organization as ApiValue)?.vertical),
+      '@type': 'Place',
+      ...business,
+      '@id': locationNodeId.value,
       name: `${organizationName.value} — ${loc.title}`,
       description: formattedAddress.value,
-      address: schemaPostalAddress((location.value?.address ?? null) as PostalAddress | null),
-      telephone: loc.phone,
+      ...(loc.phone ? { telephone: loc.phone } : {}),
       url: `${tenantOrigin}${localePath(`/locations/${loc.slug}`)}`,
       ...(loc.maps_url ? { hasMap: loc.maps_url } : {}),
       openingHoursSpecification: schemaOpeningHours(loc.opening_hours ?? null),
@@ -517,7 +519,7 @@ useSchemaOrg([
         },
       } : {}),
       ...(loc.latitude && loc.longitude ? { geo: { '@type': 'GeoCoordinates', latitude: loc.latitude, longitude: loc.longitude } } : {}),
-      ...(reviews_aggregate.value && supportsReviewSnippetParent((organization as ApiValue)?.vertical) ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: reviews_aggregate.value.rating, reviewCount: reviews_aggregate.value.review_count } } : {})
+      ...(business && reviews_aggregate.value ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: reviews_aggregate.value.rating, reviewCount: reviews_aggregate.value.review_count } } : {})
     }
   }),
 ])

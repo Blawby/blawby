@@ -126,7 +126,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       row('house-rules', t('house_rules'), houseRuleSummary),
       row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.map(entry => stayCheckoutTasks(locale)[entry.task].label).join('\n') || add, { placeholder: !home.checkout_instructions.length }),
       // Who cleans the home is its team's cleaning order, kept by the people who manage it.
-      ...manages ? [{ id: 'cleaning', label: t('who_cleans'), summary: t('the_home_s_cleaners_and_who_gets_each_clean'), to: `${base}/team/cleaning`, document: listing('team/cleaning') }] : [],
+      ...manages ? [{ id: 'cleaning', label: t('who_cleans'), to: `${base}/team/cleaning`, document: listing('team/cleaning') }] : [],
       row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, 'value_1_item', 'value_1_items') : add, { placeholder: !home.turnover_checklist_items }),
     ]
     const { labels } = catalogPreview(locale, t('arrival_guide'), null, true)
@@ -166,7 +166,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const discountLines = [
     ...DURATION_DISCOUNTS.flatMap(({ id, nights }) => rules.filter(rule => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === nights)
       .map(rule => t(`value_1_${id}_discount`, { value_1: percent.format(rule.price_change / 100) }))),
-    ...(Object.keys(STAY_PRICING_RULE_TYPES) as StayPricingRuleType[]).flatMap(type => stayDiscountRows(type, rules, locale, t, type === 'STAYED_AT_LEAST_X_DAYS').entries.map(entry => t('value_1_dot_value_2', { value_1: entry.percent, value_2: entry.window }))),
+    ...(Object.keys(STAY_PRICING_RULE_TYPES) as StayPricingRuleType[]).flatMap(type => stayDiscountRows(type, rules, locale, t, type === 'STAYED_AT_LEAST_X_DAYS').map(entry => t('value_1_dot_value_2', { value_1: entry.percent, value_2: entry.window }))),
   ]
   // The Availability card, as Airbnb's: the minimum, then the maximum and the advance notice once the host has set them.
   const availabilityLines = stayAvailabilitySettings(stay, locale, airbnbLinked).entries.filter(({ id, field }) => ['maximum-nights', 'advance-notice'].includes(id) && field.value !== '')

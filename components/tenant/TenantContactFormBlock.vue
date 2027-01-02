@@ -16,11 +16,13 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 
 const props = defineProps<{ block: TenantPageBlock; page: PublicTenantPage }>()
 const { t } = useI18n()
+const { inquiriesOnly } = useOrganizationShellState()
 const headingId = useId()
 const title = computed(() => typeof props.block.data.title === 'string' ? props.block.data.title.trim() : '')
 const description = computed(() => typeof props.block.data.description === 'string' ? props.block.data.description.trim() : '')
 // Hydrated by the page reader from the offering the block names; null when there is none to book.
 const booking = computed(() => {
+  if (inquiriesOnly.value) return null
   const value = props.block.data.booking
   return isRecord(value) && typeof value.url === 'string' ? { url: value.url, label: typeof value.label === 'string' ? value.label : null } : null
 })

@@ -9553,7 +9553,7 @@ __metadata:
 
 "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch":
   version: 1.7.15
-  resolution: "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch::version=1.7.15&hash=a80020"
+  resolution: "better-auth@patch:better-auth@npm%3A1.7.15#~/patches/better-auth-npm-1.7.15.patch::version=1.7.15&hash=36a8ec"
   dependencies:
     "@better-auth/core": "npm:1.7.15"
     "@better-auth/drizzle-adapter": "npm:1.7.15"
@@ -9628,7 +9628,7 @@ __metadata:
       optional: true
     vue:
       optional: true
-  checksum: 10c0/612f58d7385af857bb36129a0fcb0375aeb2057d9cbb40d4190bd0a17d5890b3da6ea11b6f8d4875680d849786ba8c677c7e997fc5508f6ad48a7a611e0b3b88
+  checksum: 10c0/4bb77e445bc047ca371bf303869054bac4c2b21a0f2bd604e3ed66364f52f02ed3234f60e0a64234bd2679866df2559232f925979a3664159ac6fe69a05c2ea9
   languageName: node
   linkType: hard
 
@@ -9646,6 +9646,23 @@ __metadata:
     zod:
       optional: true
   checksum: 10c0/cafd921b20679461546dc7f8c3ed34af1d9201d97128b3b34df8f7b192d9612296e162d69c9a30ab454fb57463aa5c9ebbd0545b5d1e314767b4af2abb1c5af7
+  languageName: node
+  linkType: hard
+
+"better-call@patch:better-call@npm%3A1.4.4#~/patches/better-call-npm-1.4.4.patch":
+  version: 1.4.4
+  resolution: "better-call@patch:better-call@npm%3A1.4.4#~/patches/better-call-npm-1.4.4.patch::version=1.4.4&hash=5f696c"
+  dependencies:
+    "@better-auth/utils": "npm:^0.5.0"
+    "@better-fetch/fetch": "npm:^1.3.1"
+    rou3: "npm:^0.9.1"
+    set-cookie-parser: "npm:^3.1.2"
+  peerDependencies:
+    zod: ^4.0.0
+  peerDependenciesMeta:
+    zod:
+      optional: true
+  checksum: 10c0/aa91a3fee01647372269104f83a12e30a7f2f36ecdf43581ce8a53379dc1cca8313a562288b17cd5b18b33352e4b964706091ce336cd39e3ee500d81899cda96
   languageName: node
   linkType: hard
 
@@ -16051,7 +16068,7 @@ __metadata:
 
 "nitro@patch:nitro@npm%3A3.0.260610-beta#~/patches/nitro-npm-3.0.260610-beta.patch":
   version: 3.0.260610-beta
-  resolution: "nitro@patch:nitro@npm%3A3.0.260610-beta#~/patches/nitro-npm-3.0.260610-beta.patch::version=3.0.260610-beta&hash=debb28"
+  resolution: "nitro@patch:nitro@npm%3A3.0.260610-beta#~/patches/nitro-npm-3.0.260610-beta.patch::version=3.0.260610-beta&hash=42d45d"
   dependencies:
     consola: "npm:^3.4.2"
     crossws: "npm:^0.4.6"
@@ -16095,7 +16112,7 @@ __metadata:
       optional: true
   bin:
     nitro: dist/cli/index.mjs
-  checksum: 10c0/6c34f2fe23cbbd47c9ecd51e0b005c064fb141a8183aa6a52150312239589da25bf0c3cec65c269a41e705700fa0fd82d3be81ad3ad1afc0b11769af699f0149
+  checksum: 10c0/5d791d57cfa7120dd9498631c1e1f4f6956ae5b9fab5c2c41440bcfc5b185999d41febf542d9dfd5f40df55b948ff05358e2e2f28aa8908513e687828dfe414e
   languageName: node
   linkType: hard
 
@@ -16405,6 +16422,7 @@ __metadata:
     drizzle-kit: "patch:drizzle-kit@npm%3A0.31.10#~/patches/drizzle-kit-npm-0.31.10.patch"
     drizzle-orm: "npm:^0.45.4"
     email-reply-parser: "npm:2.3.9"
+    esbuild: "npm:^0.27.0"
     eslint: "npm:^10.13.0"
     eventsource-parser: "npm:^4.1.2"
     google-auth-library: "npm:^11.3.2"
@@ -18118,7 +18136,7 @@ __metadata:
 
 "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch":
   version: 0.88.1
-  resolution: "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch::version=0.88.1&hash=fa9ee5"
+  resolution: "react-native@patch:react-native@npm%3A0.88.1#~/patches/react-native-npm-0.88.1.patch::version=0.88.1&hash=855e09"
   dependencies:
     "@react-native/asset-utils": "npm:0.88.1"
     "@react-native/codegen": "npm:0.88.1"
@@ -18157,7 +18175,7 @@ __metadata:
       optional: true
   bin:
     react-native: cli.js
-  checksum: 10c0/92d0ddac0e83748d2275b500dd6e9c0d581fe5f827ded3c1723786b41189bf2b09a612ae9886906360230446e1f7c009bca0e3f5ebdaa40dc94ae6755fca4cce
+  checksum: 10c0/c372957f39408c5bc8c6faf11d5a9e9bba1d60d8e00b7478c723f7ab920114188ded6185511940895a18bc8e469d844fbfb617551cf30b05e6bff268139c87f5
   languageName: node
   linkType: hard
 

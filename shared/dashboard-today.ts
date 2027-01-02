@@ -3,6 +3,7 @@ import { z } from 'zod/mini'
 import './zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
+import { addLocalDays } from './calendar-date'
 import type { TaskPerson } from '~/server/domain/tasks'
 
 /** One of the visits a guest account has booked, as the account's Today lists it. The business's Today is `TodayItem`. */
@@ -37,15 +38,19 @@ export const UPCOMING_RESERVATION_DAYS = 30
 
 export type TodayRange = 'today' | 'upcoming'
 
+/** Which civil dates a booking contributes to the business's reservation count. */
+export function todayIncludesBookingDay(day: string, today: string, range: TodayRange) {
+  return range === 'today' ? day === today : day > today && day <= addLocalDays(today, UPCOMING_RESERVATION_DAYS)
+}
+
 export const todayCountKeys = {
   reservation: { today: 'cms_metadata.today.count_reservation_count_reservations', upcoming: 'cms_metadata.today.count_upcoming_reservation_count_upcoming_reservations' },
   consultation: { today: 'cms_metadata.today.count_consultation_count_consultations', upcoming: 'cms_metadata.today.count_upcoming_consultation_count_upcoming_consultations' },
   class: { today: 'cms_metadata.today.count_class_count_classes', upcoming: 'cms_metadata.today.count_upcoming_class_count_upcoming_classes' },
-  clean: { today: 'cms_metadata.today.count_home_to_clean_count_homes_to_clean', upcoming: 'cms_metadata.today.count_upcoming_home_to_clean_count_upcoming_homes_to_clean' },
+  clean: { today: 'cms_metadata.today.count_cleaning_job_count_cleaning_jobs', upcoming: 'cms_metadata.today.count_upcoming_cleaning_job_count_upcoming_cleaning_jobs' },
   follow_up: { today: 'cms_metadata.today.count_follow_up_count_follow_ups', upcoming: 'cms_metadata.today.count_upcoming_follow_up_count_upcoming_follow_ups' },
   request: { today: 'cms_metadata.today.count_request_count_requests', upcoming: 'cms_metadata.today.count_upcoming_request_count_upcoming_requests' },
   change: { today: 'cms_metadata.today.count_change_request_count_change_requests', upcoming: 'cms_metadata.today.count_upcoming_change_request_count_upcoming_change_requests' },
-  message: { today: 'cms_metadata.today.count_message_that_didn_t_send_count_messages_that_didn_t_send', upcoming: 'cms_metadata.today.count_upcoming_message_that_didn_t_send_count_upcoming_messages_that_didn_t_send' },
   task: { today: 'cms_metadata.today.count_task_count_tasks', upcoming: 'cms_metadata.today.count_upcoming_task_count_upcoming_tasks' },
   payment: { today: 'cms_metadata.today.count_payment_to_collect_count_payments_to_collect', upcoming: 'cms_metadata.today.count_upcoming_payment_to_collect_count_upcoming_payments_to_collect' },
   listing_issue: { today: 'cms_metadata.today.count_listing_issue_count_listing_issues', upcoming: 'cms_metadata.today.count_listing_issue_count_listing_issues' },
@@ -117,7 +122,11 @@ export interface TodayItem {
   /** A task someone added closes from its card: POST `{}` to this path. */
   done: { path: string } | null
   claim?: { path: string; version: number; label: string }
+  /** A suggestion the reader can turn down: POST `{}` to this path. */
+  dismiss?: { path: string; label: string }
 }
+
+export const announcementDismissPath = (organizationId: string) => `/api/organizations/${encodeURIComponent(organizationId)}/announcement/dismiss`
 
 /** GET /api/dashboard/today: one list for the person looking, in the order the day happens. */
 export interface BusinessToday {

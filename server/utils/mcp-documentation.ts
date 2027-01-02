@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { queryFirst, type DbClient } from '~/server/db'
+import { queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { canonicalCatalogSnapshot } from '~/server/utils/mcp-catalog'
-import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import type { McpToolDefinition } from '~/server/utils/mcp-tools/shared'
+import { platformOrganizationQuery } from '~/server/utils/platform-organization'
+import type { McpToolDefinition, McpToolEffect } from '~/server/utils/mcp-tools/shared'
 
 /** An entire source-mode Markdown block opts a CMS article into the deployed reference. */
 export const MCP_TOOL_REFERENCE_DIRECTIVE = '<!-- blawby:mcp-tool-reference -->'
@@ -23,6 +23,7 @@ export function mcpDocumentationToolContract(tool: McpToolDefinition) {
   return {
     ...canonicalCatalogSnapshot([tool])[0]!,
     domain: tool.domain,
+    ...(tool.effects.length ? { effects: tool.effects } : {}),
     minimumRole: tool.minimumRole,
     ...(tool.requiredPermissions ? { required_permissions: tool.requiredPermissions } : {}),
     requiredEntitlement: tool.requiredEntitlement ?? null,
@@ -145,12 +146,40 @@ function schemaShapeDetails(schema: Record<string, unknown>, root: Record<string
   return lines.filter(Boolean).join('\n\n')
 }
 
+const effects = {
+  send: ['Send messages', 'Send or schedule guest replies, booking notices, agreements, newsletters, invitations and team or order updates. Automatic replies can reach people later. Delivered messages cannot be recalled.'],
+  publish: ['Publish and change public information', 'Publish now or schedule content on your website and connected channels. Changes to listings, prices, stock, availability and checkout options can reach customers immediately.'],
+  delete: ['Delete or replace data', 'Remove pages, posts, products, files, translations and records, or cancel scheduled messages and publications. Replacing a list can remove items you leave out. Some deletions are permanent.'],
+  payment: ['Payments and refunds', 'Send a Stripe payment link, end a membership or record payments, deposits and refunds made elsewhere. On a monthly plan with automatic payments, recording or deleting an offline payment can change what Stripe collects and trigger a charge on the saved card for a balance due now. To issue a refund, use the dashboard.'],
+  access: ['Change access', 'Invite or remove teammates, change roles, assign homes and jobs, change calendar connections or share conversation history with new group members. Ending a membership can end customer access.'],
+  spend: ['Change spending', 'Manage Google and Meta ads. Enabling campaigns or changing budgets can increase ad spend. Changing the number of live homes can affect your subscription bill.'],
+} satisfies Record<McpToolEffect, [string, string]>
+
+/** Both the public reference and the repository README follow the same reviewed tool definitions. */
+export function mcpDisclosure(tools: McpToolDefinition[], linkTools = false) {
+  const inventory: string[] = []
+  const lines = ['## What an assistant can change', '',
+    'Connected assistants such as Claude can read and change data within your permissions. Check the workspace, recipients and amounts before approving a change. Your assistant’s settings determine when it asks for confirmation.']
+  for (const key of Object.keys(effects) as McpToolEffect[]) {
+    const matching = tools.filter(tool => tool.effects.includes(key))
+    if (!matching.length) continue
+    const [title, summary] = effects[key]
+    lines.push('', `**${title}** — ${summary}`)
+    inventory.push('', `**${title}**`, '', matching.map(tool => linkTools ? `[\`${tool.name}\`](#${tool.name})` : `\`${tool.name}\``).join(', '))
+  }
+  if (!inventory.length) return ''
+  lines.push('', linkTools ? '### Tools by action' : '<details><summary>Tools by action</summary>', ...inventory)
+  if (!linkTools) lines.push('', '</details>')
+  return lines.join('\n')
+}
+
 export function renderMcpToolReference(tools: McpToolDefinition[]) {
   if (!tools.length) throw new Error('The public MCP tool catalog is empty')
   const entries = tools.map(tool => ({ tool, contract: mcpDocumentationToolContract(tool) }))
   const sorted = entries.sort((a, b) => a.tool.domain.localeCompare(b.tool.domain) || a.tool.name.localeCompare(b.tool.name))
   const domains = Map.groupBy(sorted, ({ tool }) => tool.domain)
   const shapes = sharedSchemaShapes()
+  const disclosure = mcpDisclosure(tools, true)
   const lines = [
     'This reference is generated from the tool definitions running on this server. It updates when those definitions are deployed.',
     '',
@@ -162,7 +191,8 @@ export function renderMcpToolReference(tools: McpToolDefinition[]) {
     '',
     'For step-by-step tasks, see [menu updates](/docs/update-your-menu-with-an-ai-assistant), [bookings](/docs/manage-your-bookings), [photos and video](/docs/add-photos-and-video), [publishing a post](/docs/publish-a-post), and [guest messages and requests](/docs/handle-inquiries-and-reservation-requests).',
     '',
-    'Before asking an assistant to change data, review the business, records and intended result. Tool descriptions specify any operation-specific approval steps. Client confirmation controls depend on your AI assistant. Read-only, destructive, open-world and idempotent hints describe the tool; they do not grant permission or approve an operation.',
+    ...(disclosure ? [disclosure, ''] : []),
+    'Tool descriptions specify any required approvals. The read-only, destructive, open-world and idempotent hints do not grant permissions.',
     '',
     'Input and output tables list each field, its required state and schema constraints. Nested objects, array items and schema alternatives link to shared shapes below. These shapes are generated from the same definitions, including local JSON Schema references.',
     '',
@@ -220,17 +250,24 @@ export function expandMcpDocumentationBlocks<T extends DocumentationBlock>(block
     : block)
 }
 
-export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
-  if (!hasMcpToolReference(blocks)) return blocks
-  const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null }>(db, `
-    SELECT root.organization_id, root.kind, (root.metadata_json ->> '$.collection') AS collection
+/** A documentation article's owner beside the platform organization, which alone may show the tool reference. */
+export function mcpDocumentationScopeQuery(documentId: string): BatchQuery {
+  const platform = platformOrganizationQuery()
+  return { query: `SELECT root.organization_id, root.kind, (root.metadata_json ->> '$.collection') AS collection,
+      (${platform.query}) AS platform_organization_id
       FROM content_documents document
       JOIN content_documents root ON root.id = COALESCE(document.root_id, document.id)
         AND root.organization_id = document.organization_id AND root.row_role = 'root'
-     WHERE document.id = ?`, [documentId])
+     WHERE document.id = ?`, params: [...platform.params ?? [], documentId] }
+}
+
+export async function resolveMcpDocumentationBlocks<T extends DocumentationBlock>(db: DbClient, documentId: string, blocks: T[]): Promise<T[]> {
+  if (!hasMcpToolReference(blocks)) return blocks
+  const { query, params } = mcpDocumentationScopeQuery(documentId)
+  const scope = await queryFirst<{ organization_id: string; kind: string; collection: string | null; platform_organization_id: string | null }>(db, query, params)
   if (!scope) throw new Error('The MCP documentation content owner is missing')
-  const platformOrganizationId = (await getPlatformOrganization(db)).id
-  return expandDeployedMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId,
+  if (!scope.platform_organization_id) throw new Error('No active organization runs the platform site')
+  return expandDeployedMcpDocumentationBlocks(blocks, { organizationId: scope.organization_id, platformOrganizationId: scope.platform_organization_id,
     kind: scope.kind, collection: scope.collection })
 }
 

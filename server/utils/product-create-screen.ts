@@ -32,7 +32,7 @@ export function productCreatePane(event: H3Event, slug: string, query: Record<st
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, placeId)
   const own = members.queries.length + locationPlan.queries.length
   return { slug, statements: [...members.queries, ...locationPlan.queries, ...menuRead?.queries ?? []], read: async ({ organization, rows }) =>
-    productCreateDocument(event, slug, query, organization, rows.slice(0, own), members, locationPlan, menuRead?.read(rows.slice(own)).hasMenu ?? null) }
+    productCreateDocument(event, slug, query, organization, rows.slice(0, own), members, locationPlan, menuRead?.read(rows.slice(own)).atLocation(placeId).hasMenu ?? null) }
 }
 
 function productCreateDocument(event: H3Event, slug: string, query: Record<string, unknown>, organization: MemberResources['organization'], rows: MemberResources['rows'],

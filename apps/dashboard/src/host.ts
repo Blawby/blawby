@@ -21,6 +21,8 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'title_in_body' 
   steps_beside?: boolean
   /** A form in steps: its header closes it at every width, since its footer's Back only returns to the step before. */
   in_steps?: boolean
+  /** An editor saved or cancelled from one screen. */
+  single_step_form?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
 /** One of the choices a menu lists. */
@@ -61,6 +63,8 @@ export interface DeviceSnapshot {
   dismissed: boolean
   registered: boolean
 }
+export type RefreshReason = 'document' | 'message' | { home: string }
+
 export interface DashboardHost {
   reportError(error: unknown, context: ExpoErrorReport['context']): Promise<void>
   organizationId?: string | null
@@ -88,8 +92,10 @@ export interface DashboardHost {
   closed?(): void
   /** Prints or saves an itinerary as a PDF, where the device can. */
   printItinerary?(itinerary: CatalogItinerary): void
-  /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
-  loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread' | 'has_today_work'>): void
+  /** Each layout document the screen shows: its title and the row it opens first. */
+  loaded?(document: Pick<LayoutDocument, 'screen'>): void
+  /** Each layout document a screen has just read: whether a conversation is unread and whether Today has work. */
+  answered?(document: Pick<LayoutDocument, 'has_unread' | 'has_today_work'>): void
   /** A write invalidates the named documents. The shell supplies the pane's scope and can prepare the document the save returns to. */
   changed?(scope?: DocumentChange, returnTo?: string): void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
@@ -153,7 +159,7 @@ export interface DashboardHost {
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
   /** What a screen shows may have changed: read it again. A change to one home's stays or nights names the home. `messages` also hears every message of the inbox. */
-  subscribeRefresh(listener: (reason?: 'document' | { home: string }) => void, messages?: boolean): () => void
+  subscribeRefresh(listener: (reason?: RefreshReason) => void, messages?: boolean): () => void
   /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
   connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */

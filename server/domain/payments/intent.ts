@@ -40,10 +40,11 @@ export type PaymentHandoffState = 'open' | 'processing' | 'verifying' | 'paid' |
 export type CheckoutPayment = Payment & {
   confirmation_in_flight: number; stripe_payment_intent_id: string; checkout_expires_at: string; return_expires_at: string
   surcharge_basis_points: number | null; checkout_hold: string | null; stripe_customer_id: string | null
-  hold_starts_at: string | null; hold_ends_at: string | null; hold_timezone: string | null
+  checkout_active: number | null; hold_starts_at: string | null; hold_ends_at: string | null; hold_timezone: string | null
   hold_quantity: number | null; hold_conversation_id: string | null
   product_kind: string | null; product_slug: string | null; location_slug: string | null; advance_notice_minutes: number | null
   picture_placements: string | null
+  deposit_minor: number | null
   guest_name: string | null; guest_email: string | null; guest_phone: string | null
 }
 type CheckoutRead = 'claim' | 'handoff' | 'review' | 'settlement'
@@ -74,12 +75,16 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
     CASE WHEN h.status='active' AND h.expires_at>? AND json_type(p.review_json,'$.confirmation_started_at')='text' THEN 1 ELSE 0 END AS confirmation_in_flight
     ${pricing ? ', a.surcharge_basis_points' : ''}
     ${read === 'settlement' ? `, (${checkoutHoldSql}) AS checkout_hold` : ''}
-    ${handoff ? `, customer.stripe_customer_id, h.starts_at AS hold_starts_at, h.ends_at AS hold_ends_at, h.timezone AS hold_timezone,
+    ${handoff ? `, customer.stripe_customer_id,
+      (h.status='active' OR EXISTS (SELECT 1 FROM orders o WHERE o.organization_id=p.organization_id AND o.id=p.subject_id AND p.subject_type='order' AND o.status='pending')) AS checkout_active,
+      h.starts_at AS hold_starts_at, h.ends_at AS hold_ends_at, h.timezone AS hold_timezone,
       h.quantity AS hold_quantity, h.conversation_id AS hold_conversation_id,
       json_extract(request.payload_json, '$.guest.name') AS guest_name,
       json_extract(request.payload_json, '$.guest.email') AS guest_email,
       json_extract(request.payload_json, '$.guest.phone') AS guest_phone,
       product.kind AS product_kind, product.slug AS product_slug, location.slug AS location_slug, config.advance_notice_minutes,
+      CASE WHEN request.booking_id IS NULL THEN config.deposit_minor
+        ELSE (SELECT deposit_minor FROM bookings WHERE id=request.booking_id AND organization_id=p.organization_id) END AS deposit_minor,
       CASE WHEN ${handoffOwnerId} IS NOT NULL THEN (
         SELECT json_group_array(json_object('owner_type',owner_type,'slot',slot,'kind',kind,
           'public_url',public_url,'thumbnail_url',thumbnail_url,'alt_text',alt_text))
@@ -87,7 +92,7 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
       ) END AS picture_placements` : ''}
     FROM payments p
     LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id
-    ${pricing ? 'LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id AND a.stripe_account_id=p.stripe_account_id AND a.livemode=p.livemode' : ''}
+    ${pricing ? 'LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id' : ''}
     ${handoff ? `LEFT JOIN stripe_connected_customers customer ON customer.user_id=p.buyer_user_id AND customer.stripe_account_id=p.stripe_account_id AND customer.livemode=p.livemode
       LEFT JOIN conversations request ON request.id=h.conversation_id AND request.organization_id=p.organization_id AND request.kind='booking'
       LEFT JOIN products product ON product.organization_id=p.organization_id
@@ -109,6 +114,8 @@ async function prepareCheckoutPayment(organization: BatchQuery, paymentId: strin
   } }
 }
 
+const lapsed = (payment: CheckoutPayment, now: string) => payment.checkout_expires_at <= now || payment.return_expires_at <= now
+
 async function readCheckoutIntent(stripe: Stripe, payment: CheckoutPayment, now: string) {
   const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id, { expand: ['latest_charge'] }, { stripeAccount: payment.stripe_account_id })
   const confirming = payment.confirmation_in_flight === 1 && (intent.status === 'requires_confirmation' || intent.status === 'requires_payment_method')
@@ -116,7 +123,7 @@ async function readCheckoutIntent(stripe: Stripe, payment: CheckoutPayment, now:
     : intent.status === 'canceled' ? (intent.cancellation_reason === 'abandoned' && !payment.subject_id && payment.checkout_expires_at > now ? 'taken' : 'failed')
     : ['succeeded', 'requires_capture', 'processing'].includes(intent.status) || confirming ? 'processing'
     : intent.next_action?.type === 'verify_with_microdeposits' ? 'verifying'
-    : payment.checkout_expires_at <= now || payment.return_expires_at <= now ? 'expired' : 'open'
+    : lapsed(payment, now) ? 'expired' : 'open'
   return { intent, state, confirming }
 }
 
@@ -158,7 +165,7 @@ function snapshotOf(payment: Payment) {
   const prepayment = (snapshot.policy as { payment?: { prepayment?: { refundable: boolean } | null } | null } | undefined)?.payment?.prepayment ?? null
   return {
     deposit: charge && prepayment ? { total_minor: charge.total_minor, balance_minor: charge.total_minor - charge.due_now_minor, refundable: prepayment.refundable } : null,
-    title: snapshot.title, quantity: snapshot.quantity as number, unit_amount: snapshot.price!.unit_amount as number, product_id: typeof snapshot.product_id === 'string' ? snapshot.product_id : null,
+    method_configuration_id: snapshot.method_configuration_id, title: snapshot.title, quantity: snapshot.quantity as number, unit_amount: snapshot.price!.unit_amount as number, product_id: typeof snapshot.product_id === 'string' ? snapshot.product_id : null,
     stay: stay ? { check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, nights: stay.nightly.length, nightly: stay.nightly.map(night => night.price_minor), adults: stay.adults, children: stay.children, infants: stay.infants, cancellation_policy: stay.cancellation_policy, product_id: stay.product_id,
       // A long stay paid monthly: today's first month, then each later one on its date.
       installments: (snapshot.installments ?? null) as StayInstallment[] | null,
@@ -210,6 +217,8 @@ function handoffSubject(payment: CheckoutPayment, snapshot: ReturnType<typeof sn
       ...(snapshot.order?.shipping_details ? { address: { country: snapshot.order.shipping_details.address.country } } : {}) } : null,
     // Where the offering's page is, so the buyer can read its full terms or change what they picked.
     product_slug: payment.product_slug, location_slug: payment.location_slug,
+    // The refundable deposit the business asks for apart from this payment: an approved booking's own, else what booking the offering will ask for.
+    deposit_minor: heldSlot || snapshot.stay ? payment.deposit_minor : null,
     free_cancellation_until: freeUntil && new Date().toISOString() <= freeUntil ? freeUntil : null,
   }
 }
@@ -230,13 +239,17 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
     const keys = paymentsStripeKeys(env, Boolean(payment.livemode))
     if (!keys?.publishableKey) throw new HTTPError({ statusCode: 503, statusMessage: 'Stripe is not configured' })
     const stripe = createStripeClient(keys.secretKey, 'payments', env.DB)
-    const { intent, state } = await readCheckoutIntent(stripe, payment, now)
+    // A checkout still held whose buyer has never had a method reviewed has nothing at Stripe to report: the form opens from
+    // what was saved. After a review only Stripe knows whether the payment is processing, was refused, or waits on the
+    // microdeposit page whose address it issues, and a released checkout's cancellation reason is Stripe's. A buyer with a
+    // Customer here is read too: the payment's buyer can change after checkout, and only the intent says whose it was opened for.
+    const untouched = payment.stripe_customer_id === null && payment.checkout_active === 1 && payment.review_json === null && payment.captured_amount === 0
+    const { intent, state } = untouched ? { intent: null, state: lapsed(payment, now) ? 'expired' as const : 'open' as const } : await readCheckoutIntent(stripe, payment, now)
     const snapshot = snapshotOf(payment)
-    // The methods Stripe resolved for this intent from the business's configuration, with nothing that redirects; the Element offers exactly these.
-    if (stripeMetadataId('payment', intent.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
-    // Stripe's own saved-card features for a signed-in buyer, scoped to this business's customer.
+    if (intent && stripeMetadataId('payment', intent.metadata) !== payment.id) throw new Error('Stripe PaymentIntent does not match the purchase')
+    // Stripe's own saved-card features, only for the Customer the intent was opened for: whoever holds the claim gets this secret.
     let customerSession: string | null = null
-    const customerId = typeof intent.customer === 'string' ? intent.customer : intent.customer?.id
+    const customerId = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id
     if (state === 'open' && customerId && payment.stripe_customer_id === customerId) {
       const session = await stripe.customerSessions.create({ customer: customerId, components: { payment_element: { enabled: true, features: { payment_method_save: 'enabled', payment_method_save_usage: 'off_session', payment_method_redisplay: 'enabled', payment_method_redisplay_limit: 10, payment_method_remove: 'enabled' } } } }, { stripeAccount: payment.stripe_account_id })
       customerSession = session.client_secret
@@ -244,9 +257,9 @@ export async function preparePaymentHandoff(organization: BatchQuery, paymentId:
     return {
       payment_id: payment.id, state, title: snapshot.title, quantity: snapshot.quantity, unit_amount: snapshot.unit_amount, stay: snapshot.stay, deposit: snapshot.deposit,
       ...handoffSubject(payment, snapshot, state), subtotal: payment.amount, currency: payment.currency, expires_at: payment.checkout_expires_at,
-      stripe_account_id: payment.stripe_account_id, publishable_key: keys.publishableKey, payment_method_types: intent.payment_method_types,
+      stripe_account_id: payment.stripe_account_id, publishable_key: keys.publishableKey, payment_method_configuration: snapshot.method_configuration_id,
       customer_session_client_secret: customerSession,
-      bank_verification_url: state === 'verifying' ? bankVerificationUrl(intent) : null,
+      bank_verification_url: intent && state === 'verifying' ? bankVerificationUrl(intent) : null,
       surcharge_basis_points: validatedSurchargeBasisPoints(payment.surcharge_basis_points),
     }
   }

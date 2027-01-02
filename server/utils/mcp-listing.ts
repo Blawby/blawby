@@ -1,4 +1,4 @@
-import type { McpCatalogToolSnapshot } from './mcp-catalog'
+import { catalogFingerprint, type McpCatalogToolSnapshot } from './mcp-catalog'
 
 type JsonSchema = Record<string, unknown>
 
@@ -384,21 +384,21 @@ export async function whyRefused(value: unknown, root: JsonSchema, fits: Fits): 
 }
 
 /** What tools/list sends. Calls and results are checked against the full definitions. */
-export function listedMcpTools(tools: (McpCatalogToolSnapshot & { fileParams?: string[] })[]) {
+export function mcpToolsListResult(tools: (McpCatalogToolSnapshot & { fileParams?: string[] })[]) {
   const explained = new Map(tools.map(tool => [tool.name, listedInputSchema(tool.inputSchema, tool.inputSchema) as JsonSchema]))
   const first = nowhere().first
   const inputs = new Map([...tools].sort(byExplaining).map(tool => [tool.name, listedInput(tool, explained, { tool: tool.name, first })]))
   const describe = (tool: { name: string; description: string }) => [tool.description, inputs.get(tool.name)!.described,
     tool.name === BLOCKS_EXPLAINED_IN ? blocksExplained(explained.get(tool.name)!) : undefined].filter(Boolean).join(' ')
-  return withSharedFields(tools.map((tool) => {
-    const { title: _title, idempotentHint, ...hints } = (tool.annotations ?? {}) as Record<string, unknown>
+  const listed = withSharedFields(tools.map((tool) => {
     return {
       name: tool.name, title: tool.title, description: describe(tool),
       inputSchema: inputs.get(tool.name)!.schema,
       // The result carries its own field names; the full contract is in the docs.
       outputSchema: { type: 'object' as const },
-      annotations: { ...hints, ...(idempotentHint ? { idempotentHint } : {}) }, securitySchemes: tool.securitySchemes,
+      annotations: tool.annotations, securitySchemes: tool.securitySchemes,
       ...(tool.fileParams?.length ? { _meta: { 'openai/fileParams': tool.fileParams } } : {}),
     }
   }))
+  return { tools: listed, _meta: { 'blawby/catalogFingerprint': catalogFingerprint(listed) } }
 }

@@ -23,7 +23,7 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+  const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }), calendar)
   const result = await plan.read(rows, organization, { env, userId })
   // Installed clients use manage here for adding stays. Catalog uses it for adding homes.
   return { ...result, manage: access.manage, homes: result.homes.map(home => dashboardStayHome(home)) }
@@ -49,15 +49,16 @@ export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: {
   } }
 }
 
-export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page: Parameters<typeof prepareStayHomeCards>[0], showSetup: boolean, organizationSql: string) {
+export function prepareDashboardCatalogHomes(cardsOnly: boolean, locale: string, page: Parameters<typeof prepareStayHomeCards>[0], showSetup: boolean, organizationSql: string, setup: { organization: string; member: string }) {
   const homes = cardsOnly ? prepareStayHomeCards(page, organizationSql) : prepareStayHomesDocument(null)
-  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup, organizationSql)
+  return prepareDashboardHomeSetup<ReturnType<typeof homes.read>[number]>(homes, locale, showSetup, setup)
 }
 
-function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true, organizationSql = BATCH_VIEWER.organization) {
-  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: organizationSql }, { sql: BATCH_VIEWER.member }) : null
-  const plan = showSetup ? prepareOrganizationPlan({ sql: organizationSql }) : null
-  return { queries: [...homes.queries, ...draft && plan ? [draft.query, plan.query] : []], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
+function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }, locale: string, showSetup = true, setup: { organization: string; member: string } = BATCH_VIEWER) {
+  const draft = showSetup ? prepareStayHomeSetupDraft({ sql: setup.organization }, { sql: setup.member }) : null
+  const plan = showSetup ? prepareOrganizationPlan({ sql: setup.organization }) : null
+  const setupQueries = draft && plan ? [draft.query, plan.query] : []
+  return { homeQueries: homes.queries, setupQueries, queries: [...homes.queries, ...setupQueries], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
     const managesStays = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
     const manage = managesStays && await roleAllows({ ...organization, permissions: { products: ['update'] } })
     const listed = homes.read(rows)

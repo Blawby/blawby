@@ -127,10 +127,7 @@ export interface AccountRowsInput {
 }
 
 export function getThemeOptions(locale: string) {
-  return (['system', 'light', 'dark'] as const).map(value => ({ value,
-    label: platformText(locale, `cms_metadata.account.theme_${value}`),
-    description: platformText(locale, `cms_metadata.account.theme_${value}_description`),
-  }))
+  return (['system', 'light', 'dark'] as const).map(value => ({ value, label: platformText(locale, `cms_metadata.account.theme_${value}`) }))
 }
 
 export function accountSignOutRow(locale = 'en'): AccountRow {

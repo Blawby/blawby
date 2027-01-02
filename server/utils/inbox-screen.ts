@@ -1,17 +1,19 @@
+import { sendFailureSentence } from '~/server/domain/guest-threads/inbox'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardBackTo, childAddress } from '~/shared/dashboard-route'
 import { conversationDestination, conversationReservationPath } from '~/shared/messages-contract'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
-import { DASHBOARD_READ_AHEAD_LIMIT, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
+import { integrationDefinition } from '~/shared/integrations'
 import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/server/utils/localization'
 import { INBOX_FILTER_KEYS, conversationListEndpoint, conversationPath, scheduledMessagesLink, quickRepliesLink, inboxFilterQuery, inboxScreenFilters, inboxScreenLink, messagingSettingsLink, type ConversationMailbox, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage, InboxRow } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingCountQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLE_GROUPS, GUEST_MESSAGE_VARIABLES, guestMessageInsertions, guestMessageVariableLabel, messageHomesQuery, offersGuestMessageVariable, unsetHomeVariables, previewGuestMessage, scheduledGuestMessageText, type ConversationMessageVariablesRow, type GuestMessageVariable, type MessageHomeRow } from '~/server/domain/guest-message-variables'
-import { STAY_CHANNELS, STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
-import { isScheduledCancellationCode, SCHEDULE_LIMITS, scheduledCancellationReason, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { STAY_CHANNELS, STAY_CHANNEL_LABELS, stayChannelBadge } from '~/shared/stay-channels'
+import { isScheduledCancellationCode, isSocialReplySchedule, SCHEDULE_LIMITS, SOCIAL_REPLY_PROVIDERS, scheduledCancellationReason, parseMessageListQuery, type BookingMessageSchedule, type SocialReplyProvider } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices, scheduleWords } from '~/server/utils/message-schedule-presentation'
@@ -20,7 +22,7 @@ import { defaultInboxFilter, openingFilterQuery, prepareInboxRead } from '~/serv
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
-import { BATCH_VIEWER, memberAccessPrincipal, withViewer } from '~/server/utils/member-access'
+import { BATCH_VIEWER, bookingOperationsScope, memberAccessPrincipal, withViewer } from '~/server/utils/member-access'
 import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { finishCatalogDocument } from '~/server/utils/catalog-document'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
@@ -91,7 +93,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (settings !== undefined) {
     if (settings !== '1' && settings !== 'suggested-replies' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => ({
-      screen: settings === '1' ? messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search }))
+      screen: settings === '1' ? messagingSettings(organization.slug, organization.vertical, applicationLocale(event), inboxFilterQuery(organization.slug, { ...params, search }), await bookingOperationsScope(organization) !== null)
         : suggestedRepliesSetting(organization.vertical, applicationLocale(event)), session_id: session.session.id,
     }) }
     return { pane }
@@ -151,8 +153,7 @@ const styles: DashboardLayout['styles'] = {
     detail: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19 },
     preview: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, max_lines: 2 },
     preview_unread: { foreground: 'text', font_family: 'Poppins', font_size: p.body_size, font_weight: 400, line_height: 21, max_lines: 2 },
-    // The home's name gives way to its dates, which are always whole.
-    about: { grow: true, align: 'start', gap: 3 }, row_home: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, shrink: true, max_lines: 1 },
+    about: { grow: true, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19 },
     row_time: { grow: false, foreground: 'secondary', font_family: 'Poppins', font_size: 13, line_height: 19, max_lines: 1 },
     action: { foreground: 'text', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, border_width: 1, border_color: 'border', font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
     selected: { background: 'text', foreground: 'background', min_height: 44, padding_x: 12, justify: 'center', align: 'center', radius: 22, font_family: 'Poppins', font_weight: 600, font_size: 14, line_height: 20 },
@@ -162,9 +163,12 @@ const styles: DashboardLayout['styles'] = {
     // A home's photo is a rounded square, as Airbnb's; a person's initial stays a circle.
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     job_art: { width: 56, height: 56, image_fit: 'contain' },
+    support_logo: { width: 56, height: 56, radius: 28, image_fit: 'cover' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border' },
     avatarLetter: { text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
+    not_delivered: { width: 22, height: 22, radius: 11, background: 'error', align: 'center', justify: 'center', border_width: 2, border_color: 'background', overlay: 'top_end' },
+    not_delivered_mark: { foreground: 'background', font_family: 'Poppins', font_weight: 700, font_size: 14, line_height: 18, text_align: 'center' },
     // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
     avatar_frame: { grow: false, width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap },
@@ -181,7 +185,6 @@ const styles: DashboardLayout['styles'] = {
     preview_line: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, max_lines: 1, from_lg: wideText },
     about_page: { foreground: 'secondary', font_family: 'Poppins', font_size: 14, font_weight: 400, line_height: 20, from_lg: wideText },
     coverage: { foreground: 'secondary', font_family: 'Poppins', font_size: 13, font_weight: 400, line_height: 19, from_lg: { font_size: p.body_size, line_height: 20 } },
-    besideDetail: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: wideText.font_size, line_height: wideText.line_height },
     create: { background: 'text', height: 56, padding_x: 24, gap: 8, justify: 'center', align: 'center', radius: 28, shadow: { blur: p.shadow_radius, offset_y: p.shadow_offset_y, opacity: p.shadow_opacity } },
     createIcon: { width: 18, height: 18, foreground: 'background' }, createLabel: { foreground: 'background', font_family: 'Poppins', font_weight: 600, font_size: 16, line_height: 24 },
   }
@@ -189,7 +192,7 @@ const styles: DashboardLayout['styles'] = {
 const settingsBackTo = (slug: string, inbox?: string | null) => dashboardBackTo(slug, messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox ?? ''))).to)
 
 /** `inbox` is the inbox's filters behind the panel, which each page it opens gives back. */
-function messagingSettings(slug: string, vertical: string | null, locale: string, inbox: string): LayoutScreen {
+function messagingSettings(slug: string, vertical: string | null, locale: string, inbox: string, canReadScheduled: boolean): LayoutScreen {
   const t = words(locale)
   const title = t('messaging_settings')
   // Each place the settings open is a row with its picture and a chevron, as Airbnb's Messaging settings.
@@ -199,10 +202,10 @@ function messagingSettings(slug: string, vertical: string | null, locale: string
     { kind: 'icon', id: 'messaging-chevron-' + id, style: 'chevron', icon: 'i-lucide-chevron-right', symbol: 'chevron.right' },
   ]), accessibility_label: text, action })
   const links: Node[] = [
-    entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) }),
+    ...canReadScheduled ? [entry('quick-replies', t('manage_quick_replies'), 'i-lucide-message-square-text', 'text.bubble', { kind: 'route', presentation: 'page', ...quickRepliesLink(slug, { inbox: inboxScreenFilters(new URLSearchParams(inbox)) }) })] : [],
     entry('suggestions', t('suggested_replies'), 'i-lucide-sparkles', 'sparkles', { kind: 'route', presentation: 'page', ...messagingSettingsLink(slug, inboxScreenFilters(new URLSearchParams(inbox)), 'suggested-replies') }),
     entry('past', t('past_conversations'), 'i-lucide-archive', 'archivebox', { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'past', from_settings: inbox }) }),
-    entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages')),
+    ...canReadScheduled ? [entry('scheduled', t('sent_and_upcoming'), 'i-lucide-send', 'paperplane', link(scheduledMessagesLink(slug, new URLSearchParams(inbox && { from_settings: inbox })).to, 'scheduled_messages'))] : [],
     entry('blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'i-lucide-ban', 'nosign',
       { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked', from_settings: inbox }) }),
   ]
@@ -264,7 +267,7 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
   if (field) header.push(field)
   if (scope && !blocked) {
-    const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
+    const kinds = [{ label: t('all'), value: 'all' }, { label: scope.vertical === 'agency' ? copy!.guestsLabel : t(scope.vertical === 'service' ? 'clients' : 'guests_mailbox'), value: 'guests' },
       { label: t('support'), value: 'support' }, { label: t('team'), value: 'team' }, { label: t('jobs'), value: 'jobs' }]
     // Choosing All clears Unread too; a kind keeps Unread beside it.
     const filter = ({value, label: name}: typeof kinds[number]) => {
@@ -294,29 +297,36 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
     const said = thread.owed ?? [from, thread.preview].filter(Boolean).join(': ')
     const preview = said ? [label('inbox-preview:' + id, said, thread.unread ? 'preview_unread' : 'preview')] : []
     const home = thread.home === thread.title ? null : thread.home
-    const about = [...home ? [label('inbox-home:' + id, home, 'row_home')] : [], ...thread.when ? [label('inbox-when:' + id, home ? '· ' + thread.when : thread.when, 'row_time')] : []]
+    // One run of text that wraps at any width, so neither the home's name nor where its booking stands is ever squeezed out.
+    const about = [home, thread.when].filter(Boolean).join(' · ')
     const name = label('inbox-name:' + id, thread.title, 'title')
     const sentAt: Node = { kind: 'text', id: 'inbox-time:' + id, style: 'row_time', local_timestamp: { at: thread.sent_at!, locale, words: messageDayWords(locale) } }
-    const summary: Node[] = about.length ? [group('row', 'inbox-dates:' + id, 'statusLine', [group('row', 'inbox-about:' + id, 'about', about), sentAt]), name, ...preview]
+    const summary: Node[] = about ? [group('row', 'inbox-dates:' + id, 'statusLine', [label('inbox-about:' + id, about, 'about'), sentAt]), name, ...preview]
       : [group('row', 'inbox-dates:' + id, 'statusLine', [{ ...name, style: 'titleLine' }, sentAt]), ...preview]
     const initial = group('column', 'inbox-initial:' + id, 'avatar', [
       label('inbox-initial-text:' + id, thread.avatar_initial, 'avatarLetter'),
     ])
-    const portrait: Node = thread.image_url
+    // Airbnb Support is Airbnb writing, so its logo is the whole avatar; a help-page case in the same filter is its sender's and keeps theirs.
+    const airbnbSupport = thread.kind === 'support' && thread.channel === 'airbnb'
+    const portrait: Node = airbnbSupport ? { kind: 'image', id: 'inbox-photo:' + id, url: stayChannelBadge('airbnb'), accessibility_label: thread.title, style: 'support_logo', children: [initial] }
+      : thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo', children: [initial] }
       : thread.job_icon ? { kind: 'image', id: 'inbox-photo:' + id, url: todayIllustration[thread.job_icon], accessibility_label: thread.home ?? thread.title, style: 'job_art' }
       : initial
     // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
-    const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
-    if (thread.kind !== 'team' && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
+    const marked = !airbnbSupport && thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
+    if (thread.kind !== 'team' && !airbnbSupport && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
+    // A message that was not delivered marks the row with "!" on its picture's corner, as iOS Messages marks the conversation.
+    const notDelivered = platformText(locale, 'cms_metadata.messages.not_delivered')
     const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
-      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: `/images/channels/${thread.channel}.png`, style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? 'Airbnb' : t('insights_direct') }] : []])
+      ...thread.not_delivered ? [{ ...group('column', 'inbox-not-delivered:' + id, 'not_delivered', [label('inbox-not-delivered-mark:' + id, '!', 'not_delivered_mark')]), accessibility_label: notDelivered }] : [],
+      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: stayChannelBadge(thread.channel as 'airbnb' | 'direct'), style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? STAY_CHANNEL_LABELS.airbnb : t('insights_direct') }] : []])
     // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
       avatar,
       group('column', 'inbox-summary:' + id, 'grow', summary),
-    ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
+    ]), accessibility_label: [thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, thread.not_delivered ? notDelivered : null].filter(Boolean).join(', '), action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
     const archived = current && !values.q && !thread.can_restore
@@ -324,6 +334,8 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       // A conversation with nothing from someone else for this reader (a job addressed to its cleaner) has nothing to mark.
       ...(thread.unread || thread.markable ? [{ label: t(thread.unread ? 'mark_as_read' : 'mark_as_unread'), icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
         action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } }] : []),
+      ...(thread.not_delivered ? [{ label: t('dismiss'), icon: 'i-lucide-circle-x', symbol: 'xmark.circle',
+        action: { kind: 'submit' as const, method: 'POST' as const, endpoint: actionBase + '/dismiss-not-delivered', body: {}, expect: { not_delivered: false }, failure } }] : []),
       ...(archived || thread.can_restore ? [{
         label: t(archived ? 'archive' : 'move_to_messages'), icon: archived ? 'i-lucide-archive' : 'i-lucide-folder-input',
         symbol: archived ? 'archivebox' : 'tray.and.arrow.up',
@@ -358,11 +370,9 @@ export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page:
       document: scope?.beside ? { kind: 'layout', endpoint: conversationListEndpoint(scope.slug, scope.beside, next) } : inboxScreenLink(slug,next).document}})
   }
   if (!values.q && current) body.push({...label('inbox-mailbox',t('past_conversations'),'action'),action:target({mailbox:'past'})})
-  const first = threads[0]?.children?.[0]?.action
-  const read_ahead = [...blocked ? [] : [search.to], ...threads.slice(0, DASHBOARD_READ_AHEAD_LIMIT - 1).flatMap(thread => {
-    const action = thread.children?.[0]?.action
-    return action?.kind === 'route' ? [action.to] : []
-  })]
+  const first = listed.find(row => row.role === 'listitem')?.children?.[0]?.action
+  // The first visible conversation is the reader's likely next screen.
+  const read_ahead = first?.kind === 'route' ? [first.to] : []
   return { title, read_ahead, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), ...pushed && { header_dismiss: true as const },
     // Blocked is opened from Messaging settings alone; Past also from the inbox's foot, whose Back is its route's.
     ...slug !== null && (values.mailbox === 'blocked' || values.from_settings !== undefined) && { back_to: settingsBackTo(slug, values.from_settings) }, presentation:p, layout:{styles, header:group('column','inbox-header','header',pushed ? header.slice(0, 1) : header),body:group('column','inbox-body','body',pushed ? [...header.slice(1), ...body] : body)} }
@@ -432,8 +442,9 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
   /** A quick reply as Airbnb's card: its title, its text on one line, how many homes it is for and when it is sent. One without a schedule is for all of them; a business with nothing to book has neither to say. */
   const card = (template: typeof templates[number]): Node => {
     const id = 'quick-reply-schedule:' + template.id
-    const count = t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered }) + ' · '
-    const schedule: Node | null = template.schedule ? label(id, count + t('scheduled') + ' · ' + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
+    const count = (template.schedule && isSocialReplySchedule(template.schedule) ? integrationDefinition(template.schedule.provider, locale).name
+      : t(`schedule_${scope}_scope_count`, { count: template.schedule?.product_ids.length ?? offered })) + ' · '
+    const schedule: Node | null = template.schedule ? label(id, count + (isSocialReplySchedule(template.schedule) ? '' : t('scheduled') + ' · ') + messageScheduleLabel(template.schedule, organization.vertical, locale), 'coverage')
       : offered ? label(id, count + t('quick_reply_not_scheduled'), 'coverage') : null
     return { ...group('column', 'quick-reply:' + template.id, 'card', [
       label('quick-reply-name:' + template.id, template.title, 'card_title'),
@@ -449,8 +460,7 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
       draft === null ? label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail') : label('quick-reply-body:' + template.id, draft),
     ]), role: 'listitem', ...draft === null ? {} : { action: { ...link(conversationPath(slug, conversationId!, mailbox), 'conversation'), draft, replace: true } } }
   }
-  // What the page is for, as Airbnb's; a business with nothing to book has no schedule to speak of.
-  const body: Node[] = [...!conversationId && offered ? [label('quick-replies-about', t('customize_and_schedule_replies'), 'about_page')] : [], { ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
+  const body: Node[] = [{ ...group('column', 'quick-replies-list', conversationId ? 'list' : 'cards', templates.map(conversationId ? choice : card)), role: 'list' }]
   if (!templates.length) body.push(group('column', 'quick-replies-empty', 'center', [
     { kind: 'image', id: 'quick-replies-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
     label('quick-replies-empty-title', t('no_quick_replies_yet'), 'bold'),
@@ -464,7 +474,6 @@ export async function readQuickRepliesScreen(event: H3Event, path: unknown): Pro
     ...!conversationId && { beside: group('column', 'quick-replies-beside', 'center', [
       { kind: 'image', id: 'quick-replies-beside-image', style: 'empty', url: '/images/empty-states/messages.webp' },
       label('quick-replies-beside-title', t('your_quick_replies'), 'besideTitle'),
-      ...access.manage ? [label('quick-replies-beside-detail', t('edit_or_create_a_new_message_template'), 'besideDetail')] : [],
     ]) },
     layout: { styles, header: group('row', 'quick-replies-header', 'headerLine', heading), body: group('column', 'quick-replies-body', 'body', body) } } }
 }
@@ -514,7 +523,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.status === 'cancelled' && isScheduledCancellationCode(code)) {
       lines.push(label('scheduled-reason:' + id, t(scheduledCancellationReason(code, message.booking_cancelled)), 'detail'))
     }
-    if (failing) lines.push(label('scheduled-reason:' + id, t('scheduled_failure_delivery'), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, sendFailureSentence(locale, code), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) {
       const path = base + '/' + encodeURIComponent(message.conversation_id)
@@ -559,6 +568,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const organizationScope = { sql: BATCH_VIEWER.organization }
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [
     messageOfferingsQuery(organizationScope), messageHomesQuery(organizationScope), ...(creating ? [] : [messageTemplateQuery(organizationScope, templateId), { query: `SELECT count(*) AS count FROM scheduled_guest_messages WHERE organization_id = ${organizationScope.sql} AND template_id = ? AND status = 'pending'`, params: [templateId] }]),
+    // The Instagram account and Facebook Page an automatic reply can answer on.
+    { query: `SELECT provider, target_id, target_name FROM organization_integrations WHERE organization_id = ${organizationScope.sql} AND target_id IS NOT NULL AND provider IN (SELECT value FROM json_each(?)) ORDER BY provider`, params: [JSON.stringify(SOCIAL_REPLY_PROVIDERS)] },
     // A quick reply edited from a conversation's list is the reader's only while they can see that conversation.
     ...(under ? [conversationAccessQuery({ query: BATCH_VIEWER.user }, under.conversationId)] : []),
   ])
@@ -593,25 +604,39 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
         confirm: { title: remove, detail: text(stored ? 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation' : 'deleting_quick_reply_help'), confirm_label: remove, cancel_label: text('cancel') } } } },
     commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(!stored && { schedule: null }) }, return_to: returnTo },
   }
-  if (!offerings.length) return finishCatalogDocument(event, common)
+  const connected = rows[creating ? 2 : 4]!.results as { provider: SocialReplyProvider; target_id: string; target_name: string }[]
+  const social = stored && isSocialReplySchedule(stored) ? stored : null
+  const connectedSelection = connected.find(({ provider, target_id }) => social?.provider === provider && social.target_id === target_id)
+  const socialEditor = Boolean(connected.length || social)
+  if (!offerings.length && !socialEditor) return finishCatalogDocument(event, common)
+  const booking = stored && !isSocialReplySchedule(stored) ? stored : null
   // Every home is chosen until the reader narrows them, as a reply with no schedule is for all of them; past what one schedule can name, the reader chooses.
   const every = offerings.length > SCHEDULE_LIMITS.offerings ? [] : offerings.map(offering => offering.id)
-  const schedule = stored ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: every, channels: undefined }
+  const schedule: BookingMessageSchedule = booking ?? { trigger: 'check_in', offset_days: -1, local_time: '10:00', product_ids: every }
   const choices = scheduleChoices(vertical, locale)
   const days = choices.days.map(({ value, ...names }) => ({ value: 'd:' + value, ...names, body: { 'schedule.offset_days': value } }))
   const hours = choices.hours.map(({ value, ...names }) => ({ value: 'h:' + value, ...names, body: { 'schedule.offset_hours': value } }))
   const today = days.findIndex(day => day.value === 'd:0')
   const custom = [{ field: 'quick_schedule', values: ['custom'] }]
   const aroundEvent = [...custom, { field: 'trigger', values: ['check_in', 'check_out'] }]
-  const active = [{ field: 'quick_schedule', values: ['received', 'check_in', 'check_out', 'custom'] }]
-  const presets = [
+  const bookingChoices = offerings.length ? ['received', 'check_in', 'check_out', 'custom'] : []
+  const socialChoices = connected.length ? ['comment', 'first_message'] : social ? [social.trigger] : []
+  const socialOnly = [{ field: 'quick_schedule', values: socialChoices }]
+  const bookingReview = [{ field: 'quick_schedule', values: ['none', ...bookingChoices] }]
+  const active = [{ field: 'quick_schedule', values: bookingChoices }]
+  const commenting = [{ field: 'quick_schedule', values: ['comment'] }]
+  const presets = offerings.length ? [
     { value: 'received', label: choices.triggers.find(choice => choice.value === 'booking_received')!.label, sets: { trigger: 'booking_received' },
       body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
     ...([['check_in', '10:00'], ['check_out', '18:00']] as const).map(([trigger, local_time]) => ({ value: trigger,
       label: messageScheduleLabel({ trigger, offset_days: -1, local_time, product_ids: [] }, vertical, locale), sets: { trigger, timing: 'd:-1', 'schedule.local_time': local_time },
       body: { 'schedule.trigger': trigger, 'schedule.offset_days': -1, 'schedule.local_time': local_time } })),
-  ]
-  const selected = !stored ? 'none' : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
+  ] : []
+  const answers = [
+    { value: 'comment', label: text('reply_to_comments'), body: { 'schedule.trigger': 'comment' } },
+    { value: 'first_message', label: text('reply_to_first_messages'), body: { 'schedule.trigger': 'first_message' } },
+  ].filter(({ value }) => socialChoices.includes(value))
+  const selected = !stored ? 'none' : social ? social.trigger : schedule.trigger === 'booking_received' && schedule.delay_minutes === 5 ? 'received'
     : 'offset_days' in schedule && schedule.offset_days === -1 && schedule.local_time === (schedule.trigger === 'check_in' ? '10:00' : '18:00') ? schedule.trigger : 'custom'
   const pending = template ? Number((rows[3]!.results[0] as { count: number }).count) : null
   const { footer_action, ...form } = common
@@ -621,50 +646,77 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ...writing,
       field('quick_schedule', text('schedule_message'), 'radio', selected, {
         display_only: true, hide_label: true, ...(pending !== null && { per_choice: { field: 'quick_schedule', values: { none: { note: text('scheduled_sends_will_be_cancelled', { count: pending, value_1: pending }) } } } }),
-        choices: [{ value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } }, ...presets, { value: 'custom', label: text('quick_reply_custom_schedule'), body: {} }],
+        choices: [{ value: 'none', label: text('quick_reply_dont_schedule'), body: { schedule: null } }, ...presets, ...offerings.length ? [{ value: 'custom', label: text('quick_reply_custom_schedule'), body: {} }] : [], ...answers],
       }),
-      field('trigger', text('schedule_event'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers, visible_when: custom }),
-      field('timing', text('when_to_send'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
-        choices: [...days.slice(0, today), ...hours, ...days.slice(today)], visible_when: aroundEvent,
-      }),
-      field('schedule.local_time', text('time'), 'time', 'offset_days' in schedule ? schedule.local_time ?? '' : '', {
-        optional: true, omit_empty: true, placeholder: text('schedule_event_clock'), visible_when: [...aroundEvent, { field: 'timing', values: days.map(day => day.value) }],
-      }),
-      ...(lodging ? [field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
-        inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
-      })] : []),
-      field('schedule.product_ids', choices.scope, 'tags', '', {
-        hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
-        ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
-        choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
-      }),
-      field('schedule.channels', text('booking_channels'), 'tags', '', {
-        hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
-        choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
-      }),
+      ...offerings.length ? [
+        field('trigger', text('schedule_event'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers, visible_when: custom }),
+        field('timing', text('when_to_send'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
+          choices: [...days.slice(0, today), ...hours, ...days.slice(today)], visible_when: aroundEvent,
+        }),
+        field('schedule.local_time', text('time'), 'time', 'offset_days' in schedule ? schedule.local_time ?? '' : '', {
+          optional: true, omit_empty: true, placeholder: text('schedule_event_clock'), visible_when: [...aroundEvent, { field: 'timing', values: days.map(day => day.value) }],
+        }),
+        ...(lodging ? [field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
+          inline_toggle: true, visible_when: [{ field: 'quick_schedule', values: ['check_in', 'custom'] }, { field: 'trigger', values: ['check_in'] }],
+        })] : []),
+        field('schedule.product_ids', choices.scope, 'tags', '', {
+          hide_label: true, values: [...schedule.product_ids], ...(lodging && { placeholder: text('search_homes') }), visible_when: active,
+          ...every.length > 1 && { select_every: { all: text('select_all'), none: text('select_none') } },
+          choices: offerings.map(offering => ({ value: offering.id, label: offering.name })),
+        }),
+        field('schedule.channels', text('booking_channels'), 'tags', '', {
+          hide_label: true, values: schedule.channels ?? [], optional: true, empty_as_null: true, visible_when: active,
+          choices: STAY_CHANNELS.map(value => ({ value, label: value === 'direct' ? text('direct_booking_channel') : STAY_CHANNEL_LABELS[value] })),
+        }),
+      ] : [],
+      ...socialEditor ? [
+        field('social_account', text('account'), 'radio', connectedSelection ? `${connectedSelection.provider}:${connectedSelection.target_id}` : '', {
+          display_only: true, visible_when: socialOnly,
+          ...(!connected.length ? { empty_label: text('not_connected') }
+            : social && !connectedSelection ? { description: { '': text('not_connected') } } : {}),
+          choices: connected.map(({ provider, target_id, target_name }) => ({ value: `${provider}:${target_id}`, label: `${integrationDefinition(provider, locale).name} · ${target_name}`,
+            body: { 'schedule.provider': provider, 'schedule.target_id': target_id } })),
+        }),
+        field('schedule.keywords', text('comment_reply_words'), 'tags', '', {
+          values: social?.trigger === 'comment' ? [...social.keywords] : [], max_items: SCHEDULE_LIMITS.keywords, max_length: SCHEDULE_LIMITS.keyword,
+          visible_when: commenting,
+        }),
+        field('schedule.public_reply', text('comment_public_reply'), 'textarea', social?.trigger === 'comment' ? social.public_reply ?? '' : '', {
+          optional: true, omit_empty: true, trim: true, max_length: SCHEDULE_LIMITS.public_reply, rows: 3, hint: text('optional'), visible_when: commenting,
+        }),
+      ] : [],
   ]
-  const sentence = { fields: ['timing', 'trigger', 'schedule.local_time'],
-    template: text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }), locale,
+  const sentence = { fields: offerings.length ? ['timing', 'trigger', 'schedule.local_time'] : [],
+    template: offerings.length ? text('quick_schedule_sentence', { value_1: '{0}', value_2: '{1}', value_3: '{2}' }) : text('quick_reply_not_scheduled'), locale,
     templates: [
       { field: 'quick_schedule', values: ['none'], template: text('quick_reply_not_scheduled') },
-      ...presets.map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
-      { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
-      ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
-        .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
+      ...[...presets, ...answers].map(preset => ({ field: 'quick_schedule', values: [preset.value], template: preset.label })),
+      ...offerings.length ? [
+        { field: 'trigger', values: choices.triggers.filter(choice => choice.body['schedule.trigger'] === 'booking_received').map(choice => choice.value), template: '{1}' },
+        ...[{ field: 'timing', values: hours.map(hour => hour.value) }, { field: 'schedule.local_time', values: [''] }]
+          .map(rule => ({ ...rule, template: text('quick_schedule_relative_sentence', { value_1: '{0}', value_2: '{1}' }) })),
+      ] : [],
     ] }
   return finishCatalogDocument(event, { ...form, fields, steps_beside: true, steps: [
     { id: 'edit', title, progress: '', next_label: text('next'), fields: writing.map(item => item.key) },
     { id: 'review', title: text('review_template'), progress: '', fields: fields.map(item => item.key), ...footer_action && { footer_action },
       review: { edit_label: text('edit'), apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close'), rows: [
         { id: 'template', label: text('quick_reply'), step: 'edit', value: { field: 'title' } },
-        // Which homes and channels a reply is for is part of its schedule: without one it is for all of them.
-        { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
-          sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
-          fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
-        { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
-          sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
+        ...offerings.length ? [
+          { id: 'offerings', label: text(`schedule_${scope}_choose`), value: { field: 'schedule.product_ids', count: text('value_1_selected', { value_1: '{count}' }) },
+            ...socialEditor && { visible_when: bookingReview },
+            sheet: { title: text(`schedule_${scope}_choose`), fields: ['schedule.product_ids'] },
+            fixed: { when: unscheduled, value: text('value_1_selected', { value_1: offerings.length }) } },
+          { id: 'channels', label: text('booking_channels'), value: { field: 'schedule.channels', empty: text('all_channels') },
+            ...socialEditor && { visible_when: bookingReview },
+            sheet: { title: text('booking_channels'), fields: ['schedule.channels'] }, fixed: { when: unscheduled, value: text('all_channels') } },
+        ] : [],
+        ...social && !connectedSelection ? [{ id: 'account', label: integrationDefinition(social.provider, locale).name,
+          visible_when: [...socialOnly, { field: 'social_account', values: [''] }], value: { field: 'social_account' },
+          fixed: { when: [{ field: 'social_account', values: [''] }], value: text('not_connected') } }] : [],
         { id: 'schedule', label: text('scheduled_for'), value: { sentence },
-          sheet: { title: text('schedule_message'), note: text(`schedule_${scope}_zone`), fields: ['quick_schedule', 'trigger', 'timing', 'schedule.local_time', 'schedule.send_if_booked_late'] } },
+          sheet: { title: text('schedule_message'), ...offerings.length && { note: text(`schedule_${scope}_zone`), ...socialEditor && { note_when: bookingReview } },
+            fields: fields.slice(writing.length).map(item => item.key).filter(key => key !== 'schedule.product_ids' && key !== 'schedule.channels') } },
       ] } },
   ] })
 }

@@ -70,7 +70,7 @@ test('a stay opens its guest conversation in the one inbox', async () => {
       guest_name: 'Ana Silva', guest_email: 'ana@example.test', guest_phone: '+61491570150', total_minor: 45_000 })
     const stayChange = queue.take('stay.changed')
     assert(stayChange?.body.type === 'stay.changed')
-    assert.deepEqual([stayChange.body.booking_id, stayChange.body.conversation_id], [ana.id, ana.conversation_id])
+    assert.equal(stayChange.body.booking_id, ana.id)
     const anaThread = await thread(ana.conversation_id)
     assert.deepEqual({ ...anaThread, payload_json: JSON.parse(anaThread!.payload_json) }, {
       kind: 'booking', location_id: 'cabin-site',

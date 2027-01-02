@@ -504,6 +504,11 @@ export default defineNuxtConfig({
   // Nitro configuration for Cloudflare deployment
   nitro: {
     preset: 'cloudflare-module',
+    handlers: [{
+      route: '/api/editor/organizations/**',
+      middleware: true,
+      handler: resolve(import.meta.dirname, 'server/utils/editor-cache-invalidation.ts'),
+    }],
     cloudflare: {
       deployConfig: false,
     },

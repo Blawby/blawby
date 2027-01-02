@@ -2,6 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { initialConversationParticipants, initialListingParticipants } from '~/server/domain/conversation-participants'
 import { openingMessageQueries } from '~/server/domain/guest-threads/opening'
 import { bookingStatusQuery } from '~/server/domain/bookings'
+import { bookingAssignedMemberSql } from '~/server/utils/provider-allocation'
 import { SUBMISSION_EVENT, messageQueries, type ConversationRow } from '~/server/domain/conversations'
 import { z } from 'zod'
 import { HTTPError } from 'nitro'
@@ -253,7 +254,7 @@ export const BOOKING_RECORDS_SQL = `(
            (SELECT sconv.id FROM conversations sconv WHERE sconv.organization_id = b.organization_id AND sconv.kind = 'session' AND sconv.product_session_id = b.product_session_id) AS session_conversation_id,
            b.organization_id, b.status, b.channel, b.actual_check_out_date, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
            b.location_id, b.product_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit,
-           p.kind AS product_kind, b.product_id AS offering_id, p.name AS product_name, sc.internal_name AS product_internal_name, c.assigned_member_id, b.user_id,
+           p.kind AS product_kind, b.product_id AS offering_id, p.name AS product_name, sc.internal_name AS product_internal_name, ${bookingAssignedMemberSql('b', 'c.assigned_member_id', 'p.kind')} AS assigned_member_id, b.user_id,
            b.created_at, b.received_at, ${bookingConfirmedAtSql('b')} AS confirmed_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
            json_extract(b.policy_json, '$.advance_notice_minutes') AS advance_notice_minutes,
            json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.channel, b.actual_check_out_date, b.updated_at) AS fingerprint
@@ -445,12 +446,14 @@ export function threadPayloadForGuest(input: GuestThreadInput): GuestThreadPaylo
   }
 }
 
+type RequestState = Pick<ThreadOperationalRecord, 'unit' | 'status' | 'ends_at' | 'respond_by' | 'pay_by' | 'payment_processing'>
+
 /**
  * What a tenant can still do. Nothing is approved and nothing is marked done:
  * a booking arrives confirmed, and one whose end has passed is complete
  * because the clock says so.
  */
-export function requestActions(record: ThreadOperationalRecord | null, now: string): string[] {
+export function requestActions(record: RequestState | null, now: string): string[] {
   if (!canCancelBookingRequest(record, now)) return []
   if (record.unit === 'nights') {
     if (record.status !== 'pending' || !record.respond_by) return []
@@ -465,7 +468,7 @@ export function timedBookingActions(record: { status: string; ends_at: string },
   return record.status === 'pending' ? ['confirm', 'reject', 'change', 'cancel'] : ['change', 'cancel']
 }
 
-export function canCancelBookingRequest(record: ThreadOperationalRecord | null, now: string): record is ThreadOperationalRecord {
+export function canCancelBookingRequest<T extends Pick<ThreadOperationalRecord, 'status' | 'ends_at'>>(record: T | null, now: string): record is T {
   return Boolean(record && ['pending', 'confirmed'].includes(record.status) && record.ends_at > now && !isBookingComplete(record, now))
 }
 
@@ -514,7 +517,16 @@ export async function cancelGuestBooking(db: DbClient, input: GuestCancellation 
       return { kind: 'stay', refund_minor }
     }
     target = { id: owned.conversation_id, organizationId: owned.organization_id, buyerUserId: input.buyerUserId, version: input.version, now: input.now, env: input.env, kind: 'booking' }
-  } else target = { ...input, kind: 'booking' }
+  } else {
+    // A stay's link signs the stay itself; the guest it names cancels it as their account would.
+    const { cancelStayAsGuest, readStayLink } = await import('~/server/domain/stays')
+    const stay = await readStayLink(input.env, input.organizationId, input.id, input.tokenHash)
+    if (stay) {
+      const { refund_minor } = await cancelStayAsGuest(db, input.env, input.organizationId, stay.bookingId, stay.userId, input.now)
+      return { kind: 'stay', refund_minor }
+    }
+    target = { ...input, kind: 'booking' }
+  }
   const cancelled = await cancelBookingRequest(db, target)
   if (!cancelled) return null
   const { notifyGuestCancellation } = await import('~/server/utils/notifications')

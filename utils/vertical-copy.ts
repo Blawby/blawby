@@ -1,5 +1,6 @@
 import type englishManifest from "../i18n/locales/en"
 import { platformText } from "../shared/platform-locales"
+import { schemaPostalAddress, type PostalAddress } from "./postal-address"
 
 export type OrganizationVertical =
   | "restaurant"
@@ -40,18 +41,22 @@ export type VerticalCopy = {
   experiencesPageTitle: string
   staysPageTitle: string
   listingCatalogTitle: string
+  productCollectionLabel: string
+  productCollectionHeading: (organization: string) => string
   locationGroupLine: (count: number) => string
   otherLocationsHeading: string
   seoReservationDescription: (name: string) => string
   findUsKicker: string
   visitLocationCta: string
   whatGuestsSayLabel: string
+  reviewHeading: string
   openNowLabel: string
   closedLabel: string
   connectGoogleLocationsCta: string
   temporarilyUnavailableLabel: string
   viewExperienceCta: string
-  guestsMaxLabel: string
+  guestsMaxLabel: (count: number) => string
+  bookingConfirmedLabel: string
   nameLabel: string
   dateLabel: string
   timeLabel: string
@@ -84,6 +89,10 @@ const shared = {
   goodToKnowKicker: "site.location.good_to_know",
   staysPageTitle: "site.footer.stays",
   listingCatalogTitle: "cms.catalog",
+  productCollectionLabel: "site.footer.products",
+  productCollectionHeading: "site.products.collection_title",
+  reviewHeading: "site.reviews.title",
+  bookingConfirmedLabel: "booking.confirmed",
   thankYouLabel: "vertical.thank_you",
 } as const satisfies Partial<VerticalKeys>
 
@@ -170,6 +179,9 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     reservationWord: "vertical.service.word",
     reservationExploreLabel: "vertical.service.explore",
     experiencesPageTitle: "vertical.service.practice_areas",
+    productCollectionLabel: "vertical.service.practice_areas",
+    productCollectionHeading: "vertical.service.practice_areas",
+    bookingConfirmedLabel: "cms_metadata.messages.the_consultation_is_confirmed",
     locationGroupLine: "vertical.service.location_group",
     otherLocationsHeading: "vertical.service.other_locations",
     seoReservationDescription: "vertical.service.seo_description",
@@ -178,6 +190,7 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.service.visit_location",
     whatGuestsSayLabel: "vertical.service.what_clients_say",
+    reviewHeading: "vertical.service.what_clients_say",
     connectGoogleLocationsCta: "vertical.service.connect_google_locations",
     viewExperienceCta: "vertical.service.view_practice_area",
     guestsMaxLabel: "vertical.service.clients_max",
@@ -210,6 +223,7 @@ const KEYS: Record<OrganizationVertical, VerticalKeys> = {
     findUsKicker: "site.header.contact",
     visitLocationCta: "vertical.agency.visit_location",
     whatGuestsSayLabel: "vertical.agency.what_clients_say",
+    reviewHeading: "vertical.agency.what_clients_say",
     connectGoogleLocationsCta: "vertical.agency.connect_google_locations",
     viewExperienceCta: "vertical.agency.view_offering",
     guestsMaxLabel: "vertical.agency.people_max",
@@ -268,18 +282,22 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
     experiencesPageTitle: text(keys.experiencesPageTitle),
     staysPageTitle: text(keys.staysPageTitle),
     listingCatalogTitle: text(keys.listingCatalogTitle),
+    productCollectionLabel: text(keys.productCollectionLabel),
+    productCollectionHeading: (organization: string) => t(keys.productCollectionHeading, { organization }),
     locationGroupLine: (count: number) => t(keys.locationGroupLine, { count }),
     otherLocationsHeading: text(keys.otherLocationsHeading),
     seoReservationDescription: (name: string) => t(keys.seoReservationDescription, { name }),
     findUsKicker: text(keys.findUsKicker),
     visitLocationCta: text(keys.visitLocationCta),
     whatGuestsSayLabel: text(keys.whatGuestsSayLabel),
+    reviewHeading: text(keys.reviewHeading),
     openNowLabel: text(keys.openNowLabel),
     closedLabel: text(keys.closedLabel),
     connectGoogleLocationsCta: text(keys.connectGoogleLocationsCta),
     temporarilyUnavailableLabel: text(keys.temporarilyUnavailableLabel),
     viewExperienceCta: text(keys.viewExperienceCta),
-    guestsMaxLabel: text(keys.guestsMaxLabel),
+    guestsMaxLabel: (count: number) => t(keys.guestsMaxLabel, { count }),
+    bookingConfirmedLabel: text(keys.bookingConfirmedLabel),
     nameLabel: text(keys.nameLabel),
     dateLabel: text(keys.dateLabel),
     timeLabel: text(keys.timeLabel),
@@ -303,10 +321,29 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
 export function getBusinessSchemaTypes(vertical: string | null | undefined): string[] {
   const v = normalizeVertical(vertical)
   if (v === "restaurant") return ["Restaurant", "LocalBusiness"]
-  if (v === "service") return ["ProfessionalService", "LocalBusiness"]
+  if (v === "service") return ["LegalService", "LocalBusiness"]
   if (v === "lodging") return ["LodgingBusiness", "LocalBusiness"]
   if (v === "agency") return ["Organization"]
   return ["LocalBusiness"]
+}
+
+/**
+ * A location as the local business search engines read, or null where it cannot
+ * be one: a LocalBusiness states its address, so a location with no street
+ * address to publish is not typed as a business. A home's address arrives
+ * already withheld; a law practice publishes its own only when it chooses to.
+ */
+export function localBusinessSchema(
+  vertical: string | null | undefined,
+  location: { address?: unknown; phone?: unknown },
+  addressVisibility: string | null | undefined,
+) {
+  const types = getBusinessSchemaTypes(vertical)
+  if (!types.includes("LocalBusiness")) return null
+  if (normalizeVertical(vertical) === "service" && addressVisibility !== "visible") return null
+  const address = schemaPostalAddress((location.address ?? null) as PostalAddress | null)
+  if (!address?.streetAddress) return null
+  return { "@type": types, address, ...(typeof location.phone === "string" && location.phone ? { telephone: location.phone } : {}) }
 }
 
 /** What a review with no name is signed as, on the dashboard and the public site alike: a guest where people stay, eat or book, and anonymous for an agency or a law practice, which have no guests. */

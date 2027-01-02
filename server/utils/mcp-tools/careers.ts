@@ -1,7 +1,6 @@
 import { HTTPError } from 'nitro'
 import { CAREER_JOB_SLUG_MAX_LENGTH, careerJobPath } from '~/shared/career-jobs'
 import { createCareerJob, getCareerJob, listCareerJobs, updateCareerJob } from '~/server/domain/career-jobs'
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
 import type { McpExecutorContext } from './execution'
 import { NOT_HANDLED, requiredString } from './execution'
@@ -50,7 +49,7 @@ export const CAREERS_TOOLS: McpToolDefinition[] = [
 
 export async function handleCareersTools(ctx: McpExecutorContext): Promise<unknown> {
   const { toolName, args, organization } = ctx
-  const { db, organizationId, env } = organization
+  const { db, organizationId } = organization
   if (toolName === 'list_career_jobs') {
     return renderStructuredResponse({ success: true, jobs: await listCareerJobs(db, organizationId) })
   }
@@ -69,7 +68,6 @@ export async function handleCareersTools(ctx: McpExecutorContext): Promise<unkno
     if (args.job === undefined && status === undefined) throw new HTTPError({ statusCode: 400, message: 'Send job, status or both' })
     // The listing's text and its status are one write.
     const job = await updateCareerJob(db, { organizationId, jobId, updatedAt: requiredString(args, 'updated_at'), job: args.job, status })
-    if (status !== undefined || job.status === 'published') await purgePublicResourceCacheNow(env, organizationId)
     return renderStructuredResponse({ success: true, job })
   }
   return NOT_HANDLED

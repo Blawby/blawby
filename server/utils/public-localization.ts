@@ -11,7 +11,7 @@ import {
 } from '~/server/utils/localization-registry'
 import { allProductDetailFields, projectStayAlarmDetails, type ProductKind } from '~/shared/product-details'
 import { isStayAmenityAnswers } from '~/shared/stay-listing'
-import { HTTPError, type H3Event } from 'nitro'
+import { HTTPError } from 'nitro'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
 import { isRecord } from '~/server/utils/type-guards'
@@ -37,34 +37,32 @@ export async function loadExactPublicLocalizations(
   db: DbClient,
   organizationId: string,
   locale: string,
+  options: { sourceLocale?: OrganizationLocaleRecord; resourceTypes?: LocalizedResourceType[] } = {},
 ): Promise<ExactPublicLocalization[]> {
-  const language = await assertPublicOrganizationLanguage(db, organizationId, locale)
+  const language = await assertPublicOrganizationLanguage(db, organizationId, locale, options.sourceLocale)
   if (language.source) throw new HTTPError({ statusCode: 404, statusMessage: 'Primary-language routes are unprefixed' })
   const { query, params } = publicLocalizationsQuery(organizationId, locale)
-  return indexStoredPublicLocalizations(await queryAll<StoredPublicLocalizationRow>(db, query, params))
+  const rows = await queryAll<StoredPublicLocalizationRow>(db, query, params)
+  return indexStoredPublicLocalizations(rows, options.resourceTypes)
 }
 
-export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }, shell = false): BatchQuery {
+export function publicLocalizationsQuery(organizationId: string | { sql: string }, locale: string | { sql: string }): BatchQuery {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `
     SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, p.kind AS product_kind
       FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
       LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
      WHERE rl.organization_id = ${organization} AND rl.locale = ${typeof locale === 'string' ? '?' : locale.sql}
-       ${shell ? "AND rl.resource_type IN ('organization', 'business_location')" : ''}
      ORDER BY rl.resource_type, rl.resource_id
   `, params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...(typeof locale === 'string' ? [locale] : [])] }
 }
 
-export function preloadedPublicLocalizations(event: H3Event, organizationId: string, locale: string) {
-  const stored = event.context.publicDocumentLocalizations as { organizationId: string; locale: string; rows: StoredPublicLocalizationRow[] } | undefined
-  if (stored?.organizationId === organizationId && stored.locale === locale) return stored.rows
-}
-
+/** The stored translations, of the named resource types when a reader needs only some. */
 export function indexStoredPublicLocalizations(
   rows: readonly StoredPublicLocalizationRow[],
+  resourceTypes?: readonly LocalizedResourceType[],
 ): ExactPublicLocalization[] {
-  return rows.map((row) => {
+  return rows.filter(row => !resourceTypes || resourceTypes.some(type => type === row.resource_type)).map((row) => {
     const resourceType = parseLocalizedResourceType(row.resource_type)
     const parsedValues: unknown = JSON.parse(row.values_json)
     return {

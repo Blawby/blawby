@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
-import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { expect, test, type Request } from '@playwright/test'
+import { openTenantPage, saveDashboardFixesEvidence, serverSchemaTypes, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededTenant } from './seed/manifest'
 import { devLoginHeaders, seededSiteHeaders, seededSiteURL, testBaseUrl } from './test-env'
+import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 
 // Tenant behaviour that writes content or reads local-only routing. Real
 // customer content is checked read-only against deployed sites in tests/deployed.
@@ -24,6 +26,8 @@ test('unknown sites render an unbranded 404 while resolved tenant errors retain 
   expect(missing?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: practice.name, exact: true })).toBeVisible()
+  // The error page links in the site's own language, which arrives with the error.
+  await expect(page.locator('[data-public-consent] a')).toHaveAttribute('href', /\/policies\/privacy$/)
   const unsupported = await page.goto(`${seededSiteURL('legal')}/templates`)
   expect(unsupported?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
@@ -119,6 +123,12 @@ test('the platform publishes its localized homepage and includes its canonical U
       await expect(page.locator(`link[rel="alternate"][hreflang="${alternate}"]`)).toHaveAttribute('href', new URL(`/${alternate}`, baseURL).href)
     }
     expect(xml).toContain(`<loc>${canonical}</loc>`)
+    // A collection index is a published page in every language, so a visit to it is counted.
+    const visit = await request.post('/api/analytics/track', {
+      headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/140 Safari/537.36' },
+      data: { event_id: crypto.randomUUID(), event_type: 'pageview', page_path: `/${locale}/docs` },
+    })
+    expect(visit.status()).toBe(200)
   }
   expect(xml).not.toContain(`<loc>${new URL('/zz', baseURL).href}</loc>`)
   const unknown = await request.get('/zz/')
@@ -221,7 +231,14 @@ test('MCP publication makes a listed legal article without a cover public', asyn
     expect(JSON.parse(stale.result.content[0].text)).toMatchObject({ status: 409 })
     expect((await guest.get(post.public_path)).status()).toBe(404)
 
-    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: post.updated_at, status: 'published' })
+    const tomorrow = addLocalDays(localDateAt(new Date(), tenant.timezone), 1)
+    const scheduled = await request.patch(`/api/editor/organizations/${tenant.organizationId}/blog/${post.id}`, {
+      data: { updated_at: post.updated_at, published_at: `${tomorrow}T09:00` },
+    })
+    expect(scheduled.status()).toBe(200)
+    const { post: pending } = mcpData<{ post: { updated_at: string } }>(await call('get_blog_post', { post_id: post.id }))
+    expect(pending).toMatchObject({ status: 'scheduled', published_at: localDateTimeToInstant(tomorrow, '09:00', tenant.timezone).toISOString() })
+    const receipt = await call('update_blog_post', { post_id: post.id, updated_at: pending.updated_at, status: 'published' })
     const published = mcpData<{ changed: boolean; post: { public_url: string } }>(receipt)
     expect(published).toMatchObject({ changed: true, post: { id: post.id, status: 'published', published: true, visibility: 'listed' } })
     expect(new URL(published.post.public_url).pathname).toBe(post.public_path)
@@ -266,9 +283,26 @@ test('MCP post publication keeps the website link when a social destination is d
     await reviewer.dispose()
   }
 
+  const tomorrow = addLocalDays(localDateAt(new Date(), tenant.timezone), 1)
+  const scheduled = await request.post(`/api/editor/organizations/${tenant.organizationId}/posts/${post.id}/publish`, {
+    data: { updated_at: post.updated_at, published_at: `${tomorrow}T09:00`, schedule_channels: ['organization'],
+      targets: [{ channel: 'organization' }, { channel: 'facebook', target_id: '1234', connection_revision: 'disconnected' }] },
+  })
+  expect(scheduled.status()).toBe(200)
+  const { updated_at: scheduledRevision } = await scheduled.json()
+  const pending = await mcpRequest(request, baseURL!, {
+    method: 'tools/call', toolName: 'get_post', args: { organization_id: tenant.organizationId, post_id: post.id },
+  })
+  expect(pending.status()).toBe(200)
+  expect(mcpData(await pending.json())).toMatchObject({ post: {
+    status: 'draft', updated_at: scheduledRevision, publication_schedule: {
+      status: 'scheduled', published_at: localDateTimeToInstant(tomorrow, '09:00', tenant.timezone).toISOString(), targets: [{ channel: 'organization' }],
+    },
+  } })
+
   const published = await mcpRequest(request, baseURL!, {
     method: 'tools/call', toolName: 'publish_post', args: {
-      organization_id: tenant.organizationId, post_id: post.id, updated_at: post.updated_at,
+      organization_id: tenant.organizationId, post_id: post.id, updated_at: scheduledRevision,
       targets: [{ channel: 'organization' }, { channel: 'facebook', target_id: '1234', connection_revision: 'disconnected' }],
     },
   })
@@ -431,10 +465,35 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
   await expect(asked).toHaveCount(0)
   await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
   await page.getByRole('button', { name: 'Log out', exact: true }).click()
+
+  // A refused sign-out leaves the Menu open and resumes the read that sign-out interrupted.
+  const menu = (url: URL) => url.pathname === '/api/dashboard/menu' && url.searchParams.get('view') === 'screen'
+  // The first request stalls at the route until the browser cancels it during sign-out.
+  const intercepted = Promise.withResolvers<Request>()
+  await page.route(menu, route => intercepted.resolve(route.request()), { times: 1 })
+  await page.route('**/api/auth/sign-out', route => route.fulfill({ status: 500, json: { message: 'Sign-out diagnostic 500' } }), { times: 1 })
+  const [pending] = await Promise.all([
+    intercepted.promise,
+    page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) }),
+  ])
+  const [resumed] = await Promise.all([
+    page.waitForResponse(response => menu(new URL(response.url()))),
+    page.waitForEvent('requestfailed', request => request === pending),
+    asked.getByTestId('catalog-confirm').click(),
+    expect(page.getByText('That didn’t save. Try again.', { exact: true })).toBeVisible(),
+  ])
+  expect(resumed.status()).toBe(200)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await expect(page).toHaveURL(`/dashboard/${tenant.slug}/menu`)
+
+  await expect(asked).toHaveCount(0)
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
   await asked.getByTestId('catalog-confirm').click()
   await expect(page).toHaveURL(/\/login(\?|$)/)
   expect((await page.request.get('/api/auth/get-session')).status()).toBe(200)
   expect(await (await page.request.get('/api/auth/get-session')).json()).toBeNull()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.screenshot({ path: testInfo.outputPath('website-dashboard-signed-out-375.png') })
 })
 
 test('Blawby Support uses Blawby’s domain setup guidance to answer a paraphrased question', async ({ page }) => {
@@ -567,7 +626,22 @@ test('an HTML article opens formatted and a title change leaves its stored body 
     const endpoint = `/api/editor/organizations/${tenant.organizationId}/blog/${before.id}`
     try {
       await page.setViewportSize({ width: 375, height: 844 })
-      expect((await page.goto(`/dashboard/${tenant.slug}/website/blog/${before.id}`))?.status()).toBe(200)
+      // Opened from the list with the article's document held back: Back is read before the canvas arrives and again after it.
+      const blog = `/dashboard/${tenant.slug}/website/blog`
+      const articleDocument = resolveDashboardLevels(`${blog}/${before.id}`).at(-1)!.documentPath
+      let arrive = () => {}
+      const arrived = new Promise<void>(resolve => { arrive = resolve })
+      await page.route(url => url.pathname + url.search === articleDocument, async route => { await arrived; await route.continue() })
+      expect((await page.goto(blog))?.status()).toBe(200)
+      await page.locator(`a[href="${blog}/${before.id}"]`).click()
+      const pane = page.locator('#dashboard-panel-blog-article')
+      const back = pane.getByRole('link', { name: 'Back', exact: true })
+      await expect(back).toBeVisible()
+      await expect(pane.getByTestId('editor-insert')).toHaveCount(0)
+      const firstBack = (await back.elementHandle())!
+      arrive()
+      await expect(pane.getByTestId('editor-insert')).toBeVisible()
+      expect(await firstBack.evaluate((node, drawn) => node === drawn, await back.elementHandle())).toBe(true)
       const body = page.getByRole('textbox', { name: 'Article body', exact: true }).first()
       await expect(body.locator('strong')).toHaveText('seasonal dishes')
       await saveDashboardFixesEvidence(page, testInfo, 'website-article-formatted-375.png')
@@ -589,6 +663,8 @@ test('an HTML article opens formatted and a title change leaves its stored body 
 
       const publicArticle = await openTenantPage(page, `${seededSiteURL('restaurant')}/blog/${slug}`, seededSiteHeaders('restaurant'))
       expect(publicArticle?.status()).toBe(200)
+      // Crawlers that run no scripts read only the served HTML.
+      expect(serverSchemaTypes(await publicArticle!.text())).toEqual(expect.arrayContaining(['WebPage', 'BlogPosting', 'BreadcrumbList']))
       await expect(page.getByRole('heading', { name: `${before.title} revised`, exact: true })).toBeVisible()
       await expect(page.getByText(/Additional seats are available\./).locator('strong')).toHaveText('seasonal dishes')
     } finally {

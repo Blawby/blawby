@@ -49,8 +49,7 @@ async function teamConversation(event: H3Event, about: { booking_id?: string; lo
   const subject = about.booking_id ? { booking_id: about.booking_id } : about.location_id ? { location_id: about.location_id } : null
   const topic = location ? location.title : stay ? formatCalendarRange(stay.check_in_date, stay.check_out_date, locale) : null
   const aboutRow = topic ? [{ id: 'about', label: t('about_value_1', { value_1: topic }), group: 'about' }] : []
-  const common = { title: t('message_your_team'), presentation: dashboardPresentation,
-    ...organization.vertical !== 'service' && organization.vertical !== 'agency' && { lead: t('start_a_conversation_with_someone_already_on_your_team_guest_messages_appear') } }
+  const common = { title: t('message_your_team'), presentation: dashboardPresentation }
   if (!teammates.length) {
     return { ...common, fields: [], groups: [{ id: 'team', label: '' }, { id: 'about', label: '' }],
       empty_group: 'members', empty_title: t('you_re_the_only_person_on_this_team'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,

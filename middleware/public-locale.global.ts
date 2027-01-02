@@ -20,6 +20,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     || to.name === 'booking-changes-threadId-requestId' || to.name === 'localized-booking-changes-threadId-requestId'
 
   if (import.meta.client) {
+    // An error page's language is error.vue's: the URL may name one the site does not publish.
+    if (useError().value) return
     const representations = useState<Array<{ locale: string; source: 'source' | 'localized' }>>('public-locale-representations', () => [])
     if (requested) {
       // A prefix naming no supported language is a URL that does not exist —
@@ -63,6 +65,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const event = useRequestEvent()
   const organizationId = event?.context.organizationId as string | null | undefined
+  // Rendering an error reads no tenant; error.vue chooses its language from the organization the error carries.
   if (!event || !organizationId) return
   const [{ cloudflareEnv }, { readPublicOrganizationLanguage, readPublicSourceLocale }] = await Promise.all([
     import('~/server/utils/api-response'),
@@ -77,6 +80,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!sourceCatalog) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
   state.value = source.locale
   await $setAppLocale(source.locale)
+  // The tenant's read already found that this address names nothing the site has.
+  if (event.context.publicDocumentMissing) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
   if (!candidate || !platformLocale(candidate)) return
   // Guest capabilities use supported UI copy; the host's public language publication does not authorize the token.
   if (privateGuestRoute) {

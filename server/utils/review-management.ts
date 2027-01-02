@@ -129,12 +129,16 @@ const reviewError = (status: number, code: string, message: string, field = 'boo
   new HTTPError({ status, message, data: { code, field } })
 
 type ReviewHome = { organization_id: string; product_id: string; property_id: string }
+// Channex can name the guest reviewer_name, and sends an empty object for a review with no reply.
+// Any other reply shape, or no name field at all, fails the parse.
 const revealedReview = z.object({
   content: z.string().nullable(),
-  guest_name: z.string().nullable(),
+  guest_name: z.string().nullish(),
+  reviewer_name: z.string().nullish(),
   received_at: z.string().min(1),
-  reply: z.string().nullable(),
-})
+  reply: z.union([z.string(), z.strictObject({ reply: z.string().nullable().optional() })]).nullish()
+    .transform(reply => (typeof reply === 'string' ? reply : reply?.reply) ?? null),
+}).refine(review => review.guest_name !== undefined || review.reviewer_name !== undefined, { path: ['guest_name'], message: 'Airbnb returned no guest name field.' })
 const airbnbCategories = new Map<string, ReviewCategory>([
   ['clean', 'cleanliness'], ['cleanliness', 'cleanliness'], ['accuracy', 'accuracy'],
   ['checkin', 'check_in'], ['communication', 'communication'], ['location', 'location'], ['value', 'value'],
@@ -174,7 +178,7 @@ function reviewResource(value: unknown, propertyId: string) {
     }
     const fields = revealedReview.parse(item.attributes)
     return { ...identity, invalidRating: null, rated: {
-      name: fields.guest_name?.trim(), content: fields.content, reply: fields.reply, rating, scores,
+      name: (fields.guest_name ?? fields.reviewer_name)?.trim(), content: fields.content, reply: fields.reply, rating, scores,
       received: providerReviewTime(fields.received_at, 'received_at'),
     } }
   } catch (invalidRating) {

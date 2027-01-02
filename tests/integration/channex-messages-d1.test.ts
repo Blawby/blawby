@@ -1111,6 +1111,14 @@ test('Airbnb review webhooks open one scoped action that closes when Channex acc
     const external = { ...cleanReview, is_submitted: true, is_expired: true }
     // A rating Blawby cannot read is refused, and Airbnb's submission is still recorded.
     await mirror(airbnbReviewResource(external.id, { ...external, is_hidden: false, overall_score: 8, scores: [{ category: 'unknown', score: 8 }] }, 'cleaned'), 'updated_review', 422)
+    // Channex's own shape: reviewer_name instead of guest_name, an empty reply object and no is_submitted.
+    const channexShape = airbnbReviewResource(external.id, {
+      ...external, is_hidden: false, overall_score: 10, scores: [{ category: 'clean', score: 10 }], reply: {}, reviewer_name: null,
+    }, 'cleaned')
+    Reflect.deleteProperty(channexShape.attributes, 'guest_name')
+    Reflect.deleteProperty(channexShape.attributes, 'is_submitted')
+    await mirror(channexShape, 'updated_review')
+    assert.deepEqual(await db.prepare('SELECT owner_reply FROM reviews WHERE id = ?').bind(`channex:${external.id}`).first(), { owner_reply: null })
     assert.equal((await read(webhookNow, cleaned.id))?.guest_review_submitted_at, webhookNow.toISOString())
     await mirror(airbnbReviewResource(external.id, external, 'cleaned'), 'updated_review')
     assert.deepEqual([(await read(webhookNow, cleaned.id))?.guest_review, (await read(webhookNow, cleaned.id))?.guest_review_submitted_at], [null, webhookNow.toISOString()])

@@ -113,7 +113,7 @@ const reviewRef = z.object({ id: z.string().min(1) })
 const reviewDetails = z.object({
   ota: z.string().min(1),
   is_hidden: z.boolean().nullish(),
-  is_submitted: z.boolean().nullable(),
+  is_submitted: z.boolean().nullish(),
   is_expired: z.boolean().nullish(),
   submission_expires_at: z.string().min(1).nullish(),
   meta: z.object({ listing_id: z.string().min(1).nullish() }).nullish(),
@@ -129,11 +129,14 @@ const reviewError = (status: number, code: string, message: string, field = 'boo
   new HTTPError({ status, message, data: { code, field } })
 
 type ReviewHome = { organization_id: string; product_id: string; property_id: string }
+// Channex sends reviewer_name in place of guest_name, and an empty object for a review with no reply.
 const revealedReview = z.object({
   content: z.string().nullable(),
-  guest_name: z.string().nullable(),
+  guest_name: z.string().nullish(),
+  reviewer_name: z.string().nullish(),
   received_at: z.string().min(1),
-  reply: z.string().nullable(),
+  reply: z.union([z.string(), z.object({ reply: z.string().nullish() })]).nullish()
+    .transform(reply => (typeof reply === 'string' ? reply : reply?.reply) ?? null),
 })
 const airbnbCategories = new Map<string, ReviewCategory>([
   ['clean', 'cleanliness'], ['cleanliness', 'cleanliness'], ['accuracy', 'accuracy'],
@@ -174,7 +177,7 @@ function reviewResource(value: unknown, propertyId: string) {
     }
     const fields = revealedReview.parse(item.attributes)
     return { ...identity, invalidRating: null, rated: {
-      name: fields.guest_name?.trim(), content: fields.content, reply: fields.reply, rating, scores,
+      name: (fields.guest_name ?? fields.reviewer_name)?.trim(), content: fields.content, reply: fields.reply, rating, scores,
       received: providerReviewTime(fields.received_at, 'received_at'),
     } }
   } catch (invalidRating) {

@@ -98,10 +98,13 @@ if (!deployed) {
  * night window and booking search, and its renderer has every icon Today asks it to draw: it throws on one it does not know. Each document is
  * read as the build asks for it, naming its version. A deployed server is read as the canary login, a local one as the seed's administrator.
  */
-const BUNDLED_TODAY = ['/api/account/today?document=true&range=today', ...['today', 'upcoming'].map(range => `/api/dashboard/today?document=true&range=${range}`)]
+const BUNDLED_TODAY = ['today', 'upcoming'].flatMap(range => [`/api/account/today?document=true&range=${range}`, `/api/dashboard/today?document=true&range=${range}`])
+
+// The Expo app in the App Store is built from this repository, not tagged in the native one: the production commit each upload was built from.
+const EXPO_BUILDS = [{ label: '2.0.0 (83)', version: '2.0.0 (83)', revision: '6c338f3fcfc73a49876b75a9aa184bbdf555d923' }]
 
 function bundledDashboards() {
-  const bundled: Array<{ label: string; version: string; revision: string }> = []
+  const bundled = [...EXPO_BUILDS]
   for (const { label, directory, revision } of builds) {
     if (!revision) continue
     const project = readFileSync(`${directory}/ios/project.yml`, 'utf8')
@@ -121,7 +124,9 @@ async function bundledSchemas(directory: string) {
   // A renderer keeps the icons it draws keyed by the names a document sends: in its layout, or in the files later ones moved them to.
   const icons = new Set(['Layout.tsx', 'icons.ts', 'pictures.ts'].map(name => `${directory}/apps/dashboard/src/${name}`).filter(existsSync)
     .flatMap(path => [...readFileSync(path, 'utf8').matchAll(/'(i-lucide-[^']+)':/g)].map(match => match[1]!)))
-  const schemas = { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
+  // The Expo app has no schema of its own for a dialog's form: it reads one as any catalog screen.
+  const dialog = form.taskFormSchema ?? (await import(`${directory}/shared/catalog-screen.ts`)).catalogScreenDocumentSchema
+  const schemas = { today: today.todayScreenResponseSchema, form: dialog, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
     search: viewport.homeCalendarBookingSearchSchema, capabilities: capabilities.calendarCapabilitiesSchema } as Record<string, { safeParse(value: unknown): { success: boolean; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }>
   return { schemas, icons }
 }
@@ -155,7 +160,7 @@ test.describe('bundled dashboards', () => {
       expect((await api.post('/api/auth/sign-in/email', { data: contractLogin() })).status()).toBe(200)
       const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
       const get = async (path: string, version: string) => {
-        const response = await api.get(path, { headers: { 'x-blawby-app-version': version } })
+        const response = await api.get(path, { headers: { 'x-blawby-app-platform': 'ios', 'x-blawby-app-version': version } })
         expect(response.status(), path).toBe(200)
         return response.json() as Promise<unknown>
       }
@@ -176,7 +181,7 @@ test.describe('bundled dashboards', () => {
           if (!parsed.success) rejected.push(`iOS ${label} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
           return parsed.success
         }
-        const todays = [BUNDLED_TODAY[0]!, ...organizations.flatMap(({ slug }) => BUNDLED_TODAY.slice(1).map(path => `${path}&org=${encodeURIComponent(slug)}`))]
+        const todays = BUNDLED_TODAY.flatMap(path => path.startsWith('/api/account/') ? [path] : organizations.map(({ slug }) => `${path}&org=${encodeURIComponent(slug)}`))
         for (const path of todays) {
           const document = await read(path)
           if (!await decode('today', path, document)) continue

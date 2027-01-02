@@ -519,7 +519,7 @@ export function prepareTenantPageTranslation(organization: string | { sql: strin
 /** The document a public address was already found to name. */
 export type PublicPageIdentity = Pick<PageRepresentationRow, 'id' | 'page_id' | 'organization_id' | 'locale' | 'path' | 'product_id'>
 
-export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, identity: PublicPageIdentity | null = null) {
+export function prepareTenantPageAtPath(organization: string | { sql: string }, path: string, locale: string | { sql: string }, preview = false, identity: PublicPageIdentity | BatchQuery | null = null) {
   const target = { path: normalizeTenantPagePath(path), locale, preview }
   return prepareTenantPageSnapshot(pageRepresentationQuery(target, organization), 'page',
     identity ?? pageRepresentationQuery(target, organization, 'identity'))

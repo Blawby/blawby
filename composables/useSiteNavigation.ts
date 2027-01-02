@@ -27,7 +27,7 @@ export function useSiteNavigation() {
     const pages = (paths: string[]) => paths.flatMap(path => byPath.get(path) ? [link(path, byPath.get(path)!.title)] : [])
     const inSection = (entries: Array<[keyof NonNullable<typeof sections>, string, string]>) =>
       entries.filter(([section]) => sections?.[section] === true).map(([, path, labelKey]) => link(path, t(labelKey)))
-    const catalog = vertical ? catalogNavigation(vertical, sections) : []
+    const catalog = vertical ? catalogNavigation(vertical, sections, byPath.keys()) : []
     const legal = isLegalPractice(vertical)
     // A legal practice's offices are listed on its contact page; it has no locations route.
     const manyLocations = hasPublicLocationPages(vertical) && !legal && shell.locations.value.length > 1

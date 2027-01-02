@@ -1,6 +1,6 @@
 import { consultationChoiceDefinitions } from '~/shared/organization-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { HTTPError } from 'nitro';
 import { z } from 'zod'
 import type {
@@ -56,14 +56,13 @@ export async function setPublicConsultationMode(db: DbClient, organizationId: st
 
 export function publicConsultationSettingsQuery(organizationId: string | { sql: string }) {
   const org = typeof organizationId === 'string' ? '?' : organizationId.sql
-  return { query: `SELECT consultation_settings_json FROM organization
-    WHERE id = ${org} AND json_type(consultation_settings_json) = 'object' LIMIT 1`,
+  return { query: `SELECT consultation_settings_json FROM organization WHERE id = ${org} LIMIT 1`,
     params: typeof organizationId === 'string' ? [organizationId] : [] }
 }
 
 export async function getOptionalPublicConsultationSettings(db: DbClient, organizationId: string): Promise<PublicConsultationSettings | null> {
   const { query, params } = publicConsultationSettingsQuery(organizationId)
-  const row = await queryFirst<{ consultation_settings_json: string }>(db, query, params)
+  const row = await queryFirst<{ consultation_settings_json: string | null }>(db, query, params)
   return publicConsultationFromJson(row?.consultation_settings_json ?? null)
 }
 
@@ -92,13 +91,12 @@ export async function getPublicConsultationSettings(db: DbClient, organizationId
   return requireConsultationSettings(await getOptionalPublicConsultationSettings(db, organizationId))
 }
 
-export function publicComplianceQueries(organizationId: string | { sql: string }) {
+export function preparePublicCompliance(organizationId: string | { sql: string }) {
   const org = typeof organizationId === 'string' ? '?' : organizationId.sql
   const params = typeof organizationId === 'string' ? [organizationId] : []
-  return [{ query: `
+  return combineReadRows([{ query: `
     SELECT json_extract(settings_json, '$.compliance.entity_name') AS entity_name,
            json_extract(settings_json, '$.compliance.dba_name') AS dba_name,
-           json_extract(settings_json, '$.compliance.entity_type') AS entity_type,
            json_extract(settings_json, '$.compliance.nonprofit_status') AS nonprofit_status,
            json_extract(settings_json, '$.compliance.registration_number') AS registration_number,
            json_extract(settings_json, '$.compliance.service_area') AS service_area,
@@ -121,18 +119,19 @@ export function publicComplianceQueries(organizationId: string | { sql: string }
      WHERE mp.organization_id = ${org} AND mp.owner_type = 'organization' AND mp.owner_id = ${org}
        AND mp.slot = 'compliance_document' AND mp.status = 'active'
      ORDER BY mp.sort_order
-  `, params: [...params, ...params] }]
+  `, params: [...params, ...params] }])
 }
 
 export async function getPublicCompliance(db: DbClient, organizationId: string): Promise<PublicCompliance | null> {
-  const [compliance, documents] = await executeBatch(db, publicComplianceQueries(organizationId), { operation: 'Read public compliance' })
+  const plan = preparePublicCompliance(organizationId)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read public compliance' })
+  const [compliance, documents] = plan.read(result!)
   const row = compliance!.results[0] as ApiRecord | undefined
   if (!row) return null
   const mediaRows = documents!.results as ApiRecord[]
   return {
     entity_name: typeof row.entity_name === 'string' ? row.entity_name : null,
     dba_name: typeof row.dba_name === 'string' ? row.dba_name : null,
-    entity_type: typeof row.entity_type === 'string' ? row.entity_type : null,
     nonprofit_status: typeof row.nonprofit_status === 'string' ? row.nonprofit_status : null,
     registration_number: typeof row.registration_number === 'string' ? row.registration_number : null,
     service_area: typeof row.service_area === 'string' ? row.service_area : null,

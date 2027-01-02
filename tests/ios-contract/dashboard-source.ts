@@ -7,7 +7,7 @@ export async function readDashboardSource<T>(revision: string, read: (directory:
   mkdirSync(parent, { recursive: true })
   const directory = mkdtempSync(`${parent}/dashboard-source-`)
   try {
-    const archive = execFileSync('git', ['archive', revision, '--', 'shared', 'apps/dashboard/src'], {
+    const archive = execFileSync('git', ['archive', revision, '--', 'shared', 'utils', 'apps/dashboard/src'], {
       env: { ...process.env, GIT_ALLOW_PROTOCOL: '' },
       maxBuffer: 16 * 1024 * 1024,
     })

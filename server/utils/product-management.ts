@@ -12,7 +12,7 @@ import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, STAY_REQUEST_EXCEPTION_FIELDS, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, parseStayCalendarRules, StayCalendarRuleError, readStayRestrictedWeekdays, type StayCalendarRules } from '~/shared/bookings'
 import { stayWeekendPrice } from '~/shared/prices'
 import { ANNOUNCED_PRODUCT_FIELDS } from '~/server/domain/opportunities'
-import { bound, d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, statementsOverSet, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, combineReadRows, combineReadsOverSet, d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import * as schema from '~/server/db/schema'
 import { d1JsonStringSet, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
@@ -348,8 +348,17 @@ function productHydrationQueries(organizationId: string | { sql: string }, selec
   ]
 }
 
-function prepareProductRelations(organization: string | { sql: string }, selection: BatchQuery) {
+function prepareProductRelations(organization: string | { sql: string }, selection: BatchQuery, kind?: ProductKind) {
   const hydration = productHydrationQueries(organization, selection)
+  if (kind && kind !== 'stay') {
+    const queries = hydration.filter((_, index) => index !== 7)
+    return {
+      queries,
+      read(products: Product[], rows: D1Result[]) {
+        return hydrateProductRows(products, [...rows.slice(0, 7), undefined, rows[7]], new Map(), new Map())
+      },
+    }
+  }
   const stayIds = { query: `SELECT p.id FROM products p WHERE p.kind = 'stay' AND p.id IN (${selection.query})`, params: selection.params }
   const rooms = prepareStayPhotoRooms(organization, stayIds)
   const accessibility = prepareStayHomeAccessibility(organization, stayIds)
@@ -703,30 +712,41 @@ function organizationProductSelection(input: Omit<OrganizationProductListInput, 
 }
 
 /** A consultation link needs a bookable service, including an outside booking link. */
-export function bookableConsultationQueries(organizationId: string | { sql: string }): BatchQuery[] {
+export function prepareBookableConsultation(organizationId: string | { sql: string }) {
   const org = typeof organizationId === 'string' ? bound(organizationId) : { query: organizationId.sql, params: [] }
   const { selection, params } = organizationProductSelection({ organizationId, kind: 'service', publishedOnly: true })
-  const servicesAtSite = `FROM (SELECT p.id, p.organization_id, p.active, p.order_url ${selection}) p
-    LEFT JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id AND c.unit = 'slot'`
+  const services = {
+    query: `SELECT p.id, p.organization_id, p.active, p.order_url, c.product_id AS booking_id,
+        c.duration_minutes, c.seating_interval_minutes, c.held_online, c.online_payment_required
+      FROM (SELECT p.id, p.organization_id, p.active, p.order_url ${selection}) p
+      LEFT JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id AND c.unit = 'slot'
+      WHERE c.product_id IS NOT NULL OR NULLIF(p.order_url, '') IS NOT NULL`,
+    params,
+  }
   // An outside link is bookable without offices, times or payment setup. A recurring plan without a slot is not a consultation.
-  const ids = { query: `SELECT p.id ${servicesAtSite} WHERE c.product_id IS NOT NULL AND NULLIF(p.order_url, '') IS NULL`, params }
+  const ids = { query: "SELECT id FROM consultations WHERE booking_id IS NOT NULL AND NULLIF(order_url, '') IS NULL" }
   const scope = `IN (${ids.query})`
-  const scopedParams = [...org.params, ...params]
-  return [
-    { query: `SELECT p.id, p.active, p.order_url, c.product_id AS booking_id, c.duration_minutes, c.seating_interval_minutes, c.held_online, c.online_payment_required
-        ${servicesAtSite} WHERE c.product_id IS NOT NULL OR NULLIF(p.order_url, '') IS NOT NULL`, params },
-    { query: `SELECT id, product_id FROM product_variants WHERE organization_id = ${org.query} AND active = 1 AND product_id ${scope}`, params: scopedParams },
+  const facts = combineReadRows([
+    { query: 'SELECT id, active, order_url, booking_id, duration_minutes, seating_interval_minutes, held_online, online_payment_required FROM consultations' },
+    { query: `SELECT id, product_id FROM product_variants WHERE organization_id = ${org.query} AND active = 1 AND product_id ${scope}`, params: org.params },
     productPricesQuery(organizationId, ids),
     { query: `SELECT pl.product_id, pl.location_id, pl.active, pl.published FROM product_locations pl
         JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id AND l.status = 'active'
-        WHERE pl.organization_id = ${org.query} AND pl.product_id ${scope}`, params: scopedParams },
+        WHERE pl.organization_id = ${org.query} AND pl.product_id ${scope}`, params: org.params },
     bookingScheduleScopesQuery(organizationId, ids),
-    checkoutSellerQuery({ query: `(SELECT p.organization_id ${servicesAtSite} WHERE c.online_payment_required = 1 AND NULLIF(p.order_url, '') IS NULL LIMIT 1)`, params }),
-  ]
+  ])
+  const seller = checkoutSellerQuery({
+    query: "(SELECT organization_id FROM consultations WHERE online_payment_required = 1 AND NULLIF(order_url, '') IS NULL LIMIT 1)",
+  })
+  return {
+    queries: [facts.query, seller].map(query => withCte('consultations', services, query, true)),
+    read: ([rows, seller]: D1Result[]) => [...facts.read(rows!), seller!],
+  }
 }
 
 export async function hasBookableConsultation(db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
-  const [services, variants, prices, offices, schedules, seller] = await executeBatch(db, bookableConsultationQueries(organizationId), { operation: 'Read consultation booking readiness' })
+  const plan = prepareBookableConsultation(organizationId)
+  const [services, variants, prices, offices, schedules, seller] = plan.read(await executeBatch(db, plan.queries, { operation: 'Read consultation booking readiness' }))
   const pricesByVariant = Map.groupBy((prices!.results as Row[]).map(mapPriceRow), price => price.product_variant_id)
   const variantsByProduct = Map.groupBy(variants!.results as { id: string; product_id: string }[], row => row.product_id)
   const officesByProduct = Map.groupBy(offices!.results as { product_id: string; location_id: string; active: number; published: number }[], row => row.product_id)
@@ -791,7 +811,7 @@ export function preparePublishedOfferingGrid(organization: { sql: string }, pred
       ...relations,
       bookingScheduleScopesQuery(organization, { query: `SELECT p.id FROM products p
         WHERE p.organization_id = ${organization.sql} AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')` }),
-      checkoutSellerQuery({ query: organization.sql }),
+      checkoutSellerQuery({ query: `(SELECT ${organization.sql} WHERE EXISTS (SELECT 1 FROM ${MERGED_SET}))` }),
     ],
     async read([products, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
       const productRows = products!.results as Row[]
@@ -815,23 +835,28 @@ export function preparePublicProducts(input: { organizationId: string; kind?: Pr
   const { organizationId, kind } = input
   const { selection, params } = organizationProductSelection(input)
   const selected = { query: `SELECT id FROM ${MERGED_SET}` }
-  const relations = prepareProductRelations(organizationId, selected)
+  const relations = prepareProductRelations(organizationId, selected, kind)
   const media = preparePublicSocialMedia(organizationId, 'product', { sql: selected.query })
   const requireReadiness = input.publishedOnly && (!kind || kind === 'experience' || kind === 'service' || kind === 'stay')
+  const facts = combineReadsOverSet({ query: `SELECT p.id ${selection}`, params }, [
+    { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ? AND p.id IN (${selected.query}) ORDER BY p.name, p.id`, params: [organizationId] },
+    ...relations.queries, ...media.queries, ...requireReadiness ? [bookingScheduleScopesQuery(organizationId, selected)] : [],
+  ])
+  const seller = requireReadiness ? [checkoutSellerQuery({ query: '?', params: [organizationId] })] : []
   return {
-    queries: statementsOverSet({ query: `SELECT p.id ${selection}`, params }, [
-      { query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ? AND p.id IN (${selected.query}) ORDER BY p.name, p.id`, params: [organizationId] },
-      ...relations.queries, ...media.queries, bookingScheduleScopesQuery(organizationId, selected), checkoutSellerQuery({ query: '?', params: [organizationId] }),
-    ]),
+    queries: [...facts.queries, ...seller],
     /** Every selected offering, and those of them a guest can book or buy now. */
-    async read([records, ...rows]: D1Result[], db: DbClient, env: CloudflareEnv) {
-      const [placements, schedules, sellerRows] = rows.splice(relations.queries.length)
+    async read(results: D1Result[], db: DbClient, env: CloudflareEnv) {
+      const [records, ...rows] = facts.read(results)
+      const [placements, schedules] = rows.splice(relations.queries.length)
       const stored = relations.read((records!.results as Row[]).map(mapProductRow), rows)
       const products = await hydrateProductMedia(db, organizationId, stored, media.read([placements!], organizationId, stored.map(product => product.id)))
-      const seller = checkoutSellerFromRows(sellerRows!.results)
-      return { products, ready: requireReadiness ? await publicProductWindow(db, organizationId, products, undefined, env, {
+      if (!requireReadiness) return { products, ready: products }
+      const seller = checkoutSellerFromRows(results[facts.queries.length]!.results)
+      const ready = await publicProductWindow(db, organizationId, products, undefined, env, {
         currency: seller && seller.default_currency, scheduledScopes: scheduleScopesFromRows(schedules!.results as BookingScheduleScopeRow[]), seller: () => seller,
-      }) : products }
+      })
+      return { products, ready }
     },
   }
 }
@@ -842,14 +867,16 @@ export const publicExperienceIds = (organizationId: string): BatchQuery => prepa
 export function preparePublicExperiences(scope: string | { sql: string }) {
   const org = typeof scope === 'string' ? bound(scope) : { query: scope.sql, params: [] }
   const selection = preparePublicProductSelection(scope, 'experience', true)
-  const queries = statementsOverSet(selection.ids, [...selection.queries, checkoutSellerQuery(org), bookingScheduleScopesQuery(scope, {
+  const seller = checkoutSellerQuery({ query: `(SELECT ${org.query} WHERE EXISTS (SELECT 1 FROM ${MERGED_SET}))`, params: org.params })
+  const facts = combineReadsOverSet(selection.ids, [...selection.queries, seller, bookingScheduleScopesQuery(scope, {
     query: `SELECT p.id FROM products p WHERE p.organization_id = ${org.query}
       AND p.id IN (SELECT id FROM ${MERGED_SET}) AND (p.order_url IS NULL OR p.order_url = '')`,
     params: org.params,
   })])
   return {
-    queries,
-    read(rows: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+    queries: facts.queries,
+    read(results: D1Result[], db: DbClient, env: CloudflareEnv, organizationId: string, currency: CurrencyCode | null) {
+      const rows = facts.read(results)
       const products = selection.read(rows.slice(0, selection.queries.length))
       const [sellerRows, schedules] = rows.slice(selection.queries.length)
       return publicProductWindow(db, organizationId, products, undefined, env, { currency,

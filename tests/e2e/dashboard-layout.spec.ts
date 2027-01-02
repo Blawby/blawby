@@ -1627,13 +1627,24 @@ test('Today shows a mid-stay reservation and the host and guest see their own se
     await page.screenshot({ path: testInfo.outputPath(`stay-host-parity-host-pane-${width}.png`) })
 
     if (width === 375) {
+      // The conversation's document is held back, so Back is read before the conversation arrives and again after it.
+      const threadDocument = resolveDashboardLevels(thread!).at(-1)!.documentPath
+      let arrive = () => {}
+      const arrived = new Promise<void>(resolve => { arrive = resolve })
+      await page.route(url => url.pathname + url.search === threadDocument, async route => { await arrived; await route.continue() })
       await open(page, root)
       await expect(staying).toHaveAttribute('href', address!)
       await staying.click()
       await expect(page).toHaveURL(address!)
-      const back = page.locator('#dashboard-panel-organization-messages-thread').getByRole('link', { name: 'Back', exact: true })
+      const pane = page.locator('#dashboard-panel-organization-messages-thread')
+      const back = pane.getByRole('link', { name: 'Back', exact: true })
       await expect(back).toBeVisible()
       await expect(back).toHaveAttribute('href', root)
+      await expect(pane.getByTestId('conversation-header')).toHaveCount(0)
+      const firstBack = (await back.elementHandle())!
+      arrive()
+      await expect(pane.getByTestId('conversation-header')).toBeVisible()
+      expect(await firstBack.evaluate((node, drawn) => node === drawn, await back.elementHandle())).toBe(true)
       await back.click()
       await expect(page).toHaveURL(new URL(root, baseURL).href)
       await expect(staying).toBeVisible()

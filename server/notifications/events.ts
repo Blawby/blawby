@@ -888,21 +888,21 @@ export interface OrderEventInput {
 }
 
 /** An order the business no longer has to send: its payment never completed, or it was refunded in full before it shipped. */
-export function orderCancelledMessage(input: Pick<OrderEventInput, 'organizationName' | 'orderNumber' | 'guestName' | 'guestEmail' | 'items' | 'total' | 'heroImageUrl' | 'replyUrl'> & { reason: 'unpaid' | 'refunded'; stockReturned: boolean; pickup: boolean }): MemberAlertMessage {
+export function orderCancelledMessage(input: Pick<OrderEventInput, 'organizationName' | 'orderNumber' | 'guestName' | 'guestEmail' | 'items' | 'total' | 'heroImageUrl' | 'replyUrl'> & { reason: 'unpaid' | 'refunded' | 'voucher'; stockReturned: boolean; pickup: boolean }): MemberAlertMessage {
   return {
     subject: subjectLine(`Order #${input.orderNumber} cancelled`, input.guestName, input.items.join(', '), null,
-      input.reason === 'unpaid' ? 'payment not completed' : `${input.total} refunded`),
+      input.reason === 'unpaid' ? 'payment not completed' : input.reason === 'voucher' ? `${input.total} back on the gift voucher` : `${input.total} refunded`),
     title: `Order #${input.orderNumber} cancelled - ${input.guestName}`,
     preheader: input.items.join(', '),
     hero: input.heroImageUrl ? { imageUrl: input.heroImageUrl, alt: input.items[0] ?? '' } : null,
     intro: [
-      input.reason === 'unpaid' ? 'The payment was not completed, so the order was cancelled. Nothing was charged.' : `The order was refunded in full before it was ${input.pickup ? 'collected' : 'shipped'}, so it was cancelled.`,
+      input.reason === 'unpaid' ? 'The payment was not completed, so the order was cancelled. Nothing was charged.' : input.reason === 'voucher' ? 'The order was cancelled, and what the gift voucher paid is back on it.' : `The order was refunded in full before it was ${input.pickup ? 'collected' : 'shipped'}, so it was cancelled.`,
       input.pickup ? 'There is nothing to hand over.' : 'There is nothing to ship.',
       input.stockReturned ? 'Its items are back in stock.' : null,
     ].filter(Boolean).join(' '),
     facts: facts(
       fact('items', 'Items', input.items.join('\n'), true),
-      fact('total', input.reason === 'unpaid' ? 'Order total' : 'Refunded', input.total, true),
+      fact('total', input.reason === 'unpaid' ? 'Order total' : input.reason === 'voucher' ? 'Returned to gift voucher' : 'Refunded', input.total, true),
       fact('guestName', 'Buyer', input.guestName, true),
       fact('guestEmail', 'Email', input.guestEmail, true),
     ),

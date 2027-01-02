@@ -4,6 +4,7 @@ import { Text } from '../Typography'
 import { DocumentSheet } from '../DocumentSheet'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
 import { Ellipsis } from '../ScreenGlyphs'
 import { MenuPopover } from '../MenuPopover'
@@ -18,10 +19,10 @@ import { formatTimestamp } from '../../../../utils/timezone'
 export { tones } from './ink'
 
 /** One document row: its label and value, and a chevron when it opens something. */
-export function RowButton({ row, doc, ink, md: wide, value, active, busy, editing, press, menu, unsaved, copies, testID, last }: {
+export function RowButton({ row, doc, ink, md: wide, value, active, busy, editing, press, menu, unsaved, copies, testID, last, reportError }: {
   /** Ends a card, which needs no line under it. */
   last?: boolean
-  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; md: boolean; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string
+  row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; md: boolean; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean; testID?: string; reportError: DashboardHost['reportError']
 }) {
   const link = useLink()
   const image = useImage()
@@ -29,6 +30,9 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [failedImage, setFailedImage] = useState<string>()
+  const imageUrl = row.image
+  const imageFailed = Boolean(imageUrl && failedImage === imageUrl)
   const card = doc.row_style === 'cards'
   // An outlined card is a setting with its value in large type, as Airbnb's calendar settings: ringed, never raised.
   const valueCard = card && Boolean(row.outlined)
@@ -212,10 +216,18 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut || row.outlined || foot ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.avatar_name ?? row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
-      : row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
+      : imageUrl && !imageFailed ? <Image accessibilityIgnoresInvertColors source={image(imageUrl)} resizeMode={row.image_fit ?? 'cover'}
+        onError={({ nativeEvent }) => {
+          setFailedImage(imageUrl)
+          if (Platform.OS !== 'web') void reportError(new Error('Native image failed to load'), 'Dashboard screen', {
+            kind: 'image_load_failure', surface: 'catalog', resource_type: 'catalog_row', resource_id: row.id, reason: nativeEvent.error,
+          })
+        }}
+        style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
-        : row.icon || row.image === null ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-          {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
+        : row.icon || row.image === null || imageFailed ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} />
+            : imageFailed ? <Text style={{ color: ink.text, fontWeight: '600' }}>{[...row.label][0]?.toUpperCase()}</Text> : null}</View> : null
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {row.hero ? <View style={{ alignItems: 'center', gap: 12, width: '100%' }}>
       <Text style={{ color: ink.text, fontSize: 44, lineHeight: 56, fontWeight: '600', textAlign: 'center' }}>{shown}</Text>
@@ -337,8 +349,9 @@ export function Clamped({ text, lines, open, measured, style }: { text: string; 
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
-export function RowGroups({ doc, ink, md, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor, go }: {
+export function RowGroups({ doc, ink, md, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor, go, reportError }: {
   doc: CatalogScreenDocument; ink: CatalogInk; md: boolean; go(to: string): void; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
+  reportError: DashboardHost['reportError']
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
@@ -362,7 +375,7 @@ export function RowGroups({ doc, ink, md, valueFor, route, busy, editing, visibl
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
-  const button = (row: CatalogRow, menu = false, last = false) => <RowButton key={row.id} last={last} row={row} doc={doc} ink={ink} md={md} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
+  const button = (row: CatalogRow, menu = false, last = false) => <RowButton key={row.id} last={last} row={row} doc={doc} ink={ink} md={md} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} reportError={reportError} press={row_ => { setAdding(false); press(row_) }}
     active={Boolean(row.to && opened(row))} menu={menu} />
   const top = (group: (typeof groups)[number]) => <>
     {heading(group)}

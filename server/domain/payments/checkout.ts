@@ -20,6 +20,7 @@ import { quotePaymentsBillingFx, requireBillingFxQuote } from './fx'
 import { paymentApplicationFee, paymentFeeMode } from './fee-treatment'
 import type { CheckoutStay, StayQuote } from '~/server/domain/stays'
 import type { readCheckoutSeller } from '~/server/utils/billing-access'
+import { redeemVoucherQueries, voucherCardAmount, voucherUnavailable, voucherWriteRefused, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import { STRIPE_METADATA_KEY } from './stripe-metadata'
 import { isStayInstallments, stayCheckoutAmount, stayInstallments, type StayInstallment } from '~/shared/stay-installments'
 
@@ -34,6 +35,9 @@ interface CheckoutInputBase {
   idempotencyKey: string
   previous: CheckoutAttempt | null | undefined
   seller?: Awaited<ReturnType<typeof readCheckoutSeller>>
+  voucher?: VoucherSpend | null
+  /** The voucher given with the booking has nothing left to spend, which the guest reads before paying by card. */
+  voucherUnavailable?: boolean
   following: (paymentId: string) => BatchQuery[]
   /**
    * The guest's own browser request and the pageview it came from, which say
@@ -45,7 +49,7 @@ interface CheckoutInputBase {
 /** A checkout freezes the purchase terms for a session or a stay. */
 export type CheckoutInput = CheckoutInputBase & (
   /** `answers` are the guest's answers accepted for a new checkout, frozen with its purchase; null on a retry, which is held to the ones it froze. */
-  | { unit: 'slot'; productId: string; variantId: string; sessionId: string; answers: FormAnswerSnapshot[] | null; terms?: { resolved: ResolvedBookingSession; price: Price; title: string; taxCode: string | null } }
+  | { unit: 'slot'; productId: string; variantId: string; sessionId: string; answers: FormAnswerSnapshot[] | null; terms?: { resolved: ResolvedBookingSession; price: Price; title: string; taxCode: string | null; voucher_charge?: { total_minor: number; due_now_minor: number } } }
   /** A retry uses the same frozen stay terms. */
   | { unit: 'nights'; stay: StayRequest; guest: CheckoutStay['guest']; terms?: { quote: StayQuote; policy: BookingPolicy; taxCode: string | null }; approval?: StayCheckoutApproval }
 )
@@ -89,14 +93,19 @@ export type CheckoutAttempt = Payment & {
   surcharge_basis_points: number | null
 }
 
-function checkoutKey(organizationId: string, idempotencyKey: string): string {
+export function checkoutKey(organizationId: string, idempotencyKey: string): string {
   return `checkout:${organizationId}:${idempotencyKey.trim()}`
 }
 
-export function checkoutAttemptQuery(organization: string | BatchQuery, idempotencyKey: string): BatchQuery {
+/** The checkout under a key; with `successors`, also every checkout keyed `<key>:<id>` that replaced it, read in the same statement. */
+export function checkoutAttemptQuery(organization: string | BatchQuery, idempotencyKey: string, successors = false): BatchQuery {
   const scope = typeof organization === 'string' ? { query: '?', params: [organization] } : organization
   const key = typeof organization === 'string' ? { query: '?', params: [checkoutKey(organization, idempotencyKey)] }
     : { query: `('checkout:' || ${scope.query} || ':' || ?)`, params: [...scope.params ?? [], idempotencyKey.trim()] }
+  // ';' follows ':', so the range is exactly the keys that start with `<key>:` and the unique key index serves it.
+  const match = successors
+    ? { query: `(p.idempotency_key=${key.query} OR (p.idempotency_key>(${key.query} || ':') AND p.idempotency_key<(${key.query} || ';')))`, params: [...key.params, ...key.params, ...key.params] }
+    : { query: `p.idempotency_key=${key.query}`, params: key.params }
   return { query: `
     SELECT p.*, h.status AS hold_status, h.expires_at AS hold_expires_at, h.quantity AS hold_quantity,
       r.id AS hold_conversation_id, json_extract(r.payload_json, '$.provenance.fingerprint') AS hold_fingerprint,
@@ -105,8 +114,8 @@ export function checkoutAttemptQuery(organization: string | BatchQuery, idempote
     FROM payments p LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id
     LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id
     LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id
-    WHERE p.idempotency_key=${key.query} AND p.organization_id=${scope.query}`,
-    params: [new Date().toISOString(), ...key.params, ...scope.params ?? []] }
+    WHERE ${match.query} AND p.organization_id=${scope.query}`,
+    params: [new Date().toISOString(), ...match.params, ...scope.params ?? []] }
 }
 
 export function readCheckoutAttempt(db: DbClient, organizationId: string, idempotencyKey: string) {
@@ -124,6 +133,10 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   // Stripe rejected this checkout before creating a PaymentIntent.
   if(previous&&!previous.stripe_payment_intent_id&&previous.hold_status==='released')throw new HTTPError({statusCode:409,statusMessage:'Checkout was rejected; start a new request',data:{code:'checkout_failed'}})
   const now = new Date().toISOString()
+  let voucher = input.voucher ?? null
+  /** The tax calculated from the address the buyer gave, once they have. */
+  let voucherTax: VoucherTax | null = null
+  let collectsAddress = false
   let price: Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'> | undefined
   let catalogPriceId: string | null = null
   let stay: StayPurchase | null = null
@@ -158,6 +171,9 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     if (booked?.bookingId !== approval?.bookingId || booked?.version !== approval?.version) {
       throw new HTTPError({ statusCode: 409, statusMessage: 'Checkout no longer matches the approved stay' })
     }
+    voucher = (snapshot.voucher ?? null) as VoucherSpend | null
+    voucherTax = (snapshot.voucher_tax ?? null) as VoucherTax | null
+    collectsAddress = snapshot.collects_address === true
     purchaseQuantity = snapshot.quantity
     const frozenPrice = snapshot.price as Pick<Price, 'unit_amount' | 'currency' | 'tax_behavior'>
     // A checkout frozen before deposits (#2179) has no charge: it took the whole price.
@@ -166,7 +182,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       if (!isRecord(frozenCharge) || !Number.isSafeInteger(frozenCharge.total_minor) || !Number.isSafeInteger(frozenCharge.due_now_minor)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored checkout snapshot does not match its payment' })
       charge = { total_minor: frozenCharge.total_minor as number, due_now_minor: frozenCharge.due_now_minor as number }
     }
-    if ((charge ? charge.due_now_minor : frozenPrice.unit_amount * purchaseQuantity) !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
+    if (voucherCardAmount(charge ? charge.due_now_minor : frozenPrice.unit_amount * purchaseQuantity, voucher, voucherTax) !== frozen.amount || frozenPrice.currency !== frozen.currency) throw new HTTPError({statusCode:409,statusMessage:'Stored checkout snapshot does not match its payment'})
     if (input.buyerUserId !== null && frozen.buyer_user_id !== input.buyerUserId) throw new HTTPError({statusCode:403,statusMessage:'Checkout belongs to another buyer'})
     if (input.unit === 'slot') {
       if (snapshot.product_id !== input.productId || snapshot.variant_id !== input.variantId || snapshot.session_id !== input.sessionId
@@ -181,7 +197,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       const frozenStay = snapshot.stay
       if (!isStayPurchase(frozenStay) || frozenStay.product_id !== input.stay.product_id || frozenStay.check_in_date !== input.stay.check_in_date
         || frozenStay.check_out_date !== input.stay.check_out_date || frozenStay.adults !== input.stay.adults || frozenStay.children !== input.stay.children
-        || frozenStay.infants !== input.stay.infants || !isStayInstallments(snapshot.installments) || stayCheckoutAmount(frozenStay, snapshot.installments) !== frozen.amount || !isRecord(snapshot.policy)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored stay purchase is invalid', data: { code: 'idempotency_conflict', field: 'idempotency_key' } })
+        || frozenStay.infants !== input.stay.infants || !isStayInstallments(snapshot.installments) || voucherCardAmount(stayCheckoutAmount(frozenStay, snapshot.installments), voucher, voucherTax) !== frozen.amount || !isRecord(snapshot.policy)) throw new HTTPError({ statusCode: 409, statusMessage: 'Stored stay purchase is invalid', data: { code: 'idempotency_conflict', field: 'idempotency_key' } })
       stay = frozenStay
       installments = (snapshot.installments ?? null) as StayInstallment[] | null
       policy = snapshot.policy as unknown as BookingPolicy
@@ -201,7 +217,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     catalogPriceId = timedPrice.id
     policy = bookingPolicy(config, timedPrice)
     if (!policy.payment) throw new Error('A session checkout takes an online payment')
-    charge = bookingCharge(policy.payment, input.quantity)
+    charge = input.terms.voucher_charge ?? bookingCharge(policy.payment, input.quantity)
     if (input.answers === null) throw new Error('A new checkout carries the answers the guest gave')
     answers = input.answers
     projectionTitle = title
@@ -215,7 +231,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     // when the guest has an account to keep the card on; otherwise it is paid at once.
     const buyer = input.buyer ?? await queryFirst<{ isAnonymous: number | null }>(db, 'SELECT "isAnonymous" FROM user WHERE id = ?', [input.buyerUserId])
     if (!buyer) throw new Error('The stay buyer was not found')
-    installments = buyer.isAnonymous ? null : stayInstallments(quote)
+    installments = buyer.isAnonymous || voucher ? null : stayInstallments(quote)
     price = { unit_amount: stayCheckoutAmount(quote, installments), currency: quote.currency, tax_behavior: quote.tax_behavior }
     projectionTitle = quote.name
     projectionTaxCode = taxCode
@@ -234,8 +250,12 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
     automaticTax = acceptance.automaticTax
   }
   if(!price || !connected?.stripe_account_id || automaticTax === undefined || !methodConfigurationId)throw new Error('Immutable checkout price or connected account is missing')
-  const amount = charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity
-  assertMinorAmount(amount)
+  const due = charge ? charge.due_now_minor : price.unit_amount*purchaseQuantity
+  const amount = voucherCardAmount(due, voucher, voucherTax)
+  // A voucher that can also pay tax waits for the billing address the tax is calculated from, and only then is a card's share known.
+  if (!previous) collectsAddress = automaticTax && voucher !== null && (amount === 0 || voucher.available > voucher.covered_amount)
+  const withoutCard = amount === 0 || collectsAddress
+  assertMinorAmount(amount, voucher === null)
   const id = previous?.id ?? crypto.randomUUID(), holdId = crypto.randomUUID()
   const returnToken=previous?.return_token ?? crypto.randomUUID()+crypto.randomUUID()
   const returnHash=await tokenHash(returnToken)
@@ -249,7 +269,7 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
   const publishCheckout = (savedCardsOffered: number | null) => publishEvent(env, {
     type: 'payment.checkout_started', organization_id: input.organizationId, payment_id: id, saved_cards_offered: savedCardsOffered,
   })
-  if (previous?.stripe_payment_intent_id) {
+  if (previous && (previous.stripe_payment_intent_id || withoutCard)) {
     await publishCheckout(null)
     return handoff(previous.id)
   }
@@ -267,28 +287,34 @@ export async function createPaymentCheckout(db: DbClient, env: CloudflareEnv, in
       if (!session || !catalogPriceId) throw new Error('The selected session or price is missing')
       hold = { query: `INSERT INTO payment_checkout_holds(id,organization_id,product_id,variant_id,price_id,session_id,buyer_user_id,conversation_id,payment_id,quantity,amount,currency,starts_at,ends_at,status,expires_at,created_at,location_id,timezone)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?)`,
-        params: [holdId,input.organizationId,input.productId,input.variantId,catalogPriceId,session.id,input.buyerUserId,input.requestId,id,input.quantity,amount,price.currency,session.starts_at,session.ends_at,expiresAt,now,session.location_id,session.timezone] }
+        params: [holdId,input.organizationId,input.productId,input.variantId,catalogPriceId,session.id,input.buyerUserId,input.requestId,id,input.quantity,due,price.currency,session.starts_at,session.ends_at,expiresAt,now,session.location_id,session.timezone] }
     } else {
       if (!stay) throw new Error('The selected stay is missing')
       hold = { query: `INSERT INTO payment_checkout_holds(id,organization_id,product_id,location_id,timezone,buyer_user_id,conversation_id,payment_id,quantity,amount,currency,starts_at,ends_at,status,expires_at,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?)`,
-        params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,amount,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
+        params: [holdId,input.organizationId,stay.product_id,stay.location_id,stay.timezone,input.buyerUserId,approval?.conversationId ?? null,id,stay.adults+stay.children,due,price.currency,stay.check_in_date,stay.check_out_date,expiresAt,now] }
     }
     const purchase = { title: projectionTitle, tax_code: projectionTaxCode, price, quantity: purchaseQuantity, automatic_tax: automaticTax, method_configuration_id: methodConfigurationId, request_fingerprint: input.requestFingerprint, fee_mode: connected.fee_mode, fee_terms_version: connected.fee_terms_version, billing_fx: billingFx,
-      policy, ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
+      policy, ...(voucher ? { voucher } : {}), ...(collectsAddress ? { collects_address: true } : {}), ...(input.voucherUnavailable ? { voucher_unavailable: true } : {}), ...(input.unit === 'slot' ? { product_id: input.productId, variant_id: input.variantId, session_id: input.sessionId, answers, charge } : { stay, installments, ...(approval ? { approved_stay: { bookingId: approval.bookingId, version: approval.version } } : {}) }) }
     const origin = conversionOriginSnapshotQuery(input.organizationId, input.origin)
     try { await executeBatch(db,[
       { query: `INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,location_id,currency,amount,price_snapshot_json,idempotency_key,checkout_expires_at,return_token,return_token_hash,return_expires_at,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,json_set(?, '$.checkout_origin', json((${origin.query}))),?,?,?,?,?,?,?)`,
         params:[id,input.organizationId,input.buyerUserId,connected.stripe_account_id,Number(connected.livemode),'booking',null,input.unit === 'slot' ? session!.location_id : stay!.location_id,price.currency,amount,JSON.stringify(purchase),...(origin.params ?? []),key,expiresAt,returnToken,returnHash,new Date(Date.now()+86400000).toISOString(),now,now] },
       ...(input.unit === 'slot' ? (input.terms?.resolved.preceding ?? []) : []), hold,
+      ...(voucher ? redeemVoucherQueries(input.organizationId, voucher, price.currency, now, { payment_id: id, tax: null, card: amount }) : []),
       ...input.following(id),
     ],{operation:'Save payment checkout'})
     } catch(error) {
       const raced = retry ? undefined : await readCheckoutAttempt(db, input.organizationId, input.idempotencyKey)
       if (raced) return await createPaymentCheckout(db, env, { ...input, previous: raced }, true)
+      if (voucherWriteRefused(error)) voucherUnavailable()
       throw error
     }
+  }
+  if (withoutCard) {
+    await publishCheckout(0)
+    return handoff(id)
   }
   const savedCards = await openPaymentIntent(db, stripe, {
     paymentId: id, organizationId: input.organizationId, idempotencyKey: key, retry: Boolean(previous), amount, currency: price.currency,

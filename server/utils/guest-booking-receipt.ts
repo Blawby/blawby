@@ -3,6 +3,7 @@ import { guestRequestMappingQuery, threadOperationalRecordFromRow, threadOperati
 import { buyerRequestActivityFromRows, buyerRequestActivityQuery } from '~/server/domain/payments/buyer'
 import { guestCancellationRefunds, retryGuestVisitRefundQuery } from '~/server/domain/payments/visit-refund'
 import { paidOnlineFromRows, paidOnlineQuery } from '~/server/domain/payments'
+import { voucherBookingMoneySql, type VoucherBookingMoney } from '~/server/domain/gift-vouchers'
 import { readGuestStay, readStayLink } from '~/server/domain/stays'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -36,12 +37,19 @@ function priceDue(row: { booking_total_minor: number | null; booking_currency: s
   return { amount: unit * paidQuantity(basis, record.party_size), currency, per_guest: false }
 }
 
+/** What a gift voucher paid of a booking, tax included, and what cancelling gave back to it; null when none paid. */
+function voucherPayment(money: VoucherBookingMoney) {
+  if (!money.paid) return null
+  if (!money.currency) throw new Error('A voucher payment has no currency')
+  return { amount: money.paid + money.tax, covered_amount: money.paid, returned_amount: money.refunded, currency: money.currency }
+}
+
 export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: string, token: string, requestedLocale?: string) {
   const hash = await hashReservationCancelToken(token)
   const now = new Date().toISOString()
   const viewer = {
     query: `SELECT r.*, b.product_id AS receipt_product_id, b.location_id AS receipt_location_id,
-        b.policy_json, b.total_minor AS booking_total_minor, b.currency AS booking_currency, p.kind AS product_kind, p.name AS product_name, l.title AS location_title, l.slug AS location_slug,
+        b.policy_json, b.total_minor AS booking_total_minor, b.currency AS booking_currency, ${voucherBookingMoneySql('b.organization_id', 'b.id')} AS voucher_money, p.kind AS product_kind, p.name AS product_name, l.title AS location_title, l.slug AS location_slug,
         l.address AS location_address, l.maps_url AS location_maps_url, l.latitude AS location_latitude, l.longitude AS location_longitude,
         ${publicLocationPrivacySql('l')}
       FROM conversations r JOIN bookings b ON b.id = r.booking_id AND b.organization_id = r.organization_id
@@ -79,7 +87,7 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
   async function read(db: DbClient, env: Parameters<typeof buyerRequestActivityUrl>[0], organizationId: string,
     locale: string, source: boolean, [requestRows, records, mapping, media, payments, refunds, activity, deposits, translations]: D1Result[]) {
     const row = requestRows!.results[0] as Record<string, unknown> & {
-      organization_id: string; product_kind: ProductKind; product_name: string; policy_json: string; booking_total_minor: number | null; booking_currency: string | null;
+      organization_id: string; product_kind: ProductKind; product_name: string; policy_json: string; booking_total_minor: number | null; booking_currency: string | null; voucher_money: string;
       location_title: string | null; location_slug: string | null; location_address: string | null; location_maps_url: string | null;
       location_latitude: number | null; location_longitude: number | null; stay_map_sharing: unknown; is_stay_location: unknown;
     } | undefined
@@ -106,6 +114,10 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       maps_url: row.location_maps_url, latitude: row.location_latitude, longitude: row.location_longitude }, row) : null
     const paid = paidOnlineFromRows(payments!.results)
     const policy = parseBookingPolicy(row.policy_json)
+    const voucher = voucherPayment(JSON.parse(row.voucher_money) as VoucherBookingMoney)
+    const due = paid === null ? priceDue(row, policy, record) : null
+    const owed = due && { ...due, amount: due.amount - (voucher?.covered_amount ?? 0) }
+    const refunds_now = guestCancellationRefunds(record.starts_at, record.advance_notice_minutes, policy, now)
     const deposit = presentDeposit(deposits!.results[0], locale)
     // A deposit the guest's cancellation keeps (#2179): what they paid online.
     const prepayment = policy.payment?.prepayment ?? null
@@ -118,7 +130,7 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       guests: `${record.party_size}${record.party_size_is_minimum ? '+' : ''}`,
       status: record.status,
       can_retry_cancellation: Boolean(refunds!.results.length),
-      refund_on_cancel: paid !== null && paid.amount > 0 && guestCancellationRefunds(record.starts_at, record.advance_notice_minutes, policy, now),
+      refund_on_cancel: paid !== null && paid.amount > 0 && refunds_now,
       deposit_kept: paid !== null && paid.amount > 0 && prepayment?.refundable === false,
       advance_notice_minutes: record.advance_notice_minutes,
       locale,
@@ -130,10 +142,11 @@ export async function prepareGuestBookingReceipt(tenant: BatchQuery, requestId: 
       location_slug: displayedLocation?.slug ?? null,
       location_address: place ? formatPostalAddress(place.address) || place.public_area?.label || null : null,
       location_maps_url: place ? calculateMapUrl({ title: place.title, address: place.address, latitude: place.latitude, longitude: place.longitude, maps_url: place.maps_url }) : null,
-      // Nothing was collected online: what the business is owed.
-      price_due: paid === null ? priceDue(row, policy, record) : null,
+      // What no card payment or gift voucher has paid: what the business is owed.
+      price_due: owed && owed.amount > 0 ? owed : null,
       policy_summary: formatBookingPolicySummary(policy, locale, product.kind),
       paid,
+      voucher: voucher && { ...voucher, returns_on_cancel: refunds_now },
       /** Where the refundable deposit stands, in the guest's words; the business's own notes on it stay out. */
       deposit: guestDepositLines(deposit, product.kind, minor => paymentMoney(minor, deposit!.currency, locale), locale),
       image_url: picture?.imageUrl ?? null,

@@ -27,6 +27,13 @@ export type BrowserPageview = {
   pageviewReady: Promise<boolean>
 }
 
+/** The page's address without its fragment, which carries a credential on gift voucher, order and booking links. */
+function pageLocation(page: BrowserPageview): string {
+  const location = new URL(page.fullPath, window.location.origin)
+  location.hash = ''
+  return location.href
+}
+
 /** The network protocol shared by document visits and Nuxt navigation. */
 export function browserPageviewTransport(report: (error: unknown) => false) {
   const send = async (payload: Record<string, unknown>) => {
@@ -49,7 +56,7 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
       if (!zaraz?.track) throw new Error('Zaraz is unavailable for the recorded pageview')
       const params: Record<string, unknown> = {
         event_id: page.eventId,
-        page_location: new URL(page.fullPath, window.location.origin).href,
+        page_location: pageLocation(page),
         engagement_time_msec: Math.max(1, Date.now() - page.enteredAt),
       }
       if (page.referrer) params.page_referrer = page.referrer
@@ -90,7 +97,7 @@ export function browserPageviewTransport(report: (error: unknown) => false) {
     if (page.ga4Dispatched) {
       void window.zaraz?.track?.('user_engagement', {
         engagement_time_msec: Math.max(1, elapsedMs),
-        page_location: new URL(page.fullPath, window.location.origin).href,
+        page_location: pageLocation(page),
       })
     }
     const payload = { event_id: page.eventId, event_type: 'duration', page_path: page.path, duration_seconds: durationSeconds }

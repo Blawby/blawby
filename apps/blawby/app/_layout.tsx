@@ -63,7 +63,7 @@ function NativeStack({ signedIn, dark, sessionId, userId }: { signedIn: boolean;
     previousLanguages.current = languages
     if (sessionId) void readWorkspaces()
   }, [languages, sessionId])
-  const documents = useMemo(() => createDocuments(() => api, () => reportExpoError), [scope, sessionId, userId, languages])
+  const documents = useMemo(() => createDocuments(() => api, () => (error, context, diagnostic) => reportExpoError(error, context, undefined, diagnostic)), [scope, sessionId, userId, languages])
   // The connection ends with the session, and behind the update screen, which takes this stack away.
   useEffect(() => signedIn ? () => { void platform.ended(buildLoginUrl()) } : undefined, [signedIn])
   // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.

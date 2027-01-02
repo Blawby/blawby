@@ -3,6 +3,7 @@ import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
 import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, prepareTodayWork, TASK_GLYPHS, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer, type TaskKind, type TaskListQuery } from '~/server/domain/tasks'
 import type { DashboardOrganizationRow, MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { isLegalPractice } from '~/utils/site-routing'
 import { tasksAgendaScreen, workspaceAgendaTarget, type TaskAgendaControls } from '~/server/utils/agenda-layout'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
@@ -185,7 +186,7 @@ function taskControls(slug: string, vertical: string | null, locale: string, lis
   const offerings = VERTICAL_PRODUCT_KINDS[normalizeVertical(vertical) as OrganizationVertical]
   const hasStays = offerings.includes('stay')
   const hasBookings = offerings.some(kind => kind !== 'dish' && kind !== 'item')
-  const hasOrders = offerings.includes('dish') || offerings.includes('item')
+  const hasOrders = offerings.includes('dish') || (offerings.includes('item') && !isLegalPractice(vertical))
   const hasRepairFilter = offerings.some(kind => kind === 'stay' || kind === 'experience' || kind === 'dish' || kind === 'table')
   const kinds = [
     { value: 'all', label: 'all', members: [], available: true },

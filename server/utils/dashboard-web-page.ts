@@ -14,7 +14,7 @@ import { personalWorkspace } from '~/server/utils/workspace-description'
 
 /** Scripts for the two shared layouts, the active Expo route and the document screens (scripts/build-expo-web.mjs). */
 interface ExpoWebPage { html: string; fonts: string; font_preloads: string[]; layouts: string[]; routes: Record<string, string[]>; screens: Record<string, string[]> }
-let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string; agendaFonts: string }> | undefined
+let page: Promise<ExpoWebPage & { bootstrap: string[]; entry: string; beforeEntry: string; fromEntry: string }> | undefined
 export const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
   // The export's HTML lists the bootstrap scripts in execution order.
@@ -27,9 +27,7 @@ export const readPage = () => page ??= useStorage('assets:expo-web').getItem<Exp
   if (at < 0 || value.html.lastIndexOf(tag) !== at) throw new Error('Cannot locate the deferred Expo entry tag')
   const beforeEntry = value.html.slice(0, at)
   const fromEntry = value.html.slice(at + tag.length)
-  // Today stays readable during a slow font request and keeps the initial font metrics throughout its handoff.
-  const agendaFonts = value.fonts.replaceAll('font-display:swap', 'font-display:optional')
-  return { ...value, bootstrap, entry, beforeEntry, fromEntry, agendaFonts }
+  return { ...value, bootstrap, entry, beforeEntry, fromEntry }
 })
 
 /** Blawby's own pictures a layout shows, in its order: the art of a job's row, the mark on a guest's. */
@@ -118,7 +116,7 @@ export async function renderDashboardPage(event: HTTPEvent, url: URL, locale: st
     // The page's CSS holds each mode's colours, the shell's arrangement for the width and the fonts. The body has no margin from the start, as React
     // Native Web's reset leaves it once the scripts run, so nothing moves then. Text is drawn with grayscale smoothing, as on every other Blawby page.
     inkStyle,
-    `<style>body{margin:0;font-family:${dashboardFontFamily};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}button,input,textarea,select,option{font-family:inherit}${dashboardWidthCss}${dashboardNavCss}${level?.screen === 'today' ? expo.agendaFonts : expo.fonts}</style>`,
+    `<style>body{margin:0;font-family:${dashboardFontFamily};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}button,input,textarea,select,option{font-family:inherit}${dashboardWidthCss}${dashboardNavCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
   ].join('')
   // Expo's web runtime recognizes chunks registered by script tags. On All Homes, register the

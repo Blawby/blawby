@@ -16,7 +16,7 @@
     <StayGuestFields :controller="controller" class="mb-4" />
     <UAlert v-if="bookingError" role="alert" class="mb-4" color="error" variant="soft" :description="bookingError" />
     <p v-if="needsApproval" class="mb-4 text-sm text-muted">{{ t('stay.pay_after_approval') }}</p>
-    <BookingContactForm v-model="contactForm" :questions="formQuestions.questions.value" :answer-errors="formQuestions.answerErrors.value" :questions-notice="formQuestions.notice.value" :default-country="defaultPhoneCountry" :loading="submitting || quotePending" :show-terms="needsApproval" :submit-text="needsApproval ? t('stay.request_to_book') : t('payment.continue_to_pay')" @submit="submitBooking" />
+    <BookingContactForm v-model="contactForm" :questions="formQuestions.questions.value" :answer-errors="formQuestions.answerErrors.value" :questions-notice="formQuestions.notice.value" :default-country="defaultPhoneCountry" :loading="submitting || quotePending" :voucher="voucherPurchase" :show-terms="needsApproval" :submit-text="needsApproval ? t('stay.request_to_book') : t('payment.continue_to_pay')" @submit="submitBooking" />
   </div>
 </template>
 
@@ -29,7 +29,7 @@ import StayRateChoice from '~/components/booking/StayRateChoice.vue'
 import type { StayBookingController } from '~/composables/useStayBooking'
 
 const props = defineProps<{ controller: StayBookingController }>()
-const { submittedRequest, needsApproval, contactForm, formQuestions, defaultPhoneCountry, rangeLabel, quote, quotePending, guestsLabel, depositAmount, bookingError, submitting, submitBooking, money, nightsLabel } = props.controller
+const { voucherPurchase, submittedRequest, needsApproval, contactForm, formQuestions, defaultPhoneCountry, rangeLabel, quote, quotePending, guestsLabel, depositAmount, bookingError, submitting, submitBooking, money, nightsLabel } = props.controller
 const { t } = useI18n()
 const platformOrigin = useRuntimeConfig().public.platformDomain
 const activityUrl = computed(() => submittedRequest.value ? new URL(submittedRequest.value.activity_path, platformOrigin).href : undefined)

@@ -18,6 +18,7 @@ interface Order extends OrderFulfillment {
   shipping_rate_name: string | null; shipping_amount: number; currency: string; subtotal_amount: number; ship_by: string | null
   carrier: string | null; tracking_number: string | null; tracking_url: string | null
   payment: { id: string; captured_amount: number; refunded_amount: number; receipt_url: string | null } | null
+  gift_voucher: { paid: number; refunded: number } | null
   lines: Array<{ id: string; title: string; variant_title: string | null; quantity: number; unit_amount: number; made_to_order_quantity: number }>
 }
 interface Capabilities { can_fulfill_order: boolean; can_mark_order_ready: boolean; can_read_payment: boolean }
@@ -44,7 +45,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     const started = fulfilled.current
     const { host, L } = currentRead.current
     try {
-      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ org, conversation_id: data.conversation_id })}`)
+      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ org, conversation_id: data.conversation_id, include_email_delivery: '1' })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
       if (fulfilled.current !== started) return
       if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error('Invalid order response')
@@ -60,7 +61,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
   if (!order) return failure ?? (error ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginHorizontal: 16 }}>{error}</Text> : null)
   const text = { color: ink.text } as const
   const money = (amount: number) => formatMinorAmount(amount, order.currency as Parameters<typeof formatMinorAmount>[1])
-  const total = order.payment?.captured_amount || order.subtotal_amount + order.shipping_amount
+  const total = !order.gift_voucher && order.payment?.captured_amount || order.subtotal_amount + order.shipping_amount
   const day = (date: string) => formatCalendarDate(date, data.locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const pickup = pickupOrderStatus(order)
   const status = order.status === 'cancelled' ? [L('shop.order_cancelled'), order.payment?.refunded_amount ? L('cms.refunded_value_1', { value_1: money(order.payment.refunded_amount) }) : null].filter(Boolean).join(' · ')
@@ -98,9 +99,10 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
         <Text style={{ ...text, flex: 1 }}>{line.title}{line.variant_title ? ` · ${line.variant_title}` : ''} × {line.quantity}{line.made_to_order_quantity ? ` · ${L('cms.value_1_made_to_order', { value_1: line.made_to_order_quantity })}` : ''}</Text>
         <Text style={text}>{money(line.unit_amount * line.quantity)}</Text></View>)}
       {order.delivery_method === 'shipping' ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.secondary }}>{L('cms.shipping_value_1', { value_1: order.shipping_rate_name ?? '' })}</Text><Text style={{ color: ink.secondary }}>{money(order.shipping_amount)}</Text></View> : null}
+      {order.gift_voucher ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ color: ink.secondary }}>{L(order.gift_voucher.refunded ? 'gift_vouchers.returned' : 'gift_vouchers.paid_by_voucher')}</Text><Text style={{ color: ink.secondary }}>{money(order.gift_voucher.refunded || order.gift_voucher.paid)}</Text></View> : null}
       {order.payment?.refunded_amount ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '500' }}>{L('cms.refunded')}</Text><Text style={{ ...text, fontWeight: '500' }}>{`−${money(order.payment.refunded_amount)}`}</Text></View> : null}
       {address ? <Text style={text}><Text style={{ fontWeight: '500' }}>{L('cms.ship_to')}</Text>{`\n${address}`}</Text>
-        : <Text style={text}><Text style={{ fontWeight: '500' }}>{L('cms.pickup_at')}</Text>{` ${order.location_title}`}{order.location_address ? <Text style={{ color: ink.secondary }}>{`\n${order.location_address}`}</Text> : null}</Text>}
+        : order.delivery_method === 'pickup' ? <Text style={text}><Text style={{ fontWeight: '500' }}>{L('cms.pickup_at')}</Text>{` ${order.location_title}`}{order.location_address ? <Text style={{ color: ink.secondary }}>{`\n${order.location_address}`}</Text> : null}</Text> : null}
       {order.fulfilled_at && order.delivery_method === 'shipping' ? <Text style={{ color: ink.secondary }}>{order.carrier}{order.tracking_number ? <>{' · '}{order.tracking_url ? link(order.tracking_number, order.tracking_url, 'external') : order.tracking_number}</> : null}</Text>
         : (capabilities?.can_fulfill_order || canMarkReady) && !order.fulfilled_at ? <View style={{ gap: 8 }}>
           {order.delivery_method === 'shipping' ? <>{input(carrier, setCarrier, L('cms.carrier'))}{input(tracking, setTracking, L('cms.tracking_number'))}{input(trackingUrl, setTrackingUrl, L('cms.tracking_link_optional'))}</> : null}

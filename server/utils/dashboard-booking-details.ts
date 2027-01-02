@@ -23,9 +23,10 @@ import { PAYER_EMAIL_SQL, PAYER_IMAGE_SQL, PAYER_NAME_SQL, paymentReceiptsFromRo
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
 import { canRetryGuestVisitRefund, guestCancellationRefunds } from '~/server/domain/payments/visit-refund'
 import { historicalNoShowAtSql } from '~/server/utils/review-requests'
-import { paymentStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
+import { purchaseStateLabel, type PaymentDisplay, type PaymentRefundDisplay } from '~/shared/payment-display'
 import { sessionBalance, stayMoneyColumns } from '~/server/domain/unpaid'
-import type { OrderFulfillment } from '~/shared/goods'
+import { orderVoucherSql } from '~/server/domain/gift-vouchers'
+import type { OrderFulfillment, OrderVoucher } from '~/shared/goods'
 
 export type DashboardBookingType = 'booking'
 /** What the record screen can show: a visit, or a payment whose visit is gone. */
@@ -47,6 +48,7 @@ interface BookingRow {
   owner: 'app' | 'channel'
   channel: StayChannel
   offline_payments_json: string | null
+  voucher_money_json: string | null
   online_payments_json: string | null
   installments_json: string | null
   assigned_member_id: string | null
@@ -170,7 +172,7 @@ export interface DashboardBookingDetails {
   /** The membership (Stripe subscription) a purchase paid; absent on every other record. */
   membership_id?: string
   /** The order's fulfilment facts, when this purchase paid for an order. */
-  order?: OrderFulfillment
+  order?: OrderFulfillment & { gift_voucher: OrderVoucher | null }
   /** When staff recorded the guest did not come. */
   /** Where the visit's review invitation stands, for the team; null before one is sent. */
   review_invitation: { state: 'sent' | 'submitted' | 'revoked' | 'expired'; at: string } | null
@@ -422,7 +424,7 @@ async function composeBookingDetails(
   agreementFacts?: Awaited<ReturnType<typeof executeBatch>>,
 ): Promise<DashboardBookingDetails> {
   const { location_latitude: latitude, location_longitude: longitude, location_maps_url, location_address, location_title,
-    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, ...booking } = row
+    policy_json: _policy, answers_json, cancellation_used_at: _cancellation, private_notes, host_json, total_minor: totalMinor, total_currency: _currency, free_of_charge: freeOfCharge, owner: _owner, channel: _channel, offline_payments_json: _offline, online_payments_json: _online, installments_json: _installments, voucher_money_json: _voucherMoney, ...booking } = row
   const address = parsePostalAddress(location_address)
   const pinFailure = coordinatesFailure({ latitude, longitude })
   if (pinFailure) throw new HTTPError({ statusCode: 500, message: pinFailure.error, data: { code: 'INVALID_STORED_LOCATION', field: pinFailure.field } })
@@ -632,7 +634,7 @@ type PurchaseRow = {
   organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null; timezone: string;
   buyer_email: string | null; buyer_image: string | null; location_slug: string | null; location_title: string | null;
   conversation_id: string | null; subject_type: string; subject_id: string | null; order_status: string | null;
-  delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null
+  delivery_method: OrderFulfillment['delivery_method'] | null; ready_at: string | null; fulfilled_at: string | null; order_voucher: string | null
 }
 
 export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope, paymentId: string) {
@@ -642,7 +644,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
   // Only a purchase held by this buyer or explicitly scoped merchant can supply media and receipts.
   const selected: BatchQuery = { query: `
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,
-           o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at,
+           o.status AS order_status, o.delivery_method, o.ready_at, o.fulfilled_at, ${orderVoucherSql('o')} AS order_voucher,
            CASE WHEN p.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
            ${PAYER_NAME_SQL} AS buyer_name, ${PAYER_EMAIL_SQL} AS buyer_email,
            ${PAYER_IMAGE_SQL} AS buyer_image, l.slug AS location_slug, l.title AS location_title, c.id AS conversation_id,
@@ -676,6 +678,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
       const resourceImageUrl = payment.location_id
         ? ownerPicturesFromRows(payment.organization_id, 'business_location', [payment.location_id], media!.results, false).get(payment.location_id)?.imageUrl
         : null
+      const voucher = payment.order_voucher === null ? null : JSON.parse(payment.order_voucher) as OrderVoucher
       if (!snapshot || typeof snapshot !== 'object' || !('title' in snapshot) || typeof snapshot.title !== 'string' || !snapshot.title.trim()) throw new Error('Purchase has no immutable title')
       return {
         assigned_member_id: null, assigned_member_name: null, host: null,
@@ -711,7 +714,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
         starts_at: null,
         ends_at: null,
         timezone: payment.timezone,
-        status: paymentStateLabel(receipt.payment),
+        status: purchaseStateLabel(receipt.payment, voucher),
         complete: true,
         notes: null,
         product_id: null,
@@ -731,7 +734,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
         balance: null,
         review_invitation: null,
         contact_phone: payment.contact_phone,
-        ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at } } : {}),
+        ...(payment.order_status && payment.delivery_method ? { order: { status: payment.order_status, delivery_method: payment.delivery_method, ready_at: payment.ready_at, fulfilled_at: payment.fulfilled_at, gift_voucher: voucher } } : {}),
         ...(payment.subject_type === 'membership' && payment.subject_id ? { membership_id: payment.subject_id } : {}),
       }
     },

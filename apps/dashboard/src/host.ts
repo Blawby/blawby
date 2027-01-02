@@ -5,7 +5,7 @@ import type { CatalogItinerary, CatalogRow, CatalogScreenDocument, PhotoUploadLi
 import type { dashboardAppWords } from '../../../shared/dashboard-app-words'
 import { ACCOUNT_CONVERSATION_LEVEL_ID, CONVERSATION_LEVEL_ID, resolveDashboardLevels, type DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import type { ExpoErrorReport } from '../../../shared/error-telemetry'
+import type { ExpoErrorDiagnostic, ExpoErrorReport } from '../../../shared/error-telemetry'
 import { responseRefusal } from './catalog/ink'
 
 export { isUnreachable, message, readRefused, Said } from './catalog/ink'
@@ -66,7 +66,7 @@ export interface DeviceSnapshot {
 export type RefreshReason = 'document' | 'message' | { home: string }
 
 export interface DashboardHost {
-  reportError(error: unknown, context: ExpoErrorReport['context']): Promise<void>
+  reportError(error: unknown, context: ExpoErrorReport['context'], diagnostic?: ExpoErrorDiagnostic): Promise<void>
   organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string

@@ -20,10 +20,13 @@ export const INVENTORY_POLICIES = ['deny', 'continue'] as const
 export type InventoryPolicy = typeof INVENTORY_POLICIES[number]
 /** A variant's goods columns, in storage order (server/types/products.ts ProductVariantGoods). */
 export const PRODUCT_VARIANT_GOODS_FIELDS = ['option_values', 'media_asset_id', 'weight_grams', 'length_mm', 'width_mm', 'height_mm', 'hs_code', 'country_of_origin', 'inventory_tracked', 'inventory_policy'] as const
-export const DELIVERY_METHODS = ['shipping', 'pickup'] as const
+export const DELIVERY_METHODS = ['shipping', 'pickup', 'email'] as const
 export type DeliveryMethod = typeof DELIVERY_METHODS[number]
 export const ORDER_STATUSES = ['pending', 'paid', 'released', 'cancelled'] as const
 export type OrderStatus = typeof ORDER_STATUSES[number]
+
+/** What a gift voucher paid toward an order, the tax in that, and what it got back. */
+export interface OrderVoucher { paid: number; refunded: number; tax: number }
 
 export interface OrderFulfillment {
   delivery_method: DeliveryMethod

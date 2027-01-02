@@ -50,6 +50,8 @@ export interface BookingConfirmation {
   locationSlug?: string | null
   /** The booking's online payments; null when nothing was paid online. */
   paid?: GuestBookingReceipt['paid']
+  /** What a gift voucher paid of it; null when none did. */
+  voucher?: GuestBookingReceipt['voucher']
   /** What a priced booking that collected nothing online still owes the business. */
   priceDue?: GuestBookingReceipt['price_due']
   /** Where the booking's refundable deposit stands, and how to pay it until some is received; null when none is asked for. */
@@ -125,6 +127,7 @@ export async function loadBookingConfirmation(
     || (booking.manage_url !== null && (typeof booking.manage_url !== 'string' || !URL.canParse(booking.manage_url)))
     || (booking.advance_notice_minutes !== null && !Number.isInteger(booking.advance_notice_minutes)) || typeof booking.can_retry_cancellation !== 'boolean'
     || (booking.paid !== null && (![booking.paid?.amount, booking.paid?.captured_amount, booking.paid?.refunded_amount, booking.paid?.refunding_amount].every(Number.isInteger) || typeof booking.paid?.currency !== 'string'))
+    || (booking.voucher !== null && (![booking.voucher?.amount, booking.voucher?.returned_amount].every(Number.isInteger) || typeof booking.voucher?.currency !== 'string'))
     || (booking.price_due !== null && (!Number.isInteger(booking.price_due?.amount) || typeof booking.price_due?.currency !== 'string' || typeof booking.price_due?.per_guest !== 'boolean'))
     || (booking.location_address !== null && typeof booking.location_address !== 'string')
     || (booking.location_maps_url !== null && typeof booking.location_maps_url !== 'string')
@@ -145,6 +148,7 @@ export async function loadBookingConfirmation(
     locationName: booking.location_name,
     locationSlug: booking.location_slug,
     paid: booking.paid,
+    voucher: booking.voucher,
     priceDue: booking.price_due,
     deposit: booking.deposit,
     imageUrl: typeof booking.image_url === 'string' ? booking.image_url : null,

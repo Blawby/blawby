@@ -159,7 +159,7 @@ const verticalDefaultFeatures: Record<OrganizationVertical, readonly ProductFeat
 export const VERTICAL_PRODUCT_KINDS: Record<OrganizationVertical, readonly ProductKind[]> = {
   restaurant: ['dish', 'table', 'experience', 'item'],
   experience: ['experience', 'item'],
-  service: ['service'],
+  service: ['service', 'item'],
   lodging: ['stay', 'experience', 'item'],
   agency: [],
 }

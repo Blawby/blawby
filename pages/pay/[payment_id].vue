@@ -53,6 +53,7 @@
           <!-- An order names itself and where it goes, as Shopify's review step does. -->
           <div v-if="handoff.order" class="border-t border-default pt-5 text-sm" data-payment-order>
             <h3 class="font-semibold text-highlighted">{{ t('order.number', { number: handoff.order.number }) }}</h3>
+            <p v-if="handoff.order.delivery_method === 'email'" class="mt-1 text-muted">{{ t('gift_vouchers.email_delivery') }}</p>
             <p v-if="shipTo" class="mt-1 whitespace-pre-line text-default"><span class="text-muted">{{ t('order.ship_to') }}</span>{{ '\n' }}{{ shipTo }}</p>
           </div>
           <div v-if="handoff.stay" class="flex items-start justify-between gap-4 border-t border-default pt-5" data-payment-stay>
@@ -73,7 +74,7 @@
               <p class="mt-1 text-sm text-default">{{ appointment?.date }}</p>
               <p class="whitespace-pre-line text-sm text-default">{{ appointment?.time }}</p>
             </div>
-            <UButton v-if="offeringPath" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
+            <UButton v-if="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="leave" />
           </div>
           <div v-if="guests" class="flex items-start justify-between gap-4 border-t border-default pt-5">
             <div>
@@ -81,7 +82,7 @@
               <p class="mt-1 text-sm text-default">{{ guests }}</p>
             </div>
             <UButton v-if="offeringPath && handoff.stay && !handoff.approved_stay_path && handoff.state === 'open' && !paid && !outcome" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="changeStay('guests')" />
-            <UButton v-else-if="offeringPath && !handoff.stay" :to="offeringPath" color="neutral" variant="soft" size="sm" :label="t('payment.change')" />
+            <UButton v-else-if="offeringPath && !handoff.stay" color="neutral" variant="soft" size="sm" :label="t('payment.change')" :loading="working" :disabled="working || completing" @click="leave" />
           </div>
 
           <div class="border-t border-default pt-5 space-y-2">
@@ -91,9 +92,14 @@
                 <dt class="text-default">{{ line.label }}</dt>
                 <dd class="tabular-nums text-default">{{ line.amount }}</dd>
               </div>
-              <div v-if="review && review.tax > 0" class="flex justify-between gap-4" data-payment-tax>
+              <p v-if="handoff.voucher_unavailable" role="status" class="text-default">{{ t('gift_vouchers.pay_by_card') }}</p>
+              <div v-if="handoff.voucher_amount" class="flex justify-between gap-4">
+                <dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt>
+                <dd class="tabular-nums">{{ money(-handoff.voucher_amount) }}</dd>
+              </div>
+              <div v-if="handoff.tax || review?.tax" class="flex justify-between gap-4" data-payment-tax>
                 <dt class="text-default">{{ t('payment.tax') }}</dt>
-                <dd class="tabular-nums text-default">{{ paymentMoney(review.tax, review.currency, locale) }}</dd>
+                <dd class="tabular-nums text-default">{{ money(handoff.tax || review!.tax) }}</dd>
               </div>
               <div v-if="review && review.surcharge > 0" class="flex justify-between gap-4" data-payment-surcharge>
                 <dt class="text-default">{{ t('payment.surcharge') }}</dt>
@@ -108,7 +114,7 @@
               {{ paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }}
             </span>
           </div>
-          <p v-if="review && review.tax_included > 0" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: paymentMoney(review.tax_included, review.currency, locale) }) }}</p>
+          <p v-if="review?.tax_included || handoff.tax_included" class="text-xs text-muted" data-payment-tax-included>{{ t('payment.tax_included', { amount: money(review?.tax_included || handoff.tax_included) }) }}</p>
           <!-- A deposit toward the price (#2179): the rest is paid to the business at the start. -->
           <dl v-if="handoff.deposit && handoff.deposit.balance_minor > 0" class="border-t border-default pt-5 space-y-2 text-sm" data-payment-deposit>
             <div class="flex justify-between gap-4"><dt class="text-default">{{ t('payment.balance_at_start') }}</dt><dd class="tabular-nums text-default">{{ money(handoff.deposit.balance_minor) }}</dd></div>
@@ -133,9 +139,15 @@
           <p class="text-sm text-muted">{{ t('cms.payments_powered_by_stripe') }}</p>
           <!-- No frame around Stripe's form: its fields are the only boxes, as on Airbnb's page. -->
           <section class="space-y-4">
-            <h2 class="text-lg font-semibold text-highlighted">{{ t('payment.pay_with') }}</h2>
+            <h2 class="text-lg font-semibold text-highlighted">{{ t(step === 'address' ? 'payment.billing_address' : 'payment.pay_with') }}</h2>
+            <p v-if="step === 'address'" class="text-sm text-muted">{{ t('payment.tax_from_address') }}</p>
+            <p v-else-if="notice" role="status" class="text-sm text-highlighted" data-payment-notice>{{ notice }}</p>
+            <div v-if="step !== 'address' && handoff.voucher_amount" class="flex items-center justify-between gap-4" data-payment-voucher>
+              <p class="text-sm font-medium text-highlighted">{{ t('gift_vouchers.singular') }} · {{ money(handoff.voucher_amount) }}</p>
+              <UButton v-if="handoff.collects_address" color="neutral" variant="soft" size="sm" :label="t('payment.change_address')" :disabled="working || completing" @click="changeAddress" />
+            </div>
             <!-- Stripe's form stays mounted; a method that carries a surcharge is shown read-only until the buyer pays or changes it. -->
-            <div v-show="!review" ref="mount" class="min-h-40" />
+            <div v-show="!review && step !== 'covered'" ref="mount" class="min-h-40" />
             <div v-if="review" class="flex items-center justify-between gap-4">
               <div class="space-y-1" data-payment-method>
                 <p class="font-medium text-sm text-highlighted">{{ methodLabel }}</p>
@@ -149,11 +161,11 @@
           <UButton
             size="xl"
             block
-            :label="handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency, locale) }) : t('payment.confirm')"
+            :label="step === 'address' ? t('payment.continue') : step === 'covered' ? t('payment.confirm') : handoff.stay ? t('payment.pay_to_reserve', { amount: paymentMoney(review ? review.total : handoff.subtotal, handoff.currency, locale) }) : review ? t('payment.pay', { amount: paymentMoney(review.total, review.currency, locale) }) : t('payment.confirm')"
             :loading="working || completing"
-            :disabled="!review && !ready"
+            :disabled="!review && !ready && step !== 'covered'"
             class="font-semibold py-3.5 text-base"
-            @click="review ? pay() : confirmAndPay()"
+            @click="step === 'address' ? calculateTax() : step === 'covered' || review ? pay() : confirmAndPay()"
           />
         </div>
       </div>
@@ -165,7 +177,7 @@
 <script setup lang="ts">
 import { cartLinesSchema, shippingAddressLines } from '~/shared/goods'
 import { useMounted } from '@vueuse/core'
-import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
+import type { Stripe, StripeAddressElement, StripeAddressElementChangeEvent, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
 import { stripeClient } from '~/utils/stripe-client'
 import { stripeCheckoutLinks } from '~/composables/usePayPagePreload'
 import { hasSiteProductPage, presentationForProduct } from '~/utils/product-presentation'
@@ -181,7 +193,7 @@ import { readGuestTimezone, usePaidBookingReceipt } from '~/composables/useBooki
 import { guestAccountUrl } from '~/shared/guest-account'
 import DepositTerms from '~/components/booking/DepositTerms.vue'
 import CheckoutState from '~/components/booking/CheckoutState.vue'
-import type { paymentHandoff, reviewPayment, confirmPayment, PaymentReturn } from '~/server/domain/payments/intent'
+import type { paymentHandoff, reviewPayment, confirmPayment, calculateVoucherPayment, PaymentReturn } from '~/server/domain/payments/intent'
 
 definePageMeta({ layout: 'standalone', public_site_chrome: false })
 useResponseHeader('cache-control').value = 'private, no-store'
@@ -214,7 +226,7 @@ if (import.meta.client && claim.value && !returned && organization?.payments) vo
 type Handoff = Awaited<ReturnType<typeof paymentHandoff>>
 type Review = Awaited<ReturnType<typeof reviewPayment>>
 type Confirmation = Awaited<ReturnType<typeof confirmPayment>>
-const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && Number.isSafeInteger(value.subtotal) && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && typeof value.payment_method_configuration === 'string' && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
+const isHandoff = (value: unknown): value is Handoff => isRecord(value) && value.payment_id === paymentId && typeof value.title === 'string' && [value.subtotal, value.tax, value.tax_included, value.voucher_amount].every(Number.isSafeInteger) && typeof value.address_required === 'boolean' && typeof value.currency === 'string' && typeof value.stripe_account_id === 'string' && typeof value.publishable_key === 'string' && typeof value.payment_method_configuration === 'string' && ['open', 'paid', 'failed', 'expired', 'processing', 'verifying', 'taken'].includes(String(value.state))
   && (value.billing_details === null || (isRecord(value.billing_details) && typeof value.billing_details.name === 'string' && typeof value.billing_details.email === 'string' && (value.billing_details.phone === undefined || typeof value.billing_details.phone === 'string')))
 const isReview = (value: unknown): value is Review => isRecord(value) && typeof value.payment_method_id === 'string' && [value.subtotal, value.tax, value.tax_included, value.surcharge].every(Number.isSafeInteger) && value.total === (value.subtotal as number) + (value.tax as number) + (value.surcharge as number) && isRecord(value.method)
 const isConfirmation = (value: unknown): value is Confirmation => isRecord(value) && typeof value.status === 'string' && typeof value.requires_action === 'boolean' && typeof value.taken === 'boolean'
@@ -281,11 +293,18 @@ const confirmedVerificationUrl = ref<string | null>(null)
 const verificationUrl = computed(() => checkoutState.value === 'expired' || checkoutState.value === 'taken'
   ? null : confirmedVerificationUrl.value ?? handoff.value?.bank_verification_url ?? null)
 let stripe: Stripe | null = null
-let mounting = false
+// The step whose form Stripe is showing, or is being asked to show.
+let mountedStep: 'address' | 'method' | null = null
 // Raised when the buyer tries again after Stripe's form failed to load.
 const mountAttempt = ref(0)
 let elements: StripeElements | null = null
-let paymentElement: StripePaymentElement | null = null
+let form: StripePaymentElement | StripeAddressElement | null = null
+
+/** A voucher that can pay tax asks for the billing address first; what it covers whole needs no method. */
+const editingAddress = ref(false)
+const address = ref<StripeAddressElementChangeEvent['value'] | null>(null)
+const notice = ref('')
+const step = computed(() => handoff.value?.address_required || editingAddress.value ? 'address' : handoff.value?.subtotal === 0 ? 'covered' : 'method')
 
 const cardBrands: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover', jcb: 'JCB', unionpay: 'UnionPay', diners: 'Diners' }
 const methodLabel = computed(() => {
@@ -374,7 +393,7 @@ const priceLines = computed(() => {
     ...(value.order.delivery_method === 'pickup' ? [{ label: [value.order.pickup_location_title ? t('shop.pickup_free', { place: value.order.pickup_location_title }) : t('shop.pickup'), value.order.pickup_location_address].filter(Boolean).join(' · '), amount: t('shop.free') }] : []),
   ]
   // A deposit is paid toward the whole price, which is what the line shows.
-  const price = value.deposit?.total_minor ?? value.subtotal
+  const price = value.deposit?.total_minor ?? value.subtotal + value.voucher_amount - value.tax
   if (value.quantity === 1) return [{ label: value.title, amount: money(price) }]
   return [{ label: t('payment.unit_line', { price: money(value.unit_amount), count: guests.value || value.quantity }), amount: money(price) }]
 })
@@ -391,16 +410,31 @@ watch(handoff, (value) => {
   if (!returned && value && !import.meta.server && (value.state === 'paid' || value.state === 'processing')) void complete()
 }, { immediate: true })
 
-// Stripe's Payment Element on the business's own account, in deferred mode: the
+// Stripe's Address Element, when a voucher can pay tax, and then its Payment Element, both on the business's own account. The latter is in deferred mode: the
 // method is created first so the server can price it before anything is confirmed.
 // It mounts once both the open handoff and its container exist: the container
 // renders only after the load status settles, which is after the data arrives.
-watch([handoff, mount, mountAttempt], async ([value, container]) => {
-  if (!value || value.state !== 'open' || !container || mounting || import.meta.server) return
-  mounting = true
+watch([handoff, mount, step, mountAttempt], async ([value, container, current]) => {
+  if (!value || value.state !== 'open' || !container || mountedStep === current || import.meta.server) return
+  form?.destroy()
+  form = null
+  ready.value = false
+  mountedStep = current === 'covered' ? null : current
+  if (current === 'covered') return
   try {
     stripe = await stripeClient(value)
     if (!stripe) throw new Error('Stripe could not be loaded')
+    if (mountedStep !== current) return
+    if (current === 'address') {
+      elements = stripe.elements({ appearance: { theme: document.documentElement.classList.contains('dark') ? 'night' : 'stripe' } })
+      const name = address.value?.name ?? value.billing_details?.name
+      const addressElement = elements.create('address', { mode: 'billing', ...(name || address.value ? { defaultValues: { name, ...(address.value ? { address: address.value.address } : {}) } } : {}) })
+      form = addressElement
+      addressElement.on('ready', () => { ready.value = true })
+      addressElement.on('loaderror', ({ error: cause }) => formFailed(cause))
+      addressElement.mount(container)
+      return
+    }
     elements = stripe.elements({
       mode: 'payment', amount: value.subtotal, currency: value.currency.toLowerCase(),
       // The configuration and future use the PaymentIntent was opened with, so Stripe offers the methods it accepts.
@@ -415,10 +449,11 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
         rules: { '.AccordionItem': { border: 'none', boxShadow: 'none', paddingLeft: '0px', paddingRight: '0px', backgroundColor: 'transparent' } },
       },
     })
-    paymentElement = elements.create('payment', {
+    const paymentElement = elements.create('payment', {
       layout: { type: 'accordion', defaultCollapsed: false, radios: 'always', spacedAccordionItems: false },
-      ...(value.billing_details ? { defaultValues: { billingDetails: value.billing_details } } : {}),
+      ...(value.billing_details || address.value ? { defaultValues: { billingDetails: { ...value.billing_details, ...(address.value ? { address: address.value.address } : {}) } } } : {}),
     })
+    form = paymentElement
     paymentElement.on('ready', () => { ready.value = true })
     paymentElement.on('loaderror', ({ error: cause }) => formFailed(cause))
     paymentElement.on('change', () => { if (review.value) review.value = null })
@@ -432,9 +467,40 @@ watch([handoff, mount, mountAttempt], async ([value, container]) => {
 function formFailed(cause: unknown) {
   stripe = null
   elements = null
-  mounting = false
+  mountedStep = null
   ready.value = false
   actionError.value = getErrorMessage(cause, t('checkout_state.load_failed'))
+}
+
+/** Stripe Tax says what tax the address carries; what the voucher pays and what is left for a card come back with the payment. */
+async function calculateTax() {
+  const addressElement = elements?.getElement('address')
+  if (working.value || !addressElement) return
+  working.value = true
+  actionError.value = ''
+  notice.value = ''
+  try {
+    // An incomplete address shows Stripe's own message beside the field.
+    const { complete, value } = await addressElement.getValue()
+    if (!complete) return
+    address.value = value
+    await publicApiMutation<Awaited<ReturnType<typeof calculateVoucherPayment>>>(`/api/public/payments/${encodeURIComponent(paymentId)}/address`, {
+      method: 'POST', body: { claim: claim.value, address: value.address },
+      validate: (result): result is Awaited<ReturnType<typeof calculateVoucherPayment>> => isRecord(result) && [result.tax, result.voucher_amount, result.subtotal].every(Number.isSafeInteger),
+    })
+    await loadHandoff()
+    editingAddress.value = false
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
+  } finally {
+    working.value = false
+  }
+}
+
+function changeAddress() {
+  review.value = null
+  notice.value = ''
+  editingAddress.value = true
 }
 
 /**
@@ -481,18 +547,21 @@ function changeMethod() {
 }
 
 async function pay() {
-  if (working.value || !stripe || !review.value) return
+  const shown = handoff.value
+  const method = review.value
+  if (working.value || !shown || (shown.subtotal > 0 && (!stripe || !method))) return
   working.value = true
   actionError.value = ''
+  notice.value = ''
   try {
-    const confirmed = await publicApiMutation<Confirmation>(`/api/public/payments/${encodeURIComponent(paymentId)}/confirm`, { method: 'POST', body: { claim: claim.value, payment_method_id: review.value.payment_method_id, total: review.value.total }, validate: isConfirmation })
+    const confirmed = await publicApiMutation<Confirmation>(`/api/public/payments/${encodeURIComponent(paymentId)}/confirm`, { method: 'POST', body: { claim: claim.value, payment_method_id: method?.payment_method_id ?? null, total: method?.total ?? 0, voucher_amount: shown.voucher_amount }, validate: isConfirmation })
     if (confirmed.bank_verification_url) {
       confirmedVerificationUrl.value = confirmed.bank_verification_url
       return
     }
     if (confirmed.requires_action) {
       if (!confirmed.client_secret) throw new Error(t('payment.unavailable'))
-      const next = await stripe.handleNextAction({ clientSecret: confirmed.client_secret })
+      const next = await stripe!.handleNextAction({ clientSecret: confirmed.client_secret })
       if (next.error) throw new Error(next.error.message ?? t('payment.declined'))
       if (next.paymentIntent?.status !== 'succeeded' && next.paymentIntent?.status !== 'processing' && next.paymentIntent?.status !== 'requires_capture') throw new Error(t('payment.declined'))
     } else if (confirmed.status === 'canceled') {
@@ -504,8 +573,17 @@ async function pay() {
     }
     paid.value = true
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, t('payment.declined'))
     const code = normalizeApiError(cause).code
+    // Another address was given since this total was shown: the voucher stays, and the new breakdown is read before anything is confirmed.
+    if (code === 'review_required') {
+      await loadHandoff()
+      if (handoff.value && (handoff.value.tax !== shown.tax || handoff.value.voucher_amount !== shown.voucher_amount)) {
+        review.value = null
+        notice.value = t('payment.tax_changed')
+        return
+      }
+    }
+    actionError.value = getErrorMessage(cause, t('payment.declined'))
     orderChanged.value = code === 'ORDER_QUOTE_CHANGED' || code === 'PICKUP_UNAVAILABLE' || code === 'ITEM_UNAVAILABLE' || code === 'ITEM_UNPRICED' || code === 'OUT_OF_STOCK'
     // A decline leaves the intent waiting for another method; the review it was for is over.
     review.value = null
@@ -566,13 +644,38 @@ async function complete(): Promise<true | undefined> {
   if (stale) return complete()
 }
 
+/** Lets go of what an unpaid checkout holds, its gift voucher included, before the buyer picks again. */
+async function releaseCheckout() {
+  if (checkoutState.value !== 'open' || handoff.value?.approved_stay_path) return
+  try {
+    await publicApiMutation<{ status: 'canceled' }>(`/api/public/payments/${encodeURIComponent(paymentId)}/cancel`, {
+      method: 'POST', body: { claim: claim.value },
+      validate: (result): result is { status: 'canceled' } => isRecord(result) && result.status === 'canceled',
+    })
+  } catch (cause) {
+    // It ran out while the page was open: nothing is held.
+    if (normalizeApiError(cause).code !== 'payment_expired') throw cause
+  }
+}
+
+async function leaveFor(go: () => unknown) {
+  if (working.value || completing.value) return
+  working.value = true
+  actionError.value = ''
+  try {
+    await releaseCheckout()
+    await go()
+  } catch (cause) {
+    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
+  } finally {
+    working.value = false
+  }
+}
+
 async function leave() {
   const path = handoff.value?.approved_stay_path
-  if (path) {
-    await navigateTo(new URL(path, useRuntimeConfig().public.platformDomain).href, { external: true })
-  } else {
-    await navigateTo(offeringPath.value || localePath('/'))
-  }
+  if (path) await navigateTo(new URL(path, useRuntimeConfig().public.platformDomain).href, { external: true })
+  else await leaveFor(() => navigateTo(offeringPath.value || localePath(handoff.value?.order ? '/cart' : '/')))
 }
 
 function chooseAgain() {
@@ -580,26 +683,12 @@ function chooseAgain() {
 }
 
 async function changeStay(edit: 'dates' | 'guests') {
-  const value = handoff.value
-  if (working.value || completing.value || !value?.stay || !offeringPath.value) return
-  working.value = true
-  actionError.value = ''
-  try {
-    if (value.state === 'open' && outcome.value !== 'taken') {
-      await publicApiMutation<{ status: 'canceled' }>(`/api/public/payments/${encodeURIComponent(paymentId)}/cancel`, {
-        method: 'POST', body: { claim: claim.value },
-        validate: (result): result is { status: 'canceled' } => isRecord(result) && result.status === 'canceled',
-      })
-    }
-    await navigateTo({ path: offeringPath.value, query: {
-      check_in_date: value.stay.check_in_date, check_out_date: value.stay.check_out_date,
-      adults: String(value.stay.adults), children: String(value.stay.children), infants: String(value.stay.infants), stay_edit: edit,
-      ...(value.stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
-    } })
-  } catch (cause) {
-    actionError.value = getErrorMessage(cause, t('payment.unavailable'))
-  } finally {
-    working.value = false
-  }
+  const stay = handoff.value?.stay
+  if (!stay || !offeringPath.value) return
+  await leaveFor(() => navigateTo({ path: offeringPath.value, query: {
+    check_in_date: stay.check_in_date, check_out_date: stay.check_out_date,
+    adults: String(stay.adults), children: String(stay.children), infants: String(stay.infants), stay_edit: edit,
+    ...(stay.cancellation_policy === 'non_refundable' ? { rate: 'non_refundable' } : {}),
+  } }))
 }
 </script>

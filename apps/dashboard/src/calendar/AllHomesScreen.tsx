@@ -124,6 +124,7 @@ function nightStyles(cellWidth: number, rowHeight: number, colors: Colors) {
 
 type RowProps = {
   row: CalendarRow; to?: string; columns: Column[]; stays: StayParts; bars?: HomeStays
+  reportError: DashboardHost['reportError']
   left: number; homeWidth: number; bodyWidth: number; scale: number; cellWidth: number; rowHeight: number; trackWidth: number
   today: string; compact: boolean; dayLabel: (date: string) => string; offset: Animated.Value; pinnedTransform: { transform: { translateX: Animated.Value }[] }; colors: Colors; nightsStyle: ReturnType<typeof nightStyles>; labels: Document['labels']; selected: Pick<Selected, 'start' | 'end' | 'ranges'> | null
   /** The first selected night across the grid, if a selection is active. */
@@ -216,8 +217,10 @@ function Crowd({ crowd, testID, label, open, colors }: {
   </>
 }
 
-const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selectionStart, press, drag, keyDown, blurStay }: RowProps) {
+const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, reportError, left, homeWidth, bodyWidth, scale, cellWidth, rowHeight, trackWidth, today, compact, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, selectionStart, press, drag, keyDown, blurStay }: RowProps) {
   const { home } = row
+  const [failedPhoto, setFailedPhoto] = useState<string>()
+  const photo = home.photos[0]?.url
   const picked = selected !== null
   const link = useLink()
   // A home's name adds it to the selected nights or opens its settings; where the viewer can do neither it is only its name.
@@ -256,7 +259,13 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, left, hom
       <Name testID={`calendar-home-${home.product_id}`} style={[styles.home, compact && styles.compactHome]} accessibilityLabel={home.internal_name} {...named}
         {...minimumId ? { 'aria-describedby': minimumId } : { accessibilityHint: homeMinimum }}>
         <View style={[styles.cover, compact && styles.compactCover, { backgroundColor: colors.border }]}>
-          {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
+          {photo && failedPhoto !== photo ? <Image source={{ uri: photo }} resizeMethod="resize" accessible={false} style={styles.coverImage}
+            onError={({ nativeEvent }) => {
+              setFailedPhoto(photo)
+              if (Platform.OS !== 'web') void reportError(new Error('Native image failed to load'), 'Dashboard screen', {
+                kind: 'image_load_failure', surface: 'calendar', resource_type: 'listing', resource_id: home.product_id, reason: nativeEvent.error,
+              })
+            }} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
@@ -833,11 +842,11 @@ const Calendar = memo(function Calendar({ host, document, scope, documentPath, f
   }, [resizeRows, focusCell])
   const dayLabel = useCallback((date: string) => format.bookingDay.format(Date.parse(date)), [format])
   const renderRow = useCallback<ListRenderItem<CalendarRow>>(({ item }) => (
-    <HomeRow row={item} to={selected?.start ? undefined : homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} left={left}
+    <HomeRow row={item} to={selected?.start ? undefined : homeTo(item)} columns={columns} stays={stays} bars={bars.get(item.home.product_id)} reportError={host.reportError} left={left}
       homeWidth={homeWidth} bodyWidth={bodyWidth} scale={Math.max(1, fontScale)} cellWidth={cellWidth} rowHeight={rowHeight} trackWidth={width}
       today={homeCalendarToday(document.today_by_timezone, item.home.timezone)} compact={!wide} dayLabel={dayLabel} offset={offset} pinnedTransform={pinnedTransform} colors={colors} nightsStyle={nightsStyle} labels={labels} selected={selected?.ids.includes(item.home.product_id) ? selected : null} selectionStart={selected?.start}
       press={press} drag={drag} keyDown={keyDown} blurStay={blurStay} />
-  ), [homeTo, columns, stays, bars, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
+  ), [homeTo, columns, stays, bars, host.reportError, left, homeWidth, bodyWidth, fontScale, cellWidth, rowHeight, width, wide, dayLabel, offset, pinnedTransform, colors, nightsStyle, labels, selected, press, drag, keyDown, blurStay, document.today_by_timezone])
   const monthDate = new Date(firstDay + 'T00:00:00Z')
   const controlSize = p.filter_control_height
   const addStay = document.add_stay_to

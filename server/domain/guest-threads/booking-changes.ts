@@ -1,3 +1,4 @@
+import { voucherFundedSql } from '~/server/domain/gift-vouchers'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
 import { bookingReviewDueAt } from '~/server/utils/review-requests'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
@@ -197,7 +198,7 @@ async function validateDestination(db: DbClient, env: CloudflareEnv, thread: Gue
   if (!booking) throw new HTTPError({ statusCode: 409, message: 'The original booking is missing' })
   // A booking paid by a deposit (#2179) records its whole price; any other paid booking keeps its party.
   const money = await readStayMoney(db, thread.organization_id, before.recordId)
-  const paid = await queryFirst(db, "SELECT id FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount LIMIT 1", [thread.organization_id, before.recordId])
+  const paid = await queryFirst(db, `SELECT id FROM payments WHERE organization_id=? AND subject_type='booking' AND subject_id=? AND captured_amount>refunded_amount UNION ALL SELECT 'voucher' WHERE ${voucherFundedSql('?', '?')} LIMIT 1`, [thread.organization_id, before.recordId, thread.organization_id, before.recordId])
   if (paid && ((!money && after.party_size !== before.partySize) || target.location_id !== before.locationId)) throw new HTTPError({ statusCode: 409, message: 'Refund the paid booking before changing its quantity or location' })
   // Its price for the new party under the terms it froze. What was paid stays paid: the rest is its balance,
   // and a party that shrank below what was paid owes nothing more (a refund is the host's to give).

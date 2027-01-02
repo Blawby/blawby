@@ -111,11 +111,11 @@ test('a service, its default variant, its page and their binding commit together
     }), { statusCode: 400, message: 'slug must contain at least one letter or digit' })
     assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)
 
-    // A law firm offers practice areas and consultations only: a kind outside its vertical is refused and nothing is saved.
+    // A law firm offers legal consultations and vouchers. A kind outside those offerings is refused.
     await assert.rejects(updateProduct(db, { organizationId: ORG, productId: created.id, actor: ACTOR, env,
       patch: { name: 'Family Law Workshop', kind: 'experience' } }), (error: { statusCode?: number; data?: { code?: string; field?: string; kinds?: string[] } }) => {
       assert.equal(error.statusCode, 400)
-      assert.deepEqual([error.data?.code, error.data?.field, error.data?.kinds], ['PRODUCT_KIND_OUTSIDE_VERTICAL', 'kind', ['service']])
+      assert.deepEqual([error.data?.code, error.data?.field, error.data?.kinds], ['PRODUCT_KIND_OUTSIDE_VERTICAL', 'kind', ['service', 'item']])
       return true
     })
     assert.deepEqual(await db.prepare('SELECT * FROM products WHERE id = ?').bind(created.id).first(), productBefore)

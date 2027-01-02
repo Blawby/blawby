@@ -1,3 +1,4 @@
+import { voucherBookingMoneySql, type VoucherBookingMoney } from '~/server/domain/gift-vouchers'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { AIRBNB_SUPPORT_CONVERSATION_SQL, conversationMemberSql } from '~/server/domain/conversations'
@@ -27,16 +28,20 @@ import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '~/utils
 */
 
 /** What a stay's money is read from, as `stayMoneyColumns` selects it. */
-export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null }
+export interface StayMoneyRow { offline_payments_json: string; online_payments_json: string; installments_json: string | null; rent_due_day?: number | null; rent_schedule_json?: string | null; voucher_money_json?: string | null }
 
 /** Money requested of the guest rather than one month's rent: its invoice names no month. */
 const MONEY_REQUEST_SQL = "json_extract(price_snapshot_json, '$.rent_link') = 1 AND json_extract(price_snapshot_json, '$.installment.period_start') IS NULL"
 /** An open rent or request invoice is not a payment until something is captured on it. */
 const COUNTED_PAYMENT_SQL = "(captured_amount > 0 OR json_extract(price_snapshot_json, '$.rent_link') IS NOT 1)"
+/** What a payment took on top of the price: the tax added to it, less what a voucher paid of that, and the card surcharge. */
+export const ADDED_MONEY_SQL = `CASE WHEN captured_amount > 0 THEN COALESCE(json_extract(review_json, '$.tax'), 0) + surcharge_amount
+  + COALESCE(json_extract(price_snapshot_json, '$.voucher_tax.tax') - json_extract(price_snapshot_json, '$.voucher.tax_amount'), 0) ELSE 0 END`
 const onlinePaymentsSql = `json_group_array(json_object('payment_id', id, 'period_start', json_extract(price_snapshot_json, '$.installment.period_start'), 'currency', currency, 'amount_minor', amount, 'captured_minor', captured_amount,
       'requested', json(CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END),
-      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at))`
-export const onlineLedgerPaymentsSql = `json_group_array(json_object('period_start', period_start, 'requested', json(requested), 'captured_minor', captured_amount, 'refunded_minor', refunded_amount))`
+      'refunded_minor', refunded_amount, 'receipt_url', receipt_url, 'created_at', created_at,
+      'added_minor', ${ADDED_MONEY_SQL}))`
+export const onlineLedgerPaymentsSql = `json_group_array(json_object('period_start', period_start, 'requested', json(requested), 'captured_minor', captured_amount, 'refunded_minor', refunded_amount, 'added_minor', added_amount))`
 const offlineLedgerFieldsSql = "'period_start', period_start, 'amount_minor', amount_minor"
 
 const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) => `
@@ -53,6 +58,7 @@ const offlineMoneyColumns = (alias: string, when: string, ledgerOnly = false) =>
  * where `when` (SQL) does not hold.
  */
 export const stayMoneyColumns = (alias: string, when = '1') => `${offlineMoneyColumns(alias, when)},
+    CASE WHEN ${when} THEN ${voucherBookingMoneySql(`${alias}.organization_id`, `${alias}.id`)} END AS voucher_money_json,
     CASE WHEN ${when} THEN (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id LIMIT 1) END AS installments_json,
     CASE WHEN ${when} THEN (SELECT ${onlinePaymentsSql}
       FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id
@@ -66,6 +72,7 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start, amount_minor < 0)),
   'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
   'installments_json', json(${online}.installments_json),
+  'voucher_money_json', json(${voucherBookingMoneySql(`${booking}.organization_id`, `${booking}.id`)}),
   'rent_due_day', ${booking}.rent_due_day,
   'rent_schedule_json', json(${booking}.rent_schedule_json),
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
@@ -75,6 +82,8 @@ export const stayCalendarMoneySql = (booking: string, online: string, when: stri
 export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
 
 export interface StayMoney {
+  /** What a gift voucher pays, less what cancelling returned, and the tax in that. */
+  gift_voucher: { amount_minor: number; tax_minor: number } | null
   payments: StayPayment[]
   online_payments: StayOnlinePayment[]
   installments: StayLedgerPeriod[] | null
@@ -92,10 +101,16 @@ export interface StayMoney {
 
 export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date()): StayMoney {
   const payments = JSON.parse(row.offline_payments_json) as StayPayment[]
-  const online = JSON.parse(row.online_payments_json) as StayOnlinePayment[]
+  let added = 0
+  const online = (JSON.parse(row.online_payments_json) as Array<StayOnlinePayment & { added_minor?: number }>).map(({ added_minor = 0, ...payment }) => {
+    added += added_minor
+    return payment
+  })
   const schedule = row.rent_schedule_json && !row.installments_json ? rentScheduleSchema.parse(JSON.parse(row.rent_schedule_json)) : null
   const today = localDateAt(now, stay.timezone)
-  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today)
+  const voucher = row.voucher_money_json ? JSON.parse(row.voucher_money_json) as VoucherBookingMoney : null
+  const fundedAtCheckout = paidAtCheckout(online) || (voucher !== null && voucher.paid > 0 && voucher.paid >= stay.total_minor)
+  const ledger = stayLedger(stay, row.installments_json, online, payments, row.rent_due_day, schedule, today, fundedAtCheckout, voucher)
   const installments = ledger?.periods ?? null
   const ongoing_rent = schedule?.last_due_on === null
   // Receipts for earlier contractual periods remain in the history, outside the new schedule's totals.
@@ -104,18 +119,22 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
   // A refund first returns what was paid above what was due; only the rest is the host giving money back, and that never
   // reopens what was paid. A stay paid past its total (shortened, not yet refunded) is overpaid.
   const received = payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0)
-    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0)
+    + online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.captured_minor, 0) + (voucher?.paid ?? 0)
   const refunded = online.filter(countsTowardRent).reduce((sum, payment) => sum + payment.refunded_minor, 0)
-    - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0)
+    - payments.filter(countsTowardRent).reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0) + (voucher?.refunded ?? 0)
   const paid = received - refunded
-  const returnedExcess = ledger ? ledger.returned_excess_minor : Math.min(refunded, Math.max(0, received - stay.total_minor))
+  // Tax and a surcharge come on top of the price, so they pay none of it.
+  const toward = received - added
+  const returnedExcess = ledger ? ledger.returned_excess_minor : Math.min(refunded, Math.max(0, toward - stay.total_minor))
   const balance_minor = schedule && installments
     ? installments.filter(period => !ongoing_rent || period.due_on <= today).reduce((sum, period) => sum + Math.max(period.amount_minor - period.paid_minor, 0), 0)
-    : Math.max(stay.total_minor - received + returnedExcess, 0)
+    : Math.max(stay.total_minor - toward + returnedExcess, 0)
   const status = isChannelManagedStay(stay) ? null
     : balance_minor > 0 ? received === 0 ? 'unpaid' : 'partial'
-      : !ongoing_rent && paid > stay.total_minor ? 'overpaid' : 'paid'
-  return { payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
+      : !ongoing_rent && paid - added > stay.total_minor ? 'overpaid' : 'paid'
+  const covered = voucher ? voucher.paid - voucher.refunded : 0
+  const gift_voucher = covered > 0 ? { amount_minor: covered + voucher!.tax, tax_minor: voucher!.tax + voucher!.tax_included } : null
+  return { gift_voucher, payments, online_payments: online, installments, paid_minor: paid, refunded_minor: refunded, ongoing_rent, balance_minor, payment_status: status,
     billed_nights: schedule && installments?.length && refunded <= returnedExcess ? { from: installments[0]!.period_start, to: installments.at(-1)!.period_end } : null }
 }
 
@@ -125,7 +144,7 @@ export function stayMoney(stay: LedgerStay, row: StayMoneyRow, now = new Date())
  * recorded outside Stripe the month it names. A month is overdue once its
  * first day has passed in the home's clock without being paid.
  */
-function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
+function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePayment[], offline: StayPayment[], dueDay: number | null | undefined, schedule: RentSchedule | null, today: string, fundedAtCheckout: boolean, voucher: VoucherBookingMoney | null): { periods: StayLedgerPeriod[]; returned_excess_minor: number } | null {
   const projection = schedule?.stopped_on ?? today
   const scheduled = schedule && stay.monthly_rate_minor && dueDay
     ? contractualRentPeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor }, dueDay, { ...schedule, stopped_on: undefined },
@@ -138,7 +157,7 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
       return prepaid > 0 ? [{ ...period, amount_minor: Math.min(prepaid, period.amount_minor) }] : []
     }) : null
   if (schedule && !scheduled) throw new Error('The signed rent schedule does not match its reservation')
-  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, paidAtCheckout(online)))
+  const periods = scheduled ?? (plan ? JSON.parse(plan) as StayInstallment[] : enteredStayInstallments(stay, fundedAtCheckout))
   if (!periods) return null
   // A payment naming no month is the checkout's, which paid the first. A month is paid by what the guest paid toward it:
   // a refund first returns what it was paid above its rent, and the rest the host gives back never makes it owed again.
@@ -156,9 +175,9 @@ function stayLedger(stay: LedgerStay, plan: string | null, online: StayOnlinePay
   const loose = offline.filter(payment => payment.period_start === null || (!schedule && !starts.has(payment.period_start)))
   // Money requested for no one month is received as such a receipt is: the oldest unpaid month first, then the next.
   const requested = online.filter(payment => payment.requested)
-  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0)
+  const carried = loose.reduce((sum, payment) => sum + Math.max(payment.amount_minor, 0), 0) + requested.reduce((sum, payment) => sum + payment.captured_minor, 0) + (voucher?.paid ?? 0)
     + (plan || schedule ? 0 : named.reduce((sum, paid, index) => sum + Math.max(0, paid - periods[index]!.amount_minor - returned[index]!), 0))
-  const returnedLoose = Math.min(carried, -loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
+  const returnedLoose = Math.min(carried, (voucher?.refunded ?? 0) - loose.reduce((sum, payment) => sum + Math.min(payment.amount_minor, 0), 0))
   let unassigned = carried - returnedLoose
   const ledger = periods.map((period, index) => {
     const assigned = plan ? named[index]! : Math.min(named[index]!, period.amount_minor)
@@ -349,7 +368,7 @@ export async function readStayMoney(db: DbClient, organizationId: string, bookin
 export function sessionBalance(booking: LedgerStay & StayMoneyRow & { currency: string }) {
   const money = stayMoney(booking, booking)
   return {
-    total_minor: booking.total_minor, currency: booking.currency, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
+    total_minor: booking.total_minor, currency: booking.currency, gift_voucher: money.gift_voucher, paid_minor: money.paid_minor, refunded_minor: money.refunded_minor, owed_minor: money.balance_minor, payment_status: money.payment_status,
     payments: money.payments.map(({ id, amount_minor, method, paid_on, reference }) => ({ id, amount_minor, method, paid_on, reference })),
   }
 }
@@ -409,7 +428,7 @@ export const MONEY_REQUEST_MESSAGE = 'money-request:'
 const bookingPaymentsSql = (organization: string, bookings: string | undefined, ledgerOnly: boolean) => `(SELECT subject_id, MAX(installments_json) AS installments_json, ${ledgerOnly ? onlineLedgerPaymentsSql : onlinePaymentsSql} FILTER (WHERE ${COUNTED_PAYMENT_SQL}) AS online_payments_json,
         MAX(CASE WHEN request_open THEN amount END) AS money_request_open_minor, MAX(CASE WHEN request_open THEN json_extract(price_snapshot_json, '$.request.key') END) AS money_request_key
       FROM (SELECT *, captured_amount = 0 AND ${MONEY_REQUEST_SQL} AS request_open,
-          ${ledgerOnly ? `json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END AS requested,` : ''}
+          ${ledgerOnly ? `json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, CASE WHEN ${MONEY_REQUEST_SQL} THEN 'true' ELSE 'false' END AS requested, ${ADDED_MONEY_SQL} AS added_amount,` : ''}
           CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1 THEN json_extract(price_snapshot_json, '$.installments') END AS installments_json
         FROM payments WHERE organization_id = ${organization} AND subject_type = 'booking' ${bookings ? `AND subject_id IN (${bookings})` : ''} ORDER BY subject_id, created_at, id)
       GROUP BY subject_id)`
@@ -446,7 +465,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
         ${today ? `${conversationMemberSql('r', JOINED_VIEWER.user, 'booking')} AS viewer_seated,` : ''}
         NULLIF(TRIM(json_extract(r.payload_json, '$.guest.email')), '') AS guest_email, (SELECT ${GUEST_ACCOUNT_READABLE_SQL} FROM user WHERE id = r.user_id) AS guest_account_readable,
         m.created_at AS money_request_sent_at, json_extract(m.payload_json, '$.request_note') AS money_request_note, pay.money_request_open_minor,
-        pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
+        ${voucherBookingMoneySql('b.organization_id','b.id')} AS voucher_money_json, pay.installments_json, COALESCE(pay.online_payments_json, '[]') AS online_payments_json, ${offlineMoneyColumns('b', '1', today)}
       FROM ${today ? JOINED_VIEWER.join : ''}bookings b
       JOIN organization org ON org.id = b.organization_id
       JOIN products p ON p.organization_id = b.organization_id AND p.id = b.product_id

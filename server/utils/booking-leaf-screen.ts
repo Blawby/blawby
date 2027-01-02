@@ -617,9 +617,14 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     if (!access.manage) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_add_stays') })
     const places = new Map((rows.at(-1)!.results as Array<{ id: string; country: string }>).map(place => [place.id, place.country]))
-    return stayNewDocument(locale, t, slug, query, plan.read(rows.slice(0, -1)), !access.operationalOnly, places)
+    return stayNewDocument(locale, t, slug, query, plan.read(rows.slice(0, -1)), !access.operationalOnly, places, await voucherField(locale, organization))
   } }
 }
+
+/** The gift voucher a guest pays with, for a member who may take payment. */
+const voucherField = async (locale: string, organization: { id: string; role: string }): Promise<CatalogField[]> =>
+  await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['refund'] } })
+    ? [{ key: 'voucher_code', label: platformText(locale, 'gift_vouchers.code'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 40, hint: platformText(locale, 'cms.optional') }] : []
 
 /** A stay refused on held nights names the stays holding them; an owner or admin may save it overbooked. */
 const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts', item_name: 'name', item_dates: ['check_in_date', 'check_out_date'] as [string, string],
@@ -642,7 +647,7 @@ function stayPrice(t: Text, currency: CurrencyCode, total: number, rate: number 
     { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: rate === null ? '' : minorAmountToMajor(rate, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [{ field: 'pricing', values: ['monthly'] }] }]
 }
 
-function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean, countries: ReadonlyMap<string, string>): CatalogScreenDocument {
+function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean, countries: ReadonlyMap<string, string>, voucher: CatalogField[]): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
   // A stay added from the Calendar opens under it once saved; its Back follows its route, to the Calendar or to Today.
   const root = query.from === 'calendar' ? `/dashboard/${encodeURIComponent(slug)}/calendar/reservation` : `/dashboard/${encodeURIComponent(slug)}/bookings`
@@ -691,6 +696,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
+      ...voucher,
       { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
     ],
     // A home the link supplied is shown, not edited, so the write carries it.
@@ -740,8 +746,9 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
       ORDER BY p.name, p.id`, params: [] },
     { query: `SELECT l.id, l.title, l.address ->> '$.regionCode' AS country FROM product_locations pl JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
       WHERE pl.organization_id = ${BATCH_VIEWER.organization} AND pl.product_id = ? AND pl.active = 1`, params: [productId] },
+    { query: `SELECT id, name FROM product_variants WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ? AND active = 1 ORDER BY sort_order, id`, params: [productId] },
     ...slots,
-  ], read: async ({ organization, rows: [offerings, places, ...slotRows] }) => {
+  ], read: async ({ organization, rows: [offerings, places, options, ...slotRows] }) => {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const list = offerings!.results as Array<{ id: string; name: string; kind: ProductKind }>
@@ -757,6 +764,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
   const offering = list.find(entry => entry.id === productId)
   if (!offering) throw notFound(t('that_offering_cannot_take_bookings_here'))
   const words = resolveBookingPresentation(offering.kind, organization.vertical, locale)
+  const variants = options!.results as Array<{ id: string; name: string }>
   const titles = new Map((places!.results as Array<{ id: string; title: string }>).map(place => [place.id, place.title]))
   // The guest's phone opens on the country code of where the offering takes place, when its places share one country.
   const placeCountries = new Set((places!.results as Array<{ country: string | null }>).map(place => place.country))
@@ -774,15 +782,16 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
     back_to: here, intro: { title: t('offering'), rows: [{ id: 'offering', label: offering.name }] },
     fields: [
       { key: 'product_session_id', label: t('time'), kind: 'radio', value: '', choices, empty_label: t('no_open_times_on_this_day') },
+      ...(variants.length > 1 ? [{ key: 'product_variant_id', label: t('option'), kind: 'select' as const, value: variants[0]!.id, choices: variants.map(variant => ({ value: variant.id, label: variant.name })) }] : []),
       { key: 'party_size', label: words.partyLabel, kind: 'number', value: '1', min: 1, max: 99 },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 100 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, max_length: 254 },
       { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale, country), value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
+      ...await voucherField(locale, organization),
       { key: 'notes', label: t('note'), kind: 'textarea', value: '', trim: true, max_length: 1000, optional: true, omit_empty: true },
       { key: 'guest_acknowledgement', label: t('send_the_value_1_a_confirmation_email', { value_1: words.counterpartyNoun }), kind: 'toggle', value: 'true' },
     ],
-    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${org}`, method: 'POST', base: { product_id: productId }, idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
-      return_to: `/dashboard/${org}/bookings/{id}` },
+    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${org}`, method: 'POST', base: { product_id: productId }, idempotency_key: 'idempotency_key', return_key: 'return_to' },
   }
   } }
 }

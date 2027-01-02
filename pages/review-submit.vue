@@ -296,7 +296,6 @@ async function postReviewMedia(requestId: string, form: FormData, kind: 'image' 
     } catch (error) {
       throw normalizeApiError({
         statusCode: 502,
-        message: t('cms.api_response_contract'),
         response,
         data: {},
         cause: error,
@@ -317,7 +316,6 @@ async function postReviewMedia(requestId: string, form: FormData, kind: 'image' 
     ) {
       throw normalizeApiError({
         statusCode: 502,
-        message: t('cms.api_response_contract'),
         response,
         data: isRecord(payload) ? payload : {},
       })

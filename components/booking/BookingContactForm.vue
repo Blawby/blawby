@@ -47,10 +47,31 @@
       ></textarea>
     </div>
 
+    <div v-if="voucher" class="space-y-2">
+      <section v-if="checkout" role="status" class="space-y-2 rounded-lg border border-default p-4" data-voucher-summary>
+        <h3 class="text-sm font-semibold text-highlighted">{{ t('payment.price_details') }}</h3>
+        <dl class="space-y-2 text-sm">
+          <div class="flex justify-between gap-4"><dt>{{ voucher.title }}</dt><dd class="tabular-nums">{{ money(checkout.due_minor) }}</dd></div>
+          <div class="flex justify-between gap-4"><dt>{{ t('gift_vouchers.paid_by_voucher') }}</dt><dd class="tabular-nums">{{ money(-checkout.voucher_minor) }}</dd></div>
+          <div class="flex justify-between gap-4 border-t border-default pt-2 font-semibold"><dt>{{ t('payment.total') }} <span class="underline">{{ checkout.currency }}</span></dt><dd class="tabular-nums">{{ money(checkout.card_minor) }}</dd></div>
+        </dl>
+        <p v-if="checkout.tax_at_checkout" class="text-xs text-muted">{{ t('gift_vouchers.tax_at_checkout') }}</p>
+        <button type="button" class="py-2 text-sm underline" @click="removeVoucher">{{ t('gift_vouchers.remove') }}</button>
+      </section>
+      <template v-else>
+        <UFormField :label="t('gift_vouchers.code')" :ui="{ label: 'text-default' }">
+          <div class="flex items-center gap-2">
+            <UInput v-model="voucherDraft" autocomplete="off" maxlength="40" class="min-w-0 flex-1" />
+            <TenantButton type="button" variant="outline" :loading="checkingVoucher" :disabled="!voucherDraft.trim() || checkingVoucher" @click="applyVoucher">{{ t('gift_vouchers.apply') }}</TenantButton>
+          </div>
+        </UFormField>
+        <p v-if="voucherError" role="alert" class="text-sm text-error">{{ voucherError }}</p>
+      </template>
+    </div>
     <div class="space-y-3 pt-2">
-      <TermsNotice v-if="showTerms" />
-      <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading">
-        {{ loading ? t('site.experience_detail.processing') : submitText || t('site.experience_detail.confirm_booking') }}
+      <TermsNotice v-if="showTerms || voucherCoversCheckout" />
+      <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading || checkingVoucher">
+        {{ loading ? t('site.experience_detail.processing') : ((!voucherCoversCheckout || showTerms) && submitText) || t('site.experience_detail.confirm_booking') }}
       </TenantButton>
     </div>
   </form>
@@ -61,6 +82,9 @@ import PhoneInput from '~/components/PhoneInput.vue'
 import FormQuestionFields from '~/components/forms/FormQuestionFields.vue'
 import type { CountryCode } from '~/utils/phone'
 import type { FormQuestion } from '~/shared/form-questions'
+import type { VoucherCheckout } from '~/composables/useGiftVoucher'
+import { paymentMoney } from '~/shared/payment-display'
+import { getErrorMessage } from '~/utils/errors'
 import { unansweredRequired, type FormAnswerDraft } from '~/utils/form-answers'
 
 export interface ContactFormState {
@@ -71,6 +95,8 @@ export interface ContactFormState {
   /** The country the guest chose for the phone field; the location's is the default. */
   phoneCountry?: CountryCode
   notes: string
+  /** The gift voucher applied, with what the guest was shown it pays. */
+  voucher?: { code: string; checkout: VoucherCheckout }
   /** Answers to the offering's, location's or home's own questions, by question ID. */
   answers: FormAnswerDraft
 }
@@ -82,6 +108,8 @@ const props = withDefaults(defineProps<{
   submitText?: string
   phoneRequired?: boolean
   showTerms?: boolean
+  /** The booking a gift voucher can pay toward, as the server prices it. */
+  voucher?: { title: string; purchase: Record<string, unknown> }
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -96,7 +124,40 @@ const props = withDefaults(defineProps<{
   answerErrors: () => ({}),
   questionsNotice: '',
 })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const { code, apply } = useGiftVoucher()
+const voucherDraft = ref(form.value.voucher?.code ?? code.value)
+const voucherError = ref('')
+const checkingVoucher = ref(false)
+const checkout = computed(() => form.value.voucher?.checkout)
+const voucherCoversCheckout = computed(() => checkout.value?.card_minor === 0 && !checkout.value.tax_at_checkout)
+const voucherTerms = computed(() => props.voucher ? JSON.stringify(props.voucher.purchase) : null)
+const money = (minor: number) => paymentMoney(minor, checkout.value!.currency, locale.value)
+watch(voucherTerms, removeVoucher)
+onMounted(() => {
+  if (!form.value.voucher) return
+  removeVoucher()
+  void applyVoucher()
+})
+function removeVoucher() {
+  form.value.voucher = undefined
+  voucherError.value = ''
+}
+async function applyVoucher() {
+  const terms = voucherTerms.value
+  const requested = voucherDraft.value.trim()
+  if (!props.voucher || checkingVoucher.value || !requested) return
+  checkingVoucher.value = true
+  voucherError.value = ''
+  try {
+    const applied = await apply(requested, props.voucher.purchase)
+    if (voucherTerms.value === terms) form.value.voucher = { code: requested, checkout: applied }
+  } catch (error) {
+    voucherError.value = getErrorMessage(error, t('gift_vouchers.unavailable'))
+  } finally {
+    checkingVoucher.value = false
+  }
+}
 
 const emit = defineEmits<{
   submit: [form: ContactFormState]
@@ -106,7 +167,7 @@ const emit = defineEmits<{
 // that reaches here carries E.164 or no number.
 const localAnswerErrors = ref<Record<string, string>>({})
 function submit() {
-  if (props.loading) return
+  if (props.loading || checkingVoucher.value) return
   // The browser checks text and single choices; a required set of checkboxes is checked here.
   localAnswerErrors.value = unansweredRequired(props.questions, form.value.answers, t('forms.answer_required'))
   const first = props.questions.find(question => Object.hasOwn(localAnswerErrors.value, question.id))

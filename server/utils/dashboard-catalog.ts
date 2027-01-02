@@ -49,6 +49,7 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
+import { isLegalPractice } from '~/utils/site-routing'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import type { CatalogListEdit, CatalogRow, DeleteCatalogSection, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -360,7 +361,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const creationKinds = offered.filter(value => newKind === 'all' ? value !== 'stay' : value === newKind)
   const dishKinds = offered.filter(value => value === 'dish')
   function createOffering(sectionId?: string): CatalogRow {
-    const labels = productKindLabels(locale)
+    const labels = productKindLabels(locale, isLegalPractice(organization.vertical))
     return {
       id: 'create-offering', native: 'create-offering', label: t(sectionId ? 'create_a_dish' : 'add_offering'),
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },

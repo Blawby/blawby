@@ -30,6 +30,13 @@ const expoError = browserError.extend({
   app_version: z.string().regex(/^\d{1,5}(?:\.\d{1,5}){0,2}$/).optional(),
   page_path: z.enum(EXPO_ERROR_PATHS),
   context: z.enum(EXPO_ERROR_CONTEXTS),
+  diagnostic: z.object({
+    kind: z.literal('image_load_failure'),
+    surface: z.enum(['calendar', 'catalog']),
+    resource_type: z.enum(['listing', 'catalog_row']),
+    resource_id: z.string().min(1).max(128),
+    reason: z.string().max(300),
+  }).strict().optional(),
   error_chain: z.array(errorEntry.omit({ code: true }).extend({
     name: z.enum(EXPO_ERROR_NAMES),
     message: z.literal(''),
@@ -64,6 +71,11 @@ export default defineHandler(async (event) => {
     page_path: redactErrorText(report.page_path, BROWSER_ERROR_LIMITS.pagePath),
     ...(report.context ? { context: redactErrorText(report.context, BROWSER_ERROR_LIMITS.context) } : {}),
     ...('platform' in report ? { platform: report.platform, app_version } : {}),
+    ...('diagnostic' in report && report.diagnostic ? { diagnostic: {
+      ...report.diagnostic,
+      resource_id: redactErrorText(report.diagnostic.resource_id, 128),
+      reason: redactErrorText(report.diagnostic.reason, 300),
+    } } : {}),
   }
   // Await Nitro's canonical hook so an accepted report has reached operational logs.
   await useNitroHooks().callHook('error', errorFromTelemetry(report.error_chain), { event, tags: [native ? 'native' : 'browser', report.source] })

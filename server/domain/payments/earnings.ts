@@ -138,7 +138,7 @@ export function preparePaymentPerformance(
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount, p.created_at, p.currency,
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount - p.refunded_amount AS kept, ${PAYMENT_NET_SQL} AS net, p.tax_amount - CASE WHEN p.captured_amount > 0 THEN COALESCE(json_extract(p.price_snapshot_json, '$.voucher.tax_amount'), 0) ELSE 0 END AS tax_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id, ${BOOKED_NAME_SQL} ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
@@ -154,11 +154,16 @@ export function preparePaymentPerformance(
   {
     query: `SELECT b.id AS booking_id, b.product_id, ${BOOKED_PRODUCT_SQL}, ${BOOKED_NAME_SQL}, op.period_start, op.amount_minor AS paid ${recorded} ORDER BY op.created_at, op.amount_minor < 0, op.id`, params: recordedParams
   },
+  {
+    // The tax vouchers paid on bookings. A voucher's own sale is the gross, so this is beside the tax cards paid.
+    query: `SELECT created_at, CASE kind WHEN 'redeemed' THEN 1 ELSE -1 END * (json_extract(tax_json, '$.tax') + json_extract(tax_json, '$.tax_included')) AS tax
+      FROM gift_voucher_entries WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND tax_json IS NOT NULL AND COALESCE(booking_id, order_id) IS NOT NULL`, params: periodParams
+  },
   ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
   return { queries, read }
 
-  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
+  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, recordedResult, voucherTax, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const account = organizationResult!.results[0] as { default_currency: string; vertical: string; timezone: string; payouts_connected: number | null; payouts_account: number; previous_accounts: string | null } | undefined
     if (!account) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const previousAccounts = JSON.parse(account.previous_accounts ?? '[]') as NonNullable<EarningsPerformance['previous_accounts']>
@@ -234,7 +239,8 @@ export function preparePaymentPerformance(
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
     return { presentation: dashboardPresentation, month, booking_value_title: bookingValueTitle(account.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account.payouts_connected == null || !hasPayments(normalizeVertical(account.vertical) as OrganizationVertical, account.payouts_account === 1) ? null : account.payouts_connected === 1,
       ...(previousAccounts.length ? { previous_accounts: previousAccounts } : {}), months,
-      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0), items, channel_reservations: selected.channel_reservations,
+      tax: payments.reduce((sum, payment) => sum + payment.tax_amount, 0),
+      voucher_tax: (voucherTax!.results as Array<{ created_at: string; tax: number }>).filter(entry => bookingDay(entry.created_at, account.timezone).startsWith(month)).reduce((sum, entry) => sum + entry.tax, 0), items, channel_reservations: selected.channel_reservations,
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
@@ -404,6 +410,7 @@ export function paymentDestinationQuery(organization: string | { sql: string }, 
     owners: { placementIds: `SELECT ${productCoverPlacementIdSql('b.organization_id', 'b.product_id')} AS id`, driveFromIds: true } })
   return { query: `SELECT b.id AS booking_id, b.product_id, b.party_size + COALESCE(b.infants, 0) AS party_size, ${pictures.query} AS pictures, ${PAYMENT_GUEST_SQL('name')} AS guest_name, (SELECT u.image FROM user u WHERE u.id=b.user_id) AS guest_image_url, ${PAID_FOR_SQL}, b.channel_booking_id, json_extract(p.price_snapshot_json, '$.stay.nightly') AS nightly_json,
       (SELECT k.kind FROM products k WHERE k.organization_id = b.organization_id AND k.id = b.product_id) AS booked_kind, p.capture_balance_json, p.fee_returns_json, ${PAYMENT_NET_SQL} AS net_amount,
+      json_extract(p.price_snapshot_json, '$.order.voucher_recipient.recipient_email') AS voucher_recipient_email,
       (SELECT json_group_array(json_object('currency', currency, 'amount', amount)) FROM (SELECT c.currency, SUM(c.amount) AS amount FROM payment_cost_snapshots c WHERE c.payment_id = p.id AND c.billing_basis_json IS NOT NULL GROUP BY c.currency)) AS billed_costs_json
       FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
     params: [...pictures.params ?? [], ...(typeof organization === 'string' ? [organization] : []), paymentId] }
@@ -414,7 +421,7 @@ export function paymentDestinationFrom(row: unknown, organizationSlug: string, p
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return { to: paymentTransactionPath(organizationSlug, paymentId, (row as PaymentDestinationRow).booking_id) }
 }
-export type PaymentDestinationRow = PaidFor & { party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
+export type PaymentDestinationRow = PaidFor & { voucher_recipient_email: string | null; party_size: number | null; booking_id: string | null; product_id: string | null; pictures: string; guest_name: string | null; guest_image_url: string | null; channel_booking_id: string | null; nightly_json: string | null; booked_kind: ProductKind | null; capture_balance_json: string | null; fee_returns_json: string | null; billed_costs_json: string; net_amount: number }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */
 export async function paymentTransactions(db: DbClient, principal: FinancialPrincipal, organizationSlug: string, page: { payments: VisiblePayment[]; next_cursor: string | null }) {

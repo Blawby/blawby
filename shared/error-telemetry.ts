@@ -38,6 +38,13 @@ export const EXPO_ERROR_CONTEXTS = [
   'Dashboard write', 'Dashboard background refresh', 'Dashboard connection', 'PDF viewer', 'CSV file picker',
   'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
 ] as const
+export interface ExpoErrorDiagnostic {
+  kind: 'image_load_failure'
+  surface: 'calendar' | 'catalog'
+  resource_type: 'listing' | 'catalog_row'
+  resource_id: string
+  reason: string
+}
 export const EXPO_ERROR_NAMES = [
   'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'AsyncRequireError', 'ZodError', '$ZodError',
   'InvalidPDFException', 'PasswordException', 'UnknownErrorException', 'ResponseException', 'FormatError',
@@ -54,14 +61,16 @@ export interface ExpoErrorReport extends BrowserErrorReport {
   app_version?: string
   page_path: typeof EXPO_ERROR_PATHS[number]
   context: typeof EXPO_ERROR_CONTEXTS[number]
+  diagnostic?: ExpoErrorDiagnostic
 }
 
 /** One Expo error as the collector takes it: the screen family it happened under, the app's platform, and its redacted chain. */
-export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; path: string }): ExpoErrorReport {
+export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; path: string }, diagnostic?: ExpoErrorDiagnostic): ExpoErrorReport {
   if (at.platform !== 'web' && at.platform !== 'ios' && at.platform !== 'android') throw new Error('Expo error reporting requires the application platform')
   const root = '/' + (at.path.split('/')[1] ?? '')
   return { event_id: at.event_id, source: 'app_error', page_path: EXPO_ERROR_PATHS.find(path => path === root) ?? '/', context, platform: at.platform,
-    error_chain: errorChainForTelemetry(error, 'expo') }
+    error_chain: errorChainForTelemetry(error, 'expo'),
+    ...(diagnostic ? { diagnostic: { ...diagnostic, resource_id: redactErrorText(diagnostic.resource_id, 128), reason: redactErrorText(diagnostic.reason, 300) } } : {}) }
 }
 
 /** The collector's answer to a report: it recorded that event, or the report did not arrive. */

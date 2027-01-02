@@ -17,6 +17,7 @@ import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contr
 import { agreementLabel } from '~/shared/agreements'
 import { getVerticalCopy, normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
+import { isLegalPractice } from '~/utils/site-routing'
 import { HTTPError } from 'nitro'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -56,6 +57,12 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       JOIN business_locations bl ON bl.organization_id = l.organization_id AND bl.id = l.location_id AND bl.status = 'active'
       WHERE l.organization_id = ${organization} AND v.product_id = ? AND v.inventory_tracked = 1 AND v.active = 1`,
     params: [...params, productId],
+  }, {
+    query: `SELECT p.id AS value, p.name AS label FROM products p
+      JOIN product_booking_configs c ON c.organization_id=p.organization_id AND c.product_id=p.id
+      WHERE p.organization_id=editor_product.organization_id AND editor_product.kind='item'
+        AND p.kind IN ('experience','service','table') AND p.removed_at IS NULL
+      ORDER BY p.name,p.id`,
   }]
   return { queries, async read(rows: D1Result[], product: Product, locationId: string | null, context: Pick<ProductEditorContext, 'env' | 'organization' | 'locale'>,
     publicLinks: { publicUrl: string | null; publicUrls: Record<string, string>; listing_status: ListingStatus }) {
@@ -69,8 +76,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const missing = (message: string): never => { throw new HTTPError({ statusCode: 404, message }) }
     const { locations } = locationPlan.read(rows.slice(0, locationPlan.queries.length), context.organization.id)
     const collections = collectionPlan.read(rows.slice(locationPlan.queries.length, collectionEnd))
-    const assigned = (rows.at(-2)!.results as { name: string }[])[0]?.name ?? null
-    const stock = (rows.at(-1)!.results as { available: number; mapped: number }[])[0]
+    const assigned = (rows[collectionEnd]!.results as { name: string }[])[0]?.name ?? null
+    const stock = (rows[collectionEnd + 1]!.results as { available: number; mapped: number }[])[0]
     if (!stock || !Number.isSafeInteger(stock.available) || stock.available < 0) throw new Error('The offering stock could not be read')
     const stocked = stock.available
     const stay = product.kind === 'stay'
@@ -117,11 +124,17 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: { counted: true, ...airbnbMapped ? { counter_limit: 50 } : {} } }], airbnbMapped ? t('stay_airbnb_title_limit') : undefined),
     }
     const details = productDetailFields(product.kind, locale)
-    const definitions = details.filter(definition => definition.key !== 'pricing_note' && !isStayFocusedDetail(definition.key))
+    const legal = isLegalPractice(organization.vertical)
+    const gift = product.details.gift_voucher === true
+    const eligible = rows[collectionEnd + 2]!.results as Array<{ value: string; label: string }>
+    const amountLabel = platformText(locale, 'gift_vouchers.amount_only')
+    const definitions = details.filter(definition => definition.key !== 'pricing_note' && !isStayFocusedDetail(definition.key)
+      && (definition.key !== 'gift_voucher' || !legal)
+      && (definition.key !== 'eligible_product_id' || gift))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
     for (const definition of definitions) {
       const value = product.details[definition.key]
-      const kind = definition.key === 'featured' ? 'radio' : definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
+      const kind = definition.key === 'featured' || definition.key === 'eligible_product_id' ? 'radio' : definition.value_type === 'boolean' ? 'toggle' : definition.value_type === 'list.single_line_text' ? 'tags' :
         definition.value_type === 'multi_line_text' ? 'textarea' : 'text'
       // A list of facts says what it is for and gives examples of its values, in a law office's words on a practice area.
       const listed = kind === 'tags' ? `${definition.key}${service && ['included_items', 'what_to_bring'].includes(definition.key) ? '_service' : ''}` : null
@@ -131,9 +144,12 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
           { value: 'true', label: definition.name, description: definition.description, body: { details: { featured: true } } },
           { value: 'false', label: t('not_featured'), description: t(`not_featured_description_${product.kind}`), body: { details: { featured: false } } },
         ] } : {}),
+        ...(definition.key === 'eligible_product_id' ? {
+          choices: [{ value: '', label: amountLabel }, ...eligible], choice_layout: 'cards' as const,
+        } : {}),
         optional: true, empty_as_null: true, max_length: definition.validations.max_length,
         ...(listed ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: t('add_a_value'), hint: t(`product_detail_examples_${listed}`) } : {}),
-      }], listed ? t(`product_detail_purpose_${listed}`) : undefined, undefined, false)
+      }], listed ? t(`product_detail_purpose_${listed}`) : definition.key === 'gift_voucher' || definition.key === 'eligible_product_id' ? definition.description : undefined, undefined, false)
       if (definition.key === 'featured') field_documents[`attributes/${definition.id}`]!.commit = { kind: 'submit_request', path: endpoint, method: 'PATCH', base: { updated_at: product.updated_at, details_mode: 'merge' }, return_to: `${web}${webQuery}` }
     }
     const collectionEditor = wide || stay ? (order: D1Result): CatalogScreenDocument => {
@@ -195,6 +211,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     // Each other type says before Save what it would remove (details it has no field for), or why it cannot be chosen.
     const detailNames = new Map(productDetailFields(product.kind, locale).map(field => [field.key, field.name]))
     const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
+    const label = productKindLabels(locale, legal || gift)
+    const kindOptions = editableProductKinds(product.kind, offered)
+      .filter(value => value !== 'item' || !legal || item)
+      .map(value => ({ value, label: label[value] }))
     const kindChoice = (value: Product['kind']) => {
       const block = productKindChangeBlock(product, value)
       if (block) return { disabled: true as const, description: t(block === 'bookings' ? 'kind_unavailable_with_bookings' : 'kind_unavailable_with_goods') }
@@ -202,7 +222,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       return removed.length ? { description: t('kind_change_removes_value_1', { value_1: new Intl.ListFormat(locale, { type: 'conjunction' }).format(removed) }) } : {}
     }
     if (manages) field_documents.kind = form(t('type'), [{ key: 'kind', label: t('type'), kind: 'radio', value: product.kind,
-      choices: editableProductKinds(product.kind, offered).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value], ...kindChoice(value) })),
+      choices: kindOptions.map(option => ({ ...option, icon: PRODUCT_KIND_ICONS[option.value], ...kindChoice(option.value) })),
     }])
     const canPublish = wide && manages
     const acceptsBookings = Boolean(booking) || experience || product.kind === 'table'
@@ -297,7 +317,9 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       placeholder: !pictures.length, photos: pictures.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)), ...(service && !pictures.length ? { optional_detail: true } : {}) }
     // A detail shows its value once the business has given one; until then it waits under Add detail, so a dish is never shown a blank card for a fact it has not been given.
     const detailSummary = (definition: (typeof definitions)[number]) => definition.key === 'featured'
-      ? detail('featured') === true ? definition.description : t('not_featured') : text(detail(definition.key))
+      ? detail('featured') === true ? definition.description : t('not_featured')
+      : definition.key === 'gift_voucher' ? gift ? platformText(locale, 'gift_vouchers.email_delivery') : ''
+      : definition.key === 'eligible_product_id' ? eligible.find(entry => entry.value === detail(definition.key))?.label ?? amountLabel : text(detail(definition.key))
     const localizable = details.filter(definition => definition.localizable).map(definition => {
       const value = product.details[definition.key]
       return { key: `detail:${definition.key}`, label: definition.name, source: Array.isArray(value) ? value : typeof value === 'string' ? value : null,
@@ -323,8 +345,8 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(item ? [
         leaf('options', t('options_and_stock'), [product.options.length ? `${product.options.map(option => option.name).join(', ')} · ${t('value_1_variants', { value_1: product.variants.length })}` : null,
           product.variants.some(variant => variant.active && variant.inventory_tracked) ? t(product.variants.some(variant => variant.active && variant.inventory_tracked && variant.inventory_policy === 'continue') ? 'value_1_in_stock_then_made_to_order' : 'value_1_in_stock', { value_1: stocked }) : t('stock_not_tracked')].filter(Boolean).join(' · ')),
-        leaf('shipping', t('shipping'), [product.processing_days === null ? null : t('ships_in_value_1_days', { value_1: product.processing_days }), product.made_to_order_days === null ? null : t('made_to_order_value_1_days', { value_1: product.made_to_order_days }),
-          product.variants[0]?.weight_grams ? t('value_1_kg', { value_1: product.variants[0].weight_grams / 1000 }) : t('no_parcel_weight')].filter(Boolean).join(' · ')),
+        ...gift ? [] : [leaf('shipping', t('shipping'), [product.processing_days === null ? null : t('ships_in_value_1_days', { value_1: product.processing_days }), product.made_to_order_days === null ? null : t('made_to_order_value_1_days', { value_1: product.made_to_order_days }),
+          product.variants[0]?.weight_grams ? t('value_1_kg', { value_1: product.variants[0].weight_grams / 1000 }) : t('no_parcel_weight')].filter(Boolean).join(' · '))],
       ] : []),
       ...(!dish && !item && (!service || booking) ? [
         ...(booking ? [leaf('assignment', copy.assigneeLabel, assigned ?? t('unassigned'), { web: 'booking/assignment', readonly: !manages })] : []),
@@ -344,10 +366,10 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         optional_detail: !dish && !product.collections.length }] : []),
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? [t('online')] : [])].join(', ') || t(service ? 'no_offices_set' : 'no_locations_set'))] : []),
       { ...leaf('order-url', orderUrlLabel, product.order_url ?? undefined), ...(product.order_url ? {} : { optional_detail: true }) },
-      ...(manages ? [leaf('kind', t('type'), productKindLabels(locale)[product.kind])] : []),
+      ...(manages ? [leaf('kind', t('type'), label[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', t('team'))] : []),
     ] }
-    return { locations, collections, offering, field_documents, collectionEditor, assigned_member_name: assigned, pricing, kind_options: manages ? editableProductKinds(product.kind, offered).map(value => ({ value, label: productKindLabels(locale)[value] })) : [] }
+    return { locations, collections, offering, field_documents, collectionEditor, assigned_member_name: assigned, pricing, kind_options: manages ? kindOptions : [] }
   } }
 }

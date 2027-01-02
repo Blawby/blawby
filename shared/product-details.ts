@@ -10,7 +10,14 @@ import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, 
 export function editableProductKinds(kind: ProductKind, offered: readonly ProductKind[]) {
   return offered.filter(value => (value === 'stay') === (kind === 'stay'))
 }
-export const productKindLabels = memoize((locale: string = 'en') => ({ dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'), experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'), service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'), stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'), table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'), item: platformText(locale, 'cms_metadata.registry.physical_item_9768ab') } as const), { getKey: (locale: string = 'en') => locale })
+export const productKindLabels = memoize((locale: string = 'en', voucherItems = false) => ({
+  dish: platformText(locale, 'cms_metadata.registry.food_or_drink_2839d6'),
+  experience: platformText(locale, 'cms_metadata.registry.experience_or_class_0919ac'),
+  service: platformText(locale, 'cms_metadata.registry.practice_area_or_consultation_68658e'),
+  stay: platformText(locale, 'cms_metadata.registry.place_to_stay_3a229e'),
+  table: platformText(locale, 'cms_metadata.registry.table_reservation_bbbd79'),
+  item: platformText(locale, voucherItems ? 'gift_vouchers.singular' : 'cms_metadata.registry.physical_item_9768ab'),
+} as const), { getKey: (locale: string = 'en', voucherItems = false) => `${locale}:${voucherItems}` })
 export type ProductKind = typeof PRODUCT_KINDS[number]
 /** The recognizable kind choices used by the CMS. */
 export const PRODUCT_KIND_ICONS = {
@@ -56,6 +63,8 @@ export const stayHouseRuleToggles = memoize((locale: string = 'en') => ({
 export const STAY_QUIET_HOUR_TIMES = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`)
 
 const detailFields = memoize((locale: string = 'en') => ({
+  gift_voucher: { name: platformText(locale, 'gift_vouchers.title'), description: platformText(locale, 'gift_vouchers.product_description'), value_type: 'boolean', kinds: ['item'] },
+  eligible_product_id: { name: platformText(locale, 'gift_vouchers.eligible_offering'), description: platformText(locale, 'gift_vouchers.eligible_offering_description'), value_type: 'single_line_text', kinds: ['item'], localizable: false },
   pricing_note: { name: platformText(locale, 'cms.price_wording'), description: platformText(locale, 'cms_metadata.registry.an_explicitly_stated_price_such_as_market_price_use_only_when_no_2c94b7'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
   tagline: { name: platformText(locale, 'cms.short_introduction'), description: platformText(locale, 'cms_metadata.registry.a_short_sentence_shown_below_the_product_title_3bca29'), value_type: 'single_line_text', kinds: PRODUCT_KINDS },
   featured: { name: platformText(locale, 'site.posts.featured'), description: platformText(locale, 'cms.featured_description'), value_type: 'boolean', kinds: PRODUCT_KINDS },

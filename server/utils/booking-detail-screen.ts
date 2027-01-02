@@ -436,6 +436,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   // The money.
+  const voucherRow = (voucher: { amount_minor: number; tax_minor: number }): CatalogRow => ({ id: 'gift_voucher', group: 'payments', label: tx('gift_vouchers.paid_by_voucher'), value: money(voucher.amount_minor),
+    ...(voucher.tax_minor ? { lines: [tx('payment.tax_included', { amount: money(voucher.tax_minor) })] } : {}) })
   if (withPayments && isCurrencyCode(withPayments.currency)) {
     const labels = stayPaymentMethodLabels(locale)
     const channelManaged = isChannelManagedStay(withPayments)
@@ -455,6 +457,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
         summary: `${formatCalendarDate(payment.paid_on, locale)}${payment.reference ? ` · ${payment.reference}` : ''}`,
         action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(payment.id)}?org=${org}`, method: 'DELETE' }],
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
+      if (withPayments.gift_voucher) add(voucherRow(withPayments.gift_voucher))
       for (const online of withPayments.online_payments) {
         add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor), content_1: formatTimestamp(online.created_at, locale, withPayments.timezone, { dateStyle: 'medium' }) }), ...(online.refunded_minor > 0 ? { lines: [paymentStateLabel({ captured_amount: online.captured_minor, refunded_amount: online.refunded_minor }, locale)] } : {}), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
         if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
@@ -462,7 +465,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       }
     }
   }
-  if (timed?.payments?.length === 0) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
+  if (timed?.payments?.length === 0 && !timed.balance?.paid_minor && !timed.balance?.refunded_minor) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
   for (const entry of timed?.payments ?? []) {
     rows.push(...paymentRows(entry, locale, record.timezone, { to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment.id)}` }))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `refund-${entry.payment.id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
@@ -475,11 +478,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
       for (const row of bookingPaidRows(balance, locale)) add({ id: row.id, group: 'payments', label: row.label, value: money(row.minor) })
       add({ id: 'balance', group: 'payments', label: t('balance'), value: money(balance.owed_minor) })
     }
+    if (balance.gift_voucher) add(voucherRow(balance.gift_voucher))
     for (const receipt of balance.payments) add({ id: receipt.id, group: 'payments', label: `${money(receipt.amount_minor)} · ${labels[receipt.method as StayPaymentMethod]}`,
       summary: `${formatCalendarDate(receipt.paid_on, locale)}${receipt.reference ? ` · ${receipt.reference}` : ''}`,
       action: { kind: 'request', label: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), requests: [{ path: `${path}/payments/${encodeURIComponent(receipt.id)}?org=${org}`, method: 'DELETE' }],
         confirm: { title: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), cancel_label: t('cancel') } } })
-    if (timed.status === 'confirmed') add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
+    if (timed.status === 'confirmed' && (balance.owed_minor > 0 || !balance.gift_voucher)) add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
   }
   // Every term the booking was made under, not only its cancellation line.
   for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })

@@ -93,14 +93,19 @@ export type CheckoutAttempt = Payment & {
   surcharge_basis_points: number | null
 }
 
-function checkoutKey(organizationId: string, idempotencyKey: string): string {
+export function checkoutKey(organizationId: string, idempotencyKey: string): string {
   return `checkout:${organizationId}:${idempotencyKey.trim()}`
 }
 
-export function checkoutAttemptQuery(organization: string | BatchQuery, idempotencyKey: string): BatchQuery {
+/** The checkout under a key; with `successors`, also every checkout keyed `<key>:<id>` that replaced it, read in the same statement. */
+export function checkoutAttemptQuery(organization: string | BatchQuery, idempotencyKey: string, successors = false): BatchQuery {
   const scope = typeof organization === 'string' ? { query: '?', params: [organization] } : organization
   const key = typeof organization === 'string' ? { query: '?', params: [checkoutKey(organization, idempotencyKey)] }
     : { query: `('checkout:' || ${scope.query} || ':' || ?)`, params: [...scope.params ?? [], idempotencyKey.trim()] }
+  // ';' follows ':', so the range is exactly the keys that start with `<key>:` and the unique key index serves it.
+  const match = successors
+    ? { query: `(p.idempotency_key=${key.query} OR (p.idempotency_key>(${key.query} || ':') AND p.idempotency_key<(${key.query} || ';')))`, params: [...key.params, ...key.params, ...key.params] }
+    : { query: `p.idempotency_key=${key.query}`, params: key.params }
   return { query: `
     SELECT p.*, h.status AS hold_status, h.expires_at AS hold_expires_at, h.quantity AS hold_quantity,
       r.id AS hold_conversation_id, json_extract(r.payload_json, '$.provenance.fingerprint') AS hold_fingerprint,
@@ -109,8 +114,8 @@ export function checkoutAttemptQuery(organization: string | BatchQuery, idempote
     FROM payments p LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id
     LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id
     LEFT JOIN stripe_connected_accounts a ON a.organization_id=p.organization_id
-    WHERE p.idempotency_key=${key.query} AND p.organization_id=${scope.query}`,
-    params: [new Date().toISOString(), ...key.params, ...scope.params ?? []] }
+    WHERE ${match.query} AND p.organization_id=${scope.query}`,
+    params: [new Date().toISOString(), ...match.params, ...scope.params ?? []] }
 }
 
 export function readCheckoutAttempt(db: DbClient, organizationId: string, idempotencyKey: string) {

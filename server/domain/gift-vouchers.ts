@@ -210,7 +210,7 @@ export async function readGiftVoucher(db: DbClient, organizationId: string, hash
   return voucher
 }
 
-interface VoucherPurchase {
+export interface VoucherPurchase {
   organization_id: string; code_hash: string
   /** The offering booked; null for an order of goods, which a class voucher does not pay for. */
   product_id: string | null
@@ -224,11 +224,7 @@ function voucherForCode(db: DbClient, input: VoucherPurchase) {
 }
 
 /** What a voucher pays toward a purchase, or null when it has nothing to spend on it. */
-export async function voucherSpendFor(db: DbClient, input: VoucherPurchase): Promise<VoucherSpend | null> {
-  return spendOf(await voucherForCode(db, input), input)
-}
-
-function spendOf(voucher: GiftVoucher | null | undefined, input: VoucherPurchase): VoucherSpend | null {
+export function voucherSpendOf(voucher: GiftVoucher | null | undefined, input: VoucherPurchase): VoucherSpend | null {
   if (!voucher || voucher.balance <= 0 || voucher.currency !== input.currency || voucher.location_id !== input.location_id || input.due_now <= 0) return null
   const fixed = voucher.eligible_product_id !== null
   if (fixed && voucher.eligible_product_id !== input.product_id) return null
@@ -240,7 +236,7 @@ function spendOf(voucher: GiftVoucher | null | undefined, input: VoucherPurchase
 
 export async function quoteVoucherSpend(db: DbClient, input: VoucherPurchase): Promise<VoucherSpend> {
   const voucher = await voucherForCode(db, input)
-  const spend = spendOf(voucher, input)
+  const spend = voucherSpendOf(voucher, input)
   if (spend) return spend
   if (voucher) requireUnheldVoucher(voucher)
   return voucherUnavailable()

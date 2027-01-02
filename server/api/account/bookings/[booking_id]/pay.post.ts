@@ -1,8 +1,9 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { createPaymentCheckout, readCheckoutAttempt } from '~/server/domain/payments/checkout'
+import { checkoutAttemptQuery, checkoutKey, createPaymentCheckout, type CheckoutAttempt } from '~/server/domain/payments/checkout'
 import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { cardRemainderTooSmall, voucherCardAmount, voucherSpendFor } from '~/server/domain/gift-vouchers'
+import { cardRemainderTooSmall, giftVouchersQuery, voucherCardAmount, voucherSpendOf, type GiftVoucher } from '~/server/domain/gift-vouchers'
+import { executeBatch } from '~/server/db'
 import { readApprovedStayCheckout } from '~/server/domain/stays'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
@@ -25,18 +26,25 @@ export default defineHandler(async event => {
     resolvePublicTenantOrigin(env.DB, env, organizationId),
   ])
   if (!origin) throw new HTTPError({ statusCode: 409, message: 'This stay’s website is unavailable for payment' })
-  let key = `approved-stay:${bookingId}:${approved.version}`
-  let previous = await readCheckoutAttempt(env.DB, organizationId, key)
-  // A checkout whose voucher was refunded before it settled is over; the guest pays through a new one.
-  while (previous?.hold_status === 'released' && JSON.parse(previous.price_snapshot_json).voucher) {
-    key = `approved-stay:${bookingId}:${approved.version}:${previous.id}`
-    previous = await readCheckoutAttempt(env.DB, organizationId, key)
-  }
+  const base = `approved-stay:${bookingId}:${approved.version}`
   const { currency, total_minor: due } = approved.quote
-  const held = !previous && approved.voucherCodeHash ? await voucherSpendFor(env.DB, {
+  const purchase = approved.voucherCodeHash ? {
     organization_id: organizationId, code_hash: approved.voucherCodeHash, product_id: approved.quote.product_id,
     location_id: approved.quote.location_id, currency, due_now: due, amount_per_unit: due,
-  }) : null
+  } : null
+  const [attempts, vouchers] = await executeBatch(env.DB, [
+    checkoutAttemptQuery(organizationId, base, true),
+    ...(purchase ? [giftVouchersQuery(organizationId, { code_hash: purchase.code_hash })] : []),
+  ], { operation: 'Read stay checkout' })
+  const byKey = new Map((attempts!.results as CheckoutAttempt[]).map(attempt => [attempt.idempotency_key, attempt]))
+  let key = base
+  let previous = byKey.get(checkoutKey(organizationId, key)) ?? null
+  // A checkout whose voucher was refunded before it settled is over; the guest pays through a new one.
+  while (previous?.hold_status === 'released' && JSON.parse(previous.price_snapshot_json).voucher) {
+    key = `${base}:${previous.id}`
+    previous = byKey.get(checkoutKey(organizationId, key)) ?? null
+  }
+  const held = !previous && purchase ? voucherSpendOf((vouchers?.results[0] ?? null) as GiftVoucher | null, purchase) : null
   // The guest still has to pay: a voucher that now leaves less than a card can be charged steps aside for the card.
   const voucher = held && !cardRemainderTooSmall(voucherCardAmount(due, held, null), currency) ? held : null
   const checkout = await createPaymentCheckout(env.DB, env, {

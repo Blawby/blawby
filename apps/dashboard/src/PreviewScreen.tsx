@@ -73,7 +73,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route, initialD
             maxWidth={viewport === 'mobile' ? MOBILE_WIDTH : undefined} />
           : doc && preview?.rows ? <ScrollView style={{ width: '100%', maxWidth: viewport === 'mobile' ? MOBILE_WIDTH : 768 }}
             contentContainerStyle={{ padding: 24 }}>
-            <RowGroups doc={{ ...doc, rows: preview.rows, groups: undefined, row_style: undefined }} ink={ink} md={md} visible={() => true} valueFor={row => row.value}
+            <RowGroups doc={{ ...doc, rows: preview.rows, groups: undefined, row_style: undefined }} ink={ink} md={md} visible={() => true} reportError={host.reportError} valueFor={row => row.value}
               busy={false} go={openRow} press={row => { if (row.to) openRow(row.to) }} />
           </ScrollView> : !doc ? <ActivityIndicator style={{ margin: 32 }} /> : null}
       </View>

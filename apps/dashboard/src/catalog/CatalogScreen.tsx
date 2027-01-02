@@ -415,7 +415,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const phone = useWindowDimensions().width < 768
   const footerGroups = phone ? doc?.groups?.filter(group => group.phone_footer) : undefined
   const scrollGroups = phone || host.titled ? doc?.groups?.filter(group => !group.phone_footer) : doc?.groups
-  const rowGroups = (doc: CatalogScreenDocument, ink: CatalogInk, groups: CatalogScreenDocument['groups']) => <RowGroups doc={{ ...doc, groups }} ink={ink} md={md} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+  const rowGroups = (doc: CatalogScreenDocument, ink: CatalogInk, groups: CatalogScreenDocument['groups']) => <RowGroups doc={{ ...doc, groups }} ink={ink} md={md} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} reportError={host.reportError} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
     anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />
   const leadingGroups = scrollGroups?.filter(group => group.before_fields)
   const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
@@ -433,7 +433,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Artwork doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} press={row => void press(row)} />
       {searching ? <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} close={() => { setQuery(''); setBox(current => ({ ...current, open: false })); void leaveMode('search').catch(cause => setFailure(say(cause))) }} /> : null}
-      {doc.card_layout && <Tiles doc={doc} layout={doc.card_layout} ink={ink} query={cardPage ? '' : query} go={go} route={route} />}
+      {doc.card_layout && <Tiles doc={doc} layout={doc.card_layout} ink={ink} query={cardPage ? '' : query} go={go} route={route} reportError={host.reportError} />}
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
         title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,
         retry: () => void readCards(failedCards.path, failedCards.path !== firstCardPage),
@@ -509,7 +509,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
       </FieldScroll>}
     {footerGroups?.length ? <View style={{ paddingHorizontal: inset, borderTopWidth: 1, borderTopColor: ink.border }}>
-      <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} md={md} route={route} go={go} busy={busy} visible={visible} valueFor={() => undefined} press={press} />
+      <RowGroups doc={{ ...doc, groups: footerGroups }} ink={ink} md={md} route={route} go={go} busy={busy} visible={visible} reportError={host.reportError} valueFor={() => undefined} press={press} />
     </View> : null}
     {footer}
     {!doc.save_label && doc.footer_action ? <SheetFooter ink={ink} save={offered(doc.footer_action.action) ? <Button testID={`catalog-${doc.footer_action.id}`} ink={ink} primary disabled={busy || Boolean(doc.footer_action.disabled)} label={doc.footer_action.label} onPress={() => press(doc.footer_action!)} /> : null}>

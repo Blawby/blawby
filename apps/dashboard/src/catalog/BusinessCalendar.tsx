@@ -246,7 +246,7 @@ export function BusinessCalendarControls({ doc, control, host, ink, go, saved, s
         {searchIllustration ? <EmptyPanel title={control.search.empty_label} illustration={new URL(searchIllustration, host.apiBaseUrl).href} ink={ink} />
           : <Text style={{ color: ink.secondary }}>{control.search.empty_label}</Text>}
       </View>
-        : searchRows.map(row => <RowButton key={row.id} row={row} doc={searchCards} ink={ink} md={!compact} active={false} busy={false}
+        : searchRows.map(row => <RowButton key={row.id} row={row} doc={searchCards} ink={ink} md={!compact} active={false} busy={false} reportError={host.reportError}
           testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} press={result => { if (result.to) go(result.to) }} />)}
       {append ? button(append.label, () => void loadMore(), { disabled: appending }) : null}
     </View> : null}

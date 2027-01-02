@@ -51,12 +51,11 @@ function connect({ hostId, apiBaseUrl }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl,
-    // The shared report, posted to the collector through the native app's own requests, which carry the host app's version; a report that cannot be delivered is said on the console, as the app's own reporter does.
+    // The shared report, posted to the collector through the native app's own requests, which carry the host app's version.
     async reportError(error, context) {
       const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform: Platform.OS, path: '/dashboard' })
-      await rpc('request', { path: apiPath(BROWSER_ERROR_PATH, apiBaseUrl), method: 'POST', body: report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
-        console.error('Expo error report delivery failed', report.event_id, cause instanceof Error ? cause.name : 'transport')
-      })
+      const result = await rpc('request', { path: apiPath(BROWSER_ERROR_PATH, apiBaseUrl), method: 'POST', body: report })
+      confirmErrorReport(result, report.event_id)
     },
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),

@@ -114,10 +114,11 @@ export function SearchBox({ doc, ink, query, setQuery, close }: { doc: CatalogSc
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
-export function Tiles({ doc, layout, ink, query, go, route }: { doc: CatalogScreenDocument; layout: NonNullable<CatalogScreenDocument['card_layout']>; ink: CatalogInk; query: string; go: Go; route?: string }) {
+export function Tiles({ doc, layout, ink, query, go, route, reportError }: { doc: CatalogScreenDocument; layout: NonNullable<CatalogScreenDocument['card_layout']>; ink: CatalogInk; query: string; go: Go; route?: string; reportError: DashboardHost['reportError'] }) {
   const link = useLink()
   const image = useImage()
   const [width, setWidth] = useState(0)
+  const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set())
   // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three
   // across from a tablet's width as Vue's page cards. On the web the page's CSS sizes them, so the tiles draw in the first frame.
   const steps: ColumnStep[] = layout.image_ratio < 1 ? [[0, 2], [560, 3]] : [[0, 2], [720, 3], [1100, 4], [1480, 5]]
@@ -149,6 +150,8 @@ export function Tiles({ doc, layout, ink, query, go, route }: { doc: CatalogScre
     {web || width ? cards.map((card, index) => {
       const active = selected >= 0 && destinations[index] === selected
       const badge = card.badge
+      const imageKey = card.image ? `${card.id}:${card.image}` : card.id
+      const imageFailed = failedImages.has(imageKey)
       // The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone, read as part of the tile. A status that names a
       // step to take opens that step itself, so it is drawn beside the tile's own link rather than inside it, and the tile still opens the listing.
       return <View key={card.id} {...web?.cell} style={{ width: web ? undefined : size }}>
@@ -156,7 +159,11 @@ export function Tiles({ doc, layout, ink, query, go, route }: { doc: CatalogScre
         {...link(card.to!, () => go(card.to!))} style={{ gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
         {/* The status sits over the cover, as Airbnb's listings: a white pill led by a dot in its tone. */}
         <View style={{ width: '100%', aspectRatio: layout.image_ratio }}>
-          {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
+          {card.image && !imageFailed ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
+            onError={({ nativeEvent }) => {
+              setFailedImages(current => current.has(imageKey) ? current : new Set(current).add(imageKey))
+              if (Platform.OS !== 'web') void reportError(new Error(`Catalog listing cover failed to load; product_id=${card.id}; reason=${nativeEvent.error}`), 'Dashboard screen')
+            }}
             style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted }} />
             : <View style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
               <ImagePlus size={28} color={ink.secondary} />

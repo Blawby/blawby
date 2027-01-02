@@ -15,8 +15,6 @@ export async function reportExpoError(error: unknown, context: ExpoErrorReport['
     return recordBrowserError(report)
   }
   // The app's requests carry its version (requestInit).
-  await api(BROWSER_ERROR_PATH, 'POST', { ...report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
-    const status = cause && typeof cause === 'object' && 'statusCode' in cause ? cause.statusCode : undefined
-    console.error('Expo error report delivery failed', report.event_id, typeof status === 'number' ? status : 'transport')
-  })
+  const result = await api(BROWSER_ERROR_PATH, 'POST', { ...report })
+  confirmErrorReport(result, report.event_id)
 }

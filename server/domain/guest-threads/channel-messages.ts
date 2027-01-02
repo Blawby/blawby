@@ -278,6 +278,30 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
   return entry?.id === id && authorKind === 'member'
 }
 
+async function inquiryMessage(db: DbClient, mapping: ChannelThreadMapping, inquiryId: string): Promise<{ id: string }> {
+  const existing = await queryFirst<{ id: string; conversation_id: string }>(db, `SELECT id, conversation_id FROM messages
+    WHERE event_name = ? AND author_kind = ? AND json_extract(payload_json, '$.meta.live_feed_event_id') = ? ORDER BY sequence LIMIT 1`,
+  [MIRRORED_EVENT, PLATFORM_MESSAGE_AUTHOR_KIND, inquiryId])
+  if (existing) {
+    if (existing.conversation_id !== mapping.conversation_id) fail(409, 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', 'The inquiry is already recorded in another conversation', 'payload.live_feed_event_id')
+    return existing
+  }
+  return appendMessage(db, {
+    conversationId: mapping.conversation_id,
+    authorKind: PLATFORM_MESSAGE_AUTHOR_KIND,
+    authorUserId: null,
+    channel: 'airbnb',
+    body: null,
+    eventName: MIRRORED_EVENT,
+    dedupeKey: `channex-inquiry:${inquiryId}`,
+    guard: { sql: `c.organization_id = ? AND EXISTS (SELECT 1 FROM channel_threads ct
+      WHERE ct.provider = 'channex' AND ct.organization_id = c.organization_id AND ct.conversation_id = c.id
+        AND ct.external_thread_id = ? AND ct.product_id = ?)`,
+    params: [mapping.organization_id, mapping.external_thread_id, mapping.product_id] },
+    payload: { meta: { live_feed_event_id: inquiryId } },
+  })
+}
+
 /**
  * A channel's photos (Airbnb's, Instagram's, Messenger's), kept as our own
  * media on the message they arrived with, so the conversation draws them inline
@@ -458,15 +482,13 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
   const threadId = required(payload.message_thread_id, 'payload.message_thread_id')
   if (body.event !== 'message_thread_booking_assigned' && required(payload.property_id, 'payload.property_id') !== propertyId) fail(400, 'INVALID_WEBHOOK', 'Webhook property IDs disagree', 'payload.property_id')
   const inquiryId = body.event === 'inquiry' ? required(payload.live_feed_event_id, 'payload.live_feed_event_id') : null
+  const inquiry = inquiryId === null ? null : airbnbInquiry(propertyId, threadId, payload)
   const bookingId = body.event === 'message_thread_booking_assigned' ? required(payload.booking_id, 'payload.booking_id') : undefined
   const home = await threadHome(db, propertyId, threadId)
   if ('status' in home) return home
 
   const message = body.event === 'message' ? parseChannexMessageWebhook(payload, body.timestamp, threadId, env) : null
   const messages = message ? [message] : await listChannexMessages(env, threadId)
-  const marker = inquiryId === null ? null : messages.map(inquiryMarker).find(meta => meta?.live_feed_event_id === inquiryId)
-  if (inquiryId !== null && !marker) fail(503, 'CHANNEL_MESSAGE_NOT_READY', 'The provider conversation does not yet contain the inquiry', 'payload.live_feed_event_id')
-  const inquiry = marker ? airbnbInquiry(propertyId, threadId, marker) : null
 
   const known = bookingId === undefined ? await knownThread(db, home, threadId) : null
   const address = known ?? await adoptProviderThread(db, env, home, threadId, bookingId)
@@ -484,14 +506,9 @@ export async function mirrorChannexMessageEvent(db: DbClient, env: ChannelEnv, v
         [JSON.stringify({ live_feed_event_id: inquiry.id, check_in_date: inquiry.checkInDate, check_out_date: inquiry.checkOutDate, nights: inquiry.nights,
           adults: inquiry.adults, children: inquiry.children, infants: inquiry.infants, pets: inquiry.pets, respond_by: inquiry.respondBy }), conversationId, home.organization_id])
     }
+    const entry = !sameDates || recorded?.live_feed_event_id === inquiry.id ? await inquiryMessage(db, address.mapping, inquiry.id) : null
     await settleThread(db, env, address, hostWrote)
-    if (!sameDates || recorded.live_feed_event_id === inquiry.id) {
-      const entry = await queryFirst<{ id: string }>(db, `SELECT id FROM messages WHERE conversation_id = ? AND event_name = ?
-        AND author_kind = ? AND json_extract(payload_json, '$.meta.live_feed_event_id') = ? ORDER BY sequence LIMIT 1`,
-      [conversationId, MIRRORED_EVENT, PLATFORM_MESSAGE_AUTHOR_KIND, inquiry.id])
-      if (!entry) fail(500, 'CHANNEL_INQUIRY_MESSAGE_MISSING', 'The mirrored inquiry could not be read', 'payload.live_feed_event_id')
-      await notifyAirbnbInquiry(env, db, { threadId: conversationId, messageId: entry.id, inquiry })
-    }
+    if (entry) await notifyAirbnbInquiry(env, db, { threadId: conversationId, messageId: entry.id, inquiry })
     return { ...mirrored, messages: 0 }
   }
   await settleThread(db, env, address, hostWrote)

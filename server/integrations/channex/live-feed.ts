@@ -84,10 +84,10 @@ export interface AirbnbInquiry {
   respondBy: string
 }
 
-/** The metadata of the inquiry system message listed under the event's thread. */
-export function airbnbInquiry(propertyId: string, messageThreadId: string, meta: JsonRecord): AirbnbInquiry {
-  const id = string(meta.live_feed_event_id, 'inquiry.meta.live_feed_event_id')
-  const details = object(meta.booking_details, 'inquiry.meta.booking_details')
+/** The direct payload of a Channex inquiry webhook. */
+export function airbnbInquiry(propertyId: string, messageThreadId: string, payload: JsonRecord): AirbnbInquiry {
+  const id = string(payload.live_feed_event_id, 'payload.live_feed_event_id')
+  const details = object(payload.booking_details, 'payload.booking_details')
   if (details.property_id !== propertyId) throw new ChannexDataError(`inquiry ${id} names another property`)
   const respondBy = string(details.non_response_at, 'booking_details.non_response_at')
   if (Number.isNaN(Date.parse(respondBy))) throw new ChannexDataError(`inquiry ${id} has an unreadable non_response_at`)

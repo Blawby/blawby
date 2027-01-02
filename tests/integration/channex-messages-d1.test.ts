@@ -14,7 +14,7 @@ import { backfillChannexMessages, mirrorChannexMessageEvent, mirrorChannexThread
 import { sendGuestThreadReply, sendScheduledGuestReply } from '../../server/domain/guest-threads/operations.ts'
 import { conversationPageFor } from './support/conversation-page.ts'
 import { dismissNotDelivered, listConversations } from '../../server/domain/guest-threads/repository.ts'
-import { MEMBER_REPLY_EVENT, appendMessage, assertConversationAccess, resolveConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
+import { MEMBER_REPLY_EVENT, MIRRORED_EVENT, appendMessage, assertConversationAccess, resolveConversationAccess, type MessageRow } from '../../server/domain/conversations.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { createDeliveryReceipt } from '../../server/domain/guest-threads/deliveries.ts'
@@ -316,34 +316,32 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 2)
 
     await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 1, 0, 0)").bind(OWNER).run()
-    // The inquiry can arrive with an older guest message already present. Its own system entry must establish its provenance.
+    // The inquiry can arrive with older messages already present; its webhook payload is authoritative without a thread marker.
     const bookingDetails = { property_id: 'property', checkin_date: '2027-01-10', checkout_date: '2027-01-13', nights: 3,
       number_of_adults: 2, number_of_children: 0, number_of_infants: 0, number_of_pets: 0,
       guest_name: 'Guest', non_response_at: '2027-01-09T12:00:00Z' }
-    const inquiry = { event: 'inquiry', property_id: 'property', payload: {
+    const inquiry = { event: 'inquiry', property_id: 'property', timestamp: '2027-01-08T12:00:00Z', payload: {
+      status: 'active',
       property_id: 'property', message_thread_id: 'thread', live_feed_event_id: 'inquiry',
       booking_details: { ...bookingDetails, number_of_adults: 3 },
     } }
-    await assert.rejects(mirrorChannexMessageEvent(db, env, inquiry),
-      { status: 503, data: { code: 'CHANNEL_MESSAGE_NOT_READY', field: 'payload.live_feed_event_id' } })
-    const withoutInquiry = await getGuestRequest(db, thread.id, ORG)
-    assert(withoutInquiry?.kind === 'booking')
-    assert.equal(withoutInquiry.payload.inquiry, undefined)
-    const entry = provider.message('inquiry-message', 'system', 'inquiry')
-    provider.messages.push({ ...entry, attributes: { ...entry.attributes,
-      meta: { live_feed_event_id: 'inquiry', booking_details: bookingDetails },
-    } })
-    await mirrorChannexMessageEvent(db, env, inquiry)
-    await mirrorChannexMessageEvent(db, env, inquiry)
+    const firstInquiry = await receive(inquiry)
+    assert.equal(firstInquiry.status, 200)
+    assert.deepEqual(await firstInquiry.json(), { status: 'mirrored', conversation_id: thread.id, messages: 0 })
+    const duplicateInquiry = await receive(inquiry)
+    assert.equal(duplicateInquiry.status, 200)
+    assert.deepEqual(await duplicateInquiry.json(), { status: 'mirrored', conversation_id: thread.id, messages: 0 })
     const updated = await getGuestRequest(db, thread.id, ORG)
     assert(updated?.kind === 'booking')
     assert.deepEqual(updated.payload.inquiry, { live_feed_event_id: 'inquiry', check_in_date: '2027-01-10', check_out_date: '2027-01-13',
-      nights: 3, adults: 2, children: 0, infants: 0, pets: 0, respond_by: '2027-01-09T12:00:00.000Z' })
+      nights: 3, adults: 3, children: 0, infants: 0, pets: 0, respond_by: '2027-01-09T12:00:00.000Z' })
     assert.equal(await db.prepare('SELECT count(*) FROM messages').first('count(*)'), 3)
+    assert.equal(await db.prepare(`SELECT count(*) FROM messages WHERE conversation_id = ? AND event_name = ?
+      AND author_kind = ? AND json_extract(payload_json, '$.meta.live_feed_event_id') = ?`).bind(thread.id, MIRRORED_EVENT, PLATFORM_MESSAGE_AUTHOR_KIND, 'inquiry').first('count(*)'), 1)
     const inquiryReceipts = await db.prepare(`SELECT m.dedupe_key, d.channel FROM guest_thread_deliveries d
       JOIN messages m ON m.id = d.message_id WHERE m.conversation_id = ? AND d.purpose = 'owner_alert'
         AND json_extract(m.payload_json, '$.meta.live_feed_event_id') = ?`).bind(thread.id, 'inquiry').all()
-    assert.deepEqual(inquiryReceipts.results, [{ dedupe_key: 'channex-message:inquiry-message', channel: 'email' }])
+    assert.deepEqual(inquiryReceipts.results, [{ dedupe_key: 'channex-inquiry:inquiry', channel: 'email' }])
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

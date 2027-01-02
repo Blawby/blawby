@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import { pick } from 'zod/mini'
 import { captureWholePage, dismissPreviewToolbar, embeddedDashboardDocument, openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
@@ -2652,7 +2652,12 @@ test('Today draws while its fonts download on a first visit and then draws in th
         await expect(chip).toBeVisible()
         await expect.poll(() => requestedFont).toBe(true)
         expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
-        await page.screenshot({ path: `.github/pr-evidence/today-cold-fonts/today-${viewport.width}-downloading.png` })
+        // page.screenshot waits for document.fonts.ready, which the held downloads never reach; the renderer's own capture does not wait.
+        const cdp = await context.newCDPSession(page)
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+        await cdp.detach()
+        await mkdir('.github/pr-evidence/today-cold-fonts', { recursive: true })
+        await writeFile(`.github/pr-evidence/today-cold-fonts/today-${viewport.width}-downloading.png`, Buffer.from(data, 'base64'))
       } finally {
         download.resolve(undefined)
         await page.unrouteAll({ behavior: 'wait' })

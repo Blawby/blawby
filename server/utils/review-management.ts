@@ -113,7 +113,7 @@ const reviewRef = z.object({ id: z.string().min(1) })
 const reviewDetails = z.object({
   ota: z.string().min(1),
   is_hidden: z.boolean().nullish(),
-  is_submitted: z.boolean().nullish(),
+  is_submitted: z.boolean().nullable(),
   is_expired: z.boolean().nullish(),
   submission_expires_at: z.string().min(1).nullish(),
   meta: z.object({ listing_id: z.string().min(1).nullish() }).nullish(),
@@ -129,15 +129,16 @@ const reviewError = (status: number, code: string, message: string, field = 'boo
   new HTTPError({ status, message, data: { code, field } })
 
 type ReviewHome = { organization_id: string; product_id: string; property_id: string }
-// Channex sends reviewer_name in place of guest_name, and an empty object for a review with no reply.
+// Channex can name the guest reviewer_name, and sends an empty object for a review with no reply.
+// Any other reply shape, or no name field at all, fails the parse.
 const revealedReview = z.object({
   content: z.string().nullable(),
   guest_name: z.string().nullish(),
   reviewer_name: z.string().nullish(),
   received_at: z.string().min(1),
-  reply: z.union([z.string(), z.object({ reply: z.string().nullish() })]).nullish()
+  reply: z.union([z.string(), z.strictObject({ reply: z.string().nullable().optional() })]).nullish()
     .transform(reply => (typeof reply === 'string' ? reply : reply?.reply) ?? null),
-})
+}).refine(review => review.guest_name !== undefined || review.reviewer_name !== undefined, { path: ['guest_name'], message: 'Airbnb returned no guest name field.' })
 const airbnbCategories = new Map<string, ReviewCategory>([
   ['clean', 'cleanliness'], ['cleanliness', 'cleanliness'], ['accuracy', 'accuracy'],
   ['checkin', 'check_in'], ['communication', 'communication'], ['location', 'location'], ['value', 'value'],

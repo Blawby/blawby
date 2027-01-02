@@ -331,6 +331,10 @@ test('empty greenfield collections are valid; inquiries mirror into the canonica
     const duplicateInquiry = await receive(inquiry)
     assert.equal(duplicateInquiry.status, 200)
     assert.deepEqual(await duplicateInquiry.json(), { status: 'mirrored', conversation_id: thread.id, messages: 0 })
+    // Channex lists the thread's own inquiry entry later; the conversation keeps one entry for the inquiry.
+    const listed = provider.message('inquiry-message', 'system', 'inquiry')
+    provider.messages.push({ ...listed, attributes: { ...listed.attributes, meta: { live_feed_event_id: 'inquiry', booking_details: bookingDetails } } })
+    assert.equal((await receive(inquiry)).status, 200)
     const updated = await getGuestRequest(db, thread.id, ORG)
     assert(updated?.kind === 'booking')
     assert.deepEqual(updated.payload.inquiry, { live_feed_event_id: 'inquiry', check_in_date: '2027-01-10', check_out_date: '2027-01-13',

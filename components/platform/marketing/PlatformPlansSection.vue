@@ -24,7 +24,7 @@
       <ul class="kc-pricing-addons__list">
         <li v-for="service in services" :key="service.name" class="kc-pricing-addon">
           <h4>{{ service.name }}</h4>
-          <p class="kc-pricing-addon__price">{{ service.price }}</p>
+          <p class="kc-pricing-addon__price"><template v-if="service.regular_price"><s data-addon-regular-price class="opacity-60">{{ service.regular_price }}</s> </template>{{ service.price }}</p>
           <p>{{ service.description }}</p>
           <p class="kc-pricing-addon__billing">{{ service.billing }}</p>
         </li>
@@ -39,7 +39,7 @@ import type { TenantPageBlock } from '~/utils/tenant-page-blocks'
 import { blockTextOrNull, blockMedia } from '~/utils/tenant-page-block-data'
 import { useSchemaOrg } from '#imports'
 import type { Plan } from '~/composables/usePlans'
-import { STARTER_PLAN_ID, NEW_SALE_PAID_PLAN_IDS, pricingNotice, services as servicesRegistry, SERVICE_PRICES } from '~/shared/billing-model'
+import { FLAT_SERVICES, STARTER_PLAN_ID, NEW_SALE_PAID_PLAN_IDS, pricingNotice, services as servicesRegistry, SERVICE_PRICES } from '~/shared/billing-model'
 const { locale: registryLocale } = useI18n()
 
 
@@ -65,7 +65,7 @@ function frontImage(planId: string): string | undefined {
   return index >= 0 ? blockMedia(props.block, `items.${index}.image`)[0]?.public_url ?? undefined : undefined
 }
 
-const services = computed(() => ([servicesRegistry(registryLocale.value).managed_ads, servicesRegistry(registryLocale.value).strategy]))
+const services = computed(() => (['managed_ads', ...FLAT_SERVICES] as const).map(id => servicesRegistry(registryLocale.value)[id]))
 const eyebrow = computed(() => blockTextOrNull(props.block.data.eyebrow))
 const title = computed(() => blockTextOrNull(props.block.data.title))
 const description = computed(() => blockTextOrNull(props.block.data.description))
@@ -99,9 +99,13 @@ useSchemaOrg(computed(() => {
   if (variant.value !== 'pricing') return []
   const offers = plans.value.map(offerFor).filter((offer): offer is NonNullable<ReturnType<typeof offerFor>> => offer !== null)
   if (!offers.length) return []
-  // The strategy service has a fixed monthly price; managed ads is a share of spend, which an Offer cannot state.
-  offers.push({ '@type': 'Offer', name: servicesRegistry(registryLocale.value).strategy.name, priceCurrency: 'USD', description: servicesRegistry(registryLocale.value).strategy.description,
-    priceSpecification: [{ '@type': 'UnitPriceSpecification', price: String(SERVICE_PRICES.strategy.monthly / 100), priceCurrency: 'USD', billingDuration: 'P1M' }] })
+  // The flat-priced services have a fixed monthly price, and a usual one where it is struck; managed ads is a share of spend, which an Offer cannot state.
+  for (const id of FLAT_SERVICES) {
+    const { monthly, regular } = SERVICE_PRICES[id]
+    const monthlySpecification = (cents: number, priceType?: 'https://schema.org/ListPrice') => ({ '@type': 'UnitPriceSpecification', price: String(cents / 100), priceCurrency: 'USD', billingDuration: 'P1M', ...(priceType ? { priceType } : {}) })
+    offers.push({ '@type': 'Offer', name: servicesRegistry(registryLocale.value)[id].name, priceCurrency: 'USD', description: servicesRegistry(registryLocale.value)[id].description,
+      priceSpecification: [monthlySpecification(monthly), ...(regular ? [monthlySpecification(regular, 'https://schema.org/ListPrice')] : [])] })
+  }
   return {
     '@type': 'OfferCatalog',
     '@id': `${pageUrl}#offers`,
@@ -118,7 +122,7 @@ useSchemaOrg(computed(() => {
 .kc-pricing-addons { max-width: 88rem; margin: 4rem auto 0; padding: 0 2rem; }
 .kc-pricing-addons__title { color: #fff; font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .kc-pricing-addons__lede { color: #bbc0cf; margin: .5rem 0 1.5rem; }
-.kc-pricing-addons__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.kc-pricing-addons__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
 .kc-pricing-addon { background: #fff; color: #222840; border-radius: 14px; padding: clamp(1.5rem, 3vw, 2.5rem); }
 .kc-pricing-addon h4 { font-size: 1.35rem; font-weight: 700; margin: 0; }
 .kc-pricing-addon__price { font-size: 1.9rem; font-weight: 600; line-height: 1.1; margin: .75rem 0 1rem; }

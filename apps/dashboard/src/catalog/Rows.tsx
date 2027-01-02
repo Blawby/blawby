@@ -200,7 +200,7 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
   </View>
   // An amount sits on its row's first line when a second one follows, as Airbnb's payments; beside a picture it is centred with it.
   const topped = endValue !== undefined && !card && !row.image && !row.avatar && (shown || row.lines?.length) ? { alignSelf: 'flex-start' as const } : undefined
-  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, row.badge?.dot_only && row.badge.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={testID ?? `catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, row.struck_value, valueCard ? row.summary : shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, row.badge?.dot_only && row.badge.label, valueCard ? row.value : endValue, row.value_detail, named && row.action!.label, !card && !foot && row.open_label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to && !foot || (!editing && row.external_url) || copying || row.jump)} {...(foot ? {} : nav)} {...(menu ? { role: 'menuitem' as const } : {})}
     style={row.hero ? { minHeight: 400, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 } : valueCard
@@ -225,6 +225,7 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
         {row.badge?.dot_only ? <StatusDot booking tone={row.badge.tone} ink={ink} /> : null}
         {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: scheme === 'dark' ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text numberOfLines={row.label_lines} ellipsizeMode="tail" style={{ flexShrink: 1, minWidth: 0, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: foot ? '600' as const : '500' as const }}>{row.label}</Text>
+        {row.struck_value ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.title_size, textDecorationLine: 'line-through' }}>{row.struck_value}</Text> : null}
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={bodyText} /> : <>

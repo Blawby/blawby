@@ -631,8 +631,8 @@ to that screen. `always` is a sheet without `from` too, over the level above it;
 
 ### Offers
 
-`shared/offers.ts` describes the three offers (Blawby Payments, managed ads and
-the strategy service), the kinds of business each applies to and the order they
+`shared/offers.ts` describes the offers (Blawby Payments, managed ads, the
+strategy service and the account executive), the kinds of business each applies to and the order they
 are made in. The Menu shows the first one the business does not have as one
 tappable card; payments stays there until Stripe has enabled charges. The card
 opens the offer's introduction: `artwork` with `artwork_style: 'panel'`, the name

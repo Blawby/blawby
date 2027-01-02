@@ -51,9 +51,21 @@ export const PAID_PLAN_PRICES: Readonly<Record<NewSalePlanId, { monthly: number 
   [BUSINESS_PLAN_ID]: Object.freeze({ monthly: 14900 }),
 })
 
-/** Services Blawby's people perform, priced in USD cents per month and sold beside the plan. */
-export const SERVICE_PRICES = Object.freeze({
+/** Services Blawby's people perform at a flat monthly price, each its own item on the plan subscription. */
+export const FLAT_SERVICES = Object.freeze(['strategy', 'account_executive'] as const)
+export type FlatService = typeof FLAT_SERVICES[number]
+
+export function isFlatService(value: unknown): value is FlatService {
+  return typeof value === 'string' && (FLAT_SERVICES as readonly string[]).includes(value)
+}
+
+/** A service's introduction under Plan and billing: `managed_ads` is at `billing/managed-ads`. */
+export const serviceLeaf = <S extends 'managed_ads' | FlatService>(service: S) => service.replaceAll('_', '-') as S extends 'managed_ads' ? 'managed-ads' : S extends 'account_executive' ? 'account-executive' : 'strategy'
+
+/** What Stripe charges for each, in USD cents per month; `regular` is the price it is normally sold at, shown struck beside it. */
+export const SERVICE_PRICES: Readonly<Record<FlatService, Readonly<{ monthly: number; regular?: number }>>> = Object.freeze({
   strategy: Object.freeze({ monthly: 200000 }),
+  account_executive: Object.freeze({ monthly: 19900, regular: 100000 }),
 })
 
 /** Live homes (places to stay, each a lodging unit) Basic allows; Growth and Business bill every live home. */
@@ -205,29 +217,38 @@ export function planMeters(planId: string): BillingMeterKey[] {
   return BILLING_METER_KEYS.filter(key => (BILLING_METERS[key].plans as readonly string[]).includes(planId))
 }
 
+/** A service as it is offered: `regular_price` is the usual price, struck beside `price`. */
+export interface ServiceCopy { name: string; description: string; price: string; regular_price?: string; billing: string; consent: string; ending: string }
+
 /**
  * The services as they are offered everywhere — the pricing page and its
  * Markdown, the plan screen, Insights and Today — each turned on and off only
  * in Plan and billing.
  */
-export const services = memoize((locale: string = 'en') => (Object.freeze({
-  managed_ads: Object.freeze({
-    name: platformText(locale, 'cms_metadata.registry.managed_ads_2e972e'),
-    description: platformText(locale, 'cms_metadata.registry.chris_hand_manages_the_campaigns_in_your_connected_google_ads_account_budgets_9a1165'),
-    price: platformText(locale, 'cms_metadata.registry.value_1_of_monthly_ad_spend_8b2be7', { value_1: ratePercent(AD_SPEND_RATE) }),
-    billing: platformText(locale, 'cms_metadata.registry.billed_at_the_end_of_each_month_on_your_business_subscription_connecting_a66a90'),
-    consent: platformText(locale, 'cms_metadata.registry.by_turning_it_on_you_agree_to_the_stated_share_of_monthly_5e9203'),
-    ending: platformText(locale, 'cms_metadata.registry.turning_it_off_stops_chris_managing_your_campaigns_today_s_spend_is_7fb181'),
-  }),
-  strategy: Object.freeze({
-    name: platformText(locale, 'cms_metadata.registry.seo_and_marketing_strategy_703d7f'),
-    description: platformText(locale, 'cms_metadata.registry.julia_leads_your_seo_strategy_hand_writes_blog_posts_written_to_rank_cb8f70'),
-    price: platformText(locale, 'cms_metadata.registry.value_1_per_month_05274f', { value_1: (SERVICE_PRICES.strategy.monthly / 100).toLocaleString('en-US') }),
-    billing: platformText(locale, 'cms_metadata.registry.added_to_your_plan_subscription_and_billed_monthly_by_stripe_prorated_from_2b93ff'),
-    consent: platformText(locale, 'cms_metadata.registry.by_turning_it_on_you_agree_to_the_stated_monthly_price_added_c20fd1'),
-    ending: platformText(locale, 'cms_metadata.registry.turning_it_off_ends_julia_s_service_now_stripe_credits_the_unused_0e9dbd'),
-  }),
-})), { getKey: (locale: string = 'en') => locale })
+export const services = memoize((locale: string = 'en'): Readonly<Record<'managed_ads' | FlatService, ServiceCopy>> => {
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
+  const perMonth = (cents: number) => t('value_1_per_month_05274f', { value_1: (cents / 100).toLocaleString('en-US') })
+  const flat = (service: FlatService, copy: { name: string; description: string; ending: string }): ServiceCopy => {
+    const { monthly, regular } = SERVICE_PRICES[service]
+    return Object.freeze({ name: t(copy.name), description: t(copy.description), price: perMonth(monthly), ...(regular ? { regular_price: perMonth(regular) } : {}),
+      billing: t('added_to_your_plan_subscription_and_billed_monthly_by_stripe_prorated_from_2b93ff'),
+      consent: t('by_turning_it_on_you_agree_to_the_stated_monthly_price_added_c20fd1'), ending: t(copy.ending) })
+  }
+  return Object.freeze({
+    managed_ads: Object.freeze({
+      name: t('managed_ads_2e972e'),
+      description: t('chris_hand_manages_the_campaigns_in_your_connected_google_ads_account_budgets_9a1165'),
+      price: t('value_1_of_monthly_ad_spend_8b2be7', { value_1: ratePercent(AD_SPEND_RATE) }),
+      billing: t('billed_at_the_end_of_each_month_on_your_business_subscription_connecting_a66a90'),
+      consent: t('by_turning_it_on_you_agree_to_the_stated_share_of_monthly_5e9203'),
+      ending: t('turning_it_off_stops_chris_managing_your_campaigns_today_s_spend_is_7fb181'),
+    }),
+    strategy: flat('strategy', { name: 'seo_and_marketing_strategy_703d7f', description: 'julia_leads_your_seo_strategy_hand_writes_blog_posts_written_to_rank_cb8f70',
+      ending: 'turning_it_off_ends_julia_s_service_now_stripe_credits_the_unused_0e9dbd' }),
+    account_executive: flat('account_executive', { name: 'dedicated_account_executive', description: 'zach_is_your_single_point_of_contact_for_your_account',
+      ending: 'turning_it_off_ends_zach_s_service_now_stripe_credits_the_unused' }),
+  })
+}, { getKey: (locale: string = 'en') => locale })
 
 export function normalizeBillingPlanId(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -268,7 +289,7 @@ export const SURCHARGE_POLICY = Object.freeze({
 })
 
 /** Ordered service requirements and the permitted next step, shared by web and native. */
-export function billingServiceScreen(service: 'managed_ads' | 'strategy', requirements: Record<string, boolean>, input: { on: boolean; can_update: boolean; org_slug: string; subscription_status?: string }) {
+export function billingServiceScreen(service: 'managed_ads' | FlatService, requirements: Record<string, boolean>, input: { on: boolean; can_update: boolean; org_slug: string; subscription_status?: string }) {
   const definitions = service === 'managed_ads' ? [
     { id: 'google_ads', label: 'Google Ads connected' },
     { id: 'business_plan', label: 'Business subscription' },
@@ -290,7 +311,7 @@ export function billingServiceScreen(service: 'managed_ads' | 'strategy', requir
     else if (service === 'managed_ads' ? !requirements.business_plan : !requirements.paid_plan) next_action = {
       id: 'review_plan', label: service === 'managed_ads' ? 'Review Business plan' : 'Choose a plan',
       detail: service === 'managed_ads' ? 'Business includes the billing support for managed ads.' : 'Choose a paid plan to add this service to your subscription.',
-      to: `${base}/billing/upgrade?service=${service === 'managed_ads' ? 'managed-ads' : 'strategy'}`,
+      to: `${base}/billing/upgrade?service=${serviceLeaf(service)}`,
     }
   }
   return { requirements: rows, next_action, can_agree: input.can_update && !input.on && rows.every(row => row.met), can_end: input.can_update && input.on }

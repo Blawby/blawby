@@ -4,7 +4,7 @@ import { statSync } from 'node:fs'
 import { nextOffer, offers, planFeatures, type OfferState } from '../../shared/offers.ts'
 import { ALL_VERTICALS } from '../../utils/vertical-copy.ts'
 
-const nothing: OfferState = { vertical: 'lodging', payments_entitled: false, payments_status: null, services: { managed_ads: false, strategy: false }, can: { update_billing: true, connect_payments: true } }
+const nothing: OfferState = { vertical: 'lodging', payments_entitled: false, payments_status: null, services: { managed_ads: false, strategy: false, account_executive: false }, can: { update_billing: true, connect_payments: true } }
 
 test('the offer made is the first one the business does not have', () => {
   const made = (state: Partial<OfferState>) => nextOffer({ ...nothing, ...state })?.id ?? null
@@ -13,8 +13,9 @@ test('the offer made is the first one the business does not have', () => {
   assert.equal(made({ payments_entitled: true, payments_status: 'pending_review' }), 'payments')
   assert.equal(made({ payments_entitled: true, payments_status: 'ready' }), 'managed_ads')
   assert.equal(made({ payments_entitled: false, payments_status: 'ready' }), 'payments')
-  assert.equal(made({ payments_entitled: true, payments_status: 'ready', services: { managed_ads: true, strategy: false } }), 'strategy')
-  assert.equal(made({ payments_entitled: true, payments_status: 'ready', services: { managed_ads: true, strategy: true } }), null)
+  assert.equal(made({ payments_entitled: true, payments_status: 'ready', services: { managed_ads: true, strategy: false, account_executive: false } }), 'strategy')
+  assert.equal(made({ payments_entitled: true, payments_status: 'ready', services: { managed_ads: true, strategy: true, account_executive: false } }), 'account_executive')
+  assert.equal(made({ payments_entitled: true, payments_status: 'ready', services: { managed_ads: true, strategy: true, account_executive: true } }), null)
   // An agency sells nothing on its website.
   assert.equal(made({ vertical: 'agency' }), 'managed_ads')
   // Whoever connects Stripe without managing the plan is offered only that.

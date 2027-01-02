@@ -163,7 +163,7 @@ export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params:
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'shipping', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
-export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'payments' | 'strategy' | 'managed-ads'
+export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'payments' | 'strategy' | 'managed-ads' | 'account-executive'
 export function billingScreenEndpoint(slug: string, leaf: BillingLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'billing', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

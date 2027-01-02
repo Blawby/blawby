@@ -235,7 +235,7 @@ const catalogRowSchema = z.object({
   menu_label: z.optional(z.string()),
   /** On a tile: the choice between off (✕) and on (✓), neither selected where the records the tile stands for differ. */
   segments: z.optional(z.array(z.object({ id: z.enum(['off', 'on']), label: z.string(), selected: z.optional(z.literal(true)), action: catalogScreenActionSchema }))),
-  /** The value before what lowered it, struck through beside it. */
+  /** The value before what lowered it, struck through beside it: beside `value`, or beside the label where the label is the price. */
   struck_value: z.optional(z.string()),
   outlined: z.optional(z.literal(true)), inline_action: z.optional(catalogScreenActionSchema),
   screen: z.optional(z.literal(true)), document: z.optional(dashboardDocumentReferenceSchema), action: z.optional(catalogScreenActionSchema),

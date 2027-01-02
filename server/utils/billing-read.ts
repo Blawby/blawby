@@ -7,12 +7,12 @@ import { BATCH_VIEWER, assertOrganizationWideAccess, assertRoleAllows, memberAcc
 import { prepareServices } from '~/server/utils/organization-services'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { connectStatus, stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
-import { strategyFromAgreement } from '~/server/utils/strategy-service'
+import { flatServicesFromRows } from '~/server/utils/flat-services'
 import { prepareOrganizationBillingScreen, type OrganizationBillingStatus } from '~/server/utils/billing'
 import { integrationsQuery, integrationsFromRows } from '~/server/utils/organization-integrations'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
 import type { OrganizationIntegration } from '~/shared/organization-settings'
-import { services as offers, billingServiceScreen, BUSINESS_PLAN_ID, isNewSalePlan } from '~/shared/billing-model'
+import { services as offers, billingServiceScreen, BUSINESS_PLAN_ID, isNewSalePlan, type FlatService } from '~/shared/billing-model'
 
 /** Plan and billing for one organization, as the dashboard and the native account screen read it: one D1 batch, then the Stripe subscription. */
 export async function readOrganizationBillingScreen(event: H3Event, organization: string | { slug: string }) {
@@ -48,7 +48,7 @@ export function prepareBillingDocument() {
 }
 
 /** Services, eligibility and the next permitted step share the screen's authorized read. */
-export async function readOrganizationServices(event: H3Event, slug: string, requested: 'managed_ads' | 'strategy' | undefined, view: boolean) {
+export async function readOrganizationServices(event: H3Event, slug: string, requested: 'managed_ads' | FlatService | undefined, view: boolean) {
   const plan = prepareOrganizationBillingScreen({ sql: BATCH_VIEWER.organization })
   const integrations = integrationsQuery({ sql: BATCH_VIEWER.organization })
   const { db, env, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, integrations])
@@ -59,7 +59,7 @@ export async function readOrganizationServices(event: H3Event, slug: string, req
     const status = plan.status(billingRows, organization.id)
     const serviceRows = plan.services(billingRows)
     const agreements = prepareServices(organization.id).read(serviceRows)
-    const services = { ...agreements, strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }
+    const services = { ...agreements, ...flatServicesFromRows(serviceRows) }
     const requirements = requested ? serviceRequirements(requested, status, integrationsFromRows(rows.at(-1)!.results)) : null
     const can_update = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
     const screen = view && requested && requirements ? billingServiceScreen(requested, requirements, {
@@ -79,7 +79,7 @@ export async function readOrganizationServices(event: H3Event, slug: string, req
 }
 
 /** What a service needs, from the rows Blawby stores; agreeing checks Stripe and Google Ads. */
-export function serviceRequirements(service: 'managed_ads' | 'strategy', status: OrganizationBillingStatus, integrations: OrganizationIntegration[]): Record<string, boolean> {
+export function serviceRequirements(service: 'managed_ads' | FlatService, status: OrganizationBillingStatus, integrations: OrganizationIntegration[]): Record<string, boolean> {
   const paying = Boolean(status.stripeSubscriptionId && ['active', 'trialing'].includes(status.status ?? ''))
   return service === 'managed_ads' ? { google_ads: integrations.some(row => row.provider === 'google_ads'), business_plan: paying && status.plan === BUSINESS_PLAN_ID } : { paid_plan: paying }
 }

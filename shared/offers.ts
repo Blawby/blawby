@@ -1,6 +1,6 @@
 import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
-import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, PAYMENTS_FEE_RATE, formatPlanPrice, ratePercent, services, type NewSalePlanId } from './billing-model'
+import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, PAYMENTS_FEE_RATE, formatPlanPrice, ratePercent, services, type FlatService, type NewSalePlanId } from './billing-model'
 import type { CatalogRow } from './catalog-screen'
 import { connectStatusPresentation } from './payment-display'
 import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
@@ -8,8 +8,8 @@ import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import type { OrganizationVertical } from '~/utils/vertical-copy'
 
 /**
- * What Blawby offers a business: a capability of a plan, and the three things sold with a card and an introduction (Blawby Payments, managed
- * ads and the strategy service). Each is described once, here, and every surface that names one reads it.
+ * What Blawby offers a business: a capability of a plan, and the things sold with a card and an introduction (Blawby Payments, managed
+ * ads, the strategy service and the account executive). Each is described once, here, and every surface that names one reads it.
  */
 const ILLUSTRATIONS = '/images/offers'
 const PAYMENTS_NAME = 'Blawby Payments'
@@ -59,9 +59,9 @@ export function calendarSyncRow(locale: string, base: string): CatalogRow {
   }
 }
 
-export type OfferId = 'payments' | 'managed_ads' | 'strategy'
+export type OfferId = 'payments' | 'managed_ads' | FlatService
 
-/** One of the three offers: its card (`line`, `illustration`) and its introduction (`detail`, `artwork`, `benefits`, the last the price). */
+/** One of the offers: its card (`line`, `illustration`) and its introduction (`detail`, `artwork`, `benefits`, the last the price, with its usual price `struck` beside it where there is one). */
 export interface Offer {
   id: OfferId
   name: string
@@ -69,9 +69,9 @@ export interface Offer {
   detail: string
   illustration: string
   artwork: string
-  benefits: ReadonlyArray<{ title: string; text: string }>
+  benefits: ReadonlyArray<{ title: string; text: string; struck?: string }>
   /** The introduction, under the business's dashboard. */
-  path: `billing/${'payments' | 'managed-ads' | 'strategy'}`
+  path: `billing/${'payments' | 'managed-ads' | 'strategy' | 'account-executive'}`
 }
 
 /** Who pays and for what, in the words of the business. An agency sells nothing on its website, so payments are not offered to it. */
@@ -94,7 +94,7 @@ export const offersPayments = (vertical: OrganizationVertical) => VERTICAL_PRODU
 /** The offers that apply to a kind of business, in the order they are made. Once Stripe setup has started, payments says where Stripe has it (`paymentsStatus`). */
 export function offers(vertical: OrganizationVertical, locale = 'en', paymentsStatus: StripeConnectStatus | null = null): Offer[] {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms_metadata.registry.${key}`, values)
-  const { managed_ads, strategy } = services(locale)
+  const { managed_ads, strategy, account_executive } = services(locale)
   const business = formatPlanPrice(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly)
   // Only a business that lists homes is billed for them.
   const homes = VERTICAL_PRODUCT_KINDS[vertical].includes('stay')
@@ -132,6 +132,17 @@ export function offers(vertical: OrganizationVertical, locale = 'en', paymentsSt
         { title: strategy.price, text: strategy.billing },
       ],
     },
+    {
+      id: 'account_executive', name: account_executive.name, line: t('zach_is_your_single_point_of_contact_with_a_monthly_call_and_report'),
+      detail: t('zach_is_your_single_point_of_contact_at_blawby_requests_calls_and_reports'),
+      illustration: `${ILLUSTRATIONS}/briefcase.webp`, artwork: `${ILLUSTRATIONS}/briefcase.webp`, path: 'billing/account-executive',
+      benefits: [
+        { title: t('up_to_4_hours_of_requested_work_each_month'), text: t('zach_works_through_the_requests_you_send_for_your_account') },
+        { title: t('a_monthly_call_and_report'), text: t('one_call_with_zach_each_month_with_a_report_on_your_account') },
+        { title: t('email_requests_answered_within_1_business_day'), text: t('a_shared_whatsapp_group_with_you_paul_and_zach') },
+        { title: account_executive.price, struck: account_executive.regular_price, text: account_executive.billing },
+      ],
+    },
   ]
 }
 
@@ -161,7 +172,7 @@ export interface OfferState {
   payments_entitled: boolean
   /** Where Stripe has the account (`connectStatus`): `ready` once it has enabled charges. */
   payments_status: StripeConnectStatus | null
-  services: Record<'managed_ads' | 'strategy', boolean>
+  services: Record<'managed_ads' | FlatService, boolean>
   can: { update_billing: boolean; connect_payments: boolean }
 }
 

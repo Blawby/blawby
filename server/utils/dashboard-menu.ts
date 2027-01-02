@@ -123,7 +123,7 @@ export function prepareDashboardMenu(native = false, locale = 'en', now = new Da
   const account = stripeConnectedAccountFromRow(rows.at(-3)!.results[0])
   const offered = nextOffer({
     vertical, payments_entitled: paymentsEntitled, payments_status: paymentsEntitled ? connectStatus(account) ?? null : null,
-    services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy') },
+    services: { managed_ads: agreed.includes('managed_ads'), strategy: agreed.includes('strategy'), account_executive: agreed.includes('account_executive') },
     can: { update_billing: canUpdateBilling, connect_payments: connectsPayments },
   }, locale)
   // The released native Menus draw the offer from here. A released iPhone opens Plan and billing for any of them, so it is given only what is taken up

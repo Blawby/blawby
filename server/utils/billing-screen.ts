@@ -3,11 +3,11 @@ import { getQuery } from 'nitro/h3'
 import { requestedFrom, type MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareBillingDocument, serviceRequirements } from '~/server/utils/billing-read'
-import { strategyFromAgreement } from '~/server/utils/strategy-service'
+import { flatServicesFromRows } from '~/server/utils/flat-services'
 import { servicesFromRows } from '~/server/utils/organization-services'
 import type { CatalogRow, CatalogScreenDocument, CatalogScreenAction } from '~/shared/catalog-screen'
 import { billingScreenEndpoint, type BillingLeaf } from '~/shared/catalog-routes'
-import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, ratePercent, PAYMENTS_FEE_RATE, services as servicesRegistry } from '~/shared/billing-model'
+import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, FLAT_SERVICES, GROWTH_PLAN_ID, HOME_PRICE, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isFlatService, isNewSalePlan, ratePercent, serviceLeaf, PAYMENTS_FEE_RATE, services as servicesRegistry, type FlatService } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { offers, planFeature, type OfferId } from '~/shared/offers'
 import { connectStatusPresentation } from '~/shared/payment-display'
@@ -16,7 +16,7 @@ import { classifyStripePlanChange } from '~/shared/stripe-ga4'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import { formatTimestamp } from '~/utils/timezone'
 
-export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'payments', 'managed-ads', 'strategy']
+export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'payments', 'managed-ads', 'strategy', 'account-executive']
 
 const PLAN_NAMES: Record<string, string> = { [STARTER_PLAN_ID]: 'cms.basic_plan_name', [GROWTH_PLAN_ID]: 'cms.growth_plan_name', [BUSINESS_PLAN_ID]: 'cms.business_plan_name', commerce: 'cms.commerce_plan_name', marketing: 'cms.marketing_plan_name' }
 const ADDITIONS: Record<string, [string, string | null]> = {
@@ -25,7 +25,13 @@ const ADDITIONS: Record<string, [string, string | null]> = {
   'calendar-sync': ['cms.google_calendar_sync', 'cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show_up_on_your_calendar'],
   'airbnb-sync': ['cms.airbnb_sync', 'cms.reservations_nightly_rates_and_open_dates_stay_in_step_with_airbnb'],
 }
-const INTRODUCTIONS: Partial<Record<BillingLeaf, OfferId>> = { 'payments': 'payments', 'managed-ads': 'managed_ads', 'strategy': 'strategy' }
+const INTRODUCTIONS: Partial<Record<BillingLeaf, OfferId>> = { 'payments': 'payments', 'managed-ads': 'managed_ads', 'strategy': 'strategy', 'account-executive': 'account_executive' }
+/** What turning a service on or off says, and whom it names. */
+const TOGGLED: Record<'managed_ads' | FlatService, { on: string; off: string }> = {
+  managed_ads: { on: 'cms.managed_ads_is_on_chris_will_be_in_touch_to_set_up_your_weekly_meeting', off: 'cms.managed_ads_is_off' },
+  strategy: { on: 'cms.the_strategy_service_is_on_julia_will_be_in_touch_to_set_up_your_weekly_meeting', off: 'cms.the_strategy_service_is_off' },
+  account_executive: { on: 'cms.the_account_executive_service_is_on_zach_will_be_in_touch', off: 'cms.the_account_executive_service_is_off' },
+}
 
 /** Plan and billing: the subscription Better Auth Stripe keeps and the agreements Blawby stores, in one document per screen. Cards, invoices and the schedule are Stripe's portal. */
 export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf, firstPaint: boolean): MemberPane<CatalogScreenDocument> {
@@ -43,7 +49,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const { status: billing, homes, agreements, owner_name: owner, can_update: canUpdate, google_ads, features, vertical, payments } = document
-  const services = { ...servicesFromRows(agreements), strategy: strategyFromAgreement(agreements.find(row => row.service as string === 'strategy')) }
+  const services = { ...servicesFromRows(agreements), ...flatServicesFromRows(agreements) }
   // Better Auth schedules only Business's move to Growth at the end of the period.
   const scheduled = billing.stripeScheduleId && billing.plan === BUSINESS_PLAN_ID && billing.periodEnd ? { plan: GROWTH_PLAN_ID, at: billing.periodEnd } : null
   const actions = billingPlanActions(billing)
@@ -91,7 +97,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   }
 
   if (leaf === 'upgrade') {
-    const service = query.service === 'payments' || query.service === 'managed-ads' || query.service === 'strategy' ? query.service : undefined
+    const service = typeof query.service === 'string' && Object.hasOwn(INTRODUCTIONS, query.service) ? query.service as BillingLeaf : undefined
     // Bought on the way to an offer, the plan leads on to that offer's next step; bought from Plan and billing it returns there.
     const intro = service ? step(`${base}/${service}`) : undefined
     const returnTo = service === 'payments' ? step(`${dashboard}/payments/payout-method`) : intro
@@ -100,7 +106,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     // Stripe confirmed the upgrade while its owner was still on the way here: the next step is the offer's.
     if (returnTo && billing.plan === BUSINESS_PLAN_ID) return { title: '', presentation: dashboardPresentation, rows: [], fields: [], redirect_to: returnTo }
     if (!actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
-    if (onStarter && (!service || service === 'strategy')) {
+    if (onStarter && (!service || isFlatService(INTRODUCTIONS[service]))) {
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(intro ? { back_to: intro, save_full_width: true as const } : {}),
         fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,
           choices: [planChoice(GROWTH_PLAN_ID), planChoice(BUSINESS_PLAN_ID)] }],
@@ -121,7 +127,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   if (introduced) {
     const shown = offers(vertical, locale, payments.entitled ? payments.status : null).find(item => item.id === introduced)
     if (!shown) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    const rows: CatalogRow[] = shown.benefits.map((benefit, index) => ({ id: `benefit:${index}`, group: 'about', label: benefit.title, summary: benefit.text }))
+    const rows: CatalogRow[] = shown.benefits.map((benefit, index) => ({ id: `benefit:${index}`, group: 'about', label: benefit.title, summary: benefit.text, ...(benefit.struck ? { struck_value: benefit.struck } : {}) }))
     const introduction: CatalogScreenDocument = { title: shown.name, lead: shown.detail, artwork: shown.artwork, artwork_style: 'panel', presentation: dashboardPresentation, fields: [], rows,
       groups: [{ id: 'notice', label: '' }, { id: 'about', label: '' }, { id: 'state', label: '' }] }
     // Back from Stripe, the plan is on once Better Auth has heard from Stripe; until then its event reads the screen again.
@@ -143,17 +149,17 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const on = Boolean(services[introduced])
     const screen = billingServiceScreen(introduced, serviceRequirements(introduced, billing, google_ads ? [google_ads] : []), { on, can_update: canUpdate, org_slug: slug, subscription_status: billing.status })
     if (!canUpdate) rows.push({ id: 'owners', group: 'state', label: t('cms.owners_turn_services_on_and_off') })
-    const strategy = introduced === 'strategy'
+    const flat = isFlatService(introduced)
     const toggle: CatalogScreenAction = { kind: 'request', label: on ? t('cms.turn_off') : t('cms.agree_and_turn_on'),
-      success_label: t(strategy ? on ? 'cms.the_strategy_service_is_off' : 'cms.the_strategy_service_is_on_julia_will_be_in_touch_to_set_up_your_weekly_meeting' : on ? 'cms.managed_ads_is_off' : 'cms.managed_ads_is_on_chris_will_be_in_touch_to_set_up_your_weekly_meeting'),
-      requests: [{ path: `/api/dashboard/services?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { service: introduced, action: on ? 'end' : 'agree', ...(strategy ? { attempt: crypto.randomUUID() } : {}) } }] }
-    const since = strategy ? services.strategy?.since : services.managed_ads?.agreed_at
+      success_label: t(on ? TOGGLED[introduced].off : TOGGLED[introduced].on),
+      requests: [{ path: `/api/dashboard/services?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { service: introduced, action: on ? 'end' : 'agree', ...(flat ? { attempt: crypto.randomUUID() } : {}) } }] }
+    const since = flat ? services[introduced]?.since : services.managed_ads?.agreed_at
     if (on && since) rows.push({ id: 'since', group: 'state', label: t('cms.on_since_value_1', { value_1: date(since) }), summary: registry.ending })
     if (screen.can_end) rows.push({ id: 'toggle', group: 'state', label: toggle.label, action: toggle })
     const next = screen.next_action
     const pinned: CatalogRow | undefined = screen.can_agree ? { id: 'toggle', label: toggle.label, summary: registry.consent, action: toggle }
       : next?.id === 'connect_google_ads' ? { id: 'next', label: t('cms.connect_google_ads'), to: step(next.to!) }
-        : next ? planStep(next.to ?? base, t(strategy ? 'cms.choose_a_plan' : 'cms.upgrade_to_business')) : undefined
+        : next ? planStep(next.to ?? base, t(flat ? 'cms.choose_a_plan' : 'cms.upgrade_to_business')) : undefined
     return { ...introduction, ...(pinned ? { pinned_action: pinned } : {}) }
   }
 
@@ -180,12 +186,12 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const planCard: CatalogRow = { id: 'plan', card_style: 'offer', label: planName, eyebrow: t('cms.current_plan'),
     value: price, lines: parts, image: '/images/website/storefront.webp', image_fit: 'contain', ...change }
   const registry = servicesRegistry(locale)
-  const serviceCards = (['managed_ads', 'strategy'] as const).map((key): CatalogRow => {
+  const serviceCards = (['managed_ads', ...FLAT_SERVICES] as const).map((key): CatalogRow => {
     const shown = offers(vertical, locale).find(item => item.id === key)!
-    const id = key === 'managed_ads' ? 'managed-ads' : 'strategy'
-    return { id, label: shown.name, summary: shown.line, image: shown.illustration, image_fit: 'contain', card_style: 'banner',
-      value: key === 'managed_ads' ? registry.managed_ads.price : monthly(SERVICE_PRICES.strategy.monthly),
-      ...(services[key] ? { badge: { label: t('cms.on'), tone: 'success' as const } } : {}), ...link(id) }
+    const regular = key === 'managed_ads' ? undefined : SERVICE_PRICES[key].regular
+    return { id: serviceLeaf(key), label: shown.name, summary: shown.line, image: shown.illustration, image_fit: 'contain', card_style: 'banner',
+      value: key === 'managed_ads' ? registry.managed_ads.price : monthly(SERVICE_PRICES[key].monthly), ...(regular ? { struck_value: monthly(regular) } : {}),
+      ...(services[key] ? { badge: { label: t('cms.on'), tone: 'success' as const } } : {}), ...link(serviceLeaf(key)) }
   })
   const homesRow = features.includes('stays') ? (() => {
     const counted = `${t('cms.value_1_live', { value_1: homes.used })} · ${t(homes.drafts === 1 ? 'cms.value_1_draft' : 'cms.value_1_drafts', { value_1: homes.drafts })}`

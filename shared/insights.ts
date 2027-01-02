@@ -105,6 +105,7 @@ export function pageTitle(id: InsightsPageId, booked: readonly InsightsKind[], k
     case 'conversion/sources': return platformText(locale, 'cms.insights_sources')
     case 'marketing/instagram': return 'Instagram'
     case 'marketing/google-ads': return 'Google Ads'
+    case 'marketing/meta-ads': return 'Meta Ads'
     case 'marketing/youtube': return 'YouTube'
     default: {
       const page = insightsPage(id)
@@ -123,9 +124,10 @@ export function emptyChart(page: InsightsPageDefinition, booked: readonly Insigh
       : page.id === 'rates/orders' ? 'order'
         : page.id === 'marketing/instagram' ? 'post'
           : page.id === 'marketing/google-ads' ? 'ad_click'
-            : page.id === 'marketing/youtube' ? 'video_view'
-              : page.id === 'conversion/booking-conversion' || page.filters === 'range' ? 'visit'
-                : only(kinds, 'service') ? 'consultation' : only(kinds, 'table') ? 'reservation' : 'booking'
+            : page.id === 'marketing/meta-ads' ? 'meta_ad_impression'
+              : page.id === 'marketing/youtube' ? 'video_view'
+                : page.id === 'conversion/booking-conversion' || page.filters === 'range' ? 'visit'
+                  : only(kinds, 'service') ? 'consultation' : only(kinds, 'table') ? 'reservation' : 'booking'
   return platformText(locale, `cms.insights_empty_until_${first}`, { value_1: pageTitle(page.id, booked, kind, locale) })
 }
 

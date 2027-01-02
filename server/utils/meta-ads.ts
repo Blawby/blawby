@@ -1,5 +1,6 @@
 import { HTTPError } from 'nitro'
-import { linkedAccountAccessToken, type CloudflareEnv } from './auth'
+import { linkedAccountAccessToken, readLinkedAccount, type CloudflareEnv } from './auth'
+import { platformText } from '~/shared/platform-locales'
 import { readIntegration, storeIntegration } from './organization-integrations'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
 import { formBody, metaGraphRequest } from './meta-graph'
@@ -27,6 +28,7 @@ export interface MetaAdsCampaign {
   objective?: string
   dailyBudget?: string
   lifetimeBudget?: string
+  createdTime: string
 }
 
 export interface MetaAdsPerformanceSummary {
@@ -36,6 +38,36 @@ export interface MetaAdsPerformanceSummary {
   reach: number
   conversions: number
   currency: string
+}
+
+type MetaActions = Array<{ action_type: string; value: string }> | undefined
+
+/** Purchases, schedules, registrations and leads, counting Meta's omni_ total in place of its per-surface part. */
+function metaConversions(actions: MetaActions): number {
+  if (!Array.isArray(actions)) return 0
+  const actionTypes = new Set(actions.map(a => a.action_type))
+  let conversions = 0
+  for (const action of actions) {
+    const type = action.action_type
+    const isPurchase = type === 'omni_purchase' || (type === 'purchase' && !actionTypes.has('omni_purchase'))
+    const isSchedule = type === 'omni_schedule' || (type === 'schedule' && !actionTypes.has('omni_schedule'))
+    const isReg = type === 'omni_complete_registration' || (type === 'complete_registration' && !actionTypes.has('omni_complete_registration'))
+    const isLead = type === 'lead' || type === 'contact'
+    if (isPurchase || isSchedule || isReg || isLead) conversions += parseInt(action.value || '0', 10)
+  }
+  return conversions
+}
+
+/** Every row of a Graph edge, following `paging.next` (https://developers.facebook.com/docs/graph-api/results). */
+async function graphPages<T>(url: string, accessToken: string): Promise<T[]> {
+  const rows: T[] = []
+  for (let next: string | undefined = url; next;) {
+    const page: { data?: T[]; paging?: { next?: string } } = await metaGraphRequest(next, { headers: { authorization: `Bearer ${accessToken}` } })
+    if (!Array.isArray(page.data)) throw new Error(`Meta answered ${url.split('?')[0]} without a data list`)
+    rows.push(...page.data)
+    next = page.paging?.next
+  }
+  return rows
 }
 
 /** Formats an ad account ID ensuring the 'act_' prefix Meta requires for ad accounts. */
@@ -215,27 +247,12 @@ export async function getMetaAdsPerformanceSummary(
     currency = account.currency
   }
 
-  let conversions = 0
-  if (Array.isArray(row?.actions)) {
-    const actionTypes = new Set(row.actions.map(a => a.action_type))
-    for (const action of row.actions) {
-      const type = action.action_type
-      const isPurchase = type === 'omni_purchase' || (type === 'purchase' && !actionTypes.has('omni_purchase'))
-      const isSchedule = type === 'omni_schedule' || (type === 'schedule' && !actionTypes.has('omni_schedule'))
-      const isReg = type === 'omni_complete_registration' || (type === 'complete_registration' && !actionTypes.has('omni_complete_registration'))
-      const isLead = type === 'lead' || type === 'contact'
-      if (isPurchase || isSchedule || isReg || isLead) {
-        conversions += parseInt(action.value || '0', 10)
-      }
-    }
-  }
-
   return {
     costCents,
     impressions,
     reach,
     clicks,
-    conversions,
+    conversions: metaConversions(row?.actions),
     currency,
   }
 }
@@ -250,28 +267,67 @@ export async function getMetaCampaignAccountId(accessToken: string, campaignId: 
   return response.account_id
 }
 
-/** Lists campaigns under the connected Ad Account. */
+/** Lists every campaign under the connected Ad Account. */
 export async function listMetaAdsCampaigns(accessToken: string, adAccountId: string): Promise<MetaAdsCampaign[]> {
-  const actId = formatMetaAdAccountId(adAccountId)
-  const params = new URLSearchParams({
-    fields: 'id,name,status,objective,daily_budget,lifetime_budget',
-    limit: '100',
-  })
-
-  const response = await metaGraphRequest<{ data?: Array<{ id: string; name: string; status: string; objective?: string; daily_budget?: string; lifetime_budget?: string }> }>(
-    `${GRAPH_BASE}/${actId}/campaigns?${params.toString()}`,
-    { headers: { authorization: `Bearer ${accessToken}` } },
-  )
-
-  if (!Array.isArray(response.data)) return []
-  return response.data.map(item => ({
+  const params = new URLSearchParams({ fields: 'id,name,status,objective,daily_budget,lifetime_budget,created_time', limit: '100' })
+  const rows = await graphPages<{ id: string; name: string; status: string; objective?: string; daily_budget?: string; lifetime_budget?: string; created_time: string }>(
+    `${GRAPH_BASE}/${formatMetaAdAccountId(adAccountId)}/campaigns?${params}`, accessToken)
+  return rows.map(item => ({
     id: item.id,
     name: item.name,
     status: item.status,
     objective: item.objective,
     dailyBudget: item.daily_budget,
     lifetimeBudget: item.lifetime_budget,
+    createdTime: item.created_time,
   }))
+}
+
+export interface MetaAdsDelivery { costMicros: number; impressions: number; clicks: number; conversions: number }
+
+/**
+ * Insights → Meta Ads, read live from Meta and never stored: the account's totals for the range (reach is not a sum of days), each day Meta
+ * reported delivery on, and every campaign, newest first, with what it delivered in the range: Meta returns no row for a campaign that
+ * delivered nothing, so one made today is listed at zero.
+ * Spend is in micros of the account's currency; Meta's days are the ad account's own
+ * (https://developers.facebook.com/docs/marketing-api/insights/parameters).
+ */
+export async function getMetaAdsInsights(accessToken: string, adAccountId: string, startDate: string, endDate: string) {
+  const actId = formatMetaAdAccountId(adAccountId)
+  const delivery = (row: { spend?: string; impressions?: string; clicks?: string; actions?: MetaActions }): MetaAdsDelivery => ({
+    costMicros: Math.round(parseFloat(row.spend ?? '0') * 1_000_000),
+    impressions: parseInt(row.impressions ?? '0', 10),
+    clicks: parseInt(row.clicks ?? '0', 10),
+    conversions: metaConversions(row.actions),
+  })
+  const insights = (params: Record<string, string>) => `${GRAPH_BASE}/${actId}/insights?${new URLSearchParams({
+    time_range: JSON.stringify({ since: startDate, until: endDate }), fields: 'spend,impressions,clicks,actions', limit: '500', ...params })}`
+  type Row = { date_start: string; campaign_id?: string; spend?: string; impressions?: string; clicks?: string; actions?: MetaActions }
+  const [account, summary, days, byCampaign, campaigns] = await Promise.all([
+    getMetaAdAccount(accessToken, actId),
+    getMetaAdsPerformanceSummary(accessToken, actId, startDate, endDate),
+    graphPages<Row>(insights({ time_increment: '1' }), accessToken),
+    graphPages<Row>(insights({ level: 'campaign', fields: 'campaign_id,spend,impressions,clicks,actions' }), accessToken),
+    listMetaAdsCampaigns(accessToken, actId),
+  ])
+  const delivered = new Map(byCampaign.map(row => [row.campaign_id, delivery(row)]))
+  const none: MetaAdsDelivery = { costMicros: 0, impressions: 0, clicks: 0, conversions: 0 }
+  return {
+    account: { id: account.id, name: account.name, currency: account.currency },
+    totals: { costMicros: summary.costCents * 10_000, impressions: summary.impressions, reach: summary.reach, clicks: summary.clicks, conversions: summary.conversions },
+    days: days.map(row => ({ date: row.date_start, ...delivery(row) })),
+    campaigns: campaigns.filter(campaign => campaign.status !== 'DELETED').sort((a, b) => Date.parse(b.createdTime) - Date.parse(a.createdTime))
+      .map(campaign => ({ id: campaign.id, name: campaign.name, status: campaign.status, ...delivered.get(campaign.id) ?? none })),
+  }
+}
+
+/** The connected Meta Ad Account's insights for the range, or why there are none and where to fix it. */
+export async function loadMetaAdsInsights(env: CloudflareEnv, organizationId: string, range: { startDate: string; endDate: string }, locale: string) {
+  const connection = await readIntegration(env.DB, organizationId, 'meta_ads')
+  if (!connection) return { status: 'not_connected' as const, message: platformText(locale, 'cms.insights_no_meta_ad_account_is_connected_connect_one_in_menu_integrations_meta_ads') }
+  if (!await readLinkedAccount(env, connection.account_id)) return { status: 'account_unlinked' as const, message: platformText(locale, 'cms.insights_the_facebook_login_this_connection_was_made_through_is_no_longer_linked_connect_meta_ads_again') }
+  const { accessToken } = await linkedAccountAccessToken(env, connection.account_id)
+  return { status: 'connected' as const, name: connection.target_name, ...await getMetaAdsInsights(accessToken, connection.target_id, range.startDate, range.endDate) }
 }
 
 /** Creates a new campaign in PAUSED status with special ad category NONE. */

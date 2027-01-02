@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
   "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "documentationFingerprint": "sha256:db3b484ef9d58cb0826c5e40d9c4026d7af6f3f9974bc068a72976a799ef23d9",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -41586,6 +41586,7 @@
                                   "conversion/sources",
                                   "marketing/instagram",
                                   "marketing/google-ads",
+                                  "marketing/meta-ads",
                                   "marketing/youtube"
                                 ],
                                 "type": "string"
@@ -127151,7 +127152,7 @@
       "toolContracts": {
         "create_post": "sha256:64837bba49794fde0251706530abeaf1d489926cdeaea861e0ff85423fcb11eb",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
+        "get_organization_analytics": "sha256:5cf78db38110b64ed89be8500a51f32cee29f86b7dfa7fa476ce4b8aec39609c",
         "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",

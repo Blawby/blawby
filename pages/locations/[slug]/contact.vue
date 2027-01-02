@@ -166,7 +166,8 @@
 import { formatPhone } from '~/utils/phone'
 import { formatOpeningHours, getIsOpenNow } from '~/utils/formatters'
 import { getTodayHoursLabel, schemaOpeningHours } from '~/shared/reservation-hours'
-import { addressPlaceName, formatPostalAddress, schemaPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { addressPlaceName, formatPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { localBusinessSchema } from '~/utils/vertical-copy'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { sanitizeHtmlForSsr } from '~/utils/markdown'
 
@@ -204,7 +205,12 @@ const sanitizedExtraNotes = computed(() => DOMPurify.sanitize(extraNotes.value))
 
 const organizationName = computed(() => String((organization as ApiValue)?.name ?? '').trim())
 
+// The same node the location's own page states, under the same id.
+const tenantOrigin = useRequestURL().origin.replace(/\/$/, '')
+const locationNodeId = computed(() => `${tenantOrigin}${localePath(`/locations/${slug.value}`)}#business`)
+const { compliance } = useOrganizationShellState()
 useSocialMetadata(() => ({
+  locationNodeId: locationNodeId.value,
   path: `/locations/${slug.value}/contact`,
   title: `Plan a visit · ${location.value?.title || slug.value}`,
   description: `Hours, address and directions for ${location.value?.title || slug.value}.`,
@@ -221,10 +227,11 @@ useSchemaOrg([
     const loc = location.value
     if (!loc) return {}
     return {
-      '@type': getBusinessSchemaTypes((organization as ApiValue)?.vertical),
+      '@type': 'Place',
+      ...localBusinessSchema((organization as ApiValue)?.vertical, loc, compliance.value?.address_visibility),
+      '@id': locationNodeId.value,
       name: `${organizationName.value} — ${loc.title}`,
-      address: schemaPostalAddress((location.value?.address ?? null) as PostalAddress | null),
-      telephone: loc.phone,
+      ...(loc.phone ? { telephone: loc.phone } : {}),
       email: loc.email,
       hasMap: loc.maps_url,
       openingHoursSpecification: schemaOpeningHours(loc.opening_hours ?? null),

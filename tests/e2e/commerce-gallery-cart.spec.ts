@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openTenantPage, waitForNuxtHydration } from './helpers'
+import { openTenantPage, serverSchemaTypes, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { seededTenant } from './seed/manifest'
 import { E2E_PASSWORD, findE2eAuthFixture } from '../../config/development-auth-fixtures'
@@ -17,6 +17,8 @@ test('physical product media, variant SEO and mobile cart quantities work throug
   await page.setViewportSize({ width: 390, height: 844 })
   const response = await openTenantPage(page, `${seededSiteURL('experience')}/products/${product.slug}`, seededSiteHeaders('experience'))
   expect(response?.status()).toBe(200)
+  // Crawlers that run no scripts read only the served HTML.
+  expect(serverSchemaTypes(await response!.text())).toContain('ProductGroup')
   const schema = await page.locator('script[type="application/ld+json"]').allTextContents()
   const group = schema.flatMap(text => JSON.parse(text)['@graph']).find(node => node['@type'] === 'ProductGroup')
   expect(group.hasVariant.map((variant: { offers: { price: string } }) => Number(variant.offers.price))).toEqual([18000, 80000])
@@ -234,6 +236,8 @@ test('recently viewed and cart cards stay private, tenant-scoped and consented w
   const headers = seededSiteHeaders('experience')
   const home = await openTenantPage(page, base + '/', headers)
   expect(home?.status()).toBe(200)
+  // The home says who the business is in the served HTML, for crawlers that run no scripts.
+  expect(serverSchemaTypes(await home!.text())).toEqual(expect.arrayContaining(['LocalBusiness', 'WebSite', 'WebPage']))
   await expect(page.locator('[data-recently-viewed]')).toHaveCount(0)
   await context.addCookies([{ name: 'kc_analytics_consent', value: encodeURIComponent(JSON.stringify({ kc_analytics: true })), url: base }])
   await page.goto(`${base}/products/${product.slug}`)

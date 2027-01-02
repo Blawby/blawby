@@ -279,7 +279,8 @@ import { selectPrice, type Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import type { Product } from '~/server/types/products'
 import { resolveSocialImageUrl } from '~/utils/social-metadata'
-import { addressPlaceName, formatPostalAddress, schemaPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { addressPlaceName, formatPostalAddress, type PostalAddress } from '~/utils/postal-address'
+import { localBusinessSchema } from '~/utils/vertical-copy'
 import { loadDomPurify } from '~/utils/dom-purify-loader'
 import { sanitizeHtmlForSsr } from '~/utils/markdown'
 import MediaPreview, { provideMediaPreviews } from '~/components/MediaPreview.vue'
@@ -473,7 +474,10 @@ const activeClosureMessage = computed(() => locale.value === 'en'
 
 
 const tenantOrigin = useRequestURL().origin.replace(/\/$/, '')
+const locationNodeId = computed(() => `${tenantOrigin}${localePath(`/locations/${slug.value}`)}#business`)
+const { compliance } = useOrganizationShellState()
 useSocialMetadata(() => ({
+  locationNodeId: locationNodeId.value,
   path: location.value?.canonical_url || `/locations/${slug.value}`,
   title: location.value?.seo_title || location.value?.title || '',
   description: location.value?.seo_description || '',
@@ -491,13 +495,16 @@ useSchemaOrg([
     // nodes before building the graph, so undefined is the correct, filtered "no schema" value
     // here — the vendored UseSchemaOrgInput type just doesn't include it in its union.
     if (!loc) return undefined as unknown as Record<string, unknown>
-    const isRestaurant = (organization as ApiValue)?.vertical === 'restaurant'
+    // With no address to publish this is a place, and states nothing only a business can.
+    const business = localBusinessSchema((organization as ApiValue)?.vertical, loc, compliance.value?.address_visibility)
+    const isRestaurant = Boolean(business) && (organization as ApiValue)?.vertical === 'restaurant'
     return {
-      '@type': getBusinessSchemaTypes((organization as ApiValue)?.vertical),
+      '@type': 'Place',
+      ...business,
+      '@id': locationNodeId.value,
       name: `${organizationName.value} — ${loc.title}`,
       description: formattedAddress.value,
-      address: schemaPostalAddress((location.value?.address ?? null) as PostalAddress | null),
-      telephone: loc.phone,
+      ...(loc.phone ? { telephone: loc.phone } : {}),
       url: `${tenantOrigin}${localePath(`/locations/${loc.slug}`)}`,
       ...(loc.maps_url ? { hasMap: loc.maps_url } : {}),
       openingHoursSpecification: schemaOpeningHours(loc.opening_hours ?? null),
@@ -512,7 +519,7 @@ useSchemaOrg([
         },
       } : {}),
       ...(loc.latitude && loc.longitude ? { geo: { '@type': 'GeoCoordinates', latitude: loc.latitude, longitude: loc.longitude } } : {}),
-      ...(reviews_aggregate.value && supportsReviewSnippetParent((organization as ApiValue)?.vertical) ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: reviews_aggregate.value.rating, reviewCount: reviews_aggregate.value.review_count } } : {})
+      ...(business && reviews_aggregate.value ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: reviews_aggregate.value.rating, reviewCount: reviews_aggregate.value.review_count } } : {})
     }
   }),
 ])

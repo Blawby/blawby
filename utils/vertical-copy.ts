@@ -1,5 +1,6 @@
 import type englishManifest from "../i18n/locales/en"
 import { platformText } from "../shared/platform-locales"
+import { schemaPostalAddress, type PostalAddress } from "./postal-address"
 
 export type OrganizationVertical =
   | "restaurant"
@@ -320,10 +321,29 @@ export function getVerticalCopy(vertical: string | null | undefined, locale: str
 export function getBusinessSchemaTypes(vertical: string | null | undefined): string[] {
   const v = normalizeVertical(vertical)
   if (v === "restaurant") return ["Restaurant", "LocalBusiness"]
-  if (v === "service") return ["ProfessionalService", "LocalBusiness"]
+  if (v === "service") return ["LegalService", "LocalBusiness"]
   if (v === "lodging") return ["LodgingBusiness", "LocalBusiness"]
   if (v === "agency") return ["Organization"]
   return ["LocalBusiness"]
+}
+
+/**
+ * A location as the local business search engines read, or null where it cannot
+ * be one: a LocalBusiness states its address, so a location with no street
+ * address to publish is not typed as a business. A home's address arrives
+ * already withheld; a law practice publishes its own only when it chooses to.
+ */
+export function localBusinessSchema(
+  vertical: string | null | undefined,
+  location: { address?: unknown; phone?: unknown },
+  addressVisibility: string | null | undefined,
+) {
+  const types = getBusinessSchemaTypes(vertical)
+  if (!types.includes("LocalBusiness")) return null
+  if (normalizeVertical(vertical) === "service" && addressVisibility !== "visible") return null
+  const address = schemaPostalAddress((location.address ?? null) as PostalAddress | null)
+  if (!address?.streetAddress) return null
+  return { "@type": types, address, ...(typeof location.phone === "string" && location.phone ? { telephone: location.phone } : {}) }
 }
 
 /** What a review with no name is signed as, on the dashboard and the public site alike: a guest where people stay, eat or book, and anonymous for an agency or a law practice, which have no guests. */

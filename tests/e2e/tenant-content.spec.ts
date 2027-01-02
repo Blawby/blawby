@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Request } from '@playwright/test'
-import { openTenantPage, saveDashboardFixesEvidence, waitForNuxtHydration } from './helpers'
+import { openTenantPage, saveDashboardFixesEvidence, serverSchemaTypes, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
@@ -663,6 +663,8 @@ test('an HTML article opens formatted and a title change leaves its stored body 
 
       const publicArticle = await openTenantPage(page, `${seededSiteURL('restaurant')}/blog/${slug}`, seededSiteHeaders('restaurant'))
       expect(publicArticle?.status()).toBe(200)
+      // Crawlers that run no scripts read only the served HTML.
+      expect(serverSchemaTypes(await publicArticle!.text())).toEqual(expect.arrayContaining(['WebPage', 'BlogPosting', 'BreadcrumbList']))
       await expect(page.getByRole('heading', { name: `${before.title} revised`, exact: true })).toBeVisible()
       await expect(page.getByText(/Additional seats are available\./).locator('strong')).toHaveText('seasonal dishes')
     } finally {

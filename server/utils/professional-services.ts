@@ -98,7 +98,6 @@ export function publicComplianceQueries(organizationId: string | { sql: string }
   return [{ query: `
     SELECT json_extract(settings_json, '$.compliance.entity_name') AS entity_name,
            json_extract(settings_json, '$.compliance.dba_name') AS dba_name,
-           json_extract(settings_json, '$.compliance.entity_type') AS entity_type,
            json_extract(settings_json, '$.compliance.nonprofit_status') AS nonprofit_status,
            json_extract(settings_json, '$.compliance.registration_number') AS registration_number,
            json_extract(settings_json, '$.compliance.service_area') AS service_area,
@@ -132,7 +131,6 @@ export async function getPublicCompliance(db: DbClient, organizationId: string):
   return {
     entity_name: typeof row.entity_name === 'string' ? row.entity_name : null,
     dba_name: typeof row.dba_name === 'string' ? row.dba_name : null,
-    entity_type: typeof row.entity_type === 'string' ? row.entity_type : null,
     nonprofit_status: typeof row.nonprofit_status === 'string' ? row.nonprofit_status : null,
     registration_number: typeof row.registration_number === 'string' ? row.registration_number : null,
     service_area: typeof row.service_area === 'string' ? row.service_area : null,

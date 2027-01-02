@@ -1,5 +1,5 @@
 import { prepareServices, type ServiceAgreement } from '~/server/utils/organization-services'
-import { strategyFromAgreement } from '~/server/utils/strategy-service'
+import { flatServicesFromRows } from '~/server/utils/flat-services'
 import { listCustomerCards } from '~/server/utils/billing-customer'
 import { getCachedPlans } from '~/server/utils/billing-plans'
 import type Stripe from 'stripe'
@@ -54,7 +54,7 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
       return { success: true, user_role: organization.role, organization_name: organization.name, owner_name: owners.map(owner => owner.name || owner.email).join(', '),
         billing: { ...status, subscription_price, scheduled_plan, organization_id: organization.id,
           can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status) },
-        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }, offers: offers(),
+        plans, homes, payment_methods, services: { ...services.read(serviceRows), ...flatServicesFromRows(serviceRows) }, offers: offers(),
       }
     },
   }

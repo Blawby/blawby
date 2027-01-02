@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { AD_SPEND_RATE, BUSINESS_PLAN_ID } from '~/shared/billing-model'
+import { AD_SPEND_RATE, BUSINESS_PLAN_ID, type FlatService } from '~/shared/billing-model'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { getOrganizationBillingStatus, getStripe } from '~/server/utils/billing'
@@ -14,13 +14,14 @@ const loadAdSpend = () => import('~/server/domain/payments/ad-spend')
  * The services a business asked Blawby's people for. Managed ads: Chris and
  * Julia run the Google Ads campaigns, billed at the ad-spend price on the
  * Business subscription. Agreeing writes the consent; ending it closes the row.
+ * The flat-priced services share the table and are started in `flat-services.ts`.
  */
 export const SERVICES = ['managed_ads'] as const
 export type Service = typeof SERVICES[number]
 /** Bump when the terms a business agrees to change; the row keeps the version it agreed to. */
 export const SERVICE_TERMS_VERSION: Record<Service, string> = { managed_ads: '2026-10-18.2' }
 
-export interface ServiceAgreement { id: string; service: Service; terms_version: string; agreed_by_user_id: string | null; agreed_at: string; ended_at: string | null }
+export interface ServiceAgreement { id: string; service: Service | FlatService; terms_version: string; agreed_by_user_id: string | null; agreed_at: string; ended_at: string | null }
 
 export function isService(value: unknown): value is Service {
   return typeof value === 'string' && (SERVICES as readonly string[]).includes(value)

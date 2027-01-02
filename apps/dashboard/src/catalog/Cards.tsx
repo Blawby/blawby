@@ -320,7 +320,10 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
             {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}
             <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
             {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
-            {card.value ? <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text> : null}
+            {card.value ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8 }}>
+              <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text>
+              {card.struck_value ? <Text style={{ color: ink.secondary, fontSize: p.body_size, textDecorationLine: 'line-through' }}>{card.struck_value}</Text> : null}
+            </View> : null}
             {card.badge?.dot_only ? <View accessible accessibilityLabel={card.badge.label}><StatusDot booking tone={card.badge.tone} ink={ink} /></View> : card.badge ? <Text style={{ color: ink.accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
             {card.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: p.body_size }}>{line}</Text>)}
             {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={unavailable} {...nav}
@@ -333,7 +336,7 @@ export function Cards({ doc, ink, go, action, busy }: { doc: CatalogScreenDocume
           ...(banner ? { flexGrow: 1, flexBasis: 245, overflow: 'hidden' as const } : { width: '100%' as const, paddingEnd: 12 }) }
         const testID = card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`
         return card.open_label || !(card.to || card.action || card.dialog) ? <View key={card.id} testID={testID} style={box}>{content}</View>
-          : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
+          : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value, card.struck_value].filter(Boolean).join(' ')} disabled={unavailable} {...nav} style={box}>{content}</Pressable>
       }
       const dark = scheme === 'dark'
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.

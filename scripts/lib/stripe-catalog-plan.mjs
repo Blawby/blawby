@@ -7,13 +7,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname } from 'node:path'
-import { BILLING_METER_KEYS, BILLING_METERS, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, PAYMENTS_FEE_COLLECTION_LINES, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
+import { BILLING_METER_KEYS, BILLING_METERS, FLAT_SERVICES, NEW_SALE_PAID_PLAN_IDS, PAID_PLAN_PRICES, PAYMENTS_FEE, PAYMENTS_FEE_COLLECTION_LINES, SERVICE_PRICES, homePrice } from '../../shared/billing-model.ts'
 
 export const CATALOG_PLAN_SCHEMA_VERSION = 14
 export const CATALOG_APPLY_JOURNAL_SCHEMA_VERSION = 1
 export const CATALOG_APPLY_JOURNAL_KIND = 'stripe-catalog-apply-journal'
 export const CATALOG_PLAN_KIND = 'stripe-catalog-plan'
-export const OFFERED_PLAN_IDS = Object.freeze([...NEW_SALE_PAID_PLAN_IDS, ...BILLING_METER_KEYS, 'strategy'])
+export const OFFERED_PLAN_IDS = Object.freeze([...NEW_SALE_PAID_PLAN_IDS, ...BILLING_METER_KEYS, ...FLAT_SERVICES])
 export const RETIRED_PLAN_IDS = Object.freeze(['commerce', 'marketing', 'managed', 'seo_accelerator'])
 export const RETIRED_ADDON_TYPES = Object.freeze(['translation', 'seasonal', 'gbp_setup'])
 // Live homes use the homes meter; locations and manually localized languages are not billed.
@@ -106,6 +106,15 @@ export const PLAN_DEFINITIONS = Object.freeze([
     planId: 'strategy',
     productFamily: 'services',
     amountCents: SERVICE_PRICES.strategy.monthly,
+    highlighted: false,
+    features: [],
+  },
+  {
+    name: 'Dedicated account executive',
+    description: 'Zach is your single point of contact: up to 4 hours of requested work a month, a monthly call with a report, email requests answered within 1 business day and a shared WhatsApp group.',
+    planId: 'account_executive',
+    productFamily: 'services',
+    amountCents: SERVICE_PRICES.account_executive.monthly,
     highlighted: false,
     features: [],
   },

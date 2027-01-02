@@ -1983,7 +1983,7 @@ export const channel_night_pushes = sqliteTable("channel_night_pushes", {
 export const organization_services = sqliteTable("organization_services", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
-	service: text({ enum: ["managed_ads", "strategy"] }).notNull(),
+	service: text({ enum: ["managed_ads", "strategy", "account_executive"] }).notNull(),
 	terms_version: text().notNull(),
 	agreed_by_user_id: text().references(() => user.id, { onDelete: "set null" }),
 	agreed_at: text().notNull(),

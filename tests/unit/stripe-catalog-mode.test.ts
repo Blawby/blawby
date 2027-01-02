@@ -93,7 +93,7 @@ test('Business catalog consolidates new sales without repricing existing contrac
   assert.equal(plan.providerSnapshotSha256, sha256Json(original))
   assert.deepEqual(plan.operations.filter(operation => operation.type.includes('subscription')), [])
   assert.deepEqual(plan.operations.filter(operation => operation.type === 'create_product').map(operation => operation.planId),
-    ['business', 'homes', 'captured_volume', 'stripe_cost', 'ad_spend', 'strategy'])
+    ['business', 'homes', 'captured_volume', 'stripe_cost', 'ad_spend', 'strategy', 'account_executive'])
   // Each plan is one flat monthly price; the $39 Growth price a subscription is on is retired for new sales only.
   const growthPrice = plan.operations.find(operation => operation.type === 'create_price' && operation.planId === 'growth')
   assert.deepEqual(growthPrice?.params, { currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', unit_amount: 4900 })
@@ -133,12 +133,14 @@ test('Business catalog consolidates new sales without repricing existing contrac
       prod_locations: [{ id: 'price_locations', product: 'prod_locations', active: true, currency: 'usd', billing_scheme: 'tiered', tiers_mode: 'graduated', recurring: { interval: 'month', interval_count: 1, usage_type: 'metered', meter: 'mtr_locations' } }],
       prod_language: [{ id: 'price_language', product: 'prod_language', active: true, currency: 'usd', unit_amount: 500, billing_scheme: 'per_unit', recurring: { interval: 'month', interval_count: 1 } }] } } })
   for (const productId of ['prod_units', 'prod_locations', 'prod_language']) assert.deepEqual(withUnits.operations.filter(operation => operation.productId === productId).map(operation => operation.type), ['clear_product_default_price', 'deactivate_price', 'archive_product'])
-  // The app finds the strategy product by its service metadata and never by a plan id, which would make Better Auth treat it as a plan.
-  const strategyProduct = plan.operations.find(operation => operation.type === 'create_product' && operation.planId === 'strategy')
-  assert.deepEqual(strategyProduct?.params.metadata, { product_family: 'services', service: 'strategy', highlighted: 'false' })
-  assert.equal(strategyProduct?.params.metadata.plan_id, undefined)
-  const strategyPrice = plan.operations.find(operation => operation.type === 'create_price' && operation.planId === 'strategy')
-  assert.deepEqual(strategyPrice?.params, { currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', unit_amount: 200000 })
+  // The app finds each flat-priced service's product by its service metadata and never by a plan id, which would make Better Auth treat it as a plan.
+  for (const [service, unit_amount] of [['strategy', 200000], ['account_executive', 19900]] as const) {
+    const serviceProduct = plan.operations.find(operation => operation.type === 'create_product' && operation.planId === service)
+    assert.deepEqual(serviceProduct?.params.metadata, { product_family: 'services', service, highlighted: 'false' })
+    assert.equal(serviceProduct?.params.metadata.plan_id, undefined)
+    const servicePrice = plan.operations.find(operation => operation.type === 'create_price' && operation.planId === service)
+    assert.deepEqual(servicePrice?.params, { currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, billing_scheme: 'per_unit', unit_amount })
+  }
   // An existing meter is reused by its id; one that aggregates differently is refused, never billed through.
   const existingMeter = { id: 'mtr_homes', status: 'active', display_name: 'Additional home', event_name: 'krabiclaw_homes', formula: 'last', customer_payload_key: 'stripe_customer_id', value_payload_key: 'value' }
   const reused = buildCatalogPlan({ snapshot: { ...snapshot, meters: [existingMeter] } })

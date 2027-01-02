@@ -1,6 +1,4 @@
 import type { StayChannel } from '~/shared/stay-channels'
-import { inflateRawSync } from 'node:zlib'
-import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { HTTPError } from 'nitro'
 import { ChannexDataError, object, resource, string, type JsonRecord, type Resource } from './data'
@@ -13,76 +11,6 @@ import { ChannexDataError, object, resource, string, type JsonRecord, type Resou
 export interface ChannexEnv {
   CHANNEX_BASE_URL?: string
   CHANNEX_API_KEY?: string
-  CHANNEX_PRODUCTION_ROUTE?: string
-}
-
-// Only explicitly scoped inventory uses production. Other homes and new
-// account sign-ins keep the original account.
-const transferRoute = z.object({
-  property_ids: z.array(z.uuid()).min(1),
-  source_channel_id: z.uuid(),
-  inquiries: z.array(z.object({ source_thread_id: z.uuid(), ota_thread_id: z.string().min(1), property_id: z.uuid() }).strict()),
-  imports: z.array(z.object({ listing_id: z.string().trim().min(1), property_id: z.uuid() }).strict()).optional(),
-  channel_id: z.uuid().nullable(),
-}).strict()
-
-const productionRoute = transferRoute.extend({
-  group_id: z.uuid(),
-  primary_group_id: z.uuid(),
-  api_key: z.string().trim().min(1),
-  webhook_secret: z.string().trim().min(1),
-  // The second host's property and inquiry IDs exceed a Worker binding's 5 KB limit.
-  transfers: z.string().min(1).transform(value => JSON.parse(
-    inflateRawSync(Buffer.from(value, 'base64'), { maxOutputLength: 65536 }).toString('utf8'),
-  ) as unknown).pipe(z.array(transferRoute).min(1)).optional(),
-})
-
-/** The production Channex account that CHANNEX_PRODUCTION_ROUTE's transferred properties live in. */
-export const TRANSFER_CHANNEX_BASE_URL = 'https://app.channex.io/api/v1'
-
-export function productionAccount(env: ChannexEnv) {
-  if (env.CHANNEX_PRODUCTION_ROUTE === undefined) return null
-  let route: z.infer<typeof productionRoute>
-  try {
-    route = productionRoute.parse(JSON.parse(env.CHANNEX_PRODUCTION_ROUTE))
-  } catch {
-    throw new ChannexError('Invalid Channex production route', 500)
-  }
-  const { api_key, group_id, primary_group_id, webhook_secret, transfers: additional, ...first } = route
-  if (env.CHANNEX_BASE_URL !== 'https://staging.channex.io/api/v1' || !env.CHANNEX_API_KEY?.trim()
-    || env.CHANNEX_API_KEY.trim() === api_key || group_id === primary_group_id) {
-    throw new ChannexError('Channex account routing requires distinct production and staging credentials and groups', 500)
-  }
-  const transfers = [first, ...(additional ?? [])]
-  const ids = transfers.flatMap(transfer => [...transfer.property_ids, transfer.source_channel_id, ...(transfer.channel_id ? [transfer.channel_id] : [])])
-  if (new Set(ids).size !== ids.length) throw new ChannexError('Ambiguous Channex property or channel routing', 500)
-  const inquiries = transfers.flatMap(transfer => transfer.inquiries)
-  if (transfers.some(transfer => transfer.inquiries.some(row => !transfer.property_ids.includes(row.property_id)))
-    || new Set(inquiries.map(row => row.source_thread_id)).size !== inquiries.length
-    || new Set(inquiries.map(row => row.ota_thread_id)).size !== inquiries.length) {
-    throw new ChannexError('Ambiguous Channex inquiry routing', 500)
-  }
-  const imports = transfers.flatMap(transfer => transfer.imports ?? [])
-  if (transfers.some(transfer => transfer.imports?.some(row => !transfer.property_ids.includes(row.property_id)))
-    || new Set(imports.map(row => row.listing_id)).size !== imports.length
-    || new Set(imports.map(row => row.property_id)).size !== imports.length) {
-    throw new ChannexError('Ambiguous Channex property import routing', 500)
-  }
-  const transferFor = (resourceId: string | null | undefined) => resourceId
-    ? transfers.find(transfer => transfer.channel_id === resourceId
-      || transfer.source_channel_id === resourceId || transfer.property_ids.includes(resourceId)) ?? null
-    : null
-  return { group_id, primary_group_id, webhook_secret, transfers, transferFor, env: { CHANNEX_BASE_URL: TRANSFER_CHANNEX_BASE_URL, CHANNEX_API_KEY: api_key } }
-}
-
-export function productionTransfer(env: ChannexEnv, resourceId: string | null | undefined) {
-  return productionAccount(env)?.transferFor(resourceId) ?? null
-}
-
-export function channexAccount(env: ChannexEnv, resourceId: string): ChannexEnv {
-  const production = productionAccount(env)
-  const transfer = production?.transferFor(resourceId)
-  return production && transfer && transfer.source_channel_id !== resourceId ? production.env : env
 }
 
 /**
@@ -260,7 +188,7 @@ export const CHANNEX_ADAPTERS = { AirBNB: 'airbnb', VRBO: 'vrbo', BookingCom: 'b
 export const VRBO_IFRAME_CHANNEL = 'VRB'
 
 export async function propertyChannels(env: ChannexEnv, propertyId: string, channelCode?: string) {
-  const channels = await channexList(channexAccount(env, propertyId), '/channels', 'channel', {
+  const channels = await channexList(env, '/channels', 'channel', {
     'filter[property_id]': propertyId,
     ...(channelCode ? { 'filter[channel]': channelCode } : {}),
   })

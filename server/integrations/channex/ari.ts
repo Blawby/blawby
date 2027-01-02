@@ -3,7 +3,7 @@ import { AIRBNB_MAPPINGS } from './listing-mappings'
 import { d1JsonStringSet, d1JsonValue, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
-import { channexAccount, channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
+import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
 import { ChannexDataError, integer, object, string } from './data'
 import { AIRBNB_FEE_BASIS, isAirbnbFeeBasis, keptBookingSettings, listingCalendar } from './airbnb-listing'
 import { HTTPError } from 'nitro'
@@ -103,7 +103,7 @@ export async function readChannexInventory(env: ChannexEnv, mapping: ChannexMapp
   const inventoryId = kind === 'availability' ? mapping.room_type_id : mapping.rate_plan_id
   // Channex's computed stop_sell is true when no rooms remain. Read the manual restriction to verify the value we sent.
   if (kind === 'restrictions') query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
-  const result = await channexRequest(channexAccount(env, mapping.property_id), `/${kind}?${query}`)
+  const result = await channexRequest(env, `/${kind}?${query}`)
   const inventory = object(result.data, kind)[inventoryId]
   return inventory === undefined ? {} : object(inventory, `${kind} for ${inventoryId}`)
 }
@@ -279,7 +279,6 @@ export async function configureStayCalendar(db: DbClient, env: ChannexEnv, organ
   try {
     const target = mapping ?? await connectedMapping(db, env, organizationId, home.product_id)
     if (!target) return
-    env = channexAccount(env, target.property_id)
     const linked = await queryFirst<{
       channel_id: string | null; listing_id: string | null; enabled: number; import_stage: string
     }>(db, `SELECT CASE WHEN c.status = 'connected' AND c.channel_id = m.channel_id THEN m.channel_id END AS channel_id,
@@ -464,7 +463,6 @@ export async function deliverStayNights(db: DbClient, env: ChannexEnv, organizat
  * next; two deliveries of the same home send the same absolute values.
  */
 async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, home: AriHome, mapping: Mapping, read: StayNightReader): Promise<NightDelivery> {
-  env = channexAccount(env, mapping.property_id)
   const from = today(home.timezone)
   const due = await queryAll<OutboxRow>(db, `SELECT date, state, detail, sent_json, updated_at FROM channel_night_pushes
     WHERE product_id = ? AND provider = 'channex' AND state = 'pending' AND date < ? ORDER BY date`, [home.product_id, addLocalDays(from, STAY_CALENDAR_DAYS)])
@@ -690,9 +688,7 @@ async function airbnbMapping(env: ChannexEnv, path: string, row: Awaited<ReturnT
 
 /** Read the mapped listing and both layers of inventory without configuring or publishing anything. */
 export async function readAirbnbInventory(env: ChannexEnv, mapping: ChannexMapping & { channel_id: string; listing_id: string }, timezone: string, from: string, to: string) {
-  const account = channexAccount(env, mapping.channel_id)
-  if (account.CHANNEX_API_KEY !== channexAccount(env, mapping.property_id).CHANNEX_API_KEY) throw new ChannexDataError('The listing and property are on different accounts')
-  const listing = await airbnbMapping(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, mapping)
+  const listing = await airbnbMapping(env, `/channels/${encodeURIComponent(mapping.channel_id)}`, mapping)
   if (!listing || typeof listing.id !== 'string') throw new ChannexDataError(MAPPING_MISSING)
   const [calendar, rooms, restrictions] = await Promise.all([
     listingCalendar(env, mapping.channel_id, mapping.listing_id, timezone),
@@ -725,7 +721,6 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   if (window !== undefined && !(AIRBNB_AVAILABILITY_WINDOWS as readonly number[]).includes(window)) {
     return { state: 'needs_review', detail: 'Choose an Airbnb availability window supported by Channex' }
   }
-  env = channexAccount(env, row.channel_id)
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const listing = await airbnbMapping(env, path, row)
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its discounts, fees and availability settings were not sent to Airbnb' }
@@ -777,7 +772,6 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
  */
 export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>): Promise<ChannelPush | null> {
   if (!Object.keys(booking).length) return null
-  env = channexAccount(env, row.channel_id)
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const listing = await airbnbMapping(env, path, row)
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }

@@ -439,68 +439,29 @@ test('an Airbnb alteration to another listing keeps one confirmed stay and one c
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('a transferred Airbnb inquiry keeps one inbox conversation and its original message when Channex replays it under a new ID', async () => {
+test('a host reply to a retired Channex inquiry fails before any message is sent or saved', async () => {
   const { runtime, db, env, productId } = await boot()
   const provider = new Provider(), realFetch = globalThis.fetch
-  const sourceThread = crypto.randomUUID(), sourceChannel = crypto.randomUUID()
-  const property = crypto.randomUUID(), channel = crypto.randomUUID(), otherChannel = crypto.randomUUID()
-  const otaThread = 'airbnb-inquiry-123'
-  const routed = { ...env, CHANNEX_BASE_URL: 'https://staging.channex.io/api/v1', CHANNEX_PRODUCTION_ROUTE: JSON.stringify({
-    group_id: crypto.randomUUID(), primary_group_id: crypto.randomUUID(), property_ids: [property], source_channel_id: sourceChannel, channel_id: channel,
-    api_key: 'production-test-provider-key', webhook_secret: 'test-destination-webhook-secret',
-    inquiries: [{ property_id: property, ota_thread_id: otaThread, source_thread_id: sourceThread }],
-  }) }
-  let destination = false
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    assert.equal(url.hostname, destination ? 'app.channex.io' : 'staging.channex.io')
-    assert.equal(new Headers(init?.headers).get('user-api-key'), destination ? 'production-test-provider-key' : env.CHANNEX_API_KEY)
-    return provider.fetch(input, init)
-  }
+  const production = { ...env, CHANNEX_BASE_URL: 'https://app.channex.io/api/v1', CHANNEX_API_KEY: 'production-test-key' }
+  globalThis.fetch = provider.fetch as typeof fetch
   try {
-    await db.prepare('UPDATE product_airbnb_listings SET channel_id = ? WHERE product_id = ?').bind(sourceChannel, productId).run()
-    provider.threadId = sourceThread
-    provider.channelId = sourceChannel
-    provider.otaThreadId = otaThread
     provider.messages = [provider.message('source-opening', 'guest', 'Is the cabin available?')]
-    const original = await mirrorChannexThread(db, routed, sourceThread, 'property')
+    const original = await mirrorChannexThread(db, env, provider.threadId, 'property')
     assert.equal(original.status, 'mirrored')
     if (original.status !== 'mirrored') throw new Error('Expected the source inquiry to mirror')
-    const [opening] = await recordedMessages(db, original.conversation_id)
-    assert.ok(opening)
+    const before = await recordedMessages(db, original.conversation_id)
 
-    await db.batch([
-      db.prepare('UPDATE product_channel_mappings SET property_id = ? WHERE product_id = ?').bind(property, productId),
-      db.prepare('UPDATE product_airbnb_listings SET channel_id = ? WHERE product_id = ?').bind(channel, productId),
-      db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
-        VALUES (?, ?, 'another-listing', ?, 'complete', 1)`).bind(ORG, productId, otherChannel),
-    ])
-    destination = true
-    provider.threadId = crypto.randomUUID()
-    provider.propertyId = property
-    provider.channelId = channel
-    provider.messages = [provider.message('destination-opening', 'guest', 'Is the cabin available?'),
-      provider.message('destination-followup', 'guest', 'Can we bring a dog?', [], '2026-10-16T09:10:00.000000')]
-    provider.otaThreadId = undefined
-    await assert.rejects(mirrorChannexThread(db, routed, provider.threadId, property), { data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'attributes.ota_message_thread_id' } })
-
-    provider.otaThreadId = otaThread
-    provider.channelId = otherChannel
-    await assert.rejects(mirrorChannexThread(db, routed, provider.threadId, property), { data: { code: 'INVALID_PROVIDER_RESPONSE', field: 'relationships.channel' } })
-    assert.deepEqual(await db.prepare('SELECT external_thread_id, conversation_id FROM channel_threads').all().then(rows => rows.results),
-      [{ external_thread_id: sourceThread, conversation_id: original.conversation_id }])
-
-    provider.channelId = channel
-    await mirrorChannexThread(db, routed, provider.threadId, property)
-    await mirrorChannexThread(db, routed, provider.threadId, property)
-    assert.deepEqual(await db.prepare('SELECT external_thread_id, moved_from_thread_id, conversation_id, external_booking_id FROM channel_threads').all().then(rows => rows.results),
-      [{ external_thread_id: provider.threadId, moved_from_thread_id: sourceThread, conversation_id: original.conversation_id, external_booking_id: null }])
-    const messages = await recordedMessages(db, original.conversation_id)
-    assert.deepEqual(messages.map(message => message.body), ['Is the cabin available?', 'Can we bring a dog?'])
-    assert.equal(messages[0]?.id, opening.id)
-    const inbox = await listConversations(db, ORG, { userId: OWNER, type: 'stay', mailbox: 'current' })
-    // The guest's mirrored words are theirs, not Blawby's notice.
-    assert.deepEqual(inbox.map(row => [row.id, row.preview, row.preview_notice]), [[original.conversation_id, 'Can we bring a dog?', false]])
+    await db.prepare("UPDATE product_channel_mappings SET property_id = 'destination-property' WHERE product_id = ?").bind(productId).run()
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      assert.equal(url.href, 'https://app.channex.io/api/v1/message_threads/thread')
+      assert.equal(init?.method, 'GET')
+      assert.equal(new Headers(init?.headers).get('user-api-key'), 'production-test-key')
+      return new Response(null, { status: 404 })
+    }
+    const reply = { threadId: original.conversation_id, organizationId: ORG, body: 'Dogs are welcome.', idempotencyKey: 'inquiry-reply', actorUserId: OWNER, env: production }
+    await assert.rejects(sendGuestThreadReply(db, reply), { status: 502, data: { code: 'CHANNEX_REQUEST_FAILED', field: 'provider_response', provider_status: 404 } })
+    assert.deepEqual(await recordedMessages(db, original.conversation_id), before)
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 

@@ -31,12 +31,15 @@ interface ChannelRow {
   synchronization_category: string | null
 }
 
+export const hostedRatePlanMappedSql = "EXISTS (SELECT 1 FROM json_each(h.value -> '$.rate_plan_ids') r WHERE r.value = m.rate_plan_id)"
+export const unobservedEnabledHostedChannelSql = `m.enabled = 1 AND m.hosted_channels IS NULL
+  AND NOT EXISTS (SELECT 1 FROM product_airbnb_listings a WHERE a.organization_id = m.organization_id AND a.product_id = m.product_id AND a.enabled = 1)`
+
 /**
  * The stored observations of every channel the home is on, for listingStatus: each Airbnb listing with its connection,
  * and each other channel Channex reported on the home's property. A channel Channex never reported has no row.
  */
 export function homeListingChannelsSql(organization: string, product: string) {
-  const hostedMapped = "EXISTS (SELECT 1 FROM json_each(h.value -> '$.rate_plan_ids') r WHERE r.value = m.rate_plan_id)"
   return `(SELECT json_object(
     'channels', json((SELECT json_group_array(json_object('channel', t.channel, 'is_active', t.is_active, 'token_invalid', t.token_invalid,
       'not_found', t.not_found, 'mapped', t.mapped, 'installing', t.installing,
@@ -53,12 +56,11 @@ export function homeListingChannelsSql(organization: string, product: string) {
             AND j.listing_id = a.listing_id AND j.action = 'sync' AND j.state = 'pending'))
         UNION ALL
         SELECT h.value ->> '$.channel', h.value ->> '$.is_active', h.value ->> '$.token_invalid', h.value ->> '$.not_found_at' IS NOT NULL,
-          ${hostedMapped}, 0, NULL, NULL, h.value ->> '$.channel_id'
+          ${hostedRatePlanMappedSql}, 0, NULL, NULL, h.value ->> '$.channel_id'
         FROM json_each(m.hosted_channels) h
         ORDER BY channel, sort
       ) t)),
-    'unknown', m.enabled = 1 AND m.hosted_channels IS NULL
-      AND NOT EXISTS (SELECT 1 FROM product_airbnb_listings a WHERE a.organization_id = m.organization_id AND a.product_id = m.product_id AND a.enabled = 1)
+    'unknown', ${unobservedEnabledHostedChannelSql}
     ) FROM product_channel_mappings m WHERE m.organization_id = ${organization} AND m.product_id = ${product} AND m.provider = 'channex')`
 }
 

@@ -2,7 +2,7 @@ import { CHANNEX_PROPERTY_HOME } from './listing-mappings'
 import { queryFirst, type DbClient } from '~/server/db'
 import { applyChannelBooking, type ChannelBooking } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
-import { channexAccount, channexGet, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channexGet, channexRequest, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { ChannexDataError, integer, nullableString, object, string, type Resource } from './data'
 
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
@@ -20,7 +20,7 @@ import { publishEvent } from '~/server/events'
  * webhook (docs.channex.io Bookings Collection, Webhook Collection).
  */
 
-export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean } | { status: 'ignored_disconnected' }
+export type RevisionOutcome = { status: 'acknowledged'; booking_id: string; overbooked: boolean } | { status: 'not_acknowledged'; reason: 'CHANNEL_PROPERTY_NOT_READY' }
 
 interface Mapping { organization_id: string; product_id: string; enabled: number; import_stage: string }
 
@@ -84,24 +84,22 @@ function importedRevision(revision: Resource): boolean {
 
 /** One revision: read, land, acknowledge. Throws on anything short of the acknowledgement. */
 export async function applyBookingRevision(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv, revisionId: string, expectedPropertyId?: string): Promise<RevisionOutcome> {
-  if (env.CHANNEX_PRODUCTION_ROUTE !== undefined && !expectedPropertyId) throw new ChannexDataError('Missing webhook property ID')
-  const revision = await channexGet(expectedPropertyId ? channexAccount(env, expectedPropertyId) : env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
+  const revision = await channexGet(env, `/booking_revisions/${encodeURIComponent(revisionId)}`, 'booking_revision')
   if (revision.id !== revisionId || (expectedPropertyId && revision.attributes.property_id !== expectedPropertyId)) throw new ChannexDataError('Booking revision does not match the webhook')
   const propertyId = string(revision.attributes.property_id, 'property_id')
   const mapping = await queryFirst<Mapping>(db, CHANNEX_PROPERTY_HOME, [propertyId])
   // Vrbo can deliver a booking as soon as the host activates in Channex, before they close the setup frame.
   if (mapping && mapping.enabled !== 1 && ['draft', 'complete'].includes(mapping.import_stage)
-    && String(revision.attributes.ota_name).toLowerCase() === 'vrbo' && env.CHANNEX_VRBO_ENABLED === 'true') {
+    && String(revision.attributes.ota_name).toLowerCase() === 'vrbo') {
     const { ChannexConnection } = await import('./channel-connection')
     const connection = new ChannexConnection(db, env, mapping.organization_id, 'system')
     if (await connection.finishHostedProperty(mapping.product_id, VRBO_CHANNEL)) mapping.enabled = 1
   }
-  if (!mapping || mapping.enabled !== 1) {
-    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw new Error('Booking property is not ready during account transition')
-    // D-G: a home nobody connected, or one disconnected, takes nothing; the revision is acknowledged.
-    await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
-    return { status: 'ignored_disconnected' }
-  }
+  // Only a revision landed on a connected home is acknowledged. Any other stays in Channex's
+  // unacknowledged feed: Channex sends non_acked_booking after 30 minutes, and connecting the home
+  // loads its reservations again. The webhook still answers 2xx, because a failing delivery
+  // deactivates the account's webhook for every home once its oldest failure is 72 hours old.
+  if (!mapping || mapping.enabled !== 1) return { status: 'not_acknowledged', reason: 'CHANNEL_PROPERTY_NOT_READY' }
   const booking = revisedBooking(revision, propertyId)
   const stay = await applyChannelBooking(db, env, mapping.organization_id, mapping.product_id, booking)
   if (stay.change && stay.change.terms.overbooked && !stay.change.previous?.overbooked) {
@@ -110,6 +108,6 @@ export async function applyBookingRevision(db: DbClient, env: ChannexEnv & Guest
   } else if (stay.change && !booking.imported) {
     await publishEvent(env, { type: 'stay.channel_revision', organization_id: mapping.organization_id, booking_id: stay.id, revision_id: revisionId, ...stay.change })
   }
-  await channexRequest(channexAccount(env, propertyId), `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
+  await channexRequest(env, `/booking_revisions/${encodeURIComponent(revisionId)}/ack`, 'POST', {})
   return { status: 'acknowledged', booking_id: stay.id, overbooked: stay.overbooked }
 }

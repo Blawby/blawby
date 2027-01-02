@@ -20,7 +20,7 @@ import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { isStayAmenity, type StayAmenity, type StayCheckInMethod } from '~/shared/stay-listing'
-import { channexAccount, productionAccount, productionTransfer, channelInventory, channexCreate, channexGet, channexList, channexRequest, ChannexError, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
+import { channelInventory, channexCreate, channexGet, channexList, channexRequest, ChannexError, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { ChannexDataError, object, relationship, string, type JsonRecord, type Resource } from './data'
 import { PHOTO_WIDTH, minorUnits, listingCalendar, listingContent, listingDetails, type DescriptionField, type ListingDetails, type ListingImage, type OrganizationContact, type ListingNight } from './airbnb-listing'
 import { DETAIL_FIELDS, IMPORT_STAGES, type DetailField, type ImportStage } from '~/shared/airbnb-import'
@@ -279,34 +279,23 @@ export class ChannexConnection {
 
   /** The channel, verified to be this organization's Airbnb channel and to map only its properties and rate plans. */
   private async channel(row: ConnectionRow, channelId: string, inventory: readonly MappingRow[] | Promise<readonly MappingRow[]> = this.mappings(), properties?: readonly { property_id: string }[]): Promise<Resource & { properties: string[]; ratePlans: JsonRecord[]; active: boolean }> {
-    const production = productionAccount(this.env)
-    const route = production?.transferFor(channelId)
-    const transferred = route?.channel_id === channelId
-    if (transferred && production?.primary_group_id !== row.group_id && production?.group_id !== row.group_id) fail(403, 'CHANNEL_NOT_OWNED', 'The production channel belongs to another group')
-    const groupId = transferred ? production?.group_id : this.primaryGroup(row.group_id)
-    const [channel, mappings] = await Promise.all([channexGet(channexAccount(this.env, channelId), `/channels/${encodeURIComponent(channelId)}`, 'channel'), inventory])
+    const [channel, mappings] = await Promise.all([channexGet(this.env, `/channels/${encodeURIComponent(channelId)}`, 'channel'), inventory])
     const allowedProperties = new Set((properties ?? await queryAll<{ property_id: string }>(this.db, `SELECT property_id FROM product_channel_mappings
       WHERE organization_id = ? AND property_id IS NOT NULL`, [this.organizationId])).map(mapping => mapping.property_id))
-    const inScope = (propertyId: string | null) => transferred
-      ? propertyId !== null && production?.transferFor(propertyId) === route
-      : !production?.transferFor(propertyId)
-    const listings = mappings.filter(mapping => mapping.channel_id === channelId && inScope(mapping.property_id))
-    const allowedRatePlans = new Set(listings.flatMap(mapping => mapping.rate_plan_id ? [mapping.rate_plan_id] : []))
+    const listings = mappings.filter(mapping => mapping.channel_id === channelId)
     return provided(() => {
       const { properties, ratePlans, active } = channelInventory(channel)
-      const allowed = new Set(allowedProperties)
-      if (row.setup_property_id) allowed.add(row.setup_property_id)
-      if (channel.id !== channelId || channel.attributes.channel !== 'AirBNB' || relationship(channel, 'group') !== groupId
-        || (row.setup_property_id !== null && !inScope(row.setup_property_id))
-        || properties.length === 0 || properties.some(id => !allowed.has(id) || !inScope(id))) {
+      if (row.setup_property_id) allowedProperties.add(row.setup_property_id)
+      if (channel.id !== channelId || channel.attributes.channel !== 'AirBNB' || !row.group_id || relationship(channel, 'group') !== row.group_id
+        || properties.length === 0 || properties.some(id => !allowedProperties.has(id))) {
         fail(403, 'CHANNEL_NOT_OWNED', 'This Airbnb connection does not belong to this organization')
       }
       if (ratePlans.some(mapping => {
-        if (!transferred && allowedRatePlans.has(String(mapping.rate_plan_id))) return false
         const listingId = object(mapping.settings, 'Mapping settings').listing_id
-        // A staging listing may still be mapped to the plan it is leaving. In the shared production group, both IDs must identify the same local listing.
-        if (transferred) return !listings.some(listing => listing.listing_id === listingId && listing.rate_plan_id === mapping.rate_plan_id)
-        return !listings.some(listing => listing.listing_id === listingId)
+        // Airbnb can remove the listing ID before Channex drops the existing rate mapping.
+        // Its stored rate still identifies the organization's inventory and lets the host stop sync.
+        return !listings.some(listing => listing.rate_plan_id === mapping.rate_plan_id
+          && (listingId == null || listing.listing_id === listingId))
       })) fail(403, 'CHANNEL_NOT_OWNED', 'This Airbnb connection maps a listing outside its inventory')
       return { ...channel, properties, ratePlans, active }
     })
@@ -362,15 +351,14 @@ export class ChannexConnection {
     return { connection, inventory: { ...inventory, listings }, inventory_error: null, listing_details }
   }
 
-  private primaryGroup(groupId: string | null) {
-    const production = productionAccount(this.env)
-    return production && production.group_id === groupId ? production.primary_group_id : groupId
-  }
-
   private async ensureGroup(): Promise<string> {
     const read = () => queryFirst<{ group_id: string }>(this.db, 'SELECT group_id FROM channex_groups WHERE organization_id = ?', [this.organizationId])
     const existing = await read()
-    if (existing) return string(this.primaryGroup(existing.group_id), 'group_id')
+    if (existing) {
+      // A group stored for another Channex account is refused, never used to create inventory there.
+      if (!await this.present(`/groups/${encodeURIComponent(existing.group_id)}`, 'group')) fail(409, 'CHANNEL_GROUP_NOT_FOUND', 'Channel sync for this business needs to be set up again. Contact Blawby support.')
+      return existing.group_id
+    }
     const title = `Blawby ${this.organizationId}`
     const groups = (await channexList(this.env, '/groups', 'group', { 'filter[title]': title })).filter(group => group.attributes.title === title)
     if (groups.length > 1) fail(502, 'PROVIDER_STATE_AMBIGUOUS', `Channex has ${groups.length} groups titled ${JSON.stringify(title)}.`)
@@ -386,7 +374,6 @@ export class ChannexConnection {
   async start(callback = AIRBNB_CALLBACK): Promise<{ authorization_url: string }> {
     await requireStays(this.db, this.organizationId)
     const row = await this.pending()
-    if (row.setup_property_id && productionTransfer(this.env, row.setup_property_id)?.property_ids.includes(row.setup_property_id)) fail(409, 'CHANNEL_TRANSITION', 'Finish the existing sign-in before transferring this account.')
     // A sign-in link still in its lifetime belongs to the admin who started it. One that ran out is replaced by a new link for whoever asks.
     if (row.authorization_url && row.authorization_expires_at && row.authorization_expires_at > now()) {
       if (row.authorization_user_id !== this.userId) fail(409, 'SIGN_IN_OWNED_ELSEWHERE', 'Another admin started this Airbnb sign-in. They need to finish it.')
@@ -485,7 +472,7 @@ export class ChannexConnection {
   }
 
   private async accountListings(channelId: string): Promise<Array<Omit<AirbnbListing, 'import'>>> {
-    const raw = await channexRequest(channexAccount(this.env, channelId), `/channels/${encodeURIComponent(channelId)}/action/listings`)
+    const raw = await channexRequest(this.env, `/channels/${encodeURIComponent(channelId)}/action/listings`)
     return provided(() => {
       const dictionary = object(object(raw.data, 'Airbnb listings').listing_id_dictionary, 'Listing dictionary')
       if (!Array.isArray(dictionary.values)) throw new ChannexDataError('Airbnb did not return a listing collection')
@@ -536,38 +523,12 @@ export class ChannexConnection {
   private async accountForListing(listingId: string): Promise<ConnectionRow & { channel_id: string }> {
     const plan = prepareChannexStatus(this.organizationId)
     const context = plan.read(await executeBatch(this.db, plan.queries, { operation: 'Read Airbnb listing connection' }))
-    const propertyId = context.mappings.find(mapping => mapping.listing_id === listingId)?.property_id
-    const prepared = this.preparedImport(listingId)
-    const propertyRoute = productionTransfer(this.env, propertyId)
-    if (prepared && propertyRoute && prepared.source_channel_id !== propertyRoute.source_channel_id) {
-      fail(409, 'CHANNEL_TRANSITION', 'This Airbnb listing is prepared for a different Channex account.')
-    }
-    const route = prepared ?? propertyRoute
-    if (route) {
-      const row = context.connections.find(row => row.status === 'connected' && row.channel_id === route.channel_id)
-      if (!row?.channel_id) fail(409, 'CHANNEL_TRANSITION', 'Connect the prepared production Airbnb account before importing this listing.')
-      await this.channel(row, row.channel_id, context.mappings, context.properties)
-      if (!(await this.accountListings(row.channel_id)).some(listing => listing.id === listingId)) fail(404, 'LISTING_NOT_FOUND', 'This listing is not on its prepared Airbnb account.')
-      return { ...row, channel_id: row.channel_id }
-    }
     const matches = (await this.listings(context)).listings.filter(listing => listing.id === listingId)
     if (matches.length > 1) fail(409, 'LISTING_ACCOUNT_AMBIGUOUS', 'Airbnb returned this listing on more than one connected account.')
     const [listing] = matches
     if (!listing && !context.connections.some(row => row.status === 'connected')) fail(409, 'NOT_CONNECTED', 'Connect an Airbnb account first.')
     if (!listing) fail(404, 'LISTING_NOT_FOUND', 'This listing is not on a connected Airbnb account.')
     return await this.connected(listing.channel_id)
-  }
-
-  private preparedImport(listingId: string) {
-    return productionAccount(this.env)?.transfers.find(route => route.imports?.some(entry => entry.listing_id === listingId))
-  }
-
-  private assertListingRoute(channelId: string, propertyId: string | null) {
-    const production = productionAccount(this.env)
-    const route = production?.transferFor(channelId) ?? null
-    if ((route?.channel_id === channelId ? route : null) !== (production?.transferFor(propertyId) ?? null)) {
-      fail(409, 'CHANNEL_TRANSITION', 'This home and Airbnb connection belong to different accounts.')
-    }
   }
 
   /** A listing's details, and which of the fields an import needs Airbnb left out. */
@@ -618,15 +579,9 @@ export class ChannexConnection {
   async prepare(listingId: string, input: ImportInput): Promise<{ product_id: string; stage: ImportStage; waiting: false }> {
     const row = await this.accountForListing(listingId)
     const channelId = row.channel_id
-    const production = productionAccount(this.env)
-    const route = this.preparedImport(listingId)
-    const configured = route?.imports?.find(entry => entry.listing_id === listingId)
-    if (configured && channelId !== route?.channel_id) fail(409, 'CHANNEL_TRANSITION', 'This Airbnb listing is prepared for a different Channex account.')
     const existing = await queryFirst<MappingRow>(this.db, `SELECT * FROM ${AIRBNB_MAPPINGS} WHERE listing_id = ?`, [listingId])
     if (existing) {
       if (existing.organization_id !== this.organizationId) fail(409, 'LISTING_LINKED_ELSEWHERE', 'This Airbnb listing is already linked to another organization')
-      if (configured && configured.property_id !== existing.property_id) fail(409, 'CHANNEL_TRANSITION', 'This Airbnb listing already uses another Channex property.')
-      this.assertListingRoute(channelId, existing.property_id)
       if (existing.channel_id === channelId) return { product_id: existing.product_id, stage: existing.import_stage, waiting: false }
       if (existing.enabled) fail(409, 'IMPORT_NEEDS_REVIEW', 'Stop the previous connection before reconnecting this listing.')
       const changed = await execute(this.db, `UPDATE product_airbnb_listings SET channel_id = ?, import_stage = 'draft', has_availability = NULL, synchronization_category = NULL, checked_at = NULL, updated_at = ?
@@ -635,23 +590,20 @@ export class ChannexConnection {
       return { product_id: existing.product_id, stage: 'draft', waiting: false }
     }
 
-    if (productionTransfer(this.env, channelId)?.channel_id === channelId && !configured) fail(409, 'CHANNEL_TRANSITION', 'Prepare a production Channex property before importing this Airbnb listing.')
-    const preprovisioned = production && configured ? { propertyId: configured.property_id, groupId: production.group_id } : null
-    const { home, property, written, contact } = await this.listingHome(listingId, channelId, input, `airbnb-listing:${listingId}`, preprovisioned)
-    const stage = preprovisioned ? 'room' : 'property'
+    const { home, property, written, contact } = await this.listingHome(listingId, channelId, input, `airbnb-listing:${listingId}`)
     // The mapping and what the host typed as the organization's contact are
     // one write: until both land a retry runs this step again with the same
     // form, and a refused import leaves the details missing.
     await executeBatch(this.db, [{
       query: `INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, import_stage, import_property)
-        VALUES (?, ?, 'channex', ?, ?, ?) ON CONFLICT (product_id, provider) DO NOTHING`,
-      params: [this.organizationId, home.product_id, preprovisioned?.propertyId ?? null, stage, JSON.stringify(property)],
+        VALUES (?, ?, 'channex', NULL, 'property', ?) ON CONFLICT (product_id, provider) DO NOTHING`,
+      params: [this.organizationId, home.product_id, JSON.stringify(property)],
     }, {
       query: `INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, import_written)
         VALUES (?, ?, ?, ?, 'property', ?) ON CONFLICT (listing_id) DO NOTHING`,
       params: [this.organizationId, home.product_id, listingId, channelId, written],
     }, ...(contact ? [contact] : [])], { operation: 'Map an imported Airbnb listing' })
-    return { product_id: home.product_id, stage, waiting: false }
+    return { product_id: home.product_id, stage: 'property', waiting: false }
   }
 
   /**
@@ -660,7 +612,7 @@ export class ChannexConnection {
    * nights. `key` replays the same home on a retry. The caller writes the
    * mapping that points the listing at it.
    */
-  private async listingHome(listingId: string, channelId: string, input: ImportInput, key: string, preprovisioned: { propertyId: string; groupId: string } | null) {
+  private async listingHome(listingId: string, channelId: string, input: ImportInput, key: string) {
     const details = await listingDetails(this.env, channelId, listingId, await this.organizationContact())
     const supplied = Object.keys(input.missingDetails ?? {})
     if (supplied.some(key => !(details.missing_fields as string[]).includes(key))) fail(422, 'ONLY_MISSING_DETAILS', 'Only the listing details Airbnb left out may be supplied')
@@ -688,22 +640,6 @@ export class ChannexConnection {
     // The host names the member who looks after the home; Airbnb never says.
     const memberId = field('assigned_member_id')
     if (!await queryFirst(this.db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [this.organizationId, memberId])) fail(422, 'INVALID_DETAIL', 'assigned_member_id must be a member of this organization', { field: 'details.assigned_member_id' })
-    if (preprovisioned) {
-      const { propertyId, groupId } = preprovisioned
-      const [resource, inUse] = await Promise.all([
-        channexGet(channexAccount(this.env, propertyId), `/properties/${encodeURIComponent(propertyId)}`, 'property'),
-        queryFirst(this.db, `SELECT 1 FROM product_channel_mappings WHERE provider = 'channex' AND property_id = ?
-          UNION ALL SELECT 1 FROM channex_connections WHERE setup_property_id = ? LIMIT 1`, [propertyId, propertyId]),
-      ])
-      if (inUse) fail(409, 'CHANNEL_PROPERTY_IN_USE', 'The prepared Channex property already belongs to another home or sign-in.')
-      const matches = provided(() => {
-        const settings = object(resource.attributes.settings, 'property.settings')
-        return resource.id === propertyId && resource.attributes.property_category === 'vacation_rental' && propertyInGroup(resource, groupId) && resource.attributes.title === property.title
-          && Object.entries(propertyAttributes(property)).every(([key, value]) => resource.attributes[key] === value)
-          && Object.entries(IMPORT_PROPERTY_SETTINGS).every(([key, value]) => settings[key] === value)
-      })
-      if (!matches) fail(409, 'CHANNEL_PROPERTY_MISMATCH', 'The prepared Channex property does not match the listing details and production group.')
-    }
     const home = await createStayHome(this.env, this.db, this.manager(), stayHomeInput({
       name: details.title, timezone: values.timezone, address: values.address, city: values.city, state: values.state, country: values.country,
       zip_code: values.zipCode, phone: values.phone, email: values.email, check_in_time: details.check_in_time, check_in_end_time: details.check_in_end_time, check_out_time: details.check_out_time,
@@ -729,12 +665,11 @@ export class ChannexConnection {
     const mapping = await this.listingMapping(listingId)
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     await this.connected(mapping.channel_id)
-    await channexRequest(channexAccount(this.env, mapping.channel_id), `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
+    await channexRequest(this.env, `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
     // Channex's answer, the listing and its channel, stamped before the reads so a later observation already stored is not overwritten.
     const at = now()
-    const account = channexAccount(this.env, mapping.channel_id)
     const [observation, channel] = await Promise.all([airbnbListingObservation(this.env, mapping.channel_id, listingId),
-      channexGet(account, `/channels/${encodeURIComponent(mapping.channel_id)}`, 'channel')])
+      channexGet(this.env, `/channels/${encodeURIComponent(mapping.channel_id)}`, 'channel')])
     await executeBatch(this.db, [airbnbObservationQuery(this.organizationId, { channel_id: mapping.channel_id, listing_id: listingId }, observation, at),
       ...answeredChannelQueries({ organization_id: this.organizationId, product_id: mapping.product_id, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! }, channel, at)],
     { operation: 'Record Airbnb publication' })
@@ -761,7 +696,6 @@ export class ChannexConnection {
     const channel = await this.channel(row, channelId)
     const stage = mapping.import_stage
     const save = (values: MappingProgress) => this.saveListing(mapping, values)
-    const account = channexAccount(this.env, channelId)
     const path = `/channels/${encodeURIComponent(channelId)}`
     switch (stage) {
       case 'property':
@@ -769,7 +703,7 @@ export class ChannexConnection {
       case 'rate':
       case 'inventory':
       case 'verify_inventory':
-        if (await this.advanceInventory(row, mapping)) return { product_id: productId, stage, waiting: true, content: null }
+        if (await this.advanceInventory(row.group_id, mapping)) return { product_id: productId, stage, waiting: true, content: null }
         if (mapping.import_stage === 'complete') await save({ import_stage: 'content' })
         break
       case 'content': {
@@ -795,7 +729,7 @@ export class ChannexConnection {
         // imported changed nothing since its inventory and sends nothing.
         if ((await this.deliverCalendar(mapping)).state === 'pending') return { product_id: productId, stage, waiting: true, content: null }
         if (!channel.ratePlans.some(entry => entry.rate_plan_id === mapping.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === listingId)) {
-          await channexCreate(account, `${path}/mappings`, { mapping: { rate_plan_id: mapping.rate_plan_id, settings: { listing_id: mapping.listing_id } } }, 'channel_rate_plan')
+          await channexCreate(this.env, `${path}/mappings`, { mapping: { rate_plan_id: mapping.rate_plan_id, settings: { listing_id: mapping.listing_id } } }, 'channel_rate_plan')
         }
         await save({ import_stage: 'activate' })
         break
@@ -805,19 +739,19 @@ export class ChannexConnection {
         if (row.setup_property_id) {
           const properties = channel.properties.filter(id => id !== row.setup_property_id)
           if (!properties.length) throw new Error(`Import of ${productId} reached activation with no mapped property`)
-          if (properties.length !== channel.properties.length) await channexRequest(account, path, 'PUT', { channel: { channel: 'AirBNB', properties } })
+          if (properties.length !== channel.properties.length) await channexRequest(this.env, path, 'PUT', { channel: { channel: 'AirBNB', properties } })
           // An earlier attempt may have deleted it before its removal was saved.
           const setupPath = `/properties/${encodeURIComponent(row.setup_property_id)}`
-          if (await this.present(setupPath, 'property', account)) await channexRequest(account, setupPath, 'DELETE')
+          if (await this.present(setupPath, 'property')) await channexRequest(this.env, setupPath, 'DELETE')
           await this.save(row, { setup_property_id: null })
         }
-        if ((await channexGet(account, path, 'channel')).attributes.is_active === false) await channexRequest(account, `${path}/activate`, 'POST')
+        if ((await channexGet(this.env, path, 'channel')).attributes.is_active === false) await channexRequest(this.env, `${path}/activate`, 'POST')
         // The real provider mapping now exists: publish any draft edits before enabling the home.
         if ((await this.deliverCalendar(mapping)).state === 'pending') return { product_id: productId, stage, waiting: true, content: null }
         // What Channex and Airbnb answer to the activation is stored with the enabling, stamped before the reads.
         const observedAt = now()
         const observations = await activatedListingQueries(this.env, { organization_id: this.organizationId, product_id: productId, property_id: mapping.property_id!, rate_plan_id: mapping.rate_plan_id! },
-          { listing_id: listingId, channel_id: channelId }, await channexGet(account, path, 'channel'), observedAt)
+          { listing_id: listingId, channel_id: channelId }, await channexGet(this.env, path, 'channel'), observedAt)
         // Enabling the mapping makes the home live: guarded and billed as a home going live.
         const [enabled] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
           query: "UPDATE product_airbnb_listings SET import_stage = 'reservations', enabled = 1, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'activate'",
@@ -832,7 +766,7 @@ export class ChannexConnection {
         break
       }
       case 'reservations': {
-        const receipt = await channexRequest(account, `${path}/execute/load_future_reservations`, 'POST', { listing_id: mapping.listing_id })
+        const receipt = await channexRequest(this.env, `${path}/execute/load_future_reservations`, 'POST', { listing_id: mapping.listing_id })
         // This accepts background work; it is not evidence that every expected guest arrived in the revision feed.
         await executeBatch(this.db, [organizationEventQuery({ organizationId: this.organizationId, actorId: this.userId,
           eventType: 'stay.reservations_import_requested', entityType: 'product', entityId: productId,
@@ -901,14 +835,13 @@ export class ChannexConnection {
     if (mapping.import_stage !== 'complete') fail(409, 'IMPORT_IN_PROGRESS', 'This listing is still being imported or activated. Finish that first.')
     const propertyId = string(mapping.property_id, 'property_id')
     const otherChannel = await this.hasOtherChannel(mapping)
-    const account = channexAccount(this.env, channelId)
     const path = `/channels/${encodeURIComponent(channelId)}`
     const mapped = (await this.channel(row, channelId)).ratePlans.find(entry => entry.rate_plan_id === mapping.rate_plan_id)
     if (mapped) {
       const mappingId = provided(() => string(mapped.id, 'Mapping id'))
-      await channexRequest(account, `${path}/mappings/${encodeURIComponent(mappingId)}`, 'DELETE')
+      await channexRequest(this.env, `${path}/mappings/${encodeURIComponent(mappingId)}`, 'DELETE')
     }
-    if (!otherChannel) await uninstallChannexMessages(channexAccount(this.env, propertyId), propertyId)
+    if (!otherChannel) await uninstallChannexMessages(this.env, propertyId)
     // The home stops syncing, so it may stop being live: its billing is reported again.
     const [stopped] = await executeWithinCapacity(this.env, this.db, this.organizationId, [{
       query: "UPDATE product_airbnb_listings SET import_stage = 'draft', enabled = 0, has_availability = NULL, synchronization_category = NULL, checked_at = NULL, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'complete'",
@@ -939,9 +872,8 @@ export class ChannexConnection {
     const inventory = await queryFirst<{ property_id: string | null }>(this.db,
       "SELECT property_id FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
     if (inventory?.property_id) {
-      const account = channexAccount(this.env, inventory.property_id)
       const path = `/properties/${encodeURIComponent(inventory.property_id)}`
-      if (await this.present(path, 'property', account)) await channexRequest(account, `${path}?force=true`, 'DELETE')
+      if (await this.present(path, 'property')) await channexRequest(this.env, `${path}?force=true`, 'DELETE')
     }
     // Its guest conversations name the mapping, so a home with any keeps the row with no Channex property; one with none loses it.
     return [
@@ -1278,7 +1210,7 @@ export class ChannexConnection {
 
   /** Install Messages on a connected home's property and import its conversations. */
   private async syncHomeMessages(productId: string, propertyId: string) {
-    await installChannexMessages(channexAccount(this.env, propertyId), propertyId)
+    await installChannexMessages(this.env, propertyId)
     return backfillChannexMessages(this.db, this.env, propertyId, this.organizationId)
   }
 
@@ -1289,7 +1221,6 @@ export class ChannexConnection {
   private async listingMapping(listingId: string): Promise<MappingRow> {
     const mapping = await queryFirst<MappingRow>(this.db, `SELECT * FROM ${AIRBNB_MAPPINGS} WHERE organization_id = ? AND listing_id = ?`, [this.organizationId, listingId])
     if (!mapping) fail(404, 'IMPORT_NOT_FOUND', 'Listing import not found')
-    if (mapping.channel_id) this.assertListingRoute(mapping.channel_id, mapping.property_id)
     return mapping
   }
 
@@ -1321,7 +1252,7 @@ export class ChannexConnection {
         const winner = await queryFirst<InventoryMapping>(this.db, `SELECT * FROM product_channel_mappings
           WHERE organization_id = ? AND product_id = ? AND provider = 'channex'`, [this.organizationId, mapping.product_id])
         if (winner?.[created.column] !== created.id) {
-          await channexRequest(mapping.property_id ? channexAccount(this.env, mapping.property_id) : this.env, `/${created.collection}/${encodeURIComponent(created.id)}`, 'DELETE')
+          await channexRequest(this.env, `/${created.collection}/${encodeURIComponent(created.id)}`, 'DELETE')
         }
       }
       fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
@@ -1330,20 +1261,16 @@ export class ChannexConnection {
   }
 
   /** Build the provider property, room and rate, then verify the inventory shared by its channels. */
-  private async advanceInventory(row: Pick<ConnectionRow, 'group_id' | 'channel_id'>, mapping: InventoryMapping): Promise<boolean> {
+  private async advanceInventory(group: string | null, mapping: InventoryMapping): Promise<boolean> {
     const productId = mapping.product_id
     const stage = mapping.import_stage
     const required = stage === 'property' ? [] : stage === 'room' ? [mapping.property_id] : stage === 'rate' ? [mapping.property_id, mapping.room_type_id] : [mapping.property_id, mapping.room_type_id, mapping.rate_plan_id]
     if (required.some(id => !id)) throw new Error(`Home ${productId} at ${stage} is missing a Channex id`)
     const property = mapping.import_property ? JSON.parse(mapping.import_property) as ImportProperty : null
-    if (row.channel_id && productionTransfer(this.env, row.channel_id)?.channel_id === row.channel_id && stage === 'property') {
-      fail(409, 'CHANNEL_TRANSITION', 'This production Airbnb import is missing its prepared Channex property.')
-    }
-    const account = mapping.property_id ? channexAccount(this.env, mapping.property_id) : this.env
     switch (stage) {
       case 'property': {
         if (!property) throw new Error(`Import of ${productId} has no approved listing details`)
-        const groupId = string(this.primaryGroup(row.group_id), 'group_id')
+        const groupId = string(group, 'group_id')
         const sent = propertyAttributes(property)
         const earlier = await this.createdProperty(property.title, groupId, sent)
         if (earlier) {
@@ -1360,10 +1287,10 @@ export class ChannexConnection {
       case 'room': {
         if (!property) throw new Error(`Import of ${productId} has no approved listing details`)
         // Blawby creates one room type in each property it creates, so any room type it holds is that one.
-        const earlier = await channexList(account, '/room_types', 'room_type', { 'filter[property_id]': mapping.property_id! })
+        const earlier = await channexList(this.env, '/room_types', 'room_type', { 'filter[property_id]': mapping.property_id! })
         if (earlier.length > 1) fail(502, 'PROVIDER_STATE_AMBIGUOUS', `Channex has ${earlier.length} room types in property ${mapping.property_id}, which Blawby created with one.`)
         if (earlier[0] && provided(() => relationship(earlier[0]!, 'property')) !== mapping.property_id) fail(502, 'INVALID_PROVIDER_RESPONSE', 'Channex returned a room type of a different property')
-        const created = earlier[0] ?? await channexCreate(account, '/room_types', { room_type: {
+        const created = earlier[0] ?? await channexCreate(this.env, '/room_types', { room_type: {
           property_id: mapping.property_id, title: 'Entire home', count_of_rooms: 1, occ_adults: property.max_guests,
           // Channex's child-only beds and infant cots; Airbnb counts neither, and Channex says to send 0 when there are none.
           occ_children: 0, occ_infants: 0, default_occupancy: property.default_occupancy, room_kind: 'room',
@@ -1376,14 +1303,14 @@ export class ChannexConnection {
         if (!property) throw new Error(`Import of ${productId} has no approved listing details`)
         const home = await readStayHome(this.db, this.manager(), productId)
         // Blawby creates one rate plan in each property it creates, so any rate plan it holds is that one.
-        const options = await channexRequest(account, `/rate_plans/options?${new URLSearchParams({ 'filter[property_id]': mapping.property_id! })}`)
+        const options = await channexRequest(this.env, `/rate_plans/options?${new URLSearchParams({ 'filter[property_id]': mapping.property_id! })}`)
         const earlier = provided(() => {
           if (!Array.isArray(options.data)) throw new ChannexDataError('rate plan options must be a list')
           return options.data.map(value => object(value, 'rate plan option')).filter(option => object(option.attributes, 'rate plan option attributes').property_id === mapping.property_id)
         })
         if (earlier.length > 1) fail(502, 'PROVIDER_STATE_AMBIGUOUS', `Channex has ${earlier.length} rate plans in property ${mapping.property_id}, which Blawby created with one.`)
         if (earlier[0] && object(earlier[0].attributes, 'rate plan option attributes').room_type_id !== mapping.room_type_id) fail(502, 'INVALID_PROVIDER_RESPONSE', 'Channex returned a rate plan of a different room type')
-        const created = earlier[0] ? { id: provided(() => string(earlier[0]!.id, 'rate plan id')) } : await channexCreate(account, '/rate_plans', { rate_plan: {
+        const created = earlier[0] ? { id: provided(() => string(earlier[0]!.id, 'rate plan id')) } : await channexCreate(this.env, '/rate_plans', { rate_plan: {
           property_id: mapping.property_id, room_type_id: mapping.room_type_id, title: 'Standard rate', currency: property.currency,
           rate_mode: 'manual', sell_mode: 'per_room', min_stay_arrival: calendarMinimumDefaults(home),
           options: [{ occupancy: property.default_occupancy, is_primary: true, rate: property.nightly_rate }],
@@ -1446,7 +1373,7 @@ export class ChannexConnection {
     }
     const groupId = mapping.import_stage === 'complete' ? null : await this.ensureGroup()
     while (mapping.import_stage !== 'complete') {
-      if (await this.advanceInventory({ group_id: groupId, channel_id: null }, mapping)) return null
+      if (await this.advanceInventory(groupId, mapping)) return null
     }
     return string(mapping.property_id, 'property_id')
   }
@@ -1563,20 +1490,19 @@ export class ChannexConnection {
   async disconnectStep(channelId: string): Promise<boolean> {
     const row = await this.account(channelId)
     if (!row || row.status !== 'disconnecting' || row.channel_id !== channelId) return true
-    const account = channexAccount(this.env, channelId)
     const path = `/channels/${encodeURIComponent(channelId)}`
     // An earlier step may have deleted the channel before saving that it had.
-    if (!await this.present(path, 'channel', account)) return await this.disconnected(row, channelId)
+    if (!await this.present(path, 'channel')) return await this.disconnected(row, channelId)
     const channel = await this.channel(row, channelId)
     const first = channel.ratePlans[0]
     if (first !== undefined) {
       const mappingId = provided(() => string(first.id, 'Mapping id'))
-      await channexRequest(account, `${path}/mappings/${encodeURIComponent(mappingId)}`, 'DELETE')
+      await channexRequest(this.env, `${path}/mappings/${encodeURIComponent(mappingId)}`, 'DELETE')
       // The home stops syncing once its Airbnb mapping is gone, so it may stop being live: the counts are reported again.
       await this.stopSyncing(channelId, String(first.rate_plan_id))
       return false
     }
-    if (channel.active) await channexRequest(account, `${path}/deactivate`, 'POST')
+    if (channel.active) await channexRequest(this.env, `${path}/deactivate`, 'POST')
     return await this.disconnected(row, channelId)
   }
 
@@ -1608,21 +1534,13 @@ export class ChannexConnection {
 
   /** The channel's last steps; the connection reads not connected only once every one of them is done. */
   private async disconnected(row: ConnectionRow, channelId: string): Promise<true> {
-    const production = productionAccount(this.env)
-    const route = production?.transferFor(channelId)
-    if (production && route?.channel_id === channelId
-      && ((row.group_id !== production.group_id && row.group_id !== production.primary_group_id)
-        || (row.setup_property_id !== null && !route.property_ids.includes(row.setup_property_id)))) {
-      fail(403, 'CHANNEL_NOT_OWNED', 'This Airbnb connection does not belong to this organization')
-    }
-    const account = channexAccount(this.env, channelId)
     await this.stopSyncing(channelId, null)
     if (row.setup_property_id) {
       const setupPath = `/properties/${encodeURIComponent(row.setup_property_id)}`
-      if (await this.present(setupPath, 'property', account)) await channexRequest(account, `${setupPath}?force=true`, 'DELETE')
+      if (await this.present(setupPath, 'property')) await channexRequest(this.env, `${setupPath}?force=true`, 'DELETE')
     }
     const channelPath = `/channels/${encodeURIComponent(channelId)}`
-    if (await this.present(channelPath, 'channel', account)) await channexRequest(account, channelPath, 'DELETE')
+    if (await this.present(channelPath, 'channel')) await channexRequest(this.env, channelPath, 'DELETE')
     await execute(this.db, 'DELETE FROM channex_connections WHERE organization_id = ? AND id = ?', [this.organizationId, row.id])
     return true
   }
@@ -1646,8 +1564,6 @@ export class ChannexConnection {
       if (mapped.length) fail(500, 'INVALID_CONNECTION_MAPPING', 'This organization maps Channex properties without its Channex group.')
       return
     }
-    const route = productionAccount(this.env)
-    if (route && (group.group_id === route.group_id || group.group_id === route.primary_group_id)) fail(409, 'CHANNEL_TRANSITION', 'Finish transferring the Channex group before deleting this organization.')
     const groupPath = `/groups/${encodeURIComponent(group.group_id)}`
     const resource = await this.present(groupPath, 'group')
     const grouped = resource ? provided(() => {
@@ -1656,7 +1572,7 @@ export class ChannexConnection {
       return data.map(entry => string(object(entry, 'group property').id, 'group property id'))
     }) : []
     for (const id of mapped.filter(id => !grouped.includes(id))) {
-      if (await this.present(`/properties/${encodeURIComponent(id)}`, 'property', channexAccount(this.env, id))) fail(409, 'PROPERTY_OUTSIDE_GROUP', `Channex property ${id} is mapped here but is not in this organization's group.`)
+      if (await this.present(`/properties/${encodeURIComponent(id)}`, 'property')) fail(409, 'PROPERTY_OUTSIDE_GROUP', `Channex property ${id} is mapped here but is not in this organization's group.`)
     }
     const shared = await queryFirst<{ organization_id: string }>(this.db, `
       SELECT organization_id FROM product_channel_mappings WHERE provider = 'channex' AND organization_id <> ? AND property_id IN (SELECT value FROM json_each(?))
@@ -1673,9 +1589,9 @@ export class ChannexConnection {
   }
 
   /** The resource, or null when Channex answers 404 (deleted already). */
-  private async present(path: string, type: string, account: ChannexEnv = this.env): Promise<Resource | null> {
+  private async present(path: string, type: string): Promise<Resource | null> {
     try {
-      return await channexGet(account, path, type)
+      return await channexGet(this.env, path, type)
     } catch (error) {
       if (error instanceof ChannexError && error.providerStatus === 404) return null
       throw error

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { bound, execute, executeBatch, queryFirst, type BatchQuery, type DbClient, type QueryResultRow } from '~/server/db'
 import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { conversationMemberSql } from '~/server/domain/conversations'
-import { channexAccount, channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
+import { channexRequest, ChannexError, type ChannexEnv } from '~/server/integrations/channex/client'
 import { resource } from '~/server/integrations/channex/data'
 import { SHOW_AIRBNB_REVIEWS_PATH } from '~/server/utils/organization-reviews'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -353,7 +353,7 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
       const query = new URLSearchParams({ 'filter[property_id]': home.property_id, 'order[received_at]': 'desc',
         'pagination[page]': String(page), 'pagination[limit]': '100' })
       const started = new Date().toISOString()
-      const body = await channexRequest(channexAccount(env, home.property_id), `/reviews?${query}`)
+      const body = await channexRequest(env, `/reviews?${query}`)
       const { data, meta } = z.object({ data: z.array(z.unknown()), meta: z.object({ total: z.int().nonnegative() }) }).parse(body)
       if (!data.length && (page - 1) * 100 < meta.total) throw new Error('Airbnb returned an empty page before the end of the review list.')
       if (await importReviewPage(db, home, data, started, result, failed, full) && !full) break
@@ -375,7 +375,7 @@ export async function syncChannexReviews(db: DbClient, env: ChannexEnv, home: Re
 }
 
 async function importReviewById(db: DbClient, env: ChannexEnv, home: ReviewHome, id: string, result: ReviewSyncResult, started = new Date().toISOString()) {
-  const response = await channexRequest(channexAccount(env, home.property_id), `/reviews/${encodeURIComponent(id)}`)
+  const response = await channexRequest(env, `/reviews/${encodeURIComponent(id)}`)
   const identity = reviewRef.safeParse(response.data)
   if (!identity.success || identity.data.id !== id) {
     reportReviewFailure(result, 'Airbnb returned the wrong review ID.')
@@ -390,10 +390,7 @@ export async function mirrorChannexGuestReview(db: DbClient, env: ChannexEnv & C
     throw reviewError(400, 'INVALID_WEBHOOK', 'The review notification needs review and property IDs', 'payload')
   }
   const home = await queryFirst<ReviewHome & { enabled: number }>(db, CHANNEX_PROPERTY_HOME, [propertyId])
-  if (!home?.enabled) {
-    if (env.CHANNEX_PRODUCTION_ROUTE !== undefined) throw reviewError(503, 'CHANNEL_PROPERTY_NOT_READY', 'The review property is awaiting account transfer', 'property_id')
-    return { status: 'ignored_disconnected' }
-  }
+  if (!home?.enabled) return { status: 'ignored_disconnected' }
   const result = emptyReviewSync()
   await importReviewById(db, env, home, ref.data.id, result, now.toISOString())
   if (result.could_not_import) throw reviewError(422, 'REVIEW_NOT_IMPORTED', result.reasons.join(' '), 'payload.id')
@@ -627,11 +624,10 @@ export async function submitGuestReview(db: DbClient, principal: MemberAccessPri
     throw reviewError(422, 'INVALID_GUEST_REVIEW', issue.message, issue.path.join('.') || 'review')
   }
 
-  const account = channexAccount(principal.env, state.property_id)
   const guest_review = parsed.data
   let result
   try {
-    result = await channexRequest(account, `/reviews/${encodeURIComponent(state.channex_review_id)}/guest_review`, 'POST', { review: guest_review })
+    result = await channexRequest(principal.env, `/reviews/${encodeURIComponent(state.channex_review_id)}/guest_review`, 'POST', { review: guest_review })
   } catch (error) {
     if (!(error instanceof ChannexError) || error.data.code === 'CHANNEX_NOT_CONFIGURED') throw error
     const status = error.providerStatus

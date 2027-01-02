@@ -262,7 +262,9 @@ const HomeRow = memo(function HomeRow({ row, to, columns, stays, bars, reportErr
           {photo && failedPhoto !== photo ? <Image source={{ uri: photo }} resizeMethod="resize" accessible={false} style={styles.coverImage}
             onError={({ nativeEvent }) => {
               setFailedPhoto(photo)
-              if (Platform.OS !== 'web') void reportError(new Error(`Calendar listing cover failed to load; product_id=${home.product_id}; reason=${nativeEvent.error}`), 'Dashboard screen')
+              if (Platform.OS !== 'web') void reportError(new Error('Native image failed to load'), 'Dashboard screen', {
+                kind: 'image_load_failure', surface: 'calendar', resource_type: 'listing', resource_id: home.product_id, reason: nativeEvent.error,
+              })
             }} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>

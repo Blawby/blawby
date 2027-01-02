@@ -219,7 +219,9 @@ export function RowButton({ row, doc, ink, md: wide, value, active, busy, editin
       : imageUrl && !imageFailed ? <Image accessibilityIgnoresInvertColors source={image(imageUrl)} resizeMode={row.image_fit ?? 'cover'}
         onError={({ nativeEvent }) => {
           setFailedImage(imageUrl)
-          if (Platform.OS !== 'web') void reportError(new Error(`Catalog row image failed to load; row_id=${row.id}; reason=${nativeEvent.error}`), 'Dashboard screen')
+          if (Platform.OS !== 'web') void reportError(new Error('Native image failed to load'), 'Dashboard screen', {
+            kind: 'image_load_failure', surface: 'catalog', resource_type: 'catalog_row', resource_id: row.id, reason: nativeEvent.error,
+          })
         }}
         style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.

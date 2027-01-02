@@ -358,7 +358,7 @@ export function createHost(router: ImperativeRouter, context: Pick<ShellState, '
   return {
     apiBaseUrl,
     organizationId: context.organizationId,
-    reportError: (error, reason) => reportExpoError(error, reason, context.here.current.path),
+    reportError: (error, reason, diagnostic) => reportExpoError(error, reason, context.here.current.path, diagnostic),
     ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
     async request(path, method, body, signal, priority) {
       const accept = path === '/api/auth/organization/accept-invitation'

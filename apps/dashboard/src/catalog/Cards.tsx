@@ -162,7 +162,9 @@ export function Tiles({ doc, layout, ink, query, go, route, reportError }: { doc
           {card.image && !imageFailed ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
             onError={({ nativeEvent }) => {
               setFailedImages(current => current.has(imageKey) ? current : new Set(current).add(imageKey))
-              if (Platform.OS !== 'web') void reportError(new Error(`Catalog listing cover failed to load; product_id=${card.id}; reason=${nativeEvent.error}`), 'Dashboard screen')
+              if (Platform.OS !== 'web') void reportError(new Error('Native image failed to load'), 'Dashboard screen', {
+                kind: 'image_load_failure', surface: 'catalog', resource_type: 'listing', resource_id: card.id, reason: nativeEvent.error,
+              })
             }}
             style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted }} />
             : <View style={{ width: '100%', height: '100%', borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>

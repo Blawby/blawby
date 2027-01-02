@@ -5,7 +5,7 @@ import type { GoogleReviewMetadata } from '~/shared/google-review'
 import type { PublicLocationDisclosure } from '~/types/public-location'
 import { projectPublicLocation, type PublicLocationPrivacySource } from '~/shared/location-sharing'
 import { projectPublicLocationReview, publicLocationPrivacySql } from '~/server/utils/public-location-privacy'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { combineReadRows, executeBatch, queryFirst, withCte, type DbClient } from '~/server/db'
 import { readPublicReviewAggregate, type PublicReviewAggregate } from '~/server/utils/public-review-aggregate'
 import { readPublicBookingSessions } from '~/server/utils/public-session-booking'
 import { prepareCollectionList, preparePublicProducts, publicProduct } from '~/server/utils/product-management'
@@ -179,7 +179,7 @@ export function preparePublicProductCollection(organizationId: string, routeKind
       params: [organizationId, targetId, organizationId, organizationId, targetId],
     } } : {},
   })
-  const sections = prepareCollectionList({ organizationId })
+  const sections = prepareCollectionList({ organizationId, includeImages: !target })
   return {
     queries: [
       // The site's signed preview authorization also lets the owner read saved
@@ -463,21 +463,23 @@ export async function loadPublicProductSessions(
 }
 
 /** What a product's page reads of its reviews: the ones naming it, and its places' Google reviews, by location. */
-export function publicProductReviewQueries(organizationId: string, productId: string): BatchQuery[] {
+export function preparePublicProductReviews(organizationId: string, productId: string) {
   const scope = `organization_id = ? AND (product_id = ? OR (product_id IS NULL AND source = 'google_places'
       AND (location_id IS NULL OR location_id IN (SELECT location_id FROM product_locations WHERE organization_id = ? AND product_id = ?))))
     AND author_name IS NOT NULL AND trim(author_name) <> ''`
-  const params = [organizationId, productId, organizationId, productId]
+  const columns = `id, author_name, rating, title, content, source, original_reference, google_review_metadata,
+    original_review_date, created_at, location_id, product_id`
   const newest = 'COALESCE(original_review_date, created_at) DESC, id DESC'
-  return [{ query: `
-    SELECT id, author_name, rating, title, content, source, original_reference, google_review_metadata,
-           original_review_date, created_at, location_id, product_id
-      FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY location_id, product_id ORDER BY ${newest}) AS review_rank
-        FROM reviews WHERE status = 'approved' AND ${scope})
-     WHERE review_rank <= ${PRODUCT_PAGE_REVIEWS}
-     ORDER BY ${newest}
-  `, params }, { query: `SELECT location_id, product_id, rating, COUNT(*) AS count FROM reviews
-    WHERE status = 'approved' AND ${scope} GROUP BY location_id, product_id, rating`, params }]
+  const parts = combineReadRows([{ query: `
+    SELECT ${columns}
+    FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY location_id, product_id ORDER BY ${newest}) AS review_rank FROM product_reviews)
+    WHERE review_rank <= ${PRODUCT_PAGE_REVIEWS}
+    ORDER BY ${newest}
+  ` }, { query: `SELECT location_id, product_id, rating, COUNT(*) AS count FROM product_reviews GROUP BY location_id, product_id, rating` }])
+  return { ...parts, query: withCte('product_reviews', {
+    query: `SELECT ${columns} FROM reviews WHERE status = 'approved' AND ${scope}`,
+    params: [organizationId, productId, organizationId, productId],
+  }, parts.query, true) }
 }
 
 /**
@@ -492,7 +494,9 @@ export async function loadPublicProductReviews(
   db: DbClient,
   detail: PublicProductDetail,
 ): Promise<{ reviews: PublicProductReview[]; aggregate: PublicReviewAggregate | null }> {
-  const [rows, ratings] = await executeBatch(db, publicProductReviewQueries(detail.organization.id, detail.product.id), { operation: 'Read public product reviews' })
+  const plan = preparePublicProductReviews(detail.organization.id, detail.product.id)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read public product reviews' })
+  const [rows, ratings] = plan.read(result!)
   const locationId = detail.location?.id ?? null
   // A home's own page may have no selected visit location. Its reviews still name the home.
   const homePage = detail.product.kind === 'stay' && detail.location === null

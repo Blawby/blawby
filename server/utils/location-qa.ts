@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { FAQ_BLOCK_SOURCES, type FaqBlockSource } from '~/shared/faq-block'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { prepareContentDocumentWithBlocks, documentOfRootSql, prepareContentDocumentDeletion } from '~/server/utils/content/documents'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '../db/index.ts'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '../db/index.ts'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { d1JsonStringSet, d1JsonValue } from '../db/d1-limits.ts'
 import { organizationEventQuery } from '~/server/utils/organization-events'
@@ -129,26 +129,30 @@ export async function listQa(db: DbClient, organizationId: string, locationId: s
   return queryAll<QaDocument>(db, query, params)
 }
 
-export function qaListQuery(organizationId: string | { sql: string }, locationId: string | null, locale: string | { sql: string }, publishedOnly = false, pagePath?: string | { sql: string } | null, qaId?: string | null): BatchQuery {
+export function qaListQuery(organizationId: string | { sql: string }, locationId: string | null, locale: string | { sql: string }, publishedOnly = false, pagePath?: string | { sql: string } | { paths: BatchQuery } | null, qaId?: string | null): BatchQuery {
+  const paths = !qaId && pagePath && typeof pagePath === 'object' && 'paths' in pagePath ? pagePath.paths : null
   const scope = qaId
     ? { clause: locationId ? 'root.id = ? AND location_id = ?' : 'root.id = ? AND location_id IS NULL',
       params: locationId ? [qaId, locationId] : [qaId] }
     : pagePath && typeof pagePath === 'object'
-      ? { clause: `root.location_id IS NULL AND root.scope_path = ${pagePath.sql}`, params: [] }
+      ? 'paths' in pagePath
+        ? { clause: 'root.location_id IS NULL AND root.scope_path IS qa_paths.path', params: [] }
+        : { clause: `root.location_id IS NULL AND root.scope_path = ${pagePath.sql}`, params: [] }
       : scopeSql(locationId, pagePath)
   const filter = pagePath && typeof pagePath === 'object' ? scope.clause
     : scope.clause.replace(/\b(location_id|scope_path)\b/g, 'root.$1')
-  return { query: `
+  const query = { query: `
     SELECT p.id, p.organization_id, root.location_id, root.scope_path AS page_path,
       p.title AS question, p.summary AS answer, (root.metadata_json ->> '$.question_author') AS question_author,
       (root.metadata_json ->> '$.question_date') AS question_date, (root.metadata_json ->> '$.answer_author') AS answer_author,
       (root.metadata_json ->> '$.answer_date') AS answer_date, (root.metadata_json ->> '$.is_owner_answer') AS is_owner_answer,
       (root.metadata_json ->> '$.upvote_count') AS upvote_count, root.source, root.status, root.sort_order, p.created_at, p.updated_at
-    FROM content_documents root JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ${typeof locale === 'string' ? '?' : locale.sql}
+    FROM ${paths ? 'qa_paths CROSS JOIN' : ''} content_documents root JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ${typeof locale === 'string' ? '?' : locale.sql}
     WHERE root.row_role = 'root' AND root.kind = 'qa' AND root.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
       AND ${filter}${publishedOnly ? " AND root.status = 'published'" : ''}
     ORDER BY root.sort_order, is_owner_answer DESC, upvote_count DESC, p.created_at
   `, params: [...(typeof locale === 'string' ? [locale] : []), ...(typeof organizationId === 'string' ? [organizationId] : []), ...scope.params] }
+  return paths ? withCte('qa_paths', paths, query, true) : query
 }
 
 export function prepareDashboardQa(locationId: string | null, query: Record<string, unknown>) {

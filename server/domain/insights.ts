@@ -18,6 +18,7 @@ import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-c
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { loadInstagramInsights } from '~/server/utils/instagram-insights'
 import { loadGoogleAdsInsights } from '~/server/utils/google-ads-insights'
+import { loadMetaAdsInsights } from '~/server/utils/meta-ads'
 import { channelReport, youtubeAccess } from '~/server/utils/youtube'
 import { bookingDay } from '~/server/domain/requests'
 import { cfImageVariant } from '~/utils/cf-image'
@@ -1528,13 +1529,17 @@ const PAGE_READS: Record<Exclude<InsightsStoredPageId, `quality/${string}`>, (co
 }
 
 /** Each Marketing page's provider connection, its cards, and the words for a page with no connection. */
-const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 'google_ads' | 'youtube'; plan?: string; settings: string; to: string; missing: string; connected: string; cards: Array<{ key: string; label: string }> }> = {
+const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 'google_ads' | 'meta_ads' | 'youtube'; plan?: string; settings: string; to: string; missing: string; connected: string; cards: Array<{ key: string; label: string }> }> = {
   'marketing/instagram': { provider: 'instagram', plan: 'cms.insights_instagram_insights_require_the_growth_plan', settings: 'cms.insights_instagram_settings', to: 'integrations/instagram',
     missing: 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram', connected: 'cms.insights_username_instagram_reports_its_numbers_up_to_48_hours_late',
     cards: [{ key: 'posts', label: 'cms.insights_posts_published' }, { key: 'reach', label: 'cms.insights_accounts_reached' }, { key: 'views', label: 'cms.insights_views' }] },
   'marketing/google-ads': { provider: 'google_ads', settings: 'cms.insights_google_ads_settings', to: 'integrations/google-ads',
     missing: 'cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads', connected: 'cms.insights_name_spend_is_as_google_ads_reports_it',
     cards: [{ key: 'spend', label: 'cms.insights_spend' }, { key: 'clicks', label: 'cms.insights_clicks' }, { key: 'conversions', label: 'cms.insights_conversions' }] },
+  'marketing/meta-ads': { provider: 'meta_ads', settings: 'cms.insights_meta_ads_settings', to: 'integrations/meta-ads',
+    missing: 'cms.insights_no_meta_ad_account_is_connected_connect_one_in_menu_integrations_meta_ads', connected: 'cms.insights_name_spend_is_as_meta_reports_it',
+    cards: [{ key: 'spend', label: 'cms.insights_spend' }, { key: 'impressions', label: 'cms.insights_impressions' }, { key: 'reach', label: 'cms.insights_reach' },
+      { key: 'clicks', label: 'cms.insights_clicks' }, { key: 'conversions', label: 'cms.insights_conversions' }] },
   'marketing/youtube': { provider: 'youtube', plan: 'cms.insights_youtube_requires_the_growth_plan', settings: 'cms.insights_youtube_settings', to: 'integrations/youtube',
     missing: 'cms.insights_youtube_is_not_connected_for_this_organization_connect_it_in_settings_connections_first', connected: 'cms.insights_channel_youtube_counts_days_in_pacific_time_and_reports_them_up_to_two_days_late',
     cards: [{ key: 'views', label: 'cms.insights_views' }, { key: 'minutes_watched', label: 'cms.insights_minutes_watched' }, { key: 'average_view_duration', label: 'cms.insights_average_view_duration' },
@@ -1589,7 +1594,7 @@ function providerTrend<Key extends string>(day: ReturnType<typeof days>, rows: A
 const marketingComparison = (context: PageContext) => context.compare === 'none' ? undefined
   : { startDate: context.range.previousStartDate, endDate: context.range.previousEndDate }
 
-const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | 'marketing/youtube', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
+const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | 'marketing/meta-ads' | 'marketing/youtube', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
   'marketing/instagram': async (env, context) => {
     const page = await loadInstagramInsights(env, context.reader.organizationId, { startDate: context.range.startDate, endDate: context.range.endDate, locale: context.reader.locale, previous: marketingComparison(context) })
     if (page.status !== 'connected') return { metrics: [], list: null, note: page.message, action: { label: platformText(context.reader.locale, 'cms.insights_instagram_settings'), to: `/dashboard/${context.reader.slug}/integrations/instagram` } }
@@ -1626,6 +1631,32 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
       list: {
         kind: 'rows', heading: platformText(context.reader.locale, 'cms.insights_campaign'), columns: [{ label: platformText(context.reader.locale, 'cms.insights_spend'), format: 'micros' }, { label: platformText(context.reader.locale, 'cms.insights_clicks'), format: 'count' }],
         rows: page.campaigns.map(campaign => ({ key: campaign.id, label: campaign.name, values: [campaign.costMicros, campaign.clicks] }))
+      },
+    }
+  },
+  'marketing/meta-ads': async (env, context) => {
+    const range = (dates: { startDate: string; endDate: string }) => loadMetaAdsInsights(env, context.reader.organizationId, dates, context.reader.locale)
+    const previousRange = marketingComparison(context)
+    const [page, previous] = await Promise.all([range(context.range), previousRange ? range(previousRange) : undefined])
+    if (page.status !== 'connected') return { metrics: [], list: null, note: page.message, action: { label: platformText(context.reader.locale, 'cms.insights_meta_ads_settings'), to: `/dashboard/${context.reader.slug}/integrations/meta-ads` } }
+    const trend = (field: 'costMicros' | 'impressions' | 'clicks' | 'conversions') => ({
+      ...days(context).sum(page.days, row => row.date, row => row[field]),
+      previous: previous?.status === 'connected' ? providerTrend(days(context, true), previous.days, field) : undefined,
+    })
+    const t = (key: string) => platformText(context.reader.locale, key)
+    return {
+      currency: page.account.currency,
+      note: platformText(context.reader.locale, 'cms.insights_name_spend_is_as_meta_reports_it', { name: page.name }),
+      metrics: [
+        { key: 'spend', label: t('cms.insights_spend'), format: 'micros', value: page.totals.costMicros, ...trend('costMicros') },
+        { key: 'impressions', label: t('cms.insights_impressions'), format: 'count', value: page.totals.impressions, ...trend('impressions') },
+        { key: 'reach', label: t('cms.insights_reach'), format: 'count', value: page.totals.reach },
+        { key: 'clicks', label: t('cms.insights_clicks'), format: 'count', value: page.totals.clicks, ...trend('clicks') },
+        { key: 'conversions', label: t('cms.insights_conversions'), format: 'count', value: page.totals.conversions, ...trend('conversions') },
+      ],
+      list: {
+        kind: 'rows', heading: t('cms.insights_campaign'), columns: [{ label: t('cms.insights_spend'), format: 'micros' }, { label: t('cms.insights_impressions'), format: 'count' }, { label: t('cms.insights_clicks'), format: 'count' }],
+        rows: page.campaigns.map(campaign => ({ key: campaign.id, label: campaign.name, values: [campaign.costMicros, campaign.impressions, campaign.clicks] })),
       },
     }
   },

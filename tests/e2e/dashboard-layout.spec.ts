@@ -2607,33 +2607,64 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(title).toHaveCount(0)
 })
 
-test('Today draws its title and agenda while dashboard fonts are still downloading', async ({ page, baseURL }) => {
-  const tenant = seededTenant('lodging')
-  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const fonts = '**/*.woff2'
-  const download = Promise.withResolvers<undefined>()
-  let requestedFont = false
-  const chip = page.getByTestId('today-range-upcoming')
-  let initialChip: Awaited<ReturnType<Locator['boundingBox']>>
-  await page.route(fonts, async route => {
-    requestedFont = true
-    await download.promise
-    await route.continue()
+/** The platform faces Chromium drew the first text inside `target` with, as its renderer reports them. */
+async function drawnFonts(page: Page, target: Locator) {
+  await target.evaluate(node => {
+    const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, { acceptNode: candidate => candidate.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP }).nextNode()
+    if (!text?.parentElement) throw new Error('The element draws no text')
+    text.parentElement.setAttribute('data-drawn-fonts', '')
   })
+  const cdp = await page.context().newCDPSession(page)
   try {
-    await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByTestId('today-title')).toBeVisible()
-    await expect(page.getByTestId('today-schedule').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
-    await expect.poll(() => requestedFont).toBe(true)
-    expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
-    await expect(chip).toBeVisible()
-    initialChip = await chip.boundingBox()
+    await cdp.send('DOM.enable')
+    await cdp.send('CSS.enable')
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1 })
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-drawn-fonts]' })
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
+    return fonts.map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }))
   } finally {
-    download.resolve(undefined)
-    await page.unrouteAll({ behavior: 'wait' })
+    await page.locator('[data-drawn-fonts]').evaluateAll(nodes => nodes.forEach(node => node.removeAttribute('data-drawn-fonts')))
+    await cdp.detach()
   }
-  await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded')
-  expect(await chip.boundingBox()).toEqual(initialChip)
+}
+
+test('Today draws while its fonts download on a first visit and then draws in them', async ({ browser, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  for (const viewport of [PHONE, WIDE]) {
+    // A new context has an empty HTTP cache, as a first visit does.
+    const context = await browser.newContext({ viewport })
+    const page = await context.newPage()
+    try {
+      await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+      const download = Promise.withResolvers<undefined>()
+      let requestedFont = false
+      await page.route('**/*.woff2', async route => {
+        requestedFont = true
+        await download.promise
+        await route.continue()
+      })
+      const title = page.getByTestId('today-title')
+      const chip = page.getByTestId('today-range-upcoming')
+      try {
+        await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'domcontentloaded' })
+        await expect(title).toBeVisible()
+        await expect(page.getByTestId('today-schedule').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
+        await expect(chip).toBeVisible()
+        await expect.poll(() => requestedFont).toBe(true)
+        expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+        await page.screenshot({ path: `.github/pr-evidence/today-cold-fonts/today-${viewport.width}-downloading.png` })
+      } finally {
+        download.resolve(undefined)
+        await page.unrouteAll({ behavior: 'wait' })
+      }
+      // Past the font's block period the page keeps drawing; once the faces arrive its text is drawn in them, not in the browser's fallback.
+      await expect.poll(() => drawnFonts(page, chip)).toEqual([{ familyName: expect.stringMatching(/^Poppins/), isCustomFont: true }])
+      await expect.poll(() => drawnFonts(page, title)).toEqual([expect.objectContaining({ isCustomFont: true })])
+      await page.screenshot({ path: `.github/pr-evidence/today-cold-fonts/today-${viewport.width}-loaded.png` })
+    } finally {
+      await context.close()
+    }
+  }
 })
 
 test('Today that cannot draw fails in its pane, with the tabs, Try again and Back', async ({ page, baseURL }) => {

@@ -5,6 +5,7 @@ import { recordMembershipPayment } from '~/server/domain/memberships'
 import { stripeMetadataId } from './stripe-metadata'
 import { changedTaskIds, publishChangedJobs, publishEvent, type DomainEvent } from '~/server/events'
 import type Stripe from 'stripe'
+import { issueGiftVouchers, settleVoucherQueries, voucherSpendAmount, type VoucherSpend, type VoucherTax } from '~/server/domain/gift-vouchers'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { notifyProductBookingCreated } from '~/server/domain/product-bookings'
 import { cancelFailedCheckoutBooking } from '~/server/domain/bookings'
@@ -18,12 +19,12 @@ import { paymentsStripe, platformLivemode } from '~/server/utils/stripe-connect'
 import { approvedStayBooking, executeRefund, reconcileRefundState, requirePayment, assertMinorAmount, type Payment } from './index'
 import { chargePaymentMethod, notifyPaymentFinancialEvent, publishPaymentNotification, reconcilePayoutEvent } from './notifications'
 import { checkoutWebsiteSource, recordPaymentPaid, recordPaymentsVolumeBilled } from '~/server/domain/booking-analytics'
-import { notifyOrderPlaced, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
+import { notifyGiftVoucherOrder, notifyOrderPlaced, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
 import { paymentsBillingBasis } from './fx'
 import { recordPaymentUsage } from './usage'
 import { reconcilePaymentFeeCredits } from './refund-fees'
 import { isStayPurchase } from './checkout'
-import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, OrderStockUnavailableError, releaseOrderQuery, saveCheckoutOrder } from '~/server/domain/goods'
+import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, orderSnapshotOf, OrderStockUnavailableError, releaseOrderQuery, saveCheckoutOrder } from '~/server/domain/goods'
 import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
@@ -207,6 +208,8 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
       params: [charge.id, charge.receipt_url, (intent as Stripe.PaymentIntent & { amount_details?: { surcharge?: { amount?: number } } }).amount_details?.surcharge?.amount ?? 0,
         intent.amount_received, taxAmount, captureBalanceJson(charge), now, payment.id, payment.organization_id] },
     )
+    const order = orderSnapshotOf(snapshot)
+    if (order?.delivery_method === 'email') captureQueries.push(await issueGiftVouchers(env, payment, order, now))
   }
   let conversion: Awaited<ReturnType<typeof saveCheckoutBooking>> | undefined
   let concurrentCapture: Payment | undefined
@@ -331,10 +334,11 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
     if (event.notice.kind.startsWith('refund_')) await reconcilePaymentFeeCredits(db, stripe, env, payment)
     return notifyPaymentFinancialEvent(db, stripe, env, payment, event.notice)
   }
-  const notice = notifyPaymentFinancialEvent(db, stripe, env, payment, event.notice)
+  const { notice: captured } = event
   const capture = async () => {
+    if (!captured) return
     const method = event.saved_method_id ? await stripe.paymentMethods.retrieve(event.saved_method_id, {}, { stripeAccount: payment.stripe_account_id }) : null
-    await recordPaymentPaid(db, payment, event.notice.nativeId, Boolean(method && method.created < event.intent_created))
+    await recordPaymentPaid(db, payment, captured.nativeId, Boolean(method && method.created < event.intent_created))
     if (!payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.captured_amount) throw new Error('Captured payment has no Stripe charge')
     const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
     if (!isRecord(snapshot)) throw new Error('Captured payment has no pricing snapshot')
@@ -362,7 +366,12 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
     if (booking.unit === 'order') {
       // The receipt names the card charged, as Shopify's confirmation does.
       const charge = payment.stripe_charge_id ? await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id }) : null
-      await notifyOrderPlaced(env, db, event.organization_id, booking.id, charge && chargePaymentMethod(charge))
+      const order = orderSnapshotOf(JSON.parse(payment.price_snapshot_json))
+      const deliveries = await Promise.allSettled([
+        notifyOrderPlaced(env, db, event.organization_id, booking.id, charge && chargePaymentMethod(charge)),
+        ...(order?.delivery_method === 'email' ? [notifyGiftVoucherOrder(env, db, payment, order)] : []),
+      ])
+      raiseSettledFailures('Order delivery', booking.id, deliveries, ['order receipt', 'gift voucher email'])
     } else if (booking.unit === 'nights') {
       await planSourceMessages(db, event.organization_id, booking.id)
       await notifyStayBooked(env, db, event.organization_id, booking.id)
@@ -371,8 +380,40 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
       await notifyProductBookingCreated(env, db, event.organization_id, booking.conversation_id)
     }
   }
-  const outcomes = await Promise.allSettled([notice, capture(), confirm()])
+  const outcomes = await Promise.allSettled([captured && notifyPaymentFinancialEvent(db, stripe, env, payment, captured), capture(), confirm()])
   raiseSettledFailures('Captured booking delivery', payment.id, outcomes, ['capture notification', 'captured usage and analytics', 'booking follow-up'])
+}
+
+/**
+ * Saves a purchase its voucher pays whole. Nothing is charged, so nothing
+ * waits on Stripe: the batch that saves it spends the voucher. False when what
+ * was bought, or the voucher's balance, is no longer there.
+ */
+export async function settleVoucherPayment(db: DbClient, env: CloudflareEnv, payment: Payment, hold: CheckoutHold | null): Promise<boolean> {
+  const snapshot = JSON.parse(payment.price_snapshot_json) as Record<string, unknown>
+  const now = new Date().toISOString()
+  let booking: Extract<DomainEvent, { type: 'payment.captured' }>['booking']
+  try {
+    if (payment.subject_type === 'order') {
+      await saveCheckoutOrder(db, payment, snapshot, now)
+      booking = { unit: 'order', id: payment.subject_id! }
+    } else {
+      if (!hold) throw new Error('Booking payment has no checkout record')
+      const { bookingId } = await saveCheckoutBooking(db, env, payment, hold, snapshot, now)
+      booking = hold.session_id === null ? { unit: 'nights', id: bookingId } : { unit: 'slot', conversation_id: hold.conversation_id! }
+    }
+  } catch (error) {
+    if (!(error instanceof OrderStockUnavailableError) && !(error instanceof CapacityUnavailableError) && !bookingBatchWriteRefused(error)) throw error
+    // A second press finds the purchase the first one saved.
+    if (payment.subject_type === 'booking' && (await readCheckoutHold(db, payment))?.status === 'converted') return true
+    await executeBatch(db, [
+      { query: "UPDATE payment_checkout_holds SET status='released' WHERE payment_id=? AND organization_id=? AND status='active'", params: [payment.id, payment.organization_id] },
+      ...(payment.subject_type === 'order' ? [releaseOrderQuery(payment)] : []),
+    ], { operation: 'Release unavailable voucher purchase' })
+    return false
+  }
+  await publishEvent(env, { type: 'payment.captured', organization_id: payment.organization_id, payment_id: payment.id, notice: null, intent_created: 0, saved_method_id: null, booking })
+  return true
 }
 
 /** The answers a slot checkout froze with its purchase (the data move gives earlier purchases their conversation's); none is a corrupt purchase. */
@@ -388,7 +429,12 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  if (!hold.product_id || !isRecord(snapshot.policy)) throw new Error('Booking payment has no offering or frozen policy')
  const approval = approvedStayBooking(snapshot)
  const bookingId = approval?.bookingId ?? crypto.randomUUID()
- const policy=JSON.stringify(snapshot.policy)
+ const voucher = snapshot.voucher as VoucherSpend | undefined
+ // With no card payment to read them from, a stay keeps the nightly prices its cancellation is worked out on.
+ const voucherStay = payment.amount === 0 && isStayPurchase(snapshot.stay) ? { nightly: snapshot.stay.nightly, total_minor: snapshot.stay.total_minor } : null
+ const policy=JSON.stringify(voucherStay ? { ...snapshot.policy, voucher_stay: voucherStay } : snapshot.policy)
+ // What the payment and the voucher paid of the price: a voucher that covered it whole left the card only tax.
+ const paid = payment.amount + (voucher ? voucherSpendAmount(voucher) : 0) - ((snapshot.voucher_tax as VoucherTax | undefined)?.tax ?? 0)
  const activeCheckout = { query: "EXISTS (SELECT 1 FROM payment_checkout_holds WHERE id=? AND organization_id=? AND status='active')",
    params: [hold.id, payment.organization_id] }
  const assertWrite = (predicate: BatchQuery) => assertBookingBatchWrite(capturedVisit ? {
@@ -401,15 +447,15 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
  if(hold.session_id){
   if(!hold.conversation_id)throw new Error('Visit hold has no guest conversation')
   if(!hold.variant_id)throw new Error('Booking hold has no offering or session')
-  // A session paid by a deposit (#2179) records its whole price; the rest is its balance, due at the session.
-  const charge=isRecord(snapshot.charge)&&isRecord(snapshot.policy.payment)&&isRecord(snapshot.policy.payment.prepayment)?snapshot.charge as {total_minor:number;due_now_minor:number}:null
-  if(charge&&charge.due_now_minor!==payment.amount)throw new Error('Deposit payment does not match its frozen charge')
-  const total=charge&&charge.due_now_minor<charge.total_minor?{minor:charge.total_minor,currency:payment.currency}:null
+  // The booking records the full price when the card amount represents only part of it.
+  const charge=isRecord(snapshot.charge)&&(voucher||(isRecord(snapshot.policy.payment)&&isRecord(snapshot.policy.payment.prepayment)))?snapshot.charge as {total_minor:number;due_now_minor:number}:null
+  if(charge&&charge.due_now_minor!==paid)throw new Error('Session payment does not match its frozen charge')
+  const total=charge&&(voucher||charge.due_now_minor<charge.total_minor)?{minor:charge.total_minor,currency:payment.currency}:null
   if(total){
    if(!hold.timezone)throw new Error('Deposit hold has no session timezone')
    const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:bookingDay(hold.starts_at,hold.timezone),check_out_date:bookingDay(hold.ends_at,hold.timezone),total_minor:total.minor,monthly_rate_minor:null,timezone:hold.timezone}
    owed.push(...stayPaymentTaskQueries({organizationId:payment.organization_id,now,stay:{...ledger,id:bookingId,product_id:hold.product_id,status:'confirmed'},
-    money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:payment.amount,refunded_minor:0}]),installments_json:null}),
+    money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:paid,refunded_minor:0}]),installments_json:null}),
     guard:{query:"EXISTS (SELECT 1 FROM bookings WHERE id=? AND status='confirmed')",params:[bookingId]}}))
   }
   claim=[await sessionClaimQuery(db,{env,bookingId,organizationId:hold.organization_id,productId:hold.product_id,sessionId:hold.session_id,saved:hold.session_allocation,productVariantId:hold.variant_id,partySize:hold.quantity,userId:hold.buyer_user_id,now,payment: { id: payment.id, startsAt: hold.starts_at, endsAt: hold.ends_at, locationId: hold.location_id },policyJson:policy,total,answers:frozenAnswers(snapshot),websiteSource:await checkoutWebsiteSource(db,payment,hold.conversation_id)}),
@@ -422,18 +468,18 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
    ...sessionConversationQueries(payment.organization_id, bookingId, now)]
  }else{
   const purchase=snapshot.stay
-  if(!isStayPurchase(purchase)||purchase.product_id!==hold.product_id||!isStayInstallments(snapshot.installments)||stayCheckoutAmount(purchase,snapshot.installments)!==payment.amount)throw new Error('Stay payment has no valid stay purchase')
+  if(!isStayPurchase(purchase)||purchase.product_id!==hold.product_id||!isStayInstallments(snapshot.installments)||stayCheckoutAmount(purchase,snapshot.installments)!==paid)throw new Error('Stay payment has no valid stay purchase')
   const buyerUserId=payment.buyer_user_id??hold.buyer_user_id
   if(!buyerUserId)throw new Error('Stay payment has no guest account')
   const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:purchase.check_in_date,check_out_date:purchase.check_out_date,total_minor:purchase.total_minor,monthly_rate_minor:null,timezone:purchase.timezone}
   owed.push(...stayPaymentTaskQueries({organizationId:payment.organization_id,now,stay:{...ledger,id:bookingId,product_id:purchase.product_id,status:'confirmed'},
-   money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:payment.amount,refunded_minor:0}]),installments_json:snapshot.installments?JSON.stringify(snapshot.installments):null})}))
+   money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:paid,refunded_minor:0}]),installments_json:snapshot.installments?JSON.stringify(snapshot.installments):null})}))
   if (approval) {
    if (!hold.conversation_id || hold.buyer_user_id !== buyerUserId || !hold.location_id || !hold.booking_ends_at) throw new Error('Approved stay payment has no guest conversation')
    claim = [
-    { query: `UPDATE bookings SET status='confirmed', version=version+1, updated_at=? WHERE id=? AND organization_id=?
+    { query: `UPDATE bookings SET status='confirmed', policy_json=CASE WHEN ? IS NULL THEN policy_json ELSE json_set(policy_json,'$.voucher_stay',json(?)) END, version=version+1, updated_at=? WHERE id=? AND organization_id=?
        AND status='pending' AND version=? AND ${activeCheckout.query}`,
-      params: [now, bookingId, payment.organization_id, approval.version, ...activeCheckout.params],
+      params: [voucherStay && JSON.stringify(voucherStay), voucherStay && JSON.stringify(voucherStay), now, bookingId, payment.organization_id, approval.version, ...activeCheckout.params],
       event: checkoutStayChangedEvent({ organizationId: hold.organization_id, stayId: bookingId, productId: hold.product_id,
         locationId: hold.location_id, version: approval.version + 1, range: null, endsAt: hold.booking_ends_at }) },
     organizationEventQuery({ organizationId: payment.organization_id, locationId: hold.location_id, actorId: null, eventType: 'stay.updated',
@@ -457,10 +503,14 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
    { query: "UPDATE payment_checkout_holds SET status='converted', converted_booking_id=? WHERE id=? AND organization_id=? AND status='active'",
      params: [bookingId, hold.id, payment.organization_id] },
    assertWrite({ query: 'changes() = 1', params: [] }),
-   { query: 'UPDATE payments SET subject_id=?, updated_at=? WHERE id=? AND organization_id=? AND subject_id IS NULL',
+   // A booking's payments are its card payments. One a voucher paid whole has none: its voucher entry says what was paid,
+   // and this checkout stays on the hold that became the booking.
+   ...(payment.amount === 0 ? [] : [{ query: 'UPDATE payments SET subject_id=?, updated_at=? WHERE id=? AND organization_id=? AND subject_id IS NULL',
      params: [bookingId, now, payment.id, payment.organization_id] },
-   assertWrite({ query: `changes()=1 AND EXISTS (SELECT 1 FROM conversations WHERE organization_id=? AND booking_id=? AND kind='booking'
+   assertWrite({ query: 'changes()=1', params: [] })]),
+   assertWrite({ query: `EXISTS (SELECT 1 FROM conversations WHERE organization_id=? AND booking_id=? AND kind='booking'
      AND (? IS NULL OR id=?))`, params: [payment.organization_id, bookingId, hold.conversation_id, hold.conversation_id] }),
+   ...(voucher ? settleVoucherQueries(payment, { booking_id: bookingId }, voucher) : []),
    ...owed,
    ...captureQueries,
    ...receiptQueries,

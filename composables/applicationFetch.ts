@@ -43,14 +43,15 @@ async function executeApiFetch<T>(
       requestId = response.headers.get('x-request-id')
       const value = response._data
       if (!validate(value)) {
-        throw new ApiClientError(`Invalid response from ${request}: API response did not match its contract`, 502, 'INVALID_API_RESPONSE', requestId)
+        throw new ApiClientError(API_FAILURE, 502, 'INVALID_API_RESPONSE', requestId, {}, new Error(`Invalid response from ${request}: API response did not match its contract`))
       }
       return value as T
     } catch (error) {
       fetchOptions.signal?.throwIfAborted()
-      const failure = normalizeApiError(error, 'API request failed')
+      const failure = normalizeApiError(error)
+      const reason = failure.cause instanceof Error ? failure.cause.message : failure.message
       // One line of text: a browser log that prints an object as [object Object] hides which call failed and why.
-      console.error(`[API] ${method} ${request} → ${failure.statusCode} ${failure.code ?? 'ERROR'}: ${failure.message} (request ${failure.requestId ?? requestId})`)
+      console.error(`[API] ${method} ${request} → ${failure.statusCode} ${failure.code ?? 'ERROR'}: ${reason} (request ${failure.requestId ?? requestId})`)
       throw failure
     }
   }

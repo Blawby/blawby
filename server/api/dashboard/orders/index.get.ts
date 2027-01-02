@@ -12,7 +12,7 @@ export default defineHandler(async event => {
   const where = typeof query.conversation_id === 'string' ? { conversationId: query.conversation_id } : { open: query.open === '1' }
   const canRead = roleMatchesSql(BATCH_VIEWER.role, rolesAllowing(workspaceOperationsReadPermission))
   const scope = { sql: `CASE WHEN ${canRead} THEN ${BATCH_VIEWER.organization} END` }
-  const { organization, rows } = await readDashboardMemberResources(event, undefined, [orderRecordQuery(scope, where)])
+  const { organization, rows } = await readDashboardMemberResources(event, undefined, [orderRecordQuery(scope, where, query.include_email_delivery !== '1')])
   const { organizationId, role } = organization
   await assertRoleAllows({ organizationId, role, permissions: workspaceOperationsReadPermission })
   const receipt = await orderReceiptAccess(organization)

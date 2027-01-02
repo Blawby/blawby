@@ -1,3 +1,6 @@
+import { tokenHash } from '../../server/domain/payments/buyer.ts'
+import { calculateVoucherPayment, confirmPayment } from '../../server/domain/payments/intent.ts'
+import { giftVoucherCode, listGiftVouchers } from '../../server/domain/gift-vouchers.ts'
 import { readFile } from 'node:fs/promises'
 import { addLocalDays, formatCalendarRange, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { formatMinorAmount } from '../../shared/prices'
@@ -2092,8 +2095,19 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const requestBody = {
       guest_name: 'Ana', guest_email: 'ana@example.com', guest_phone: '+12025550123', check_in_date: date(60), check_out_date: date(62),
       adults: 2, idempotency_key: 'stay-request', confirmation_mode: 'review',
-    }
-    const submitStayRequest = (session: string, body = requestBody) => createProductBooking(new H3Event(Object.assign(new Request('https://proof.example/api/public/stays/cabin/bookings', {
+    } as { guest_name: string; guest_email: string; guest_phone: string; check_in_date: string; check_out_date: string; adults: number; idempotency_key: string; confirmation_mode: string; voucher_code?: string }
+    // The guest asks with a gift voucher, which is refunded before the host approves.
+    const voucherCode = await giftVoucherCode(env, 'request-voucher')
+    await db.batch([
+      db.prepare(`INSERT INTO orders(id,organization_id,number,status,location_id,delivery_method,currency,subtotal_amount,created_at,updated_at)
+        SELECT 'voucher-order',?,9001,'pending',location_id,'email','USD',30000,?,? FROM product_locations WHERE organization_id=? AND product_id=?`).bind(ORG, NOW, NOW, ORG, cabin.id),
+      db.prepare("INSERT INTO order_lines(id,organization_id,order_id,product_id,product_variant_id,title,quantity,unit_amount,sort_order) VALUES('voucher-line',?,'voucher-order','gift','gift-variant','Gift',1,30000,0)").bind(ORG),
+      db.prepare(`INSERT INTO payments(id,organization_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,price_snapshot_json,created_at,updated_at)
+        VALUES('voucher-sale',?,'acct_seller',0,'order','voucher-order','USD',30000,30000,'{"title":"Gift"}',?,?)`).bind(ORG, NOW, NOW),
+      db.prepare(`INSERT INTO gift_voucher_entries(id,organization_id,kind,currency,amount,order_line_id,unit,code_hash,payment_id,created_at)
+        VALUES('request-voucher',?,'issued','USD',30000,'voucher-line',1,?,'voucher-sale',?)`).bind(ORG, await tokenHash(voucherCode), NOW),
+    ])
+    const submitStayRequest = (session: string, body: typeof requestBody = { ...requestBody, voucher_code: voucherCode }) => createProductBooking(new H3Event(Object.assign(new Request('https://proof.example/api/public/stays/cabin/bookings', {
       headers: { cookie: session, 'cf-connecting-ip': '192.0.2.1' },
     }), { runtime: runtimeContext })), { organizationId: ORG, slug: cabin.slug, body })
     const concurrent = await Promise.all([submitStayRequest(siteCookie), submitStayRequest(siteCookie)])
@@ -2180,6 +2194,7 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(await scheduledReservationMessage(), null)
     assert.equal((await read()).home.location, null)
     assert.equal((await call(payPath, {}, ownerCookie, 'POST', true)).status, 404)
+    await db.prepare("INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,status,created_at,updated_at) VALUES('voucher-refund','voucher-sale','voucher-refund',30000,'business','pending',?,?)").bind(NOW, NOW).run()
     const pay = await call(payPath, {}, cookie, 'POST', true)
     assert.equal(pay.status, 200, await pay.clone().text())
     const { pay_url: url } = await pay.json() as { pay_url: string }
@@ -2188,6 +2203,10 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     assert.equal(target.origin, 'https://demo.sites.example')
     const claim = target.hash.slice(1)
     const paymentPath = target.pathname.replace('/pay/', '/api/public/payments/')
+    // The guest pays the whole stay by card, and the page says the voucher is gone.
+    const handoff = await call(`${paymentPath}?claim=${claim}`)
+    assert.equal(handoff.status, 200, await handoff.clone().text())
+    assert.partialDeepStrictEqual(await handoff.json(), { subtotal, voucher_amount: 0, voucher_unavailable: true })
     const beforeNote = await getStay(db, manager, bookingId)
     const note = await call(`/api/dashboard/bookings/${bookingId}?org=${ORG}`, {
       version: beforeNote.version, private_notes: 'Guest asked about parking',
@@ -2291,6 +2310,56 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const { results: repeatedStays } = await db.prepare("SELECT idempotency_key, status FROM bookings WHERE organization_id=? AND idempotency_key LIKE 'repeat-stay-%' ORDER BY idempotency_key").bind(ORG).all()
     assert.deepEqual(repeatedStays, Array.from({ length: 4 }, (_, index) => ({ idempotency_key: `repeat-stay-${index + 1}`, status: 'pending' })))
     assert.deepEqual(await submitStayRequest(cookie, toWithdraw), cancelledReplay)
+
+    // The host applies the voucher to a stay they add: the guest owes the rest, one voucher pays once, and cancelling returns it.
+    await db.prepare("UPDATE payment_refunds SET status='failed' WHERE id='voucher-refund'").run()
+    const balance = async () => (await listGiftVouchers(db, ORG, 'request-voucher'))[0]!.balance
+    assert.equal(await balance(), 30_000)
+    const staffStay = { ...guest, product_id: cabin.id, idempotency_key: 'staff-voucher-stay', check_in_date: date(44), check_out_date: date(46), total_minor: 45_000 }
+    const vouched = await createStay(db, env, manager, { ...staffStay, voucher_code: voucherCode })
+    assert.equal(await balance(), 0)
+    assert.deepEqual([(await createStay(db, env, manager, { ...staffStay, voucher_code: voucherCode })).id, await balance()], [vouched.id, 0])
+    await assert.rejects(createStay(db, env, manager, staffStay), code('IDEMPOTENCY_CONFLICT'))
+    await assert.rejects(createStay(db, env, manager, { ...staffStay, idempotency_key: 'staff-voucher-again', check_in_date: date(48), check_out_date: date(50), voucher_code: voucherCode }), code('GIFT_VOUCHER_UNAVAILABLE'))
+    assert.partialDeepStrictEqual(await getStay(db, manager, vouched.id), { total_minor: 45_000, balance_minor: 15_000 })
+    await cancelStay(db, env, manager, vouched.id, { version: vouched.version, reason: 'Guest changed plans' })
+    assert.equal(await balance(), 30_000)
+
+    // A voucher pays an approved stay and its tax whole: no card payment is listed for it, and the guest cancels it as any paid stay.
+    const wholeCode = await giftVoucherCode(env, 'whole-voucher')
+    await db.batch([
+      db.prepare("UPDATE order_lines SET quantity=2 WHERE id='voucher-line'"),
+      db.prepare(`INSERT INTO gift_voucher_entries(id,organization_id,kind,currency,amount,order_line_id,unit,code_hash,payment_id,created_at)
+        VALUES('whole-voucher',?,'issued','USD',40000,'voucher-line',2,?,'voucher-sale',?)`).bind(ORG, await tokenHash(wholeCode), NOW),
+    ])
+    // An hour on, the buyer may book again.
+    t.mock.timers.setTime(Date.now() + 3_600_001)
+    const wholeBalance = async () => (await listGiftVouchers(db, ORG, 'whole-voucher'))[0]!.balance
+    const asked = await submitStayRequest(cookie, { ...requestBody, idempotency_key: 'whole-by-voucher', check_in_date: date(50), check_out_date: date(52), voucher_code: wholeCode })
+    const coveredId = asked.body.booking_id as string
+    const coveredStay = async () => await (await call(`/api/account/bookings/${coveredId}`)).json() as GuestStayAccount
+    const approved = await executeGuestThreadOperation(db, { threadId: asked.body.conversation_id as string, organizationId: ORG, action: 'confirm', actorUserId: OWNER,
+      idempotencyKey: 'approve-covered-stay', stayManager: true, version: (await coveredStay()).booking.version, env })
+    assert.equal(approved.ok, true, JSON.stringify(approved))
+    const opened = await call(`/api/account/bookings/${coveredId}/pay`, {}, cookie, 'POST', true)
+    assert.equal(opened.status, 200, await opened.clone().text())
+    const coveredUrl = new URL((await opened.json() as { pay_url: string }).pay_url)
+    const coveredPayment = { id: coveredUrl.pathname.split('/').at(-1)!, claim: coveredUrl.hash.slice(1) }
+    assert.deepEqual(await calculateVoucherPayment(db, env, ORG, coveredPayment.id, coveredPayment.claim, { country: 'US', postal_code: '98104' }), { tax: 1_000, voucher_amount: expected, subtotal: 0 })
+    assert.equal((await confirmPayment(db, env, ORG, coveredPayment.id, coveredPayment.claim, { payment_method_id: null, total: 0, voucher_amount: expected }, 'https://demo.sites.example')).status, 'succeeded')
+    assert.equal(intentCount, 1)
+    assert.equal(await wholeBalance(), 9_000)
+    assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM payments WHERE subject_type='booking' AND subject_id=?").bind(coveredId).first('count'), 0)
+    const settled = await coveredStay()
+    assert.partialDeepStrictEqual(settled.booking, { status: 'confirmed', payment_status: 'paid', balance_minor: 0, gift_voucher: { amount_minor: expected, tax_minor: 1_000 } })
+    assert.ok(settled.booking.available_actions.includes('cancel'))
+    assert.partialDeepStrictEqual(settled.cancellation, { paid_minor: expected, refund_minor: 0, voucher_return_minor: expected })
+    const left = await call(`/api/account/bookings/${coveredId}/cancel`, { version: settled.booking.version })
+    assert.equal(left.status, 200, await left.clone().text())
+    assert.equal((await getStay(db, manager, coveredId)).status, 'cancelled')
+    assert.equal(await wholeBalance(), 40_000)
+    assert.equal((await call(`/api/account/bookings/${coveredId}/cancel`, { version: settled.booking.version })).status, 200)
+    assert.equal(await wholeBalance(), 40_000)
     await db.prepare('DELETE FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?').bind(ORG, `stay:${bookingId}:request-paid`).run()
     const withoutConfirmation = await read()
     assert.equal(withoutConfirmation.booking.status, 'confirmed')
@@ -2844,7 +2913,9 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const [card] = landing.cards!
     assert.deepEqual([card!.value, card!.columns!.map(column => [column.label, column.value]), card!.to], ['$5,736.65', [['Paid', '$5,736.65']], `/dashboard/${ORG}/earnings/performance?month=${paidOn.month}`])
     assert.deepEqual(card!.chart!.bars.map(bar => [bar.height, bar.to]), [[100, undefined]])
-    assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['refunds', undefined]])
+    assert.deepEqual(landing.rows.filter(row => row.group !== 'help').map(row => [row.id, row.summary]), [
+      ['payments', undefined], ['booking-value', undefined], ['transactions', undefined], ['gift-vouchers', undefined], ['refunds', undefined],
+    ])
     // Card and recorded payments are one month's money, net of refunds and fees: one given back whole, either way it was paid, is not counted, averaged or listed.
     await db.prepare(`INSERT INTO payments (id, organization_id, stripe_account_id, livemode, subject_type, currency, amount, captured_amount, refunded_amount, price_snapshot_json, created_at, updated_at)
       VALUES ('given-back', ?, 'acct_seller', 0, 'booking', 'USD', 30000, 30000, 30000, '{"title":"Boat trip"}', ?, ?)`).bind(ORG, NOW, NOW).run()

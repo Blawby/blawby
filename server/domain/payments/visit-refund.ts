@@ -1,3 +1,4 @@
+import { returnVoucherQuery } from '~/server/domain/gift-vouchers'
 import {HTTPError} from 'nitro'
 import {queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {authorizePayments,requestRefundAuthorization,type Payment} from './index'
@@ -22,9 +23,10 @@ export function visitRefundPaymentQuery(organizationId: string, bookingId: strin
 /** `committed` is the caller's own write in the same batch: the refund is queued only where it took effect. */
 export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAction;organizationId:string;actorUserId:string;bookingId:string;authorizationId?:string;financialWritesAllowed?:boolean;note?:string;committed:BatchQuery;now:string;payments:Payment[];actorRole:()=>Promise<string|null>}):Promise<{queries:BatchQuery[];guard:BatchQuery|null}> {
  const {payments}=input
+ const voucher = returnVoucherQuery(input.organizationId, { booking_id: input.bookingId }, input.now, input.committed)
  // The operator approves refunding the whole booking once, on its checkout payment.
  const payment=payments[0]
- if(!payment)return {queries:[],guard:null}
+ if(!payment)return {queries:[voucher],guard:null}
  if(input.financialWritesAllowed===false){
   const destination=await queryFirst<{slug:string}>(db,'SELECT o.slug FROM organization o JOIN bookings b ON b.organization_id=o.id WHERE o.id=? AND b.id=?',[input.organizationId,input.bookingId])
   if(!destination?.slug)throw new HTTPError({statusCode:409,statusMessage:'Paid booking dashboard destination is unavailable'})
@@ -53,6 +55,7 @@ export async function visitRefundQueries(db:DbClient,input:{action:VisitRefundAc
   // The payments read are still exactly the ones holding money, by the same amounts: a month captured or a refund completed since refuses the change.
   params:[payment.id,input.organizationId,input.authorizationId!,input.actorUserId,authorizationAction,input.now,input.organizationId,input.bookingId,JSON.stringify(payments.map(entry=>`${entry.id}:${entry.captured_amount-entry.refunded_amount}`))]}
  return {guard,queries:[
+  voucher,
   ...payments.map((entry,index)=>({query:`INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,created_by,created_at,updated_at) SELECT ?,?,?,NULL,'business',(SELECT note FROM payment_authorizations WHERE id=?),'queued',?,?,? WHERE ${input.committed.query} ON CONFLICT(idempotency_key) DO NOTHING`,params:[crypto.randomUUID(),entry.id,keys[index],input.authorizationId!,input.actorUserId,input.now,input.now,...(input.committed.params ?? [])]})),
   {query:'UPDATE payment_authorizations SET consumed_at=? WHERE id=? AND EXISTS(SELECT 1 FROM payment_refunds WHERE idempotency_key=?)',params:[input.now,input.authorizationId!,keys[0]]},
  ]}
@@ -67,23 +70,27 @@ export function guestCancellationRefunds(startsAt: string, advanceNoticeMinutes:
 export async function guestVisitRefundQueries(db: DbClient, input: {
  organizationId: string; bookingId: string; requestId: string; startsAt: string; advanceNoticeMinutes: number | null; now: string; buyerUserId?: string
 }): Promise<{ queries: BatchQuery[]; guard: BatchQuery | null }> {
- const payment = await queryFirst<Payment & { policy_json: string }>(db, `SELECT p.*, b.policy_json FROM payments p JOIN bookings b ON b.organization_id = p.organization_id AND b.id = p.subject_id
-   WHERE p.organization_id = ? AND p.subject_type = 'booking' AND p.subject_id = ? AND p.captured_amount > p.refunded_amount`, [input.organizationId, input.bookingId])
- if (!payment) return { queries: [], guard: null }
- // The seats are released either way.
- if (!guestCancellationRefunds(input.startsAt, input.advanceNoticeMinutes, parseBookingPolicy(payment.policy_json), input.now)) return { queries: [], guard: null }
+ const booking = await queryFirst<{ policy_json: string; payment_id: string | null }>(db, `SELECT b.policy_json, p.id AS payment_id FROM bookings b LEFT JOIN payments p
+   ON p.organization_id=b.organization_id AND p.subject_type='booking' AND p.subject_id=b.id AND p.captured_amount>p.refunded_amount
+   WHERE b.organization_id=? AND b.id=?`, [input.organizationId, input.bookingId])
+ if (!booking || !guestCancellationRefunds(input.startsAt, input.advanceNoticeMinutes, parseBookingPolicy(booking.policy_json), input.now)) return { queries: [], guard: null }
+ const committed = { query: 'EXISTS (SELECT 1 FROM messages WHERE conversation_id=? AND dedupe_key=?)',
+  params: [input.requestId, `booking:${input.bookingId}:guest-cancel`] }
+ const voucher = returnVoucherQuery(input.organizationId, { booking_id: input.bookingId }, input.now, committed)
+ const paymentId = booking.payment_id
+ if (!paymentId) return { queries: [voucher], guard: null }
  const key = guestVisitRefundKey(input.bookingId)
  // One refund per cancellation: the batch refuses while an earlier one is still with Stripe.
  const guard: BatchQuery = {
   query: `EXISTS (SELECT 1 FROM payments p WHERE p.id = ? AND p.organization_id = ? AND p.captured_amount > p.refunded_amount
     AND NOT EXISTS (SELECT 1 FROM payment_refunds WHERE payment_id = p.id AND status IN ('queued','creating','pending','requires_action')))`,
-  params: [payment.id, input.organizationId],
+  params: [paymentId, input.organizationId],
  }
- return { guard, queries: [{
+ return { guard, queries: [voucher, {
   query: `INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,status,created_by,created_at,updated_at)
-    SELECT ?,?,?,NULL,'requested_by_customer','queued',?,?,? WHERE EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND dedupe_key = ?)
+    SELECT ?,?,?,NULL,'requested_by_customer','queued',?,?,? WHERE ${committed.query}
     ON CONFLICT(idempotency_key) DO NOTHING`,
-  params: [crypto.randomUUID(), payment.id, key, input.buyerUserId ?? null, input.now, input.now, input.requestId, `booking:${input.bookingId}:guest-cancel`],
+  params: [crypto.randomUUID(), paymentId, key, input.buyerUserId ?? null, input.now, input.now, ...committed.params],
  }] }
 }
 

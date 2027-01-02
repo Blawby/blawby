@@ -1,3 +1,5 @@
+import { giftVouchersQuery, type GiftVoucher } from '~/server/domain/gift-vouchers'
+import { authorizePayments } from '~/server/domain/payments'
 import { readFeeReturns } from '~/server/domain/payments/fee-treatment'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
@@ -24,14 +26,15 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { bookingConversationOrRecordPath } from '~/shared/messages-contract'
 
-export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
+export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions', 'gift-vouchers', 'gift-voucher']
 
 type FinancialEntry = { fee_returns_json?: string | null; id: string; payment_id: string; amount: number | null; currency: string; status: string; subject_type: string; subject_id: string | null
   title: string; buyer_name: string | null; buyer_image: string | null } & PaidFor
 type Refund = FinancialEntry & { created_at: string; payment_timezone: string }
 type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string
   title: string; buyer_name: string | null; buyer_image: string | null; guest_name: string | null; guest_image_url: string | null; paid_for: PaidFor
-  fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
+  /** What bookings already used of the vouchers this sale bought, when the refund exceeds what is left on them. */
+  voucher_redeemed: number; fee_returns: boolean; payments: Array<{ id: string; amount: number; created_at: string }> }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.pending', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.canceled' }
 /** The refunds Stripe has confirmed, the only ones taken from a payment's total, and the disputes whose funds Stripe has withdrawn and not returned: these read as negative amounts. */
@@ -65,6 +68,46 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
       const pictures = new Map(owing.map(row => [row.id, row.guest_image_url]))
       const toCollect = unpaidBookings(owing, now).map(row => ({ ...row, guest_image_url: pictures.get(row.booking_id)! }))
       return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month: performance.month, performance, payouts: null } satisfies EarningsOverview : performance, now, resources.organization, toCollect)
+    } }
+  }
+  if (leaf === 'gift-vouchers' || leaf === 'gift-voucher') {
+    const id = query(event, 'voucher_id')
+    if (leaf === 'gift-voucher' && !id) return refused(slug, new HTTPError({ statusCode: 404 }))
+    const allowed = roleMatchesSql(BATCH_VIEWER.role, rolesAllowing({ payments: ['read'] }))
+    const plan = giftVouchersQuery({ query: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, id ? { id } : undefined)
+    return { slug, statements: [plan], read: async ({ organization, rows }) => {
+      await authorizePayments({ organizationId: organization.id, role: organization.role, userId: organization.userId }, 'read')
+      const vouchers = rows[0]!.results as GiftVoucher[]
+      const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `gift_vouchers.${key}`, values)
+      const money = (amount: number, currency: string) => paymentMoney(amount, currency, locale)
+      const totals = (vouchers: GiftVoucher[]): CatalogRow[] => {
+        return ['sold', 'redeemed', 'outstanding'].map(id => ({
+          id, label: t(id), value: [...new Set(vouchers.map(voucher => voucher.currency))].map(currency => {
+            const entries = vouchers.filter(voucher => voucher.currency === currency)
+            return money(entries.reduce((sum, voucher) => sum + (id === 'sold' ? voucher.amount : id === 'redeemed' ? voucher.redeemed : voucher.balance), 0), currency)
+          }).join(' · '),
+        }))
+      }
+      if (leaf === 'gift-voucher') {
+        const voucher = vouchers[0]
+        if (!voucher) throw new HTTPError({ statusCode: 404 })
+        return { title: voucher.title, presentation: dashboardPresentation, fields: [], rows: [
+          { id: 'order', label: t('order_number', { number: voucher.order_number }), summary: voucher.location_title },
+          ...(voucher.eligible_product_title ? [{ id: 'offering', label: t('eligible_offering'), value: voucher.eligible_product_title }] : []),
+          ...totals(vouchers),
+          ...(voucher.disputed ? [{ id: 'dispute', label: t('disputed'), lines: [t('dispute_open')] }] : []),
+          ...(voucher.refunded ? [{ id: 'refund', label: t('refunded'), value: money(voucher.refunded, voucher.currency) }] : []),
+        ] }
+      }
+      return { title: t('title'), presentation: dashboardPresentation, fields: [],
+        ...(vouchers.length ? {} : { empty_title: t('no_vouchers'), empty_illustration: '/images/empty-states/orders.webp' }),
+        rows: vouchers.length ? [...totals(vouchers), ...vouchers.map(voucher => ({
+          id: voucher.id, label: voucher.title,
+          summary: `${t('order_number', { number: voucher.order_number })} · ${voucher.location_title}`,
+          value: voucher.disputed ? t('disputed') : voucher.refunded && !voucher.balance ? t('refunded') : money(voucher.balance, voucher.currency),
+          to: `/dashboard/${encodeURIComponent(slug)}/earnings/gift-vouchers/${encodeURIComponent(voucher.id)}`,
+          document: { kind: 'catalog_screen' as const, endpoint: earningsScreenEndpoint(slug, 'gift-voucher', { voucher_id: voucher.id }) },
+        }))] : [] }
     } }
   }
   if (leaf === 'booking-value') {
@@ -166,6 +209,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...previousStripeDashboardRows(locale, slug, organization.timezone, performance.previous_accounts ?? []).map(row => ({ ...row, group: 'payouts' })),
         ...organization.vertical === 'agency' ? [] : [{ id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') }],
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
+        ...(organization.vertical === 'agency' ? [] : [{ id: 'gift-vouchers', group: 'reports', label: t('gift_vouchers.title'), ...route('gift-vouchers') }]),
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },
       ] })
   }
@@ -194,7 +238,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
           ...sources(selected, future).map(source => ({ label: source.label, value: value(later(selected) ? null : source.amount, data.currency), ...earningsSourceColor(source.key) })),
           { label: `${t('cms.total')} (${data.currency})`, value: value(shown(selected), data.currency), total: true as const }],
           details: [{ label: t('cms.paid_breakdown'), rows: [{ label: t('cms.gross_earnings'), value: money(selected.paid, data.currency) }, { label: t('cms.adjustments'), value: money(-selected.refunded, data.currency) }, { label: t('cms.service_fee'), value: money(-selected.fees, data.currency) },
-            { label: t('cms.total_paid'), value: money(paidEarnings(selected), data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) }],
+            { label: t('cms.total_paid'), value: money(paidEarnings(selected), data.currency), total: true as const }, { label: t('cms.tax_included_in_gross'), value: money(data.tax, data.currency) },
+            ...(data.voucher_tax ? [{ label: t('gift_vouchers.tax_paid'), value: money(data.voucher_tax, data.currency) }] : [])],
             link: { label: t('cms.view_transactions'), to: route('transactions', monthDays(month)).to } },
           { label: t('cms.performance_stats'), rows: data.statistics.map(row => ({ label: row.label, value: row.display })) }] },
         // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
@@ -290,6 +335,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...approval.guest_name && approval.guest_name !== approval.buyer_name ? [{ id: 'guest', label: t(organization.vertical === 'service' ? 'cms_metadata.stay.client' : 'cms.guest'), value: approval.guest_name, avatar: true as const, avatar_name: approval.guest_name, image: approval.guest_image_url }] : [],
         { id: 'subject', label: t('cms.for'), value: subject(approval.title, approval.paid_for, approval.action === 'refund' ? paidDays : bookedDays) },
         ...approval.payments.length > 1 ? approval.payments.map(entry => ({ id: `payment-${entry.id}`, label: formatCalendarDate(bookingDay(entry.created_at, approval.paid_for.timezone!), locale, { dateStyle: 'medium' }), value: money(entry.amount, approval.currency) })) : [],
+        ...approval.voucher_redeemed ? [{ id: 'redeemed', label: t('gift_vouchers.redeemed'), value: money(approval.voucher_redeemed, approval.currency), lines: [t('gift_vouchers.refund_after_redemption')] }] : [],
         ...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t(approval.fee_returns ? 'cms.refund_returns_blawby_fee_on_eligible_payments' : 'cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), save_destructive: true, cancel_label: t('cms.cancel'), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }

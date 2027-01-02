@@ -124,7 +124,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       calendar.value = { home, nights: [...nights.values()].sort((a, b) => a.date.localeCompare(b.date)) }
     }).catch((error) => {
       if (calendarLoads.get(key) === loading && slug === context.value.product.slug) {
-        calendarError.value = normalizeApiError(error).message
+        calendarError.value = normalizeApiError(error, t('cms.something_went_wrong_please_try_again')).message
       }
     }).finally(() => {
       if (calendarLoads.get(key) === loading) calendarLoads.delete(key)
@@ -320,7 +320,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
 
   /** The guest-facing words for a refusal the server named by its code. */
   function refusal(error: unknown): string {
-    const failure = normalizeApiError(error)
+    const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
     // The refusal's detail (the rule's limit) travels beside its code.
     const data = isRecord(failure.data.data) ? failure.data.data : failure.data
     const count = typeof data.min_nights === 'number' ? data.min_nights : typeof data.max_nights === 'number' ? data.max_nights : typeof data.max_guests === 'number' ? data.max_guests : null
@@ -404,6 +404,10 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   }
 
 
+  /** What a gift voucher is priced against. */
+  const voucherPurchase = computed(() => quote.value ? { title: context.value.product.name,
+    purchase: { slug: context.value.product.slug, check_in_date: checkIn.value, check_out_date: checkOut.value, adults: adults.value, children: children.value, infants: infants.value, rate: rate.value } } : undefined)
+
   async function submitBooking(contact: ContactFormState) {
     if (submitting.value || submittedRequest.value) return
     if (!quote.value || !checkIn.value || !checkOut.value) {
@@ -416,7 +420,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
     try {
       const guest = { name: contact.name.trim(), email: contact.email.trim(), phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null }
       const confirmationMode = quote.value.confirmation_mode
-      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, formQuestions.submission()])
+      const fingerprint = JSON.stringify([context.value.product.id, confirmationMode, checkIn.value, checkOut.value, adults.value, children.value, infants.value, rate.value, guest.name, guest.email, guest.phone, guest.notes, contact.voucher?.code, formQuestions.submission()])
       if (fingerprint !== requestFingerprint) {
         requestKey = crypto.randomUUID()
         requestFingerprint = fingerprint
@@ -429,7 +433,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
           idempotency_key: requestKey, check_in_date: checkIn.value, check_out_date: checkOut.value,
           adults: adults.value, children: children.value, infants: infants.value, rate: rate.value,
           guest_name: guest.name, guest_email: guest.email, guest_phone: guest.phone, notes: guest.notes, ...formQuestions.submission(), locale: locale.value,
-          confirmation_mode: confirmationMode,
+          confirmation_mode: confirmationMode, voucher_code: contact.voucher?.code,
           page_event_id: await pageEventId(),
         },
         validate: (value): value is CheckoutResponse => isRecord(value) && value.success === true
@@ -447,7 +451,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
       // The site's own pay page; the claim rides in the fragment, which never leaves the browser.
       await navigateTo({ path: response.pay_path, hash: `#${response.purchase_claim}` })
     } catch (error) {
-      const failure = normalizeApiError(error)
+      const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
       // The home stopped offering the non-refundable rate since it was quoted: the stay is priced at the standard rate again.
       if (failure.code === 'STAY_NON_REFUNDABLE_UNAVAILABLE') {
         rate.value = 'refundable'
@@ -501,7 +505,7 @@ export function useStayBooking(input: MaybeRefOrGetter<StayBookingContext>) {
   })
 
   return {
-    checkout, enquiryPath, needsApproval, actionLabel, submittedRequest,
+    checkout, enquiryPath, needsApproval, actionLabel, submittedRequest, voucherPurchase,
     bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, calendar, calendarPending, calendarError, checkIn, checkOut, dateField, adults, children, infants, rate, maxGuests,
     quote, quotePending, bookingError, submitting, breakdown, depositAmount, priceSummary, rangeLabel, guestsLabel, nightCount,
     openCalendar, loadCalendar, horizon, night, canCheckIn, canCheckOut, checkInHint, checkOutHint, firstCheckIn, earliestCheckOut, selectDay, setCheckIn, setCheckOut, clearDates, clearCheckOut, openBooking, submitBooking, money, nightsLabel, dateLabel,

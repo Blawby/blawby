@@ -22,7 +22,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentHistoryMoney, paymentMoney, paymentReceiptLabel, paymentRows, purchaseStateLabel } from '~/shared/payment-display'
 import { stayNightlyGroups } from '~/shared/stay-listing'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { purchaseScreenEndpoint } from '~/shared/catalog-routes'
@@ -55,24 +55,25 @@ export function purchaseScreenPane(event: H3Event, slug: string, paymentId: stri
     }
     const [orderRows, destinationRows, disputeRows, membershipRows] = rows.slice(purchase.queries.length)
     const details = await purchase.read(rows.slice(0, purchase.queries.length))
-    const [order, canUpdate, canManageStripe, disputes] = await Promise.all([
+    const [order, canUpdate, canRefund, canManageStripe, disputes] = await Promise.all([
       !details.membership_id && details.conversation_id && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsReadPermission })
         ? (async () => { const found = orderRecordFromRow(orderRows!.results[0]); return found && (await orderReceiptAccess(organization)).project(found) })() : null,
       roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsUpdatePermission }),
+      roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['refund'] } }),
       roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } }),
       leaf === 'detail' && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['disputes'] } })
         ? disputeRows!.results as Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }> : [],
     ])
     return purchaseDocument(event, slug, paymentId, leaf, query, {
-      purchase: details, order, canUpdate, canManageStripe, disputes,
+      purchase: details, order, canUpdate, canRefund, canManageStripe, disputes,
       membership: details.membership_id ? recordedMembership(membershipRows!) : null,
       destination: paymentDestinationFrom(destinationRows!.results[0], slug, paymentId), booked: destinationRows!.results[0] as PaymentDestinationRow, vertical: organization.vertical,
     })
   } }
 }
 
-function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination, booked, vertical }: {
-  purchase: Awaited<ReturnType<ReturnType<typeof preparePurchaseDetails>['read']>>; order: ReturnType<typeof orderRecordFromRow>; canUpdate: boolean; canManageStripe: boolean
+function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canRefund, canManageStripe, disputes, membership, destination, booked, vertical }: {
+  purchase: Awaited<ReturnType<ReturnType<typeof preparePurchaseDetails>['read']>>; order: ReturnType<typeof orderRecordFromRow>; canUpdate: boolean; canRefund: boolean; canManageStripe: boolean
   disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string }; booked: PaymentDestinationRow; vertical: string | null
 }): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -99,7 +100,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       fields: [field('carrier', t('carrier'), { placeholder: t('carrier_such_as_thailand_post_ems'), optional: false, omit_empty: undefined }),
         field('tracking_number', t('tracking_number'), { placeholder: t('tracking_number') }),
         field('tracking_url', t('tracking_link'), { placeholder: t('tracking_link_optional') })],
-      commit: { kind: 'submit_request', path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill`, method: 'POST', return_to: base } }
+      commit: { kind: 'submit_request', path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill?org=${org}`, method: 'POST', return_to: base } }
   }
   if (leaf !== 'detail') throw new HTTPError({ statusCode: 404, message: 'This purchase has no such screen' })
 
@@ -109,7 +110,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   const day = (at: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) =>
     formatCalendarDate(isValidCalendarDate(at) ? at : localDateAt(new Date(at), purchase.timezone), locale, options)
   const paid = purchase.payments?.[0]
-  const state = paid ? paymentStateLabel(paid.payment, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
+  const state = paid ? purchaseStateLabel(paid.payment, order?.gift_voucher ?? null, locale) : null, madeOn = formatTimestamp(purchase.created_at, locale, purchase.timezone, { dateStyle: 'medium' })
   // A booking's payment reads as Airbnb's payout: what the business receives of it, then a card of its state and receipt, and one of the guest, when and where they stay, the confirmation code that opens the booking, and what the amount is made of.
   const booking = booked.booking_id
   const received = paid && paymentMoney(paid.payment.captured_amount ? booked.net_amount : paid.payment.amount, paid.payment.currency, locale)
@@ -166,23 +167,33 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       value: money(line.unit_amount * line.quantity), value_align: 'end', ...(line.made_to_order_quantity ? { summary: t('value_1_made_to_order', { value_1: line.made_to_order_quantity }) } : {}) })
     if (order.delivery_method === 'shipping') add({ id: 'shipping', group: 'order', label: t('shipping_value_1', { value_1: order.shipping_rate_name ?? '' }), value: money(order.shipping_amount), value_align: 'end' })
     add({ id: 'total', group: 'order', label: t('total'), value: money(order.subtotal_amount + order.shipping_amount), value_align: 'end' })
+    if (order.gift_voucher) add({ id: 'gift_voucher', group: 'order', label: tx(order.gift_voucher.refunded ? 'gift_vouchers.returned' : 'gift_vouchers.paid_by_voucher'), value: money(order.gift_voucher.refunded || order.gift_voucher.paid), value_align: 'end' })
     if (order.payment?.refunded_amount) add({ id: 'refunded', group: 'order', label: t('refunded'), value: `−${money(order.payment.refunded_amount)}`, value_align: 'end' })
     const details = order.shipping_details
     if (details) add({ id: 'ship-to', group: 'order', label: t('ship_to'), lines: [...shippingAddressLines(details), details.phone].filter((line): line is string => Boolean(line)) })
+    else if (order.delivery_method === 'email') add({ id: 'email-delivery', group: 'order', label: tx('gift_vouchers.email_delivery'), ...(booked.voucher_recipient_email ? { lines: [booked.voucher_recipient_email] } : {}) })
     else add({ id: 'pickup', group: 'order', label: t('pickup_at'), lines: [order.location_title, order.location_address].filter((line): line is string => Boolean(line)) })
     if (order.fulfilled_at && order.delivery_method === 'shipping') add({ id: 'tracking', group: 'order', label: order.carrier ?? '', ...(order.tracking_number ? { value: order.tracking_number } : {}), ...(order.tracking_url ? { external_url: order.tracking_url } : {}) })
     else if (!order.fulfilled_at && capabilities.can_mark_order_ready) add({ id: 'ready', group: 'order_actions', label: tx('order.mark_ready'), icon: 'i-lucide-package-check',
-      action: { kind: 'request', label: tx('order.mark_ready'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/ready`, method: 'POST' }] } })
+      action: { kind: 'request', label: tx('order.mark_ready'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/ready?org=${org}`, method: 'POST' }] } })
     else if (!order.fulfilled_at && capabilities.can_fulfill_order) {
       if (order.delivery_method === 'shipping') add({ id: 'ship', group: 'order_actions', label: t('mark_as_shipped'), icon: 'i-lucide-truck', ...link('fulfil') })
       else add({ id: 'collected', group: 'order_actions', label: t('mark_as_collected'), icon: 'i-lucide-package-check',
-        action: { kind: 'request', label: t('mark_as_collected'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill`, method: 'POST', body: { carrier: null, tracking_number: null, tracking_url: null } }] } })
+        action: { kind: 'request', label: t('mark_as_collected'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/fulfill?org=${org}`, method: 'POST', body: { carrier: null, tracking_number: null, tracking_url: null } }] } })
     }
+    if (canRefund && capabilities.can_cancel_order) add({ id: 'cancel', group: 'order_actions', label: tx('order.cancel'), icon: 'i-lucide-ban',
+      action: { kind: 'request', label: tx('order.cancel'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel?org=${org}`, method: 'POST' }],
+        confirm: { title: tx('order.cancel'), detail: tx('order.cancel_voucher_detail'), confirm_label: tx('order.cancel'), cancel_label: t('keep_it') } } })
+    if (canRefund && capabilities.can_return_voucher) add({ id: 'return_voucher', group: 'order_actions', label: tx('gift_vouchers.return_value'), icon: 'i-lucide-undo-2',
+      action: { kind: 'request', label: tx('gift_vouchers.return_value'), requests: [{ path: `/api/dashboard/orders/${encodeURIComponent(order.id)}/cancel?org=${org}`, method: 'POST' }],
+        confirm: { title: tx('gift_vouchers.return_value'), detail: tx('gift_vouchers.return_value_detail', { amount: money(order.gift_voucher!.paid) }), confirm_label: tx('gift_vouchers.return_value'), cancel_label: t('cancel') } } })
   }
 
   // What the payment is made of, as Airbnb's Earnings: the nights at each price, or the month of rent, tax and card surcharge it carried, then what was refunded and taken in fees, and what is left.
   for (const entry of purchase.payments ?? []) {
     const { payment } = entry
+    // A voucher paid for all of it: its row is above, and no money moved.
+    if (payment.amount === 0) continue
     const money = (amount: number, currency: string = payment.currency) => paymentMoney(amount, currency, locale)
     const line = (id: string, label: string, amount: number, currency?: string): CatalogRow => ({ id: `${payment.id}-${id}`, group: 'payments', label, value: money(amount, currency), value_align: 'end' })
     const [amountPaid, ...rest] = paymentRows(entry, locale, purchase.timezone)

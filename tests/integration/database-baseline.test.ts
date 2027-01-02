@@ -24,6 +24,32 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('email delivery migration preserves existing pickup orders and their lines under foreign keys', () => {
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+  try {
+    const journal = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8')) as { entries: Array<{ tag: string }> }
+    const index = journal.entries.findIndex(entry => entry.tag.endsWith('_gift_vouchers'))
+    assert(index > 0)
+    const apply = ({ tag }: { tag: string }) => db.exec(readFileSync(`migrations/${tag}.sql`, 'utf8'))
+    journal.entries.slice(0, index).forEach(apply)
+    db.exec(`
+      INSERT INTO organization(id,name,slug,default_currency,timezone) VALUES('shop','Example Shop','example-shop','USD','UTC');
+      INSERT INTO business_locations(id,organization_id,slug,title,timezone) VALUES('shop-place','shop','shop','Shop','UTC');
+      INSERT INTO orders(id,organization_id,number,location_id,delivery_method,currency,subtotal_amount,created_at,updated_at)
+        VALUES('pickup','shop',1001,'shop-place','pickup','USD',1400,'2099-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z');
+      INSERT INTO order_lines(id,organization_id,order_id,product_id,product_variant_id,title,quantity,unit_amount,made_to_order_quantity,stock_taken,sort_order)
+        VALUES('pickup-line','shop','pickup','item','item-variant','Mug',2,700,1,2,3);
+    `)
+    const purchases = () => db.prepare('SELECT o.*, l.* FROM orders o JOIN order_lines l ON l.organization_id=o.organization_id AND l.order_id=o.id').all()
+    const before = purchases()
+    assert.equal(before.length, 1)
+    apply(journal.entries[index]!)
+    assert.deepEqual(purchases(), before)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  } finally { db.close() }
+})
+
 test('the automatic message constraint migrations preserve templates and their sent messages', () => {
   const db = new Database(':memory:')
   db.pragma('foreign_keys = ON')

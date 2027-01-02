@@ -49,7 +49,7 @@ export function summarizeForTelemetry(value: unknown): string | null {
   return fitsSummaryField(data) ? data : JSON.stringify({ ...operationalSummary(value, 3), _truncated: true });
 }
 
-const DIAGNOSTIC_SECRET_KEY = /(?:authorization|cookie|secret|token|password|api[_-]?key|access[_-]?key|download[_-]?url|file[_-]?data|base64|^_meta$)/i;
+const DIAGNOSTIC_SECRET_KEY = /(?:authorization|cookie|secret|token|password|api[_-]?key|access[_-]?key|download[_-]?url|checkout[_-]?url|voucher[_-]?code|file[_-]?data|base64|^_meta$)/i;
 
 export function mcpDiagnosticPayload(value: unknown): string | null {
   if (value == null) return null;

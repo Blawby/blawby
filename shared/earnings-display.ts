@@ -46,6 +46,8 @@ export interface EarningsPerformance {
  months:EarningsMonth[]
  /** The selected month's tax included in its payments. */
  tax:number
+ /** The selected month's tax gift vouchers paid on bookings; a voucher's sale was the gross. */
+ voucher_tax:number
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
 /** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */

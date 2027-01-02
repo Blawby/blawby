@@ -1,5 +1,6 @@
 import {transferBookingGuestSeat} from '~/server/domain/conversation-participants'
 import {HTTPError} from 'nitro'
+import {voucherPaidSql} from '~/server/domain/gift-vouchers'
 import {bound,executeBatch,queryAll,queryFirst,type BatchQuery,type DbClient} from '~/server/db'
 import {CURRENT_GUEST_SQL} from '~/server/domain/conversations'
 import {ownerPicturesFromRows} from '~/server/notifications/hero'
@@ -28,7 +29,7 @@ type ActivityRow = {
  starts_at:string; ends_at:string; ongoing_rent:number; timezone:string; created_at:string; location_id:string|null;
  location_title:string|null; product_id:string; party_size:number
 }
-type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null;payment_timezone:string}
+type BuyerPaymentRow = {id:string;organization_id:string;organization_name:string|null;organization_slug:string|null;currency:string;captured_amount:number;refunded_amount:number;voucher_state:'captured'|'refunded'|null;subject_type:string;subject_id:string;price_snapshot_json:string;created_at:string;hold_conversation_id:string|null;hold_starts_at:string|null;hold_ends_at:string|null;hold_timezone:string|null;payment_timezone:string}
 function buyerActivityScope(userId: string | BatchQuery) {
  const user = bound(userId)
  return {
@@ -56,7 +57,7 @@ function prepareBuyerActivityRows(userId:string | BatchQuery) {
   {query:`SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END kind,COALESCE(r.id,b.id) id,r.id conversation_id,b.id booking_id,b.organization_id,o.name organization_name,o.slug organization_slug,p.name title,b.status,b.starts_at,COALESCE(b.actual_check_out_date,b.ends_at) AS ends_at,${ONGOING_RENT_SQL} AS ongoing_rent,b.timezone,b.created_at,b.location_id,l.title location_title,b.product_id,b.party_size
    ${scope.visits} LEFT JOIN business_locations l ON l.id=b.location_id AND l.organization_id=b.organization_id
    WHERE ${scope.visitOwner}`,params:scope.params},
-  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,p.subject_type,p.subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone,${paymentTimezoneSql('p')} payment_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE ${scope.paymentOwner} ORDER BY p.created_at DESC`,params:scope.params},
+  {query:`SELECT p.id,p.organization_id,o.name organization_name,o.slug organization_slug,p.currency,p.captured_amount,p.refunded_amount,CASE WHEN ${voucherPaidSql('p')} THEN CASE WHEN EXISTS (SELECT 1 FROM gift_voucher_entries back WHERE back.organization_id=p.organization_id AND back.order_id=p.subject_id AND back.kind='returned') THEN 'refunded' ELSE 'captured' END END voucher_state,p.subject_type,COALESCE(p.subject_id,h.converted_booking_id) subject_id,p.price_snapshot_json,p.created_at,COALESCE(r.id,(SELECT ord.conversation_id FROM orders ord WHERE p.subject_type='order' AND ord.organization_id=p.organization_id AND ord.id=p.subject_id)) hold_conversation_id,h.starts_at hold_starts_at,h.ends_at hold_ends_at,COALESCE(s.timezone,CASE WHEN h.session_id IS NOT NULL THEN h.timezone END) hold_timezone,${paymentTimezoneSql('p')} payment_timezone FROM payments p LEFT JOIN organization o ON o.id=p.organization_id LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id AND h.buyer_user_id=p.buyer_user_id LEFT JOIN conversations r ON r.id=h.conversation_id AND r.organization_id=p.organization_id AND r.user_id=p.buyer_user_id AND ${CURRENT_GUEST_SQL('r')} LEFT JOIN product_sessions s ON s.id=h.session_id AND s.organization_id=p.organization_id WHERE ${scope.paymentOwner} ORDER BY p.created_at DESC`,params:scope.params},
  ]
  return {queries,read([visits,payments]:D1Result[]) {
   return {visits:visits!.results as ActivityRow[],payments:payments!.results as BuyerPaymentRow[]}
@@ -78,7 +79,7 @@ function paymentActivity(row:BuyerPaymentRow):AccountActivityItem {
  // An ended/deleted session supplies no timezone. The retained hold is not an
  // operational booking; it never manufactures a calendar occurrence.
  const scheduled=!!row.hold_timezone
- return {kind:'payment',id:row.id,conversation_id:row.hold_conversation_id,booking_id:null,payment_id:row.id,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:paymentTitle(row),status:row.captured_amount===0?'pending':row.refunded_amount===row.captured_amount?'refunded':'captured',starts_at:scheduled?row.hold_starts_at:null,ends_at:scheduled?row.hold_ends_at:null,timezone:row.hold_timezone??row.payment_timezone,created_at:row.created_at,image_url:null,location_title:null,party_size:null}
+ return {kind:'payment',id:row.id,conversation_id:row.hold_conversation_id,booking_id:null,payment_id:row.id,organization_id:row.organization_id,organization_name:row.organization_name,organization_slug:row.organization_slug,title:paymentTitle(row),status:row.voucher_state??(row.captured_amount===0?'pending':row.refunded_amount===row.captured_amount?'refunded':'captured'),starts_at:scheduled?row.hold_starts_at:null,ends_at:scheduled?row.hold_ends_at:null,timezone:row.hold_timezone??row.payment_timezone,created_at:row.created_at,image_url:null,location_title:null,party_size:null}
 }
 function resolvePaymentActivity(rows:Awaited<ReturnType<typeof buyerActivityRows>>,payment:BuyerPaymentRow):AccountActivityItem {
  const visits=rows.visits.filter(row=>payment.subject_type==='booking'&&row.organization_id===payment.organization_id&&(row.booking_id===payment.subject_id||(row.kind==='stay'&&row.conversation_id!==null&&row.conversation_id===payment.hold_conversation_id)))
@@ -191,7 +192,7 @@ export function buyerRequestActivityQuery(input: { organizationId: string | Batc
       SELECT CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END AS kind, c.id
       FROM owned c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id AND b.user_id = c.user_id AND b.owner = 'app'
     ), checkout AS (
-      SELECT p.id, p.organization_id, p.buyer_user_id, p.subject_type, p.subject_id
+      SELECT p.id, p.organization_id, p.buyer_user_id, p.subject_type, COALESCE(p.subject_id, h.converted_booking_id) AS subject_id
       FROM owned c JOIN payments p ON p.buyer_user_id = c.user_id AND p.organization_id = c.organization_id
       JOIN payment_checkout_holds h ON h.payment_id = p.id AND h.organization_id = p.organization_id AND h.buyer_user_id = p.buyer_user_id AND h.conversation_id = c.id
       WHERE NOT EXISTS (SELECT 1 FROM visit)
@@ -220,22 +221,22 @@ export async function tokenHash(token:string):Promise<string>{return Array.from(
 export function originalCheckoutClaim(paymentId: string, userId: string, hash: string, now: string) {
  const queries: BatchQuery[] = [
   {query:`UPDATE payments SET claimed_at=?,claimed_user_id=?
-    WHERE id=? AND buyer_user_id=? AND return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND captured_amount>0`,
+    WHERE id=? AND buyer_user_id=? AND return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')})`,
    params:[now,userId,paymentId,userId,hash,now]},
   {query:`SELECT 1 AS claimed FROM payments WHERE id=? AND buyer_user_id=? AND return_token_hash=?
-    AND return_expires_at>? AND claimed_at IS NOT NULL AND captured_amount>0`, params:[paymentId,userId,hash,now]},
+    AND return_expires_at>? AND claimed_at IS NOT NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')})`, params:[paymentId,userId,hash,now]},
  ]
  return { queries, read: ([, owner]: D1Result[]) => owner?.results.length === 1 }
 }
 
-/** Hidden Checkout-return proof, accepted only after native Stripe verification. */
+/** Hidden Checkout-return proof, accepted only after native Stripe verification or once a voucher paid the whole purchase. */
 export async function claimCheckoutReturn(db:DbClient,userId:string,token:string,payment?:Pick<Payment,'id'|'buyer_user_id'|'captured_amount'|'claimed_at'|'return_token_hash'|'return_expires_at'>,
  receipt?: { queries: BatchQuery[]; read: (rows: D1Result[]) => Promise<void> }, guard?: BatchQuery) {
  if(!/^[a-f0-9-]{72}$/u.test(token)) throw new HTTPError({statusCode:400,statusMessage:'Invalid Checkout return proof'})
  const hash=await tokenHash(token),now=new Date().toISOString()
  // The purchase was paid but this browser's identity cannot hold its receipt: it is another account's, or the return window closed.
  const unavailable=()=>new HTTPError({statusCode:404,statusMessage:'Purchase return proof expired or already used',data:{code:'PURCHASE_RETURN_UNAVAILABLE'}})
- const available=`SELECT p.id AS payment_id,p.claimed_at,p.buyer_user_id FROM payments p WHERE p.return_token_hash=? AND p.return_expires_at>? AND p.captured_amount>0 AND ((p.claimed_at IS NOT NULL AND p.buyer_user_id=?) OR (p.claimed_at IS NULL AND (p.buyer_user_id IS NULL OR p.buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=p.buyer_user_id AND u.isAnonymous=1))))`
+ const available=`SELECT p.id AS payment_id,p.claimed_at,p.buyer_user_id FROM payments p WHERE p.return_token_hash=? AND p.return_expires_at>? AND (p.captured_amount>0 OR ${voucherPaidSql('p')}) AND ((p.claimed_at IS NOT NULL AND p.buyer_user_id=?) OR (p.claimed_at IS NULL AND (p.buyer_user_id IS NULL OR p.buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=p.buyer_user_id AND u.isAnonymous=1))))`
  const params=[hash,now,userId,userId]
  const claim=payment?.return_token_hash===hash && payment.return_expires_at && payment.return_expires_at>now && payment.captured_amount>0 && payment.buyer_user_id===userId
   ? {payment_id:payment.id,claimed_at:payment.claimed_at,buyer_user_id:payment.buyer_user_id}
@@ -260,13 +261,13 @@ export async function claimCheckoutReturn(db:DbClient,userId:string,token:string
   if(receipt)await receipt.read(rows)
   return response
  }
- const conversationId="COALESCE((SELECT conversation_id FROM payment_checkout_holds WHERE payment_id=?),(SELECT c.id FROM conversations c JOIN payments p ON p.subject_id=c.booking_id AND p.subject_type='booking' AND p.organization_id=c.organization_id WHERE p.id=? AND c.kind='booking'),(SELECT o.conversation_id FROM orders o JOIN payments p ON p.subject_type='order' AND p.subject_id=o.id AND p.organization_id=o.organization_id WHERE p.id=?))"
+ const conversationId="COALESCE((SELECT conversation_id FROM payment_checkout_holds WHERE payment_id=?),(SELECT c.id FROM conversations c JOIN payments p ON p.organization_id=c.organization_id AND p.subject_type='booking' LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id WHERE p.id=? AND c.kind='booking' AND c.booking_id=COALESCE(p.subject_id,h.converted_booking_id)),(SELECT o.conversation_id FROM orders o JOIN payments p ON p.subject_type='order' AND p.subject_id=o.id AND p.organization_id=o.organization_id WHERE p.id=?))"
  const claimedConversation={query:`c.id=${conversationId} AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)`,params:[claim.payment_id,claim.payment_id,claim.payment_id,hash,userId,now]}
  const result=await executeBatch(db,[
   ...leading,
-  {query:'UPDATE payments SET claimed_at=?,claimed_user_id=?,buyer_user_id=? WHERE return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND captured_amount>0 AND (buyer_user_id IS NULL OR buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=payments.buyer_user_id AND u.isAnonymous=1))',params:[now,userId,userId,hash,now,userId]},
+  {query:`UPDATE payments SET claimed_at=?,claimed_user_id=?,buyer_user_id=? WHERE return_token_hash=? AND return_expires_at>? AND claimed_at IS NULL AND (captured_amount>0 OR ${voucherPaidSql('payments')}) AND (buyer_user_id IS NULL OR buyer_user_id=? OR EXISTS(SELECT 1 FROM user u WHERE u.id=payments.buyer_user_id AND u.isAnonymous=1))`,params:[now,userId,userId,hash,now,userId]},
   {query:'UPDATE payment_checkout_holds SET buyer_user_id=? WHERE payment_id=? AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)',params:[userId,claim.payment_id,hash,userId,now]},
-  {query:"UPDATE bookings SET user_id=? WHERE id=(SELECT subject_id FROM payments WHERE id=? AND subject_type='booking') AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)",params:[userId,claim.payment_id,hash,userId,now]},
+  {query:"UPDATE bookings SET user_id=? WHERE id=(SELECT COALESCE(p.subject_id,h.converted_booking_id) FROM payments p LEFT JOIN payment_checkout_holds h ON h.payment_id=p.id AND h.organization_id=p.organization_id WHERE p.id=? AND p.subject_type='booking') AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)",params:[userId,claim.payment_id,hash,userId,now]},
   {query:"UPDATE orders SET buyer_user_id=? WHERE id=(SELECT subject_id FROM payments WHERE id=? AND subject_type='order') AND EXISTS(SELECT 1 FROM payments claim WHERE claim.return_token_hash=? AND claim.claimed_user_id=? AND claim.claimed_at=?)",params:[userId,claim.payment_id,hash,userId,now]},
   // The booking's conversation: a session booking's checkout waited in it, a stay's opened with the booking.
   ...transferBookingGuestSeat(claimedConversation,userId,now),

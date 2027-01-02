@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b2674257136b8143a8063d1ebb37e1c8b152f70d1d12da54ab564b38eeb96218",
-  "documentationFingerprint": "sha256:c14a64a97a6473b9ce611ce58359f656b56042f0f6e5e1045bac2c0546452877",
+  "fingerprint": "sha256:f640f600ce89a150891475aa0e6835534e6349c80dfb6a0df184985e060be118",
+  "documentationFingerprint": "sha256:370d852fd268aef02c55d5c8de77d6551540b6e0c1c5e380b180372fb389e496",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -14210,6 +14210,12 @@
                 "type": "array",
                 "uniqueItems": true
               },
+              "eligible_product_id": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                "type": "string"
+              },
               "events_allowed": {
                 "type": "boolean"
               },
@@ -14230,6 +14236,9 @@
                 "minLength": 1,
                 "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                 "type": "string"
+              },
+              "gift_voucher": {
+                "type": "boolean"
               },
               "guest_access": {
                 "maxLength": 10000,
@@ -18217,6 +18226,12 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "eligible_product_id": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                    "type": "string"
+                  },
                   "events_allowed": {
                     "type": "boolean"
                   },
@@ -18237,6 +18252,9 @@
                     "minLength": 1,
                     "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                     "type": "string"
+                  },
+                  "gift_voucher": {
+                    "type": "boolean"
                   },
                   "guest_access": {
                     "maxLength": 10000,
@@ -20682,7 +20700,7 @@
     {
       "name": "create_product_booking",
       "title": "Create product booking",
-      "description": "Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. A booking that must be paid online needs the dashboard.",
+      "description": "Book a guest into a session (session ID from list_product_booking_sessions) or record a direct stay with its dates, guests, and total or, from 28 nights, monthly rent. Use voucher_code to apply a gift voucher to either. If the booking has to be paid online, finish in the browser.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -20895,6 +20913,12 @@
             "description": "Whole stay, in minor units. Omit with monthly_rate_minor.",
             "minimum": 0,
             "type": "integer"
+          },
+          "voucher_code": {
+            "description": "Gift voucher supplied by the guest.",
+            "maxLength": 40,
+            "minLength": 40,
+            "type": "string"
           }
         },
         "required": [
@@ -21066,7 +21090,8 @@
       "domain": "bookings",
       "effects": [
         "send",
-        "publish"
+        "publish",
+        "payment"
       ],
       "minimumRole": "member",
       "requiredEntitlement": null,
@@ -32389,7 +32414,8 @@
               "delivery_method": {
                 "enum": [
                   "shipping",
-                  "pickup"
+                  "pickup",
+                  "email"
                 ],
                 "type": "string"
               },
@@ -44839,6 +44865,12 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "eligible_product_id": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                    "type": "string"
+                  },
                   "events_allowed": {
                     "type": "boolean"
                   },
@@ -44859,6 +44891,9 @@
                     "minLength": 1,
                     "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                     "type": "string"
+                  },
+                  "gift_voucher": {
+                    "type": "boolean"
                   },
                   "guest_access": {
                     "maxLength": 10000,
@@ -47660,6 +47695,12 @@
                       "type": "array",
                       "uniqueItems": true
                     },
+                    "eligible_product_id": {
+                      "maxLength": 1000,
+                      "minLength": 1,
+                      "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                      "type": "string"
+                    },
                     "events_allowed": {
                       "type": "boolean"
                     },
@@ -47680,6 +47721,9 @@
                       "minLength": 1,
                       "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                       "type": "string"
+                    },
+                    "gift_voucher": {
+                      "type": "boolean"
                     },
                     "guest_access": {
                       "maxLength": 10000,
@@ -50806,6 +50850,26 @@
                           "null"
                         ]
                       },
+                      "gift_voucher": {
+                        "additionalProperties": false,
+                        "description": "What a gift voucher pays, and the tax in that.",
+                        "properties": {
+                          "amount_minor": {
+                            "type": "integer"
+                          },
+                          "tax_minor": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "amount_minor",
+                          "tax_minor"
+                        ],
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
                       "guest_email": {
                         "type": [
                           "string",
@@ -51874,6 +51938,12 @@
                           "type": "array",
                           "uniqueItems": true
                         },
+                        "eligible_product_id": {
+                          "maxLength": 1000,
+                          "minLength": 1,
+                          "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                          "type": "string"
+                        },
                         "events_allowed": {
                           "type": "boolean"
                         },
@@ -51894,6 +51964,9 @@
                           "minLength": 1,
                           "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                           "type": "string"
+                        },
+                        "gift_voucher": {
+                          "type": "boolean"
                         },
                         "guest_access": {
                           "maxLength": 10000,
@@ -65987,6 +66060,111 @@
       "uiResourceUri": null
     },
     {
+      "name": "list_gift_vouchers",
+      "title": "List gift vouchers",
+      "description": "Read sold gift vouchers and amounts redeemed and outstanding in minor units. Supply voucher_id for one voucher.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "voucher_id": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "vouchers": {
+            "items": {
+              "properties": {
+                "amount": {
+                  "type": "integer"
+                },
+                "balance": {
+                  "type": "integer"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "disputed": {
+                  "description": "1 while the sale is disputed; the voucher cannot be spent.",
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "eligible_product_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location_id": {
+                  "type": "string"
+                },
+                "order_id": {
+                  "type": "string"
+                },
+                "redeemed": {
+                  "type": "integer"
+                },
+                "refunded": {
+                  "description": "Value a refund of the sale took back.",
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "vouchers"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List gift vouchers"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "goods",
+      "minimumRole": "admin",
+      "required_permissions": {
+        "payments": [
+          "read"
+        ]
+      },
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "list_google_ads_ads",
       "title": "List responsive search ads in Google Ads",
       "description": "List responsive search ads with strength, approval, policy topics, URLs, copy and metrics.",
@@ -67794,7 +67972,8 @@
                 "delivery_method": {
                   "enum": [
                     "shipping",
-                    "pickup"
+                    "pickup",
+                    "email"
                   ],
                   "type": "string"
                 },
@@ -72702,7 +72881,8 @@
               "delivery_method": {
                 "enum": [
                   "shipping",
-                  "pickup"
+                  "pickup",
+                  "email"
                 ],
                 "type": "string"
               },
@@ -91749,6 +91929,12 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "eligible_product_id": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                    "type": "string"
+                  },
                   "events_allowed": {
                     "type": "boolean"
                   },
@@ -91769,6 +91955,9 @@
                     "minLength": 1,
                     "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                     "type": "string"
+                  },
+                  "gift_voucher": {
+                    "type": "boolean"
                   },
                   "guest_access": {
                     "maxLength": 10000,
@@ -96339,6 +96528,101 @@
         "access"
       ],
       "minimumRole": "member",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "start_gift_voucher_checkout",
+      "title": "Start gift voucher checkout",
+      "description": "Prepare a voucher order at the selected location and return its checkout link. The buyer reviews and pays on that page.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "gift_message": {
+            "type": "string"
+          },
+          "guest_email": {
+            "type": "string"
+          },
+          "guest_name": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "ID from list_organizations, not a name or URL. Omit to use the selected business.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "product_variant_id": {
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 99,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "recipient_email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_variant_id",
+          "location_id",
+          "quantity",
+          "guest_name",
+          "guest_email",
+          "recipient_email",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "checkout_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkout_url"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Start gift voucher checkout"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "goods",
+      "effects": [
+        "payment"
+      ],
+      "minimumRole": "admin",
+      "required_permissions": {
+        "payments": [
+          "read"
+        ]
+      },
       "requiredEntitlement": null,
       "fileParams": [],
       "uiResourceUri": null
@@ -111961,6 +112245,19 @@
                   }
                 ]
               },
+              "eligible_product_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "events_allowed": {
                 "type": [
                   "boolean",
@@ -112003,6 +112300,12 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "gift_voucher": {
+                "type": [
+                  "boolean",
+                  "null"
                 ]
               },
               "guest_access": {
@@ -114590,6 +114893,12 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "eligible_product_id": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "pattern": "^(?=[\\s\\S]*\\S)[^\\r\\n]*$",
+                    "type": "string"
+                  },
                   "events_allowed": {
                     "type": "boolean"
                   },
@@ -114610,6 +114919,9 @@
                     "minLength": 1,
                     "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
                     "type": "string"
+                  },
+                  "gift_voucher": {
+                    "type": "boolean"
                   },
                   "guest_access": {
                     "maxLength": 10000,
@@ -126954,8 +127266,8 @@
         "text": "Update the catalog from: <items_description> Use get_workspace_context, list_organizations and list_locations to resolve the business and explicit location. Read every relevant list_products (with location_id) and list_collections page before matching existing IDs. For a restaurant menu, use update_menu with a stable idempotency_key, the stated sections and prices. Match existing product, variant, price and collection IDs. Omitted items and order remain; use update_collection (product_ids, sort_order) only when the user requests a new order. For other products, use create_product for new entries or update_product for partial edits. Ask for missing prices or booking facts. Use get_product and list_products to read back the result, then open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
-        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
+        "create_product": "sha256:a4ab76c377fabaeb1aef4569b0ad5098bd6b5f90cef6298cff986b51f5b6a995",
+        "get_product": "sha256:c4e5b4caa575ff0da0ad66db85d15823967fa2252dae14800acabaf6bef516eb",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_collections": "sha256:55d0e98e4f2e293fab8c859173e1d27d731929b058b4979a9815be7f8548696a",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
@@ -126963,7 +127275,7 @@
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "update_collection": "sha256:d7d54338c4c90cbce4421f6d06992c5486863636162349b918041ef4e36458c6",
         "update_menu": "sha256:b9119b2652d3307b15e6cd62464fdebe3a71ec1952b403b309bc04d783162fb8",
-        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
+        "update_product": "sha256:543974ea8d6d56ae4f1a822580d91dc47e74d9c62084afa73f4d5295d5b3b1b4"
       }
     },
     {
@@ -127007,8 +127319,8 @@
         "text": "Create a bookable offering from: <description> Use get_workspace_context, list_locations and list_products to resolve the business, existing offerings and explicit location or online scope. Ask for missing price, duration, capacity, actual start times, confirmation and payment choices. Use create_product with booking setup and one idempotency key. Preserve the supplied facts and attach supplied media to the returned product ID. Use get_product to read booking_readiness and list_product_booking_sessions with a concrete date range to verify actual availability. Use save_media_attachment for supplied files or set_media for existing assets. Open the returned public URL before reporting completion."
       },
       "toolContracts": {
-        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
-        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
+        "create_product": "sha256:a4ab76c377fabaeb1aef4569b0ad5098bd6b5f90cef6298cff986b51f5b6a995",
+        "get_product": "sha256:c4e5b4caa575ff0da0ad66db85d15823967fa2252dae14800acabaf6bef516eb",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
@@ -127029,7 +127341,7 @@
         "cancel_product_booking": "sha256:92d94cf2bfee74f2310e3f8015e1b096dc548e634f707bdb847823c35bd9d354",
         "confirm_product_booking": "sha256:9218b4ebfa376ac6cbffcaacfb30b5f8620a2471e0576974ee4becde29891dfc",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
-        "get_product_booking": "sha256:aa263aac66adab1e2e904d62b01597b9e1e51595d4927745a55835fe2709edea",
+        "get_product_booking": "sha256:8e01ca07e3a9a7345c7daf60446f651448e058f637b3bd5ea2bafabea4cec0ca",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversation_recipients": "sha256:6ce279d8a0f55222302c2d418aaa8192f2a9d0ced8041814a508a365eda90fc2",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
@@ -127071,7 +127383,7 @@
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
         "get_post": "sha256:1c1b6a535094fa1cc2405d3b8345f35ca8ae6c8ca25a58c6381052b5a237d1d3",
-        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
+        "get_product": "sha256:c4e5b4caa575ff0da0ad66db85d15823967fa2252dae14800acabaf6bef516eb",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "save_media_attachment": "sha256:3f9f3f03438a24437f0ffe72b6054ca9c8f9502220d4454777b2dd9d25ad21c3",
@@ -127087,7 +127399,7 @@
         "text": "Use get_workspace_context and list_organizations to resolve the business. For an unfinished website use get_website_draft, save_website_draft and publish_website with the returned draft_id and updated_at. For an existing website use get_organization, list_locations, list_site_pages, get_site_page and list_products to identify the missing facts. Check for missing brand assets like logo, favicon, social card, palette colors, hero media, and about page story. Ask for those facts, use update_organization_settings, update_site_page, update_menu or create_product for the requested setup, and read back its public result."
       },
       "toolContracts": {
-        "create_product": "sha256:17f706378f946241bffbd3c009ce95c04ac15323ae0d12ee33eda18f3c9e9a9b",
+        "create_product": "sha256:a4ab76c377fabaeb1aef4569b0ad5098bd6b5f90cef6298cff986b51f5b6a995",
         "get_organization": "sha256:75856bf4a9f7a154fe12e1d70f904b3802fb542ed6b987e2be99128c0c3defbc",
         "get_site_page": "sha256:f91475fa225ac8229272b8e0ba17faff09b29b7f9fa15453366c57b2153bd246",
         "get_website_draft": "sha256:230ce4ad723c3d8a72d7384df3ff2623b7853a55978cd950d22aedee9b72765f",
@@ -127113,12 +127425,12 @@
       },
       "toolContracts": {
         "get_location": "sha256:d232d5642652f81a3024edd91eb94344587d46eaf78847d052cd5e8983bbe708",
-        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
+        "get_product": "sha256:c4e5b4caa575ff0da0ad66db85d15823967fa2252dae14800acabaf6bef516eb",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_locations": "sha256:66b2d45eb26870f15a9af10bdc02314599ebf0ab44d1e718d232675ad03ea2c5",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
-        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
+        "update_product": "sha256:543974ea8d6d56ae4f1a822580d91dc47e74d9c62084afa73f4d5295d5b3b1b4"
       }
     },
     {
@@ -127136,7 +127448,7 @@
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "list_site_pages": "sha256:c24df58a8c882d33ec83910d7ac0ffddc354bc6b76cad85e838177c518bd69ea",
         "set_media": "sha256:fdcca03e8c883e9a4bafa309f4b0313638f9bcb57fbbbbac78ccc913a87b498b",
-        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca",
+        "update_product": "sha256:543974ea8d6d56ae4f1a822580d91dc47e74d9c62084afa73f4d5295d5b3b1b4",
         "update_site_page": "sha256:58540ff86ffc77500dba99d19d598ab9ce2d9459a02757604adf108766526936"
       }
     },
@@ -127152,14 +127464,14 @@
         "create_post": "sha256:64837bba49794fde0251706530abeaf1d489926cdeaea861e0ff85423fcb11eb",
         "get_conversation": "sha256:c9cfeacfafe48bffc589a1685efc6a75a08b32aeebf184e7622332f91ce50ead",
         "get_organization_analytics": "sha256:0c140e549c588ca5c4d5ac4c6e811e4125f91f119c267dbd146035defa701d01",
-        "get_product": "sha256:56b2f211e89fb6ba668a6147fec22763e227cbc23493d7aa1ce37ac5e2d0894a",
+        "get_product": "sha256:c4e5b4caa575ff0da0ad66db85d15823967fa2252dae14800acabaf6bef516eb",
         "get_workspace_context": "sha256:2dde69d7e3c34f8f0382738aebf333778f8f1f8440517c1340cf33eb997f5eb6",
         "list_conversations": "sha256:78aa5379c3462cd145516de5a4c73625a544942f4f49aff8518da3707ec1e588",
         "list_product_booking_sessions": "sha256:16542161266eab9f5d924f3c4a79653e68fde7e2746689e634930ae1d8a1da40",
         "list_products": "sha256:a5927c5600b307860aa639a0be1b53329dc548bfbe2410c516c919c575523403",
         "publish_post": "sha256:69e699e961079a33c5fb16461561e304e3814a98fb6f8e1eb7681b10822b7b0a",
         "send_message": "sha256:d538df93eaaee278dea6878a22aac0f6f984feb160c4c9cfa33ccfc0db809539",
-        "update_product": "sha256:4ca169e848329b723899928c11ab0c4db51ca7ca16ca8b46abc7875ad6cbf4ca"
+        "update_product": "sha256:543974ea8d6d56ae4f1a822580d91dc47e74d9c62084afa73f4d5295d5b3b1b4"
       }
     }
   ]

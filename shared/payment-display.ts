@@ -56,6 +56,10 @@ export function paymentStateLabel(payment:Pick<PaymentDisplay,'captured_amount'|
  return platformText(locale, 'cms_metadata.registry.not_paid_1e6a78')
 }
 
+/** A purchase a gift voucher paid whole reads as that: no card was charged. */
+export const purchaseStateLabel = (payment: Pick<PaymentDisplay, 'amount' | 'captured_amount' | 'refunded_amount'>, voucher: { refunded: number } | null, locale = 'en') =>
+  payment.amount === 0 && voucher ? platformText(locale, voucher.refunded ? 'gift_vouchers.returned' : 'gift_vouchers.paid_by_voucher') : paymentStateLabel(payment, locale)
+
 type BookingMoney = { paid_minor: number; refunded_minor: number; payment_status: 'unpaid' | 'partial' | 'paid' | 'overpaid' | null }
 
 /** A booking that is paid up but has money refunded reads Refunded or Partially refunded, never Paid; null where the ledger's own status says it. */

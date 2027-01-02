@@ -413,7 +413,7 @@
             <p v-if="product.description && product.kind !== 'item'" class="mt-6 whitespace-pre-line text-base sm:text-lg leading-relaxed text-muted">{{ product.description }}</p>
             <!-- A page that gives its own way to get in touch is not unavailable; a paused offering, or one paused at this location, is. -->
             <p v-if="!product.active || pausedHere || (!isAvailable && !$slots.actions)" class="mt-6 font-semibold text-muted">{{ t('site.common.temporarily_unavailable') }}</p>
-            <ProductBuyPanel v-if="canBuy" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
+            <ProductBuyPanel v-if="canBuy" :product="product" :locations="locations" :location-id="location?.id ?? null" :currency="currency" class="mt-8" @variant="value => chosenVariantId = value" />
             <p v-if="product.description && product.kind === 'item'" class="mt-8 whitespace-pre-line text-base leading-relaxed text-muted">{{ product.description }}</p>
             <MembershipJoinPanel v-if="isMembership && isAvailable && !scopeRequired && (location || !product.locations.length)" :product="product" :location-id="location?.id ?? null" :currency="currency" class="mt-8 max-w-md" />
             <div v-if="product.kind !== 'item' || product.order_url" class="mt-8 flex flex-wrap items-center gap-5">

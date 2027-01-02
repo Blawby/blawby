@@ -106,7 +106,8 @@ type Facts = {
 /** Everything a template can name, read in one statement with the template's own file. */
 const factsQuery = `SELECT p.kind, p.name AS offering, o.name AS business_name, b.starts_at, b.ends_at, b.timezone, b.total_minor, b.monthly_rate_minor, b.currency, b.deposit_minor, b.policy_json, b.owner, b.channel,
     (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id ORDER BY created_at, id LIMIT 1) AS installments_json,
-    EXISTS (SELECT 1 FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id) AS paid_online,
+    EXISTS (SELECT 1 FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id)
+      OR EXISTS (SELECT 1 FROM gift_voucher_entries WHERE organization_id = b.organization_id AND booking_id = b.id AND kind = 'redeemed') AS paid_online,
     l.address, json_extract(c.payload_json, '$.guest.name') AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
     (${templateQuery.replace('mp.organization_id = ?', 'mp.organization_id = b.organization_id').replace('mp.owner_id = ?', 'mp.owner_id = b.product_id')}) AS template_key
   FROM conversations c JOIN bookings b ON b.id = c.booking_id AND b.organization_id = c.organization_id

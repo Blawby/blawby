@@ -149,7 +149,7 @@ const receiptRows = computed(() => {
   }
   if (isTable.value) rows.push({ label: copy.value.nameLabel, value: confirmation.value.guestName })
   if (confirmation.value.requests) rows.push({ label: copy.value.specialRequestsLabel, value: confirmation.value.requests, wide: true })
-  rows.push(...bookingMoneyRows(confirmation.value.paid, t, locale.value))
+  rows.push(...bookingMoneyRows(confirmation.value.paid, confirmation.value.voucher, t, locale.value))
   const due = confirmation.value.status === 'cancelled' ? null : confirmation.value.priceDue
   if (due) rows.push({ label: t(due.per_guest ? 'cms.price' : 'payment.total'), wide: true, value: `${paymentMoney(due.amount, due.currency, locale.value)}${due.per_guest ? ` ${t('site.experience_detail.per_person')}` : ''}\n${confirmation.value.locationId ? t('booking.due_at_venue') : t('booking.due_to_business', { business: organizationName })}` })
   const { deposit, productKind } = confirmation.value

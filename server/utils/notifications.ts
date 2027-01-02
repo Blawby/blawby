@@ -38,7 +38,7 @@ import {
   guestContactReceivedMessage,
   guestStayConfirmedMessage,
   organizationInviteMessage,
-  reviewRequestMessage, guestOrderConfirmedMessage, guestOrderShippedMessage, guestOrderCancelledMessage 
+  reviewRequestMessage, guestGiftVoucherMessage, guestOrderConfirmedMessage, guestOrderShippedMessage, guestOrderCancelledMessage
 } from '~/server/notifications/guest-events'
 import type { BookingChangeAssignment, BookingChangeEventInput, ConversationRecord } from '~/server/notifications/events'
 import { orderPlacedMessage, orderCancelledMessage,
@@ -73,6 +73,7 @@ import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { getPersistedSourceLocale } from '~/server/utils/localization'
+import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
 import { organizationPublicUrl } from '~/server/utils/domains'
 import { PLATFORM_CONTACT_EMAIL } from '~/utils/site-routing'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
@@ -89,6 +90,9 @@ import type { ProductKind } from '~/shared/product-details'
 import { STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import type { AirbnbInquiry } from '~/server/integrations/channex/live-feed'
 import type { ChannelStayTerms } from '~/server/domain/stays'
+import { giftVoucherCode, giftVouchersQuery, voucherBookingMoneySql, type GiftVoucher, type VoucherBookingMoney } from '~/server/domain/gift-vouchers'
+import type { Payment } from '~/server/domain/payments'
+import type { OrderSnapshot } from '~/server/domain/goods'
 
 // Modules only some notifications use, loaded by the send that needs one.
 const loadApns = () => import('~/server/utils/apns')
@@ -469,7 +473,7 @@ async function sendEmailNotification(
     /** Who a reply to this email speaks as; the address names the delivery's message. */
     replyAs?: ReplyAs
     /** Another sender's name, and the address their replies go to, when no conversation holds them. */
-    from?: { name: string; replyTo: string }
+    from?: { name: string; replyTo?: string }
     template: string
     title: string
     payload: Record<string, string>
@@ -478,6 +482,8 @@ async function sendEmailNotification(
     unsubscribeOneClickUrl?: string | null
     delivery?: ThreadDeliveryContext | null
     pendingEmailId?: string
+    /** What one email is sent under once, when no delivery receipt names it. */
+    idempotencyKey?: string
   }
 ): Promise<void> {
   // In provider mode a reserved test address is refused by sendEmail, and the
@@ -504,6 +510,7 @@ async function sendEmailNotification(
     ...(opts.from ? { fromName: opts.from.name, replyTo: opts.from.replyTo } : {}),
     html: opts.email.html, text: opts.email.text, emailPurpose: opts.email.emailPurpose,
     unsubscribeOneClickUrl: opts.unsubscribeOneClickUrl ?? null,
+    ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
   }
   let result: EmailSendResult
   if (delivery) {
@@ -1563,13 +1570,16 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   const { readCheckoutStay } = await loadStays()
   const stay = await readCheckoutStay(db, organizationId, stayId)
   const { paidOnline } = await loadPayments()
-  const [organization, paid, sourceLocale] = await Promise.all([
+  const [organization, paid, sourceLocale, voucherPayment] = await Promise.all([
     queryFirst<{ name: string | null; public_url: string | null }>(db, `SELECT name, (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = organization.id AND role = 'canonical' AND status = 'active') AS public_url FROM organization WHERE id = ?`, [organizationId]),
     paidOnline(db, organizationId, stayId),
     getPersistedSourceLocale(db, organizationId),
+    queryFirst<{ money: string }>(db, `SELECT ${voucherBookingMoneySql('?', '?')} AS money`, [organizationId, stayId]),
   ])
   if (!organization || !stay.guest_email || !stay.guest_name) throw new Error('A stay booked on the site needs its organization, guest name and email')
-  if (!paid) throw new Error('A stay booked on the site is confirmed only once it is paid')
+  const voucher = JSON.parse(voucherPayment!.money) as VoucherBookingMoney
+  if (!paid && !voucher.paid) throw new Error('A stay booked on the site is confirmed only once it is paid')
+  const paidAmount = (paid?.amount ?? 0) + voucher.paid + voucher.tax
   if (!isCurrencyCode(stay.currency)) throw new Error('The stay has an unsupported currency')
   const home = stay.home
   const studio = organizationName({ organizationId, organizationName: organization.name })
@@ -1587,14 +1597,14 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
   const nights = stayNights(stay)
   const when = (date: string, time: string | null, locale: string) => [formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }), time ? formatTime(time, locale) : null].filter(Boolean).join(' · ')
   const party = stayParty(stay)
-  if (paid.currency !== stay.currency) throw new Error('A stay booked on the site was paid in a different currency than it was priced')
+  if ((paid && paid.currency !== stay.currency) || (voucher.currency && voucher.currency !== stay.currency)) throw new Error('A stay booked on the site was paid in a different currency than it was priced')
   const ownerInput = {
     guestName: stay.guest_name, guestEmail: stay.guest_email, guestPhone: stay.guest_phone, homeName: home.name, channel: null,
     checkIn: when(stay.check_in_date, home.check_in_time, 'en-US'), checkOut: when(stay.check_out_date, home.check_out_time, 'en-US'), arrival: audience.arrival,
     stayDates: { checkIn: stay.check_in_date, checkOut: stay.check_out_date },
     nights: String(nights), guests: party, notes, answers: stay.answers, overlap: false,
-    total: formatMinorAmount(stay.total_minor, stay.currency, 'en-US'), paid: formatMinorAmount(paid.amount, paid.currency, 'en-US'),
-    balance: stay.total_minor > paid.amount ? formatMinorAmount(stay.total_minor - paid.amount, stay.currency, 'en-US') : null,
+    total: formatMinorAmount(stay.total_minor, stay.currency, 'en-US'), paid: formatMinorAmount(paidAmount, stay.currency, 'en-US'),
+    balance: stay.total_minor > paidAmount ? formatMinorAmount(stay.total_minor - paidAmount, stay.currency, 'en-US') : null,
     organizationName: studio, heroImageUrl: hero?.imageUrl ?? null, replyUrl: inboxUrl,
   }
   const ownerMessage = stayBookedMessage(ownerInput)
@@ -1603,7 +1613,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     locale: guest.locale, guestName: stay.guest_name, organizationName: guest.organizationName, organizationLogoUrl: logoUrl, homeName: guest.productTitle ?? home.name,
     dates: formatCalendarRange(stay.check_in_date, stay.check_out_date, guest.locale),
     checkIn: when(stay.check_in_date, home.check_in_time, guest.locale), checkOut: when(stay.check_out_date, home.check_out_time, guest.locale),
-    nights: String(nights), guests: String(stay.adults + stay.children), total: formatMinorAmount(paid.amount, paid.currency, guest.locale), cancellation_policy: stay.cancellation_policy,
+    nights: String(nights), guests: String(stay.adults + stay.children), total: formatMinorAmount(paidAmount, stay.currency, guest.locale), cancellation_policy: stay.cancellation_policy,
     deposit: guestDepositDue(deposit, 'stay', guest.locale),
     checkInInstructions: home.check_in_instructions, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
     heroImageUrl: hero?.imageUrl ?? null,
@@ -2457,8 +2467,9 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
   const charges = {
     subtotal: money(order.subtotal_amount),
     shipping: order.delivery_method === 'shipping' ? [order.shipping_rate_name, money(order.shipping_amount)].filter(Boolean).join(' · ') : null,
-    tax: order.payment.tax_amount ? money(order.payment.tax_amount) : null,
+    tax: order.payment.tax_amount || order.gift_voucher?.tax ? money(order.payment.tax_amount || order.gift_voucher!.tax) : null,
     surcharge: order.payment.surcharge_amount ? money(order.payment.surcharge_amount) : null,
+    voucher: order.gift_voucher ? `−${money(order.gift_voucher.paid)}` : null,
     paymentMethod,
   }
   const guestMessage = guestOrderConfirmedMessage({
@@ -2483,6 +2494,39 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
   raiseSettledFailures('notifyOrderPlaced', `orderId ${orderId}`, results)
 }
 
+export async function notifyGiftVoucherOrder(env: CloudflareEnv, db: DbClient, payment: Payment, order: OrderSnapshot) {
+  const recipient = order.voucher_recipient
+  if (!recipient) throw new Error('Paid gift voucher order has no recipient')
+  const organizationId = payment.organization_id
+  const [source, organization, origin, logoUrl] = await Promise.all([
+    getPersistedSourceLocale(db, organizationId),
+    queryFirst<{ name: string }>(db, 'SELECT name FROM organization WHERE id=?', [organizationId]),
+    resolvePublicTenantOrigin(db, env, organizationId),
+    organizationLogo(db, organizationId),
+  ])
+  if (!organization || !origin) throw new Error('Gift voucher business has no public address')
+  const plan = giftVouchersQuery(organizationId, { order_id: order.id })
+  const vouchers = await queryAll<GiftVoucher>(db, plan.query, plan.params)
+  if (vouchers.length !== order.lines[0]?.quantity) throw new Error('Paid order is missing its gift vouchers')
+  for (const voucher of vouchers) {
+    if (!isCurrencyCode(voucher.currency)) throw new Error('Gift voucher has an unsupported currency')
+    const code = await giftVoucherCode(env, voucher.id)
+    const url = new URL(formatTenantLocalePath('/gift-vouchers', source.locale, source.locale), origin)
+    url.hash = code
+    const message = guestGiftVoucherMessage({
+      locale: source.locale, organizationName: organization.name, organizationLogoUrl: logoUrl,
+      buyerName: order.guest.name, giftMessage: recipient.gift_message, voucherTitle: voucher.title,
+      voucherValue: voucher.eligible_product_title ?? formatMinorAmount(voucher.amount, voucher.currency, source.locale),
+      code, url: url.href,
+    })
+    const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) })
+    await sendEmailNotification(env, db, {
+      organizationId, organizationName: organization.name, to: recipient.recipient_email, from: { name: organization.name },
+      template: 'gift_voucher_issued', title: message.subject, payload: {}, email, idempotencyKey: `gift-voucher:${voucher.id}`,
+    })
+  }
+}
+
 /** A cancelled order: the buyer is told it is off and whether anything was charged, and the business that there is nothing to ship. */
 export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, organizationId: string, orderId: string) {
   const { readOrder } = await loadGoods()
@@ -2495,8 +2539,9 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
   const first = order.lines[0]
   if (!first) throw new Error('A cancelled order has no items')
   // Cancelled before capture, nothing was charged; cancelled by a full refund, what was paid comes back.
-  const reason = order.payment.captured_amount === 0 ? 'unpaid' as const : 'refunded' as const
-  const amount = reason === 'unpaid' ? order.payment.amount : order.payment.refunded_amount
+  const voucher = order.gift_voucher
+  const reason = voucher && order.payment.amount === 0 ? 'voucher' as const : order.payment.captured_amount === 0 ? 'unpaid' as const : 'refunded' as const
+  const amount = reason === 'voucher' ? voucher!.paid : reason === 'unpaid' ? order.payment.amount : order.payment.refunded_amount
   const threadContext = await getOpeningThreadContext(db, order.conversation_id)
   const [inboxUrl, hero, logoUrl, guest, contact, manageUrl] = await Promise.all([
     buildOwnerThreadInboxUrl(env, db, { organizationId, locationId: order.location_id, threadId: order.conversation_id }),
@@ -2514,7 +2559,7 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
   })
   const guestMessage = guestOrderCancelledMessage({
     locale: guest.locale, guestName: guestContact.name, organizationName: guest.organizationName, organizationLogoUrl: logoUrl, orderNumber: order.number, items,
-    heroImageUrl: hero?.imageUrl ?? null, total: formatMinorAmount(amount, order.currency, guest.locale), reason, manageUrl,
+    heroImageUrl: hero?.imageUrl ?? null, total: formatMinorAmount(amount, order.currency, guest.locale), reason, voucherReturned: voucher !== null, manageUrl,
     contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
   })
   const payload = { order_id: order.id, order_number: String(order.number), guest_name: guestContact.name, email: guestContact.email, organization_name: studio, deep_link: inboxUrl ?? '' }

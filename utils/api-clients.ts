@@ -1,6 +1,7 @@
 import type { FetchOptions } from 'ofetch'
 import { $fetch } from 'ofetch'
 import { isRecord } from '../server/utils/type-guards'
+import { serverErrorMessage } from './errors'
 
 export class ApiClientError extends Error {
   readonly statusCode: number
@@ -53,28 +54,26 @@ function sanitizeApiData(value: unknown): Record<string, unknown> {
   return sanitized
 }
 
-export function normalizeApiError(error: unknown, fallbackMessage = 'API request failed'): ApiClientError {
-  if (error instanceof ApiClientError) return error
-  const candidate = isRecord(error) || (error && typeof error === 'object') ? (error as {
+export const API_FAILURE = 'Something went wrong. Please try again.'
+
+/** A failed request as the code reads it, with the server's sentence for the reader or `fallbackMessage`; the request's own error stays its cause. */
+export function normalizeApiError(error: unknown, fallbackMessage = API_FAILURE): ApiClientError {
+  if (error instanceof ApiClientError) {
+    return serverErrorMessage(error.data) !== null || fallbackMessage === API_FAILURE ? error
+      : new ApiClientError(fallbackMessage, error.statusCode, error.code, error.requestId, error.data, error)
+  }
+  const candidate = error && typeof error === 'object' ? (error as {
     statusCode?: number
     status?: number
-    message?: string
     data?: unknown
     response?: { status?: number; headers?: Headers }
   }) : {}
   const data = sanitizeApiData(candidate.data)
   const structuredError = isRecord(data.error) ? data.error : null
-  const topLevelError = typeof data.error === 'string' ? data.error : null
   const domainData = isRecord(data.data) ? data.data : data
-  const statusCode = candidate.statusCode ?? candidate.status ?? candidate.response?.status ?? 500
   return new ApiClientError(
-    (typeof structuredError?.message === 'string' ? structuredError.message : null)
-      ?? topLevelError
-      ?? (typeof data.message === 'string' ? data.message : null)
-      ?? (typeof data.statusMessage === 'string' ? data.statusMessage : null)
-      ?? candidate.message
-      ?? fallbackMessage,
-    statusCode,
+    serverErrorMessage(data) ?? fallbackMessage,
+    candidate.statusCode ?? candidate.status ?? candidate.response?.status ?? 500,
     (typeof structuredError?.code === 'string' ? structuredError.code : null)
       ?? (typeof domainData.code === 'string' ? domainData.code : null)
       ?? 'API_REQUEST_FAILED',
@@ -111,7 +110,7 @@ async function request<T>(
       }
       const value = await $fetch<unknown>(url, requestOptions)
       if (!options.validate(value)) {
-        throw new ApiClientError('API response did not match its contract', 502, 'INVALID_API_RESPONSE', null)
+        throw new ApiClientError(API_FAILURE, 502, 'INVALID_API_RESPONSE', null, {}, new Error('API response did not match its contract'))
       }
       return value
     } catch (error) {

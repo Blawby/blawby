@@ -1,6 +1,49 @@
 import { enDashboardApp } from './en-dashboard-app.ts'
 
 export default {
+  "gift_vouchers": {
+    "title": "Gift vouchers",
+    "singular": "Gift voucher",
+    "product_description": "Sell this item as a digital gift voucher delivered by email.",
+    "eligible_offering": "Included booking",
+    "eligible_offering_description": "Choose one offering to include a booking. Leave empty to sell a voucher for an amount.",
+    "buy": "Buy gift voucher",
+    "recipient_email": "Recipient email",
+    "gift_message": "Gift message",
+    "code": "Gift voucher code",
+    "apply": "Apply gift voucher",
+    "remove": "Remove gift voucher",
+    "available_balance": "Available balance",
+    "paid_by_voucher": "Paid by gift voucher",
+    "applied": "Gift voucher applied",
+    "redeem": "Find a booking",
+    "view": "Open gift voucher",
+    "receive": "You received a gift voucher",
+    "from": "A gift from {name}",
+    "email_reason": "Someone sent a gift voucher to this email address.",
+    "no_vouchers": "No gift vouchers sold yet",
+    "sold": "Sold",
+    "redeemed": "Redeemed",
+    "outstanding": "Outstanding",
+    "order_number": "Order #{number}",
+    "refunded": "Refunded",
+    "amount_only": "Voucher for an amount",
+    "unavailable": "This gift voucher has no available value for this purchase.",
+    "choose_location": "Choose a location",
+    "email_delivery": "Delivered by email",
+    "disputed": "Disputed",
+    "dispute_open": "This voucher can't be used while the buyer's dispute is open.",
+    "refund_after_redemption": "Bookings already used this amount. The refund doesn't cancel them or take it back.",
+    "tax_paid": "Tax paid with gift vouchers",
+    "pay_by_card": "Your gift voucher can no longer be used for this stay. Pay the full price by card.",
+    "tax_at_checkout": "Tax is calculated at checkout.",
+    "returned": "Returned to gift voucher",
+    "card_minimum": "This gift voucher leaves {remaining} to pay, which is below the smallest card payment of {minimum}. Pay by card and keep the voucher, or use another voucher.",
+    "held": "This gift voucher is held for a payment that isn't finished. Finish that payment, or use the voucher again after {time}.",
+    "return_value": "Return to gift voucher",
+    "return_value_detail": "{amount} goes back to the gift voucher. The order stays as it is.",
+    "returns_on_cancel": "{amount} goes back to your gift voucher."
+  },
   "error_page": {
     "status": "Error {status}",
     "not_found_title": "Page not found",
@@ -47,7 +90,10 @@ export default {
     "track": "Track your order",
     "payment_method": "Payment method",
     "cancelled_unpaid": "Your payment was not completed, so your order was cancelled. You were not charged.",
-    "cancelled_refunded": "Your order was cancelled and refunded in full. The refund comes in a separate email."
+    "cancelled_refunded": "Your order was cancelled and refunded in full. The refund comes in a separate email.",
+    "voucher_returned": "What the gift voucher paid is back on it.",
+    "cancel": "Cancel order",
+    "cancel_voucher_detail": "The gift voucher gets back what it paid, and the items go back in stock."
   },
   "checkout_state": {
     "reviewing": "Reviewing payment details",
@@ -201,7 +247,12 @@ export default {
     "check_status": "Check payment status",
     "taken": "Someone else just booked this",
     "taken_help": "You haven’t been charged. Choose another date or time to continue.",
-    "choose_again": "Choose another date or time"
+    "choose_again": "Choose another date or time",
+    "billing_address": "Billing address",
+    "change_address": "Change address",
+    "tax_from_address": "Tax is calculated from your billing address.",
+    "tax_changed": "The tax changed. Review the new total before you confirm.",
+    "continue": "Continue"
   },
   "site_pages": {
     "home": "Home",
@@ -6192,7 +6243,6 @@ export default {
     "review_video_limit": "You can upload up to 2 videos.",
     "review_media_types": "Use JPG, PNG, WebP, MP4, or WebM files.",
     "media_upload_failed": "Could not upload media.",
-    "api_response_contract": "API response did not match its contract",
     "media_remove_failed": "Could not remove this media. Please try again.",
     "wait_media_removal": "Wait for the media removal to finish before submitting.",
     "review_submit_failed": "Could not submit your review.",

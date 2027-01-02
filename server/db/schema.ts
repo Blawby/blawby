@@ -3347,7 +3347,7 @@ export const orders = sqliteTable("orders", {
 	conversation_id: text(),
 	location_id: text().notNull(),
 	status: text().$type<'pending' | 'paid' | 'released' | 'cancelled'>().default("pending").notNull(),
-	delivery_method: text().$type<'shipping' | 'pickup'>().notNull(),
+	delivery_method: text().$type<'shipping' | 'pickup' | 'email'>().notNull(),
 	// Stripe's shipping details shape: { name, phone, address: { line1, line2, city, state, postal_code, country } }.
 	shipping_details: text(),
 	shipping_rate_name: text(),
@@ -3374,7 +3374,7 @@ export const orders = sqliteTable("orders", {
 	index("orders_buyer_idx").on(table.buyer_user_id, table.created_at),
 	check("orders_number_check", sql`number >= 1001`),
 	check("orders_status_check", sql`status IN ('pending', 'paid', 'released', 'cancelled') AND (status IN ('paid', 'cancelled')) = (paid_at IS NOT NULL) AND (status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status IN ('paid', 'cancelled')) = (conversation_id IS NOT NULL)`),
-	check("orders_delivery_check", sql`delivery_method IN ('shipping', 'pickup') AND (delivery_method = 'shipping') = (shipping_details IS NOT NULL) AND (delivery_method = 'shipping') = (shipping_rate_name IS NOT NULL)
+	check("orders_delivery_check", sql`delivery_method IN ('shipping', 'pickup', 'email') AND (delivery_method = 'shipping') = (shipping_details IS NOT NULL) AND (delivery_method = 'shipping') = (shipping_rate_name IS NOT NULL)
 		AND (shipping_details IS NULL OR (json_valid(shipping_details) AND json_type(shipping_details, '$.name') = 'text' AND json_type(shipping_details, '$.address.country') = 'text' AND json_type(shipping_details, '$.address.line1') = 'text'))`),
 	check("orders_money_check", sql`subtotal_amount >= 0 AND shipping_amount >= 0 AND length(currency) = 3 AND currency = upper(currency) AND (delivery_method = 'shipping' OR shipping_amount = 0)`),
 	check("orders_fulfillment_check", sql`(fulfilled_at IS NULL OR status = 'paid' OR status = 'cancelled') AND (tracking_number IS NULL OR fulfilled_at IS NOT NULL) AND (tracking_url IS NULL OR tracking_url LIKE 'https://_%')
@@ -3409,6 +3409,47 @@ export const order_lines = sqliteTable("order_lines", {
 	index("order_lines_order_idx").on(table.order_id, table.sort_order),
 	index("order_lines_variant_idx").on(table.organization_id, table.product_variant_id),
 	check("order_lines_quantity_check", sql`quantity BETWEEN 1 AND 99 AND unit_amount >= 0 AND made_to_order_quantity BETWEEN 0 AND quantity AND sort_order >= 0`),
+]);
+
+// Issuance is one positive entry per paid order unit. Spending and returning
+// reference that entry. An in-progress checkout uses its existing hold window.
+export const gift_voucher_entries = sqliteTable("gift_voucher_entries", {
+	id: text().primaryKey(),
+	organization_id: text().notNull(),
+	voucher_id: text(),
+	kind: text().$type<'issued' | 'redeemed' | 'returned'>().notNull(),
+	currency: text().notNull(),
+	amount: integer().notNull(),
+	covered_amount: integer(),
+	order_line_id: text(),
+	unit: integer(),
+	code_hash: text(),
+	eligible_product_id: text(),
+	payment_id: text(),
+	booking_id: text(),
+	/** The order of goods it paid for. */
+	order_id: text(),
+	/** The tax the voucher paid or got back, and Stripe Tax's record of it when no card payment carries one. */
+	tax_json: text(),
+	created_at: text().notNull(),
+}, table => [
+	unique("gift_voucher_units_unique").on(table.order_line_id, table.unit),
+	unique("gift_voucher_codes_unique").on(table.code_hash),
+	unique("gift_voucher_booking_entry_unique").on(table.booking_id, table.kind),
+	unique("gift_voucher_order_entry_unique").on(table.order_id, table.kind),
+	unique("gift_voucher_payment_entry_unique").on(table.payment_id, table.kind, table.voucher_id),
+	index("gift_voucher_entries_voucher_idx").on(table.voucher_id),
+	index("gift_voucher_entries_org_idx").on(table.organization_id, table.kind, table.created_at),
+	foreignKey({ columns: [table.voucher_id], foreignColumns: [table.id], name: "gift_voucher_entry_voucher_fk" }).onDelete("cascade"),
+	foreignKey({ columns: [table.order_line_id], foreignColumns: [order_lines.id], name: "gift_voucher_order_line_fk" }).onDelete("cascade"),
+	check("gift_voucher_entry_check", sql`(
+		(kind = 'issued' AND voucher_id IS NULL AND order_line_id IS NOT NULL AND unit IS NOT NULL AND unit BETWEEN 1 AND 99 AND code_hash IS NOT NULL
+			AND payment_id IS NOT NULL AND amount > 0 AND booking_id IS NULL AND order_id IS NULL AND covered_amount IS NULL)
+		OR (kind IN ('redeemed', 'returned') AND voucher_id IS NOT NULL AND order_line_id IS NULL AND unit IS NULL
+			AND code_hash IS NULL AND eligible_product_id IS NULL AND covered_amount IS NOT NULL AND covered_amount > 0
+			AND ((kind = 'redeemed' AND amount < 0 AND (payment_id IS NOT NULL OR booking_id IS NOT NULL))
+				OR (kind = 'returned' AND amount > 0 AND (booking_id IS NOT NULL OR order_id IS NOT NULL)))))
+		AND (tax_json IS NULL OR (kind <> 'issued' AND json_valid(tax_json) AND json_type(tax_json, '$.tax') = 'integer' AND json_type(tax_json, '$.tax_included') = 'integer'))`),
 ]);
 
 // Checkout details, conversion status and the approved stay's payment lock.

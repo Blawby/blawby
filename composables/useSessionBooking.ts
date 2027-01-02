@@ -3,7 +3,7 @@ import { BOOKING_HORIZON_DAYS } from '~/shared/bookings'
 import { parseDate } from '@internationalized/date'
 import type { PublicProduct } from '~/server/types/products'
 import type { PublicProductLocation, PublicProductSession } from '~/server/utils/public-products'
-import type { CurrencyCode } from '~/shared/currencies'
+import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice } from '~/shared/prices'
 import { formatProductMoney } from '~/utils/product-money'
 import { addLocalDays, dateTimeFormat, isValidInstant, isValidTimezone, localDateAt, localPartsAt } from '~/utils/timezone'
@@ -14,6 +14,7 @@ import { isRecord, normalizeApiError, publicApiRequest, publicApiMutation } from
 import { readGuestTimezone, rememberGuestTimezone, setBookingConfirmation } from '~/composables/useBookingHandoff'
 import type { SubmissionMeasurement } from '~/composables/useOrganizationConversionTracking'
 import type { ConversionValue } from '~/utils/organization-conversion-events'
+import type { BookingPolicy } from '~/server/utils/booking-policy-summary'
 import type { ContactFormState } from '~/components/booking/BookingContactForm.vue'
 import type { RawDateAvailability, TimeSlotSelection } from '~/components/booking/BookingTimeStep.vue'
 
@@ -38,6 +39,11 @@ export function fetchSessionAvailability(slug: string, location_id: string, date
         isRecord(value) && value.unit === 'slot' && (value.timezone === null || (typeof value.timezone === 'string' && isValidTimezone(value.timezone))) && Array.isArray(value.sessions),
     },
   )
+}
+
+type TimedQuote = {
+  unit: 'slot'; product_id: string; product_session_id: string; location_id: string | null; currency: CurrencyCode
+  total_minor: number; due_now_minor: number; payment_required: boolean; policy: BookingPolicy
 }
 
 /** The public Product booking flow, shared by product pages, online consultations and a restaurant's tables. */
@@ -290,10 +296,14 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   }
 
 
-  const timedQuote = ref<{ payment_required: boolean } | null>(null)
+  const timedQuote = ref<TimedQuote | null>(null)
   const quotePending = ref(false)
   watch([timeSelection, selectedVariantId, partySize], () => { timedQuote.value = null })
   usePayPagePreload(() => timedQuote.value?.payment_required === true)
+
+  /** What a gift voucher is priced against, once the quote says this booking is paid online. */
+  const voucherPurchase = computed(() => timedQuote.value?.payment_required ? { title: context.value.product.name,
+    purchase: { slug: context.value.product.slug, product_session_id: timedQuote.value.product_session_id, product_variant_id: selectedVariantId.value, party_size: partySize.value } } : undefined)
 
   async function reviewSelection() {
     const session = selectedSession.value
@@ -307,12 +317,16 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
     bookingError.value = ''
     const party = partySize.value
     try {
-      const result = await publicApiRequest<{ quote: { unit: 'slot'; product_session_id: string; payment_required: boolean } }>(
+      const result = await publicApiRequest<{ quote: TimedQuote }>(
         `/api/public/products/${encodeURIComponent(context.value.product.slug)}/quote`, {
           query: { product_session_id: session.id, product_variant_id: variant, party_size: party },
-          validate: (value): value is { quote: { unit: 'slot'; product_session_id: string; payment_required: boolean } } =>
+          validate: (value): value is { quote: TimedQuote } =>
             isRecord(value) && isRecord(value.quote) && value.quote.unit === 'slot'
-            && value.quote.product_session_id === session.id && typeof value.quote.payment_required === 'boolean',
+            && value.quote.product_session_id === session.id && typeof value.quote.payment_required === 'boolean'
+            && typeof value.quote.product_id === 'string' && isCurrencyCode(value.quote.currency)
+            && (typeof value.quote.location_id === 'string' || value.quote.location_id === null)
+            && Number.isSafeInteger(value.quote.total_minor) && Number.isSafeInteger(value.quote.due_now_minor)
+            && isRecord(value.quote.policy),
         },
       )
       if (selectedSession.value?.id !== session.id || selectedVariantId.value !== variant || partySize.value !== party) return
@@ -347,7 +361,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
         organizationId: context.value.organizationId, productId: context.value.product.id,
         sessionId: session.id, variantId: selectedVariantId.value, partySize: partySize.value,
         name: contact.name.trim(), email: contact.email.trim(),
-        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, ...formQuestions.submission(),
+        phone: contact.phone?.trim() || null, notes: contact.notes?.trim() || null, voucher_code: contact.voucher?.code, ...formQuestions.submission(),
       })
       if (fingerprint !== checkoutFingerprint) {
         checkoutRequestKey.value = crypto.randomUUID()
@@ -369,7 +383,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
             guest_name: contact.name,
             guest_email: contact.email,
             guest_phone: contact.phone || null,
-            notes: contact.notes || null,
+            notes: contact.notes || null, voucher_code: contact.voucher?.code,
             ...formQuestions.submission(),
             locale: locale.value,
             page_event_id: await pageEventId(),
@@ -414,7 +428,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
       checkoutRequestKey.value = null
       checkoutFingerprint = null
     } catch (error) {
-      const failure = normalizeApiError(error)
+      const failure = normalizeApiError(error, t('cms.something_went_wrong_please_try_again'))
       if (failure.code === 'checkout_expired' || failure.code === 'checkout_failed') {
         checkoutRequestKey.value = null
         checkoutFingerprint = null
@@ -432,7 +446,7 @@ export function useSessionBooking(input: MaybeRefOrGetter<SessionBookingContext>
   }
 
     return { bookingOpen, bookingStep, contactForm, formQuestions, defaultPhoneCountry, partySize, showPartySize, allowTimezoneSelection, guestTimezone, bookingTimezone, timezoneOptions, selectedVariantId, selectedPrice, sellableVariants, variantPriceLabel, depositAmount, productKind: computed(() => context.value.product.kind),
-      timeSelection, submitting, timedQuote, quotePending, reviewSelection, bookingError, bookingTaken, sessions, sessionsPending, availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, guestsMin, guestsMax,
+      timeSelection, submitting, timedQuote, voucherPurchase, quotePending, reviewSelection, bookingError, bookingTaken, sessions, sessionsPending, availabilityDates, referenceDate, calendarMonth, lastCalendarMonth, changeMonth, guestsMin, guestsMax,
       selectedSession, loadSessions, openBooking, openBookingAt, upcomingSessions,
       sessionDayLabel, sessionTimeLabel, submitBooking }
 }

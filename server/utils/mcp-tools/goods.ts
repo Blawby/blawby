@@ -1,5 +1,9 @@
-import { deleteShippingZone, fulfillOrder, listOrders, listShippingZones, markOrderReady, orderReceiptAccess, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
-import { assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { HTTPError } from 'nitro'
+import { listGiftVouchers } from '~/server/domain/gift-vouchers'
+import { tokenHash } from '~/server/domain/payments/buyer'
+import { resolvePublicTenantOrigin } from '~/server/utils/public-base'
+import { createOrderCheckout, deleteShippingZone, fulfillOrder, listOrders, listShippingZones, markOrderReady, orderReceiptAccess, readInventoryLevels, readOrder, saveShippingZone, setInventoryLevels, setLocationPickup } from '~/server/domain/goods'
+import { assertRoleAllows, assertOrganizationWideAccess, assertProductAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { workspaceOperationsUpdatePermission, workspaceOperationsReadPermission } from '~/utils/organization-access'
 import { organizationTool, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
@@ -28,12 +32,27 @@ const line = { type: 'object', properties: { id: text, product_id: text, product
   required: ['id', 'product_id', 'product_variant_id', 'title', 'variant_title', 'sku', 'quantity', 'unit_amount', 'made_to_order_quantity', 'stock_taken'] }
 const order = { type: 'object', properties: {
   id: text, number: { type: 'integer' }, status: { type: 'string', enum: ['paid', 'cancelled'] }, conversation_id: nullableText, location_id: text, location_title: text,
-  delivery_method: { type: 'string', enum: ['shipping', 'pickup'] }, shipping_details: { type: ['object', 'null'] }, shipping_rate_name: nullableText, shipping_amount: { type: 'integer' },
+  delivery_method: { type: 'string', enum: ['shipping', 'pickup', 'email'] }, shipping_details: { type: ['object', 'null'] }, shipping_rate_name: nullableText, shipping_amount: { type: 'integer' },
   currency: text, subtotal_amount: { type: 'integer' }, ship_by: nullableText, carrier: nullableText, tracking_number: nullableText, tracking_url: nullableText,
   ready_at: { ...nullableText, description: 'When the business marked the order ready for pickup.' }, fulfilled_at: nullableText, paid_at: nullableText, created_at: text, guest: { type: ['object', 'null'] }, payment: { type: ['object', 'null'] }, lines: { type: 'array', items: line },
 }, required: ['id', 'number', 'status', 'conversation_id', 'location_id', 'delivery_method', 'currency', 'subtotal_amount', 'ship_by', 'ready_at', 'fulfilled_at', 'lines'] }
 
 export const GOODS_TOOLS: McpToolDefinition[] = [
+  organizationTool({ name: 'list_gift_vouchers', domain: 'goods', minimumRole: 'admin', requiredPermissions: { payments: ['read'] },
+    description: 'Read sold gift vouchers and amounts redeemed and outstanding in minor units. Supply voucher_id for one voucher.',
+    inputSchema: { voucher_id: text },
+    outputSchema: { type: 'object', properties: { vouchers: { type: 'array', items: { type: 'object', properties: {
+      id: text, order_id: text, title: text, location_id: text, eligible_product_id: nullableText, currency: text,
+      amount: { type: 'integer' }, balance: { type: 'integer' }, redeemed: { type: 'integer' }, refunded: { type: 'integer', description: 'Value a refund of the sale took back.' },
+      disputed: { enum: [0, 1], description: '1 while the sale is disputed; the voucher cannot be spent.' },
+    } } } }, required: ['vouchers'] } }),
+  organizationTool({ name: 'start_gift_voucher_checkout', domain: 'goods', minimumRole: 'admin', requiredPermissions: { payments: ['read'] },
+    description: 'Prepare a voucher order at the selected location and return its checkout link. The buyer reviews and pays on that page.',
+    inputSchema: { product_variant_id: text, location_id: text, quantity: { type: 'integer', minimum: 1, maximum: 99 },
+      guest_name: text, guest_email: text, recipient_email: text, gift_message: text, idempotency_key: { ...text, minLength: 1, maxLength: 200 } },
+    required: ['product_variant_id', 'location_id', 'quantity', 'guest_name', 'guest_email', 'recipient_email', 'idempotency_key'],
+    outputSchema: { type: 'object', properties: { checkout_url: text }, required: ['checkout_url'] } }),
+
   organizationTool({ name: 'get_inventory', domain: 'goods', minimumRole: 'member', description: 'Read a physical item’s stock by variant and location. inventory_policy continue keeps selling past zero.',
     inputSchema: { product_id: { ...text, minLength: 1 } }, required: ['product_id'],
     outputSchema: { type: 'object', properties: { levels: { type: 'array', items: level } }, required: ['levels'] } }),
@@ -71,6 +90,28 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
   const principal = memberAccessPrincipal(organization.membership, { env, event: ctx.event })
   const organizationId = organization.organizationId
   switch (toolName) {
+    case 'list_gift_vouchers': {
+      await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+      await assertOrganizationWideAccess(db, principal)
+      return { vouchers: await listGiftVouchers(db, organizationId, typeof args.voucher_id === 'string' ? args.voucher_id : undefined) }
+    }
+    case 'start_gift_voucher_checkout': {
+      await assertRoleAllows({ ...principal, permissions: { payments: ['read'] } })
+      await assertOrganizationWideAccess(db, principal)
+      const origin = await resolvePublicTenantOrigin(db, env, organizationId)
+      if (!origin) throw new HTTPError({ statusCode: 409, message: 'The business website must be published to sell a gift voucher' })
+      const purchase = await createOrderCheckout(db, env, {
+        organizationId, buyerUserId: null,
+        lines: [{ product_variant_id: args.product_variant_id, quantity: args.quantity }],
+        delivery: { method: 'email', location_id: args.location_id }, shipping_details: null,
+        guest: { name: args.guest_name, email: args.guest_email, phone: null },
+        recipient_email: args.recipient_email, gift_message: args.gift_message, note: null, origin: null,
+        idempotencyKey: await tokenHash(JSON.stringify([principal.userId, requiredString(args, 'idempotency_key')])),
+      })
+      const url = new URL(purchase.pay_path, origin)
+      url.hash = purchase.purchase_claim
+      return { checkout_url: url.href }
+    }
     case 'get_inventory': {
       const productId = requiredString(args, 'product_id')
       await assertProductAccess(db, { ...principal, productId })
@@ -86,7 +127,7 @@ export async function handleGoodsTools(ctx: McpExecutorContext): Promise<unknown
       if (typeof args.conversation_id === 'string') {
         const found = await readOrder(db, organizationId, { conversationId: args.conversation_id })
         // `open` keeps only orders still to send, as the list does.
-        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at : found.status !== 'pending' && found.status !== 'released')
+        const listed = found && (args.open === true ? found.status === 'paid' && !found.fulfilled_at && found.delivery_method !== 'email' : found.status !== 'pending' && found.status !== 'released')
         return { orders: listed ? [receipt.project(found)] : [] }
       }
       return { orders: (await listOrders(db, organizationId, args.open === true)).map(receipt.project) }

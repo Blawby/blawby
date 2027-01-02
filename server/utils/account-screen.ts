@@ -10,7 +10,7 @@ import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/
 import { catalogFilterLink } from '~/shared/catalog-routes'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, accountActivityPath, type AccountActivityFilter, type AccountActivityItem } from '~/shared/account-activity'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel, purchaseStateLabel } from '~/shared/payment-display'
 import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
@@ -356,21 +356,24 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
   if (!receipt) throw new Error('Purchase document requires its payment')
   const { payment, refunds } = receipt
   const date = formatTimestamp(record.created_at, locale, record.timezone)
+  const voucher = record.order?.gift_voucher ?? null
   const pickup = record.order ? pickupOrderStatus(record.order) : null
   const pickupStatus = pickup ? platformText(locale, pickup) : null
   const rows: CatalogRow[] = [{
     id: 'purchase', group: 'purchase', label: record.name, image: record.resource_photo_urls[0], image_fit: 'cover',
     icon: 'i-lucide-receipt', symbol: 'receipt',
-    lines: [record.organization_name, platformText(locale, payment.captured_amount > 0 ? 'cms_metadata.account.paid_on' : 'cms.account_purchase_created_on', { date })],
+    lines: [record.organization_name, platformText(locale, payment.captured_amount > 0 || voucher ? 'cms_metadata.account.paid_on' : 'cms.account_purchase_created_on', { date })],
   }]
   if (record.guest_name) rows.push({ id: 'buyer', group: 'purchase', label: platformText(locale, 'cms.buyer'), summary: record.guest_name })
   if (record.contact_phone) rows.push({ id: 'call', group: 'purchase', label: platformText(locale, 'cms.account_call_host'), icon: 'i-lucide-phone',
     symbol: 'phone', external_url: `tel:${record.contact_phone}` })
   if (pickupStatus) rows.push({ id: 'pickup', group: 'purchase', label: platformText(locale, 'shop.pickup'),
     summary: `${record.location_title} · ${pickupStatus}` })
-  rows.push(...paymentRows({ payment, refunds }, locale, record.timezone, { group: 'payment', own: true }))
+  if (voucher) rows.push({ id: 'gift_voucher', group: 'payment', label: platformText(locale, 'gift_vouchers.paid_by_voucher'), value: paymentMoney(voucher.paid, payment.currency, locale), value_align: 'end' },
+    ...(voucher.refunded ? [{ id: 'gift_voucher_returned', group: 'payment', label: platformText(locale, 'gift_vouchers.returned'), value: paymentMoney(voucher.refunded, payment.currency, locale), value_align: 'end' as const }] : []))
+  if (payment.amount > 0) rows.push(...paymentRows({ payment, refunds }, locale, record.timezone, { group: 'payment', own: true }))
   return {
-    title: paymentStateLabel(payment, locale), presentation: dashboardPresentation, fields: [], rows,
+    title: purchaseStateLabel(payment, voucher, locale), presentation: dashboardPresentation, fields: [], rows,
     image_size: 96, groups: [{ id: 'purchase', label: platformText(locale, 'cms_metadata.stay.purchase') }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],
   }
 }

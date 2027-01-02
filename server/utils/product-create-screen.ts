@@ -20,6 +20,7 @@ import { productCreatePath } from '~/shared/catalog-routes'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { VERTICAL_PRODUCT_KINDS } from '~/config/cms-registry'
 import { normalizeVertical, type OrganizationVertical } from '~/utils/vertical-copy'
+import { isLegalPractice } from '~/utils/site-routing'
 
 /** Creating a product: first its kind on a step of its own, as Airbnb's property type, then the facts that kind cannot be created without and an optional first photo. */
 /** The new-product form as a pane: the dashboard page's batch carries its team and places. */
@@ -41,8 +42,9 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
+  const legal = isLegalPractice(organization.vertical)
   if (!fixed) {
-    const labels = productKindLabels(locale)
+    const labels = productKindLabels(locale, legal)
     const offered = VERTICAL_PRODUCT_KINDS[normalizeVertical(organization.vertical) as OrganizationVertical]
     if (!offered) throw new Error(`Unsupported organization vertical: ${organization.vertical}`)
     return { title: t('what_would_you_like_to_add'), presentation: dashboardPresentation, fields: [], back_to: base, ...offered.length ? {} : { empty_title: t('no_offerings') },
@@ -67,8 +69,9 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
     table: ['new_catalog_table', 'create_catalog_table'],
     item: ['new_catalog_product', 'create_catalog_product'],
   } as const
-  const title = t(names[fixed][0])
-  const save_label = t(names[fixed][1])
+  const digitalGift = legal && fixed === 'item'
+  const title = digitalGift ? productKindLabels(locale, true).item : t(names[fixed][0])
+  const save_label = digitalGift ? t('save') : t(names[fixed][1])
   const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES), choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
   const places = fixed === 'stay' ? locationPlan.read(rows.slice(members.queries.length), organization.id).locations.filter(place => place.status === 'active') : []
   // A home created at one place edits that place's address from here, as the Locations screen does.
@@ -111,6 +114,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   return { title, presentation: dashboardPresentation, rows: [], fields, ...(steps ? { steps, back_step_label: t('back') } : {}), save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', idempotency_key: 'idempotency_key', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
       base: { kind: fixed, ...(fixed === 'service' ? { active: false } : {}),
+        ...(digitalGift ? { details: { gift_voucher: true } } : {}),
         placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },
         ...(fixed === 'stay' ? { stay: { amenities: [], ...NEW_HOME_CANCELLATION_POLICIES } } : {}) } } }
 }

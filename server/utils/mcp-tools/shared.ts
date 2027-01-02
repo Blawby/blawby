@@ -774,7 +774,7 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   create_career_job: { ...W, effects: [] },
   update_career_job: publish,
   update_product_session: publish,
-  create_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish'] },
+  create_product_booking: { ...publicEdit, idempotentHint: true, effects: ['send', 'publish', 'payment'] },
   get_product_booking: R,
   list_product_bookings: R,
   list_unpaid_bookings: R,
@@ -971,6 +971,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   delete_shipping_zone: remove,
   set_pickup: publish,
   list_orders: R,
+  list_gift_vouchers: R,
+  start_gift_voucher_checkout: { ...W, openWorldHint: true, idempotentHint: true, effects: ['payment'] },
   mark_order_ready: { ...publicEdit, idempotentHint: true, effects: ['send'] },
   // Closes the order's ship task and takes it off the open list, and tells the buyer.
   fulfill_order: send,
